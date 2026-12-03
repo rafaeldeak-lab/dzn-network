@@ -841,6 +841,14 @@ assert.match(landingRenderBlock, /<GameModeGrid counts=\{displayHomeStats\.gameM
 assert.match(homepageSource, /dataPending \? "Syncing" : formatModeServerCount\(count\)/);
 assert.match(homepageSource, /if \(typeof window === "undefined" \|\| !isPublicHomeStatsPreview\(value\)\) return;/);
 const initialHomepageHtml = renderToStaticMarkup(createElement(DznLandingPage));
+assert.doesNotMatch(initialHomepageHtml, /Synchronizing server competition telemetry|z-\[90\]/, "SSR must not cover the homepage with a startup splash.");
+assert.doesNotMatch(initialHomepageHtml, /dzn-home-bg[^;]*dzn-cinematic-survivor\.png/, "The homepage must not fetch the original 2 MB PNG.");
+assert.match(initialHomepageHtml, /dzn-cinematic-survivor-home\.webp/);
+assert.match(initialHomepageHtml, /<section[^>]*>\s*<div[^>]*style="opacity:1;transform:none"/, "The first hero panel must be visible before hydration.");
+const homeBackground = readFileSync("public/media/dzn-cinematic-survivor-home.webp");
+assert.equal(homeBackground.toString("ascii", 8, 12), "WEBP");
+assert.ok(homeBackground.length < 300_000, "The homepage background must stay below 300 kB.");
+
 assert.match(initialHomepageHtml, /Recent activity unlocks after Discord login/);
 assert.match(initialHomepageHtml, /Global server nodes, sync status, and live map intelligence unlock after Discord login/);
 assert.doesNotMatch(initialHomepageHtml, /Loading live DZN operational globe|0 SERVERS|dzn-game-mode-count/i);
