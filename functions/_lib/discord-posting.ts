@@ -358,8 +358,9 @@ async function processConfiguredPostingDestination(
     .bind(destination.guild_id, destination.post_type, destination.discord_channel_id)
     .first<PostingState>();
 
+  const digestInterval = getDigestIntervalMinutes(destination.post_type);
   let effectiveListingContext = listingContext;
-  if (options.revalidateAccessBeforeDelivery) {
+  if (options.revalidateAccessBeforeDelivery || digestInterval !== null) {
     const currentAccess = await resolveDiscordPublishingAccessForGuild(env, destination.guild_id);
     const currentListingContext = { plan_key: currentAccess.planKey, subscription_status: currentAccess.subscriptionStatus };
     if (!["active_live", "active_degraded"].includes(currentAccess.lifecycleStatus)
@@ -377,22 +378,45 @@ async function processConfiguredPostingDestination(
       };
     }
     effectiveListingContext = currentListingContext;
-    if (!options.force && !isAutoPostDue(destination.post_type, normalizeListingPlanKey(currentListingContext), state?.last_edited_at)) {
-      await recordPostingDispatchStatus(env, destination, "skipped_not_due", null);
+  }
+
+  const listingPlanKey = normalizeListingPlanKey(effectiveListingContext);
+  // Digests refresh their stored Discord message only on their own rolling
+  // schedule. Neither an ADM event nor a bulk refresh overrides the cadence.
+  if ((digestInterval !== null || (options.revalidateAccessBeforeDelivery && !options.force)) &&
+    !isAutoPostDue(destination.post_type, listingPlanKey, state?.last_edited_at)) {
+    await recordPostingDispatchStatus(env, destination, "skipped_not_due", null);
+    return {
+      guild_id: destination.guild_id,
+      post_type: destination.post_type,
+      channel_id: destination.discord_channel_id,
+      status: "skipped_not_due",
+      message_id: state?.discord_message_id ?? null,
+      reason: "Current access cadence is not due yet.",
+      last_edited_at: state?.last_edited_at ?? null,
+      message_state_found: Boolean(state),
+    };
+  }
+
+  if (digestInterval !== null) {
+    const currentDestination = await db
+      .prepare(`SELECT enabled, discord_webhook_url FROM server_posting_destinations
+        WHERE guild_id = ? AND post_type = ? AND discord_channel_id = ? LIMIT 1`)
+      .bind(destination.guild_id, destination.post_type, destination.discord_channel_id)
+      .first<Pick<PostingDestination, "enabled" | "discord_webhook_url">>();
+    if (Number(currentDestination?.enabled ?? 0) !== 1
+      || currentDestination?.discord_webhook_url !== destination.discord_webhook_url) {
       return {
         guild_id: destination.guild_id,
         post_type: destination.post_type,
         channel_id: destination.discord_channel_id,
-        status: "skipped_not_due",
+        status: "skipped_disabled",
         message_id: state?.discord_message_id ?? null,
-        reason: "Current access cadence is not due yet.",
-        last_edited_at: state?.last_edited_at ?? null,
-        message_state_found: Boolean(state),
+        reason: "Digest destination is no longer enabled or has changed.",
       };
     }
   }
 
-  const listingPlanKey = normalizeListingPlanKey(effectiveListingContext);
   const payload = renderDiscordPostPayload(destination.post_type, cache, listingPlanKey);
   const payloadHash = await hashPayload(payload);
   const computedDeliveryIdentity = await createPostingDeliveryIdentity(destination, cache, listingPlanKey);
@@ -1817,14 +1841,18 @@ function isAutoPostDue(postType: AutoPostType, planKey: string, lastEditedAt: st
   return Date.now() - editedAt >= getAutoPostIntervalMinutes(postType, planKey) * 60 * 1000;
 }
 
+function getDigestIntervalMinutes(postType: AutoPostType) {
+  if (postType === "daily_summary_embed") return 24 * 60;
+  if (postType === "weekly_recap") return 7 * 24 * 60;
+  return null;
+}
+
 function getAutoPostIntervalMinutes(postType: AutoPostType, planKey: string) {
   if (postType === "basic_status_embed" || postType === "priority_status_embed") {
     return getServerStatusInterval(planKey);
   }
-  if (postType === "daily_summary_embed" || postType === "partner_featured_embed") {
-    return 24 * 60;
-  }
-  return getAdmPullInterval(planKey);
+  if (postType === "partner_featured_embed") return 24 * 60;
+  return getDigestIntervalMinutes(postType) ?? getAdmPullInterval(planKey);
 }
 
 async function hashPayload(value: unknown) {
