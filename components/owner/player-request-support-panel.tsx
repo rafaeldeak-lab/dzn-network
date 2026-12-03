@@ -74,7 +74,7 @@ export function PlayerRequestSupportPanel() {
   const isDetail = Boolean(new URLSearchParams(query).get("request"));
 
   return (
-    <section className="h-full min-h-0 overflow-y-auto [overflow-wrap:anywhere]" aria-label="Player request support">
+    <section className="min-w-0 [overflow-wrap:anywhere] lg:h-full lg:min-h-0 lg:overflow-y-auto" aria-label="Player request support">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 py-4">
         <h2 className="text-xl font-bold text-white">Player Requests</h2>
         <button type="button" title="Refresh requests" aria-label="Refresh requests" disabled={loading}
@@ -90,15 +90,15 @@ export function PlayerRequestSupportPanel() {
         <form onSubmit={submit} className="grid gap-3 border-b border-white/10 py-4 sm:grid-cols-[minmax(0,1fr)_180px_auto]">
           <label className="grid gap-1 text-xs text-zinc-300">Find player, server or request
             <input type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)}
-              className="h-10 min-w-0 rounded-md border border-white/20 bg-black/30 px-3 text-sm text-white" />
+              className="h-11 min-w-0 rounded-md border border-white/20 bg-black/30 px-3 text-base text-white" />
           </label>
           <label className="grid gap-1 text-xs text-zinc-300">Status
-            <select aria-label="Status" value={filter} onChange={event => setFilter(event.target.value)} className="h-10 min-w-0 rounded-md border border-white/20 bg-black px-3 text-sm text-white">
+            <select aria-label="Status" value={filter} onChange={event => setFilter(event.target.value)} className="h-11 min-w-0 rounded-md border border-white/20 bg-black px-3 text-base text-white">
               <option value="">All requests</option>
               {Object.entries(stateLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
-          <button type="submit" className="inline-flex h-10 items-center justify-center gap-2 self-end rounded-md border border-cyan-300/30 bg-cyan-300/10 px-4 text-sm font-bold text-cyan-100">
+          <button type="submit" className="inline-flex h-11 items-center justify-center gap-2 self-end rounded-md border border-cyan-300/30 bg-cyan-300/10 px-4 text-sm font-bold text-cyan-100">
             <Search className="size-4" aria-hidden="true" />Search
           </button>
         </form>

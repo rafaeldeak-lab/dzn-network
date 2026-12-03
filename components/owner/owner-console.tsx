@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ExternalLink, LifeBuoy, RefreshCw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { OwnerPeopleSupport } from "./owner-people-support";
 import { PlayerRequestSupportPanel } from "./player-request-support-panel";
+import styles from "./owner-console.module.css";
 
 type LifecycleStatus =
   | "active_live"
@@ -390,6 +392,21 @@ const NAV_ITEMS = [
 
 type NavItem = typeof NAV_ITEMS[number];
 
+const OWNER_TOOLS = [
+  { href: "/", label: "View Public Site", accent: "border-white/10 bg-white/[0.03] text-zinc-300" },
+  { href: "/dashboard", label: "View Server Owner Dashboard", accent: "border-white/10 bg-white/[0.03] text-zinc-300" },
+  { href: "/owner/player-game-identity-claims", label: "Review Player Stat Claims", accent: "border-cyan-300/20 bg-cyan-300/[0.06] text-cyan-100" },
+  { href: "/owner/comms", label: "Moderate Global Chat", accent: "border-violet-300/20 bg-violet-300/[0.06] text-violet-100" },
+  { href: "/owner/discord-access", label: "Review Discord Owner Access", accent: "border-cyan-300/20 bg-cyan-300/[0.06] text-cyan-100" },
+  { href: "/owner/reviews", label: "Moderate Server Reviews", accent: "border-amber-300/20 bg-amber-300/[0.06] text-amber-100" },
+  { href: "/owner/store", label: "Manage Store Drafts", accent: "border-emerald-300/20 bg-emerald-300/[0.06] text-emerald-100" },
+] as const;
+
+function ownerViewKey(item: NavItem) {
+  if (item === "People / Setup") return "support-people";
+  return item.toLowerCase().replace(" / ", "-").replaceAll(" ", "-");
+}
+
 export function OwnerConsole() {
   const [activeView, setActiveView] = useState<NavItem>("Overview");
   const [overview, setOverview] = useState<OwnerOverview | null>(null);
@@ -402,7 +419,7 @@ export function OwnerConsole() {
   useEffect(() => {
     const syncView = () => {
       const view = new URLSearchParams(location.search).get("view");
-      setActiveView(view === "player-requests" ? "Player Requests" : view === "support-people" ? "People / Setup" : "Overview");
+      setActiveView(NAV_ITEMS.find((item) => ownerViewKey(item) === view) ?? "Overview");
     };
     syncView(); window.addEventListener("popstate", syncView);
     return () => window.removeEventListener("popstate", syncView);
@@ -554,40 +571,61 @@ function OwnerShell({ activeView, setActiveView, children }: {
   setActiveView: (view: NavItem) => void;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    document.documentElement.classList.add("dzn-owner-console-active");
-    document.body.classList.add("dzn-owner-console-active");
-    return () => {
-      document.documentElement.classList.remove("dzn-owner-console-active");
-      document.body.classList.remove("dzn-owner-console-active");
-    };
-  }, []);
+  const router = useRouter();
+
+  function selectView(item: NavItem) {
+    if (item === activeView) return;
+    const url = new URL(location.href);
+    for (const key of ["view", "q", "status", "request", "cursor"]) url.searchParams.delete(key);
+    if (item !== "Overview") url.searchParams.set("view", ownerViewKey(item));
+    window.history.pushState(null, "", url.pathname + url.search);
+    setActiveView(item);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
 
   return (
-    <main className="h-dvh overflow-hidden bg-[#02030a] text-zinc-100">
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top_left,rgba(34,211,238,0.16),transparent_32%),radial-gradient(circle_at_80%_10%,rgba(168,85,247,0.14),transparent_30%)]" />
-      <div className="relative grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] lg:grid-rows-1">
-        <aside className="z-10 flex min-h-0 min-w-0 flex-col border-b border-white/10 bg-black/45 p-3 backdrop-blur-xl lg:h-dvh lg:border-b-0 lg:border-r">
+    <main className={`${styles.console} min-h-dvh min-w-0 bg-[#02030a] text-zinc-100 lg:overflow-hidden`}>
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(circle_at_top_left,rgba(34,211,238,0.12),transparent_65%)] lg:fixed lg:inset-0 lg:h-auto lg:bg-[radial-gradient(circle_at_top_left,rgba(34,211,238,0.16),transparent_32%),radial-gradient(circle_at_80%_10%,rgba(168,85,247,0.14),transparent_30%)]" />
+      <div className="relative min-w-0 lg:grid lg:h-full lg:min-h-0 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <nav aria-label="Owner navigation" className="flex items-center gap-2 border-b border-white/10 bg-black/45 px-3 py-2 lg:hidden">
+          <label htmlFor="owner-mobile-section" className="shrink-0 text-[11px] font-black uppercase tracking-wide text-cyan-200">DZN Owner<span className="sr-only"> section</span></label>
+          <select
+            id="owner-mobile-section"
+            value={activeView}
+            onChange={(event) => {
+              const selection = event.target.value;
+              const page = OWNER_TOOLS.find(({ href }) => href === selection);
+              if (page) router.push(page.href);
+              else {
+                const item = NAV_ITEMS.find((name) => name === selection);
+                if (item) selectView(item);
+              }
+            }}
+            className="min-h-11 min-w-0 flex-1 rounded-lg border border-cyan-300/30 bg-[#091222] px-2 text-base font-bold text-white focus-visible:outline-2 focus-visible:outline-cyan-300"
+          >
+            <optgroup label="Console sections">
+              {NAV_ITEMS.map((item) => <option key={item} value={item}>{item}</option>)}
+            </optgroup>
+            <optgroup label="More owner tools">
+              {OWNER_TOOLS.map(({ href, label }) => <option key={href} value={href}>{label}</option>)}
+            </optgroup>
+          </select>
+        </nav>
+
+        <aside className="z-10 hidden min-h-0 min-w-0 flex-col border-r border-white/10 bg-black/45 p-3 backdrop-blur-xl lg:flex">
           <Link href="/" className="block rounded-lg border border-cyan-300/20 bg-cyan-300/5 p-3">
             <p className="text-[10px] font-black uppercase tracking-[0.24em] text-cyan-200">DZN Owner</p>
-            <h1 className="mt-1 text-xl font-black text-white">Command Centre</h1>
+            <p className="mt-1 text-xl font-black text-white">Command Centre</p>
           </Link>
 
-          <nav className="mt-3 flex shrink-0 gap-1.5 overflow-x-auto pb-1 lg:mt-4 lg:grid lg:shrink lg:overflow-auto lg:pr-1">
+          <nav aria-label="Owner navigation" className="mt-4 grid shrink overflow-auto pr-1">
             {NAV_ITEMS.map((item) => (
               <button
                 key={item}
                 type="button"
-                onClick={() => {
-                  const url = new URL(location.href);
-                  for (const key of ["view", "q", "status", "request", "cursor"]) url.searchParams.delete(key);
-                  if (item === "Player Requests") url.searchParams.set("view", "player-requests");
-                  if (item === "People / Setup") url.searchParams.set("view", "support-people");
-                  window.history.pushState(null, "", url.pathname + url.search);
-                  setActiveView(item);
-                }}
+                onClick={() => selectView(item)}
                 aria-current={activeView === item ? "page" : undefined}
-                className={`w-auto shrink-0 whitespace-nowrap rounded-lg border px-3 py-2 text-left text-sm font-bold transition lg:w-full ${
+                className={`w-full shrink-0 whitespace-nowrap rounded-lg border px-3 py-2 text-left text-sm font-bold transition ${
                   activeView === item
                     ? "border-cyan-300/40 bg-cyan-300/[0.12] text-white shadow-[0_0_24px_rgba(34,211,238,0.12)]"
                     : "border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/20 hover:text-white"
@@ -598,36 +636,20 @@ function OwnerShell({ activeView, setActiveView, children }: {
             ))}
           </nav>
 
-          <details className="group mt-auto pt-2 lg:pt-3">
+          <details className="group mt-auto pt-3">
             <summary className="min-h-9 cursor-pointer text-xs font-bold text-zinc-300">More owner tools</summary>
-            <div className="max-h-[34dvh] flex flex-wrap gap-1.5 overflow-auto pb-2 lg:grid">
-            <Link href="/" className="block rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-bold text-zinc-300 hover:border-cyan-300/30 hover:text-white">
-              View Public Site
-            </Link>
-            <Link href="/dashboard" className="block rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-bold text-zinc-300 hover:border-cyan-300/30 hover:text-white">
-              View Server Owner Dashboard
-            </Link>
-            <Link href="/owner/player-game-identity-claims" className="block rounded-lg border border-cyan-300/20 bg-cyan-300/[0.06] px-3 py-2 text-sm font-bold text-cyan-100 hover:border-cyan-300/40 hover:text-white">
-              Review Player Stat Claims
-            </Link>
-            <Link href="/owner/comms" className="block rounded-lg border border-violet-300/20 bg-violet-300/[0.06] px-3 py-2 text-sm font-bold text-violet-100 hover:border-violet-300/40 hover:text-white">
-              Moderate Global Chat
-            </Link>
-            <Link href="/owner/discord-access" className="block rounded-lg border border-cyan-300/20 bg-cyan-300/[0.06] px-3 py-2 text-sm font-bold text-cyan-100 hover:border-cyan-300/40 hover:text-white">
-              Review Discord Owner Access
-            </Link>
-            <Link href="/owner/reviews" className="block rounded-lg border border-amber-300/20 bg-amber-300/[0.06] px-3 py-2 text-sm font-bold text-amber-100 hover:border-amber-300/40 hover:text-white">
-              Moderate Server Reviews
-            </Link>
-            <Link href="/owner/store" className="block rounded-lg border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-2 text-sm font-bold text-emerald-100 hover:border-emerald-300/40 hover:text-white">
-              Manage Store Drafts
-            </Link>
+            <div className="grid max-h-[34dvh] gap-1.5 overflow-auto pb-2">
+              {OWNER_TOOLS.map(({ href, label, accent }) => (
+                <Link key={href} href={href} className={`block rounded-lg border px-3 py-2 text-sm font-bold hover:border-white/30 hover:text-white ${accent}`}>
+                  {label}
+                </Link>
+              ))}
             </div>
           </details>
         </aside>
 
-        <section className="min-h-0 overflow-hidden px-3 py-3 sm:px-4 lg:px-5">
-          <div className="mx-auto h-full min-h-0 max-w-[1600px]">
+        <section className="min-h-0 min-w-0 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 lg:overflow-hidden lg:px-5">
+          <div className="mx-auto min-h-0 min-w-0 max-w-[1600px] [overflow-wrap:anywhere] lg:h-full lg:[overflow-wrap:normal]">
             {children}
           </div>
         </section>
@@ -638,9 +660,9 @@ function OwnerShell({ activeView, setActiveView, children }: {
 
 function OverviewPanel({ overview, lifecycleCounts }: { overview: OwnerOverview; lifecycleCounts: Array<typeof LIFECYCLE_COPY[number] & { count: number }> }) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto lg:overflow-hidden">
+    <div className="flex min-w-0 flex-col gap-2 lg:h-full lg:min-h-0 lg:overflow-y-auto">
       <PanelHeader eyebrow="Platform Overview" title="DZN Network control state" description="Stored production state only. No live Nitrado or Discord calls are made from this console." />
-      <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
         <MetricCard label="Total linked servers" value={overview.counts.totalLinkedServers} accent="cyan" />
         <MetricCard label="Active live" value={overview.counts.active_live} accent="emerald" />
         <MetricCard label="Consuming sync resources" value={overview.counts.serversConsumingSyncResources} accent="violet" />
@@ -664,7 +686,7 @@ function OverviewPanel({ overview, lifecycleCounts }: { overview: OwnerOverview;
           <h2 className="text-sm font-black text-white">Lifecycle totals</h2>
           <span className="text-[10px] font-black uppercase tracking-[0.16em] text-zinc-500">Stored state</span>
         </div>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-6">
+        <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
           {lifecycleCounts.map((entry) => (
             <div key={entry.status} className="min-h-[54px] rounded-lg border border-white/10 bg-black/25 p-2">
               <div className="text-xl font-black leading-none text-white">{entry.count}</div>
@@ -718,16 +740,16 @@ function ServersPanel({ servers }: { servers: OwnerServer[] }) {
   }
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col gap-3 overflow-hidden">
+    <div className="relative flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PanelHeader eyebrow="Server Management" title="All linked servers" description="Read-only operational inventory and support access for every connected DZN server. Customer credentials and private content stay hidden." />
       <label className="flex items-center gap-2 text-xs font-bold text-zinc-300">
         <span className="sr-only">Search linked servers</span>
         <input type="search" value={serverQuery} onChange={(event) => setServerQuery(event.target.value)} placeholder="Search server, owner or ID"
-          className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-3 text-sm text-white focus-visible:outline-2 focus-visible:outline-cyan-300" />
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-3 text-base text-white focus-visible:outline-2 focus-visible:outline-cyan-300" />
         <span aria-live="polite">{matches.length} found</span>
       </label>
-      <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-white/10 bg-black/30">
-        <div className="h-full overflow-auto">
+      <div className="min-w-0 rounded-lg border border-white/10 bg-black/30 lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+        <div className="lg:h-full lg:overflow-auto">
           <div className="grid gap-2 p-2 xl:hidden">
             {matches.map((server) => (
               <article key={server.id} className="min-w-0 rounded-lg border border-white/10 p-3">
@@ -876,7 +898,7 @@ function ServerSupportView({ selection, server, status, onClose, onRefresh }: {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[70] grid bg-black/70 backdrop-blur-sm lg:grid-cols-[minmax(0,1fr)_minmax(520px,720px)]" role="dialog" aria-modal="true" aria-labelledby="owner-server-support-title">
+    <div className="fixed inset-0 z-[70] grid bg-black/70 lg:backdrop-blur-sm lg:grid-cols-[minmax(0,1fr)_minmax(520px,720px)]" role="dialog" aria-modal="true" aria-labelledby="owner-server-support-title">
       <button type="button" aria-label="Close server support view" onClick={onClose} className="hidden lg:block" />
       <section className="min-h-0 overflow-auto border-l border-cyan-300/20 bg-[#050814] p-4 shadow-[-24px_0_80px_rgba(0,0,0,0.55)] sm:p-5">
         <div className="flex items-start justify-between gap-4">
@@ -886,10 +908,10 @@ function ServerSupportView({ selection, server, status, onClose, onRefresh }: {
             <p className="mt-1 text-xs text-zinc-500">Exact server ID: {selection.id}</p>
           </div>
           <div className="flex gap-2">
-            <button type="button" title="Refresh support data" aria-label="Refresh support data" onClick={onRefresh} disabled={status === "loading"} className="grid h-10 w-10 place-items-center rounded-lg border border-cyan-300/20 bg-cyan-300/10 text-cyan-100 disabled:opacity-50">
+            <button type="button" title="Refresh support data" aria-label="Refresh support data" onClick={onRefresh} disabled={status === "loading"} className="grid h-11 w-11 place-items-center rounded-lg border border-cyan-300/20 bg-cyan-300/10 text-cyan-100 disabled:opacity-50">
               <RefreshCw size={17} className={status === "loading" ? "animate-spin" : ""} aria-hidden="true" />
             </button>
-            <button type="button" title="Close support view" aria-label="Close support view" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-200">
+            <button type="button" title="Close support view" aria-label="Close support view" onClick={onClose} className="grid h-11 w-11 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-200">
               <X size={18} aria-hidden="true" />
             </button>
           </div>
@@ -1078,7 +1100,7 @@ function setupDiscordNoticeLabel(status: OwnerServer["setupNotification"]["disco
 
 function LifecyclePanel({ lifecycleCounts }: { lifecycleCounts: Array<typeof LIFECYCLE_COPY[number] & { count: number }> }) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto lg:overflow-hidden">
+    <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PanelHeader eyebrow="Lifecycle / Resource State" title="Read-only lifecycle policy map" description="Phase 1 displays the state model and current counts. Lifecycle changes are disabled until Phase 2." />
       <div className="grid min-h-0 gap-2 md:grid-cols-2 xl:grid-cols-4">
         {lifecycleCounts.map((entry) => (
@@ -1100,9 +1122,9 @@ function LifecyclePanel({ lifecycleCounts }: { lifecycleCounts: Array<typeof LIF
 
 function ResourceControlPanel({ servers }: { servers: OwnerServer[] }) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
+    <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PanelHeader eyebrow="Resource Control" title="Scheduled work eligibility" description="This read-only view shows which servers should consume worker/API/D1 resources and why others are skipped." />
-      <div className="grid min-h-0 flex-1 gap-2 overflow-auto pr-1">
+      <div className="grid min-w-0 gap-2 lg:min-h-0 lg:flex-1 lg:overflow-auto lg:pr-1">
         {servers.map((server) => (
           <section key={server.id} className="rounded-lg border border-white/10 bg-white/[0.035] p-3">
             <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px] lg:items-start">
@@ -1283,10 +1305,14 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
+    <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PanelHeader eyebrow="Discord Control" title="DZN Discord command centre" description="Manage owner-only preview destinations and see the separately configured weekly network stats." />
-      <div className="grid min-h-0 flex-1 gap-3 overflow-hidden xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)_minmax(0,1fr)]">
-        <div className="grid min-h-0 gap-3 overflow-auto pr-1">
+      <nav aria-label="Discord control shortcuts" className="grid grid-cols-2 gap-2 lg:hidden">
+        <a href="#owner-discord-destinations" className="grid min-h-11 place-items-center rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-2 text-center text-xs font-bold text-cyan-100">Post destinations</a>
+        <a href="#owner-discord-preview" className="grid min-h-11 place-items-center rounded-lg border border-white/15 bg-white/5 px-2 text-center text-xs font-bold text-zinc-200">Post preview</a>
+      </nav>
+      <div className="grid min-w-0 gap-3 lg:min-h-0 lg:flex-1 lg:overflow-auto xl:overflow-hidden xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-3 xl:min-h-0 xl:overflow-auto xl:pr-1">
           <section className="rounded-lg border border-white/10 bg-white/[0.035] p-3">
             <h2 className="text-lg font-black text-white">Discord Overview</h2>
             <div className="mt-3 grid gap-2">
@@ -1349,11 +1375,11 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
           </section>
         </div>
 
-        <div className="grid min-h-0 gap-3 overflow-hidden">
+        <div className="grid min-w-0 gap-3 xl:min-h-0 xl:overflow-auto">
           <section className="rounded-lg border border-white/10 bg-white/[0.035] p-3">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-black text-white">Post Preview Builder</h2>
+                <h2 id="owner-discord-preview" tabIndex={-1} className="text-lg font-black text-white">Post Preview Builder</h2>
                 <p className="mt-1 text-xs text-zinc-400">Choose what to post, which DZN server it is about and where it should post.</p>
               </div>
               <span className="rounded border border-amber-300/20 bg-amber-300/[0.06] px-2 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-amber-100">
@@ -1371,7 +1397,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                     setSelectedType(nextType);
                     if (nextOption?.suggestedSlot) setSelectedSlot(nextOption.suggestedSlot);
                   }}
-                  className="rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40"
+                  className="min-h-11 min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-base font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40"
                 >
                   {postTypeOptions.map((option) => <option key={option.type} value={option.type}>{option.label}</option>)}
                 </select>
@@ -1381,7 +1407,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                 <select
                   value={selectedServer}
                   onChange={(event) => setSelectedServer(event.target.value)}
-                  className="rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40"
+                  className="min-h-11 min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-base font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40"
                 >
                   {linkedServerOptions.map((server) => <option key={server.value} value={server.value}>{server.label} - {server.lifecycleLabel}</option>)}
                 </select>
@@ -1391,7 +1417,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                 <select
                   value={selectedSlot}
                   onChange={(event) => setSelectedSlot(event.target.value)}
-                  className="rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40"
+                  className="min-h-11 min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-base font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40"
                 >
                   {channels.map((channel) => (
                     <option key={channel.slot} value={channel.slot}>
@@ -1427,7 +1453,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                 type="button"
                 disabled={previewStatus === "loading"}
                 onClick={() => void generatePreview(selectedType)}
-                className="rounded border border-cyan-300/30 bg-cyan-300/10 px-3 py-2 text-xs font-black text-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-11 rounded border border-cyan-300/30 bg-cyan-300/10 px-3 py-2 text-xs font-black text-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {previewStatus === "loading" ? "Previewing..." : "Preview Embed"}
               </button>
@@ -1435,7 +1461,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                 type="button"
                 disabled={!selectedDestination}
                 onClick={() => selectedDestination ? setDestinationModal({ kind: "test", slot: selectedDestination.slot }) : null}
-                className="rounded border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs font-black text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-11 rounded border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs font-black text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Send Test Embed
               </button>
@@ -1457,7 +1483,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
           </section>
         </div>
 
-        <div className="grid min-h-0 gap-3 overflow-auto pr-1">
+        <div className="grid min-w-0 gap-3 xl:min-h-0 xl:overflow-auto xl:pr-1">
           <section className="rounded-lg border border-white/10 bg-white/[0.035] p-3">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -1481,7 +1507,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
           </section>
 
           <section className="min-w-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.035] p-3">
-            <h2 className="text-lg font-black text-white">Post destinations</h2>
+            <h2 id="owner-discord-destinations" tabIndex={-1} className="text-lg font-black text-white">Post destinations</h2>
             <p className="mt-1 text-xs text-zinc-400">Post destination setup. Actions open as focused popouts so the console stays in place.</p>
             <div className="mt-3 hidden grid-cols-[minmax(8rem,1.1fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(6rem,0.7fr)_minmax(6rem,0.7fr)_minmax(8rem,0.8fr)] gap-3 rounded border border-white/10 bg-black/30 px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-zinc-500 2xl:grid">
               <span>Destination</span>
@@ -1491,15 +1517,15 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
               <span>Permission</span>
               <span>Actions</span>
             </div>
-            <div className="mt-3 grid max-h-[44vh] gap-2 overflow-y-auto overflow-x-hidden pr-1">
+            <div className="mt-3 grid gap-2 xl:max-h-[44vh] xl:overflow-y-auto xl:overflow-x-hidden xl:pr-1">
               {channels.map((channel) => {
                 const permissionPassed = channel.lastPermissionStatus === "ok";
                 const configured = isDiscordDestinationConfigured(channel);
                 const permissionLabel = permissionPassed ? "Passed" : channel.lastPermissionStatus ?? "Not checked";
                 return (
                 <article key={channel.slot} className="rounded-lg border border-white/10 bg-black/25 p-3">
-                  <div className="grid gap-3 2xl:grid-cols-[minmax(8rem,1.1fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(6rem,0.7fr)_minmax(6rem,0.7fr)_minmax(8rem,0.8fr)] 2xl:items-start">
-                    <div className="min-w-0">
+                  <div className="grid grid-cols-2 gap-2 sm:gap-3 2xl:grid-cols-[minmax(8rem,1.1fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(6rem,0.7fr)_minmax(6rem,0.7fr)_minmax(8rem,0.8fr)] 2xl:items-start">
+                    <div className="col-span-2 min-w-0 2xl:col-span-1">
                       <span className="block text-[10px] font-black uppercase tracking-[0.14em] text-zinc-600 2xl:hidden">Destination</span>
                       <h3 className="mt-1 truncate text-sm font-black text-white" title={channel.label}>{channel.label}</h3>
                       <p className="mt-1 text-[11px] leading-4 text-zinc-500">Post type group: {summarizePostTypes(channel.mappedPostTypes)}</p>
@@ -1522,8 +1548,8 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                       <span className="block text-[10px] font-black uppercase tracking-[0.14em] text-zinc-600 2xl:hidden">Permission</span>
                       <p className={`mt-1 truncate text-xs font-black ${permissionPassed ? "text-emerald-200" : "text-amber-200"}`} title={permissionLabel}>{permissionLabel}</p>
                     </div>
-                    <div className="grid min-w-0 gap-1.5 sm:grid-cols-2 2xl:grid-cols-1">
-                      <button type="button" onClick={() => setDestinationModal({ kind: "configure", slot: channel.slot })} className="w-full whitespace-nowrap rounded border border-cyan-300/30 bg-cyan-300/10 px-2 py-1.5 text-center text-[11px] font-black text-cyan-100">Configure</button>
+                    <div className="col-span-2 grid min-w-0 grid-cols-2 gap-2 2xl:col-span-1 2xl:grid-cols-1">
+                      <button type="button" onClick={() => setDestinationModal({ kind: "configure", slot: channel.slot })} className="min-h-11 w-full rounded border border-cyan-300/30 bg-cyan-300/10 px-2 py-1.5 text-center text-[11px] font-black text-cyan-100">Configure</button>
                       <button
                         type="button"
                         disabled={inFlightAction !== null || !configured}
@@ -1532,14 +1558,14 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                           await postJson(`/api/owner/discord/channel-mappings/${channel.slot}/permission-check`, { reason: "Owner console permission check" });
                           return `${channel.label} permission check completed.`;
                         })}
-                        className="w-full whitespace-nowrap rounded border border-emerald-300/30 bg-emerald-300/10 px-2 py-1.5 text-center text-[11px] font-black text-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="min-h-11 w-full rounded border border-emerald-300/30 bg-emerald-300/10 px-2 py-1.5 text-center text-[11px] font-black text-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {inFlightAction === `check-${channel.slot}` ? "Checking..." : "Check permissions"}
                       </button>
                       <button
                         type="button"
                         onClick={() => setDestinationModal({ kind: "test", slot: channel.slot })}
-                        className="w-full whitespace-nowrap rounded border border-amber-300/30 bg-amber-300/10 px-2 py-1.5 text-center text-[11px] font-black text-amber-100"
+                        className="min-h-11 w-full rounded border border-amber-300/30 bg-amber-300/10 px-2 py-1.5 text-center text-[11px] font-black text-amber-100"
                       >
                         Send test embed
                       </button>
@@ -1551,7 +1577,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                         className="flex min-h-11 w-full items-center justify-between gap-2 rounded border border-white/10 bg-black/25 px-2 text-xs font-black text-zinc-200 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50">
                         <span>{configured && channel.status !== "disabled" ? "On" : "Off"}</span>
                         <span aria-hidden className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors motion-reduce:transition-none ${configured && channel.status !== "disabled" ? "border-cyan-300/50 bg-cyan-500/45" : "border-white/20 bg-zinc-700"}`}>
-                          <span className={`absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white transition-transform motion-reduce:transition-none ${configured && channel.status !== "disabled" ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+                          <span className={`absolute left-0 top-0.5 h-[18px] w-[18px] rounded-full bg-white transition-transform motion-reduce:transition-none ${configured && channel.status !== "disabled" ? "translate-x-[22px]" : "translate-x-0.5"}`} />
                         </span>
                       </button>
                     </div>
@@ -1570,7 +1596,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
           <section className="rounded-lg border border-white/10 bg-white/[0.035] p-3">
             <h2 className="text-lg font-black text-white">Discord Audit Log</h2>
             <p className="mt-1 text-xs text-zinc-400">Owner Discord setup actions are stored with safe metadata only.</p>
-            <div className="mt-3 grid max-h-72 gap-2 overflow-auto pr-1">
+            <div className="mt-3 grid gap-2 xl:max-h-72 xl:overflow-auto xl:pr-1">
               {auditLog.length === 0 ? <p className="text-xs text-zinc-500">No Discord owner actions recorded yet.</p> : null}
               {auditLog.map((entry) => (
                 <div key={entry.id} className="rounded-lg border border-white/10 bg-black/25 p-3 text-xs text-zinc-400">
@@ -1645,12 +1671,12 @@ function DiscordDestinationModalPanel({
   }, [modal.kind, modal.slot]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-x-hidden bg-black/75 p-3 backdrop-blur-md" role="dialog" aria-modal="true" aria-labelledby="discord-destination-modal-title">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-x-hidden bg-black/75 p-3 lg:backdrop-blur-md" role="dialog" aria-modal="true" aria-labelledby="discord-destination-modal-title">
       <div className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#050814] shadow-[0_24px_100px_rgba(0,0,0,0.65)]">
         <header className="flex items-start justify-between gap-4 border-b border-white/10 px-4 py-3">
           <div className="min-w-0">
             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-cyan-200">Post destination</p>
-            <h2 id="discord-destination-modal-title" className="mt-1 truncate text-lg font-black text-white">
+            <h2 id="discord-destination-modal-title" className="mt-1 break-words text-lg font-black text-white">
               {destinationModalTitle(modal.kind, channel.label)}
             </h2>
             <p className="mt-1 text-xs leading-5 text-zinc-400">
@@ -1663,7 +1689,7 @@ function DiscordDestinationModalPanel({
                     : "This sends one manual owner-triggered test embed only. Auto posting stays disabled."}
             </p>
           </div>
-          <button ref={closeButton} type="button" onClick={onClose} className="shrink-0 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200 hover:border-white/20 hover:bg-white/[0.08]" aria-label="Close Discord destination modal">
+          <button ref={closeButton} type="button" onClick={onClose} className="min-h-11 min-w-11 shrink-0 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200 hover:border-white/20 hover:bg-white/[0.08]" aria-label="Close Discord destination modal">
             X
           </button>
         </header>
@@ -1700,19 +1726,19 @@ function DiscordDestinationModalPanel({
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid min-w-0 gap-1 text-[11px] font-bold uppercase tracking-[0.12em] text-zinc-500">
                   Discord Server ID
-                  <input value={form.guildId} onChange={(event) => updateMappingForm(channel.slot, "guildId", event.target.value)} placeholder="123456789012345678" className="min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
+                  <input value={form.guildId} onChange={(event) => updateMappingForm(channel.slot, "guildId", event.target.value)} placeholder="123456789012345678" className="min-h-11 min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-base font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
                 </label>
                 <label className="grid min-w-0 gap-1 text-[11px] font-bold uppercase tracking-[0.12em] text-zinc-500">
                   Discord Channel ID
-                  <input value={form.channelId} onChange={(event) => updateMappingForm(channel.slot, "channelId", event.target.value)} placeholder="123456789012345678" className="min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
+                  <input value={form.channelId} onChange={(event) => updateMappingForm(channel.slot, "channelId", event.target.value)} placeholder="123456789012345678" className="min-h-11 min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-base font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
                 </label>
                 <label className="grid min-w-0 gap-1 text-[11px] font-bold uppercase tracking-[0.12em] text-zinc-500">
                   Discord Server Name
-                  <input value={form.guildName} onChange={(event) => updateMappingForm(channel.slot, "guildName", event.target.value)} placeholder="DZN Network" className="min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
+                  <input value={form.guildName} onChange={(event) => updateMappingForm(channel.slot, "guildName", event.target.value)} placeholder="DZN Network" className="min-h-11 min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-base font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
                 </label>
                 <label className="grid min-w-0 gap-1 text-[11px] font-bold uppercase tracking-[0.12em] text-zinc-500">
                   Friendly channel name
-                  <input value={form.channelName} onChange={(event) => updateMappingForm(channel.slot, "channelName", event.target.value)} placeholder="announcements" className="min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
+                  <input value={form.channelName} onChange={(event) => updateMappingForm(channel.slot, "channelName", event.target.value)} placeholder="announcements" className="min-h-11 min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-base font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
                 </label>
               </div>
               <p className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-bold text-zinc-300">
@@ -1724,7 +1750,7 @@ function DiscordDestinationModalPanel({
                 </p>
               ) : null}
               <div className="flex flex-wrap justify-end gap-2">
-                <button type="button" onClick={onClose} className="rounded border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200">Cancel</button>
+                <button type="button" onClick={onClose} className="min-h-11 rounded border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200">Cancel</button>
                 <button
                   type="button"
                   disabled={inFlightAction !== null}
@@ -1739,7 +1765,7 @@ function DiscordDestinationModalPanel({
                     });
                     return `${channel.label} destination saved.`;
                   })}
-                  className="rounded border border-cyan-300/30 bg-cyan-300/10 px-3 py-2 text-xs font-black text-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="min-h-11 rounded border border-cyan-300/30 bg-cyan-300/10 px-3 py-2 text-xs font-black text-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {savingDestination ? "Saving..." : "Save"}
                 </button>
@@ -1763,7 +1789,7 @@ function DiscordDestinationModalPanel({
                 {permissionCheck?.warning || channel.lastPermissionError ? <div className="text-amber-200">{permissionCheck?.warning ?? channel.lastPermissionError}</div> : null}
               </div>
               <div className="flex justify-end">
-                <button type="button" onClick={onClose} className="rounded border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200">Close</button>
+                <button type="button" onClick={onClose} className="min-h-11 rounded border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200">Close</button>
               </div>
             </div>
           ) : null}
@@ -1776,7 +1802,7 @@ function DiscordDestinationModalPanel({
               {preview ? <DiscordEmbedPreview preview={preview} /> : <p className="rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-xs text-zinc-400">No embed preview is currently selected.</p>}
               <label className="grid gap-1 text-[11px] font-bold uppercase tracking-[0.12em] text-amber-100">
                 Type SEND_TEST_EMBED
-                <input value={form.confirmation} onChange={(event) => updateMappingForm(channel.slot, "confirmation", event.target.value)} placeholder="SEND_TEST_EMBED" className="rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-amber-300/40" />
+                <input value={form.confirmation} onChange={(event) => updateMappingForm(channel.slot, "confirmation", event.target.value)} placeholder="SEND_TEST_EMBED" className="min-h-11 min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-base font-semibold normal-case tracking-normal text-white outline-none focus:border-amber-300/40" />
               </label>
               <div className="grid gap-2 text-[11px] leading-4 text-zinc-500 sm:grid-cols-3">
                 <div className={configured ? "text-emerald-200" : "text-amber-200"}>{configured ? "Destination configured" : "Configure destination first"}</div>
@@ -1784,7 +1810,7 @@ function DiscordDestinationModalPanel({
                 <div className={form.confirmation === "SEND_TEST_EMBED" ? "text-emerald-200" : "text-amber-200"}>{form.confirmation === "SEND_TEST_EMBED" ? "Confirmation accepted" : "Confirmation required"}</div>
               </div>
               <div className="flex flex-wrap justify-end gap-2">
-                <button type="button" onClick={onClose} className="rounded border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200">Cancel</button>
+                <button type="button" onClick={onClose} className="min-h-11 rounded border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200">Cancel</button>
                 <button
                   type="button"
                   disabled={inFlightAction !== null || !configured || !permissionPassed || form.confirmation !== "SEND_TEST_EMBED"}
@@ -1797,7 +1823,7 @@ function DiscordDestinationModalPanel({
                     }) as { sent?: boolean };
                     return result.sent ? `${channel.label} test embed sent manually.` : `${channel.label} test embed preview generated.`;
                   })}
-                  className="rounded border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs font-black text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="min-h-11 rounded border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs font-black text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {sendingTest ? "Sending..." : "Send test embed"}
                 </button>
@@ -1865,7 +1891,7 @@ function DiscordEmbedPreview({ preview }: { preview: DiscordPreviewEmbed | null 
 
 function EventControlPanel({ overview }: { overview: OwnerOverview }) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto lg:overflow-hidden">
+    <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PanelHeader eyebrow="Event Control" title="Creator-governed official events" description="Official event creation and mutation require the creator-only event capability. Public viewing and authorized participation remain separate." />
       <section className="rounded-lg border border-white/10 bg-white/[0.035] p-4">
         <div className="grid gap-3 md:grid-cols-2">
@@ -1907,12 +1933,12 @@ function AuditLogPanel({ auditLog }: { auditLog: AuditLog | null }) {
   const actions = ["mark legacy_offline", "archive_hidden", "run final sync", "pause sync", "reactivate sync", "hide from public listing", "show as legacy profile"];
   const items = auditLog?.items ?? [];
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto lg:overflow-hidden">
+    <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PanelHeader eyebrow="Audit Log" title="Owner action history" description="Discord Phase 2A setup actions are audited. Lifecycle/resource controls remain read-only." />
       <section className="min-h-0 flex-1 overflow-hidden rounded-lg border border-white/10 bg-white/[0.035] p-4">
         <p className="text-lg font-black text-white">{auditLog?.message ?? "No owner actions recorded yet."}</p>
         <p className="mt-2 text-sm text-zinc-400">Audit rows use safe metadata only. Tokens, secrets, webhook URLs and encrypted blobs are never shown.</p>
-        <div className="mt-4 grid max-h-[45vh] gap-2 overflow-auto pr-1">
+        <div className="mt-4 grid gap-2 lg:max-h-[45vh] lg:overflow-auto lg:pr-1">
           {items.length === 0 ? <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-zinc-500">No owner actions recorded yet.</p> : null}
           {items.map((item) => (
             <article key={item.id} className="rounded-lg border border-white/10 bg-black/25 p-3">
@@ -1956,7 +1982,7 @@ function AuditLogPanel({ auditLog }: { auditLog: AuditLog | null }) {
 
 function SettingsPanel({ overview }: { overview: OwnerOverview }) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-auto lg:overflow-hidden">
+    <div className="flex min-w-0 flex-col gap-3 lg:h-full lg:min-h-0 lg:overflow-hidden">
       <PanelHeader eyebrow="Settings / Access" title="Owner access guard" description="Access is based only on Discord user IDs in a secure runtime allowlist." />
       <section className="rounded-lg border border-white/10 bg-white/[0.035] p-4">
         <div className="grid gap-3 md:grid-cols-2">
@@ -2089,7 +2115,7 @@ function KnownServerCard({ title, server }: { title: string; server: KnownServer
       <div className="text-[10px] font-black uppercase tracking-[0.16em] text-zinc-500">{title}</div>
       {server ? (
         <>
-          <h2 className="mt-1 truncate text-lg font-black text-white">{server.name}</h2>
+          <h2 className="mt-1 break-words text-lg font-black text-white">{server.name}</h2>
           <p className="mt-1 truncate text-xs font-bold text-cyan-100">{server.lifecycleLabel}</p>
           <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs text-zinc-400 sm:grid-cols-2">
             <div className="flex justify-between gap-4"><dt>Status</dt><dd>{server.status ?? "unknown"}</dd></div>

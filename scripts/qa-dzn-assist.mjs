@@ -96,13 +96,44 @@ try {
 
   const homePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await homePage.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  const publicMenu = homePage.getByRole("button", { name: "Menu", exact: true });
+  await publicMenu.click();
   await homePage.getByRole("link", { name: /Chat & Help/i }).waitFor({ state: "visible" });
+  await homePage.keyboard.press("Escape");
+  if (await publicMenu.getAttribute("aria-expanded") !== "false") {
+    throw new Error("phone home: Escape must close the compact navigation");
+  }
   await homePage.getByRole("link", { name: /Join DZN Discord/i }).waitFor({ state: "visible" });
   if (await homePage.getByLabel("Open DZN Comms").isVisible()) {
     throw new Error("phone homepage: the floating launcher must not cover the primary Discord action");
   }
   await homePage.screenshot({ path: path.join(outputDir, "phone-home-actions.png"), fullPage: false });
   await homePage.close();
+
+  for (const phoneRoute of ["/servers", "/servers/profile"]) {
+    const mobile = await browser.newPage({ viewport: { width: 320, height: 565 }, hasTouch: true, isMobile: true });
+    await mobile.goto(baseUrl + phoneRoute, { waitUntil: "domcontentloaded" });
+    const shortcut = mobile.getByLabel("Open DZN Comms");
+    await shortcut.waitFor({ state: "visible" });
+    const layout = await shortcut.evaluate((node) => {
+      const details = node.closest("details");
+      const main = document.querySelector("main");
+      return { position: getComputedStyle(details).position, top: node.getBoundingClientRect().top, mainBottom: main?.getBoundingClientRect().bottom };
+    });
+    if (layout.position !== "relative" || layout.mainBottom === undefined || layout.top + 1 < layout.mainBottom) {
+      throw new Error(phoneRoute + ": phone help must not float over the scroll surface");
+    }
+    await shortcut.tap();
+    await mobile.getByRole("link", { name: /DZN Assist/ }).waitFor({ state: "visible" });
+    await mobile.getByLabel("Close DZN Comms menu").tap();
+    await mobile.getByRole("link", { name: /DZN Assist/ }).waitFor({ state: "hidden" });
+    await mobile.close();
+  }
+  const desktopServers = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await desktopServers.goto(baseUrl + "/servers", { waitUntil: "domcontentloaded" });
+  const desktopPosition = await desktopServers.getByLabel("Open DZN Comms").evaluate((node) => getComputedStyle(node.closest("details")).position);
+  if (desktopPosition !== "fixed") throw new Error("desktop Servers must keep the original persistent Comms shortcut");
+  await desktopServers.close();
 
   const launcherPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await launcherPage.goto(`${baseUrl}/pricing`, { waitUntil: "domcontentloaded" });

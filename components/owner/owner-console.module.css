@@ -1,0 +1,18 @@
+/* Keep the desktop sidebar while letting it fit below any site-level notice. */
+@media (width >= 64rem) {
+  :global(html):has(> body > .console) {
+    overflow: hidden;
+  }
+
+  :global(body):has(> .console) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .console {
+    flex: 1;
+    min-height: 0;
+  }
+}

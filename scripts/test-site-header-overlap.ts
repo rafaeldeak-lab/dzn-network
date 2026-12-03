@@ -95,6 +95,11 @@ for (const forbidden of [
   assert.equal(siteHeaderSource.includes(forbidden), false, `Header layout fix must not introduce ${forbidden}.`);
 }
 
+assert.match(siteHeaderSource, /aria-expanded=\{mobileMenuOpen\}/, "Mobile menu must expose its expansion state.");
+assert.match(siteHeaderSource, /event.key === "Escape"/, "Mobile menu must support dismissal by keyboard.");
+assert.match(globalsSource, /data-mobile-menu-open="false"[^{}]*\{\s*display: none;/, "Closed mobile navigation must not occupy the first viewport.");
+assert.match(siteHeaderSource, /prefers-reduced-motion: reduce\), \(max-width: 720px\)/, "A phone should load the static logo, not the looping video.");
+
 console.log("Site header overlap tests passed.");
 
 function sourceBlock(source: string, startNeedle: string, endNeedle: string) {

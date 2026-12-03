@@ -31,7 +31,7 @@ const dust = Array.from({ length: 36 }, (_, index) => ({
   duration: `${15 + (index % 10)}s`,
 }));
 
-export function AnimatedBackground() {
+export function AnimatedBackground({ compactOnMobile = false }: { compactOnMobile?: boolean }) {
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
   const smoothX = useSpring(mouseX, { stiffness: 35, damping: 22, mass: 0.6 });
@@ -44,6 +44,7 @@ export function AnimatedBackground() {
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
       const nextX = event.clientX / window.innerWidth - 0.5;
       const nextY = event.clientY / window.innerHeight - 0.5;
       mouseX.set(nextX * 2);
@@ -57,20 +58,22 @@ export function AnimatedBackground() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#02030a]"
+      className={`pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#02030a] ${compactOnMobile ? "dzn-public-server-background" : ""}`}
     >
       <motion.div
         className="absolute -inset-8 will-change-transform"
         style={{ x: bgX, y: bgY }}
       >
-        <Image
+        {compactOnMobile ? (
+          <div className="dzn-hero-image absolute inset-0 bg-cover bg-center opacity-[0.72]" style={{ backgroundImage: 'url("/media/dzn-cinematic-survivor-home.webp")' }} />
+        ) : <Image
           src="/media/dzn-cinematic-survivor.png"
           alt=""
           fill
           priority
           sizes="100vw"
           className="dzn-hero-image object-cover opacity-[0.72]"
-        />
+        />}
       </motion.div>
 
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_68%_20%,rgba(139,92,246,0.24),transparent_28%),radial-gradient(circle_at_28%_72%,rgba(14,165,233,0.16),transparent_30%),linear-gradient(90deg,rgba(2,3,10,0.92)_0%,rgba(2,4,12,0.48)_44%,rgba(2,3,10,0.82)_100%)]" />
