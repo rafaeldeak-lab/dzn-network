@@ -90,16 +90,6 @@ body {
   }
 }
 
-html.dzn-owner-console-active,
-body.dzn-owner-console-active {
-  height: 100%;
-  overflow: hidden;
-}
-
-body.dzn-owner-console-active {
-  padding-bottom: 0;
-}
-
 body.dzn-pricing-modal-open {
   padding-bottom: 0;
 }

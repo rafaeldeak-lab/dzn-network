@@ -605,7 +605,9 @@ assert.match(ownerUiSource, /return `Configure \$\{label\} destination`/);
 assert.match(ownerUiSource, /selectedDestinationConfigured/);
 assert.match(ownerUiSource, /selectedDestinationPermissionOk/);
 assert.doesNotMatch(ownerUiSource, /\bencrypted_token\b|\btoken_iv\b|\btoken_auth_tag\b|\bDISCORD_BOT_TOKEN\b|\bTOKEN_ENCRYPTION_KEY\b/i);
-assert.match(ownerUiSource, /dzn-owner-console-active/, "Owner console must set a route-scoped app-shell class.");
+const ownerShellCss = readFileSync("components/owner/owner-console.module.css", "utf8");
+assert.match(ownerUiSource, /<main className=\{[`]\$\{styles\.console\}/, "Owner console must set its CSS-module route shell class.");
+assert.match(ownerShellCss, /:global\(html\):has\(> body > \.console\)/, "Owner rules must be scoped to the mounted console.");
 assert.match(ownerUiSource, /Platform-owner support view/, "Every connected server must expose a platform-owner support view.");
 assert.match(ownerUiSource, /\/api\/owner\/servers\/\$\{encodeURIComponent\(server\.id\)\}/, "Support view must reload the exact selected server through the protected owner endpoint.");
 assert.match(ownerUiSource, /json\.server\.id !== server\.id/, "Support view must reject a response for a different server.");
@@ -623,16 +625,17 @@ assert.doesNotMatch(ownerUiSource, /blocker\.actionUrl \? <Link/, "Platform supp
 assert.match(ownerUiSource, /Nitrado credentials, Discord private content, payment secrets and raw player locations are excluded/, "Support view must explain its sensitive-data boundary.");
 const ownerServerDetailSource = readFileSync("functions/api/owner/servers/[serverId].ts", "utf8");
 assert.match(ownerServerDetailSource, /auditAccess:\s*recordOwnerSupportAccess/, "The production detail route must use the durable support-access audit writer.");
-assert.match(ownerUiSource, /h-dvh overflow-hidden/, "Owner console shell must lock to viewport height.");
+assert.match(ownerUiSource, /\$\{styles\.console\} min-h-dvh min-w-0 .*lg:overflow-hidden/, "Phone Owner console must flow with the document; desktop may contain its scrolling.");
+assert.match(ownerShellCss, /@media \(width >= 64rem\)[\s\S]*height:\s*100dvh/, "Only the desktop owner shell should lock to viewport height.");
+assert.doesNotMatch(ownerShellCss.split("@media")[0], /overflow:\s*hidden/, "Phone console must not lock document scrolling.");
 assert.match(ownerUiSource, /lg:grid-cols-\[240px_minmax\(0,1fr\)\]/, "Owner console should keep a compact fixed desktop sidebar.");
-assert.match(ownerUiSource, /h-full min-h-0/, "Owner console panels must use constrained internal height.");
-assert.match(ownerUiSource, /overflow-auto/, "Large owner console lists should use internal scrolling.");
+assert.match(ownerUiSource, /lg:h-full lg:min-h-0/, "Desktop owner panels must use constrained internal height.");
+assert.match(ownerUiSource, /lg:overflow-y-auto/, "Large desktop owner panels must preserve internal scrolling.");
 assert.match(ownerUiSource, /overflow-x-hidden/, "Discord Control modals and destination lists must prevent horizontal scrolling.");
 assert.equal(ownerUiSource.includes("expandedSlot"), false, "Post destination setup must not expand inline rows.");
 
 const globalsSource = readFileSync("app/globals.css", "utf8");
-assert.match(globalsSource, /body\.dzn-owner-console-active/);
-assert.match(globalsSource, /overflow:\s*hidden/);
+assert.doesNotMatch(globalsSource, /dzn-owner-console-active/, "Remove the retired global scroll lock now that owner styling is scoped.");
 assert.equal(globalsSource.includes("dzn-beta-ticker"), false, "Owner console CSS must not retain retired beta-notice exceptions.");
 assert.equal(existsSync("components/site/beta-ticker.tsx"), false, "Retired beta notice must stay removed.");
 
