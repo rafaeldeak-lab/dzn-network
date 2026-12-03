@@ -272,8 +272,8 @@ export async function getOwnerOverview(env: Env): Promise<OwnerOverview> {
   };
 }
 
-export async function getOwnerServers(env: Env): Promise<OwnerServerRow[]> {
-  const result = await env.DB.prepare(
+export async function getOwnerServers(env: Env, exactServer?: string): Promise<OwnerServerRow[]> {
+  const query = env.DB.prepare(
     `SELECT
        linked_servers.id,
        linked_servers.user_id,
@@ -417,6 +417,7 @@ export async function getOwnerServers(env: Env): Promise<OwnerServerRow[]> {
      LEFT JOIN server_stats ON server_stats.linked_server_id = linked_servers.id
      LEFT JOIN server_build_stats ON server_build_stats.linked_server_id = linked_servers.id
      LEFT JOIN server_public_cache ON server_public_cache.guild_id = linked_servers.guild_id
+     ${exactServer === undefined ? "" : "WHERE linked_servers.id = ? OR linked_servers.public_slug = ?"}
      ORDER BY
        CASE lower(COALESCE(linked_servers.lifecycle_status, 'active_live'))
          WHEN 'active_live' THEN 0
@@ -427,15 +428,56 @@ export async function getOwnerServers(env: Env): Promise<OwnerServerRow[]> {
          WHEN 'archived_hidden' THEN 9
          ELSE 5
        END,
-       lower(linked_servers.server_name) ASC`,
-  ).all<OwnerServerRecord>();
+       lower(linked_servers.server_name) ASC ${exactServer === undefined ? "" : "LIMIT 2"}`,
+  );
+  const result = await (exactServer === undefined ? query : query.bind(exactServer, exactServer)).all<OwnerServerRecord>();
 
   return (result.results ?? []).map(mapOwnerServerRow);
 }
 
 export async function getOwnerServer(env: Env, serverId: string): Promise<OwnerServerRow | null> {
-  const server = (await getOwnerServers(env)).find((row) => row.id === serverId || row.slug === serverId);
-  return server ?? null;
+  const candidates = await getOwnerServers(env, serverId);
+  return candidates.find((row) => row.id === serverId)
+    ?? (candidates.length === 1 && candidates[0].slug === serverId ? candidates[0] : null);
+}
+
+export type OwnerPaymentEvidence = {
+  status: "invoice_recorded" | "payment_failure_recorded" | "no_receipt" | "unavailable";
+  recordedAt: string | null;
+};
+
+export async function getOwnerPaymentEvidence(env: Env, server: OwnerServerRow): Promise<OwnerPaymentEvidence> {
+  if (!server.billing.accountPresent || !server.billing.subscriptionReferencePresent) {
+    return { status: "no_receipt", recordedAt: null };
+  }
+  try {
+    const row = await env.DB.prepare(`SELECT receipt.event_type, receipt.committed_at
+      FROM linked_servers AS server
+      JOIN users AS owner ON owner.id = server.user_id
+      JOIN owner_billing_accounts AS account ON account.discord_user_id = owner.discord_id
+      JOIN billing_webhook_receipts AS receipt
+        ON receipt.discord_user_id = owner.discord_id
+       AND receipt.stripe_customer_id = account.stripe_customer_id
+       AND receipt.stripe_subscription_id = account.stripe_subscription_id
+      WHERE server.id = ? AND receipt.stripe_mode = 'live' AND receipt.outcome = 'applied'
+        AND receipt.event_type IN ('invoice.payment_succeeded', 'invoice.paid', 'invoice.payment_failed')
+        AND (? = 'owner' OR EXISTS (
+          SELECT 1 FROM server_subscriptions AS subscription
+          WHERE subscription.guild_id = server.guild_id AND subscription.owner_discord_id = owner.discord_id
+            AND subscription.stripe_subscription_id = account.stripe_subscription_id
+            AND subscription.stripe_customer_id = account.stripe_customer_id
+        ))
+      ORDER BY receipt.committed_at DESC, receipt.event_id DESC LIMIT 1`)
+      .bind(server.id, server.billing.source).first<{ event_type: string; committed_at: string }>();
+    if (!row) return { status: "no_receipt", recordedAt: null };
+    return {
+      status: row.event_type === "invoice.payment_failed" ? "payment_failure_recorded" : "invoice_recorded",
+      recordedAt: row.committed_at,
+    };
+  } catch {
+    // Support can still see setup and entitlement when the private billing ledger is unavailable.
+    return { status: "unavailable", recordedAt: null };
+  }
 }
 
 export function getOwnerAuditLog(): OwnerAuditLog {

@@ -612,7 +612,13 @@ assert.match(ownerUiSource, /json\.server\.id !== server\.id/, "Support view mus
 assert.match(ownerUiSource, /supportRequestRef\.current\?\.abort\(\)/, "Closing or switching support views must cancel the previous request.");
 assert.match(ownerUiSource, /This view does not impersonate the server owner/, "Support view must state its non-impersonation boundary.");
 assert.match(ownerUiSource, /What is holding this server back/, "Support view must show a concise blocker checklist.");
-assert.match(ownerUiSource, /Not paid - no active paid plan/, "Support view must make unpaid state explicit.");
+assert.match(ownerUiSource, /case "unpaid": return "Unpaid"/, "Support view must make unpaid state explicit.");
+assert.match(ownerUiSource, /case "trialing": return "Trial active"/, "Trial access must not claim payment.");
+assert.match(ownerUiSource, /Latest live invoice notice/, "Access and invoice evidence should be separate.");
+assert.match(ownerUiSource, /role="switch"/, "Preview mapping switches must expose their accessible role.");
+assert.match(ownerUiSource, /Confirm switch off/, "Mapped destination disable must require a deliberate confirmation.");
+assert.match(ownerUiSource, /Search linked servers/, "Server support search must be accessible on mobile.");
+assert.doesNotMatch(ownerUiSource, /input type="checkbox" checked readOnly/, "No fake checkbox for a saved mapping.");
 assert.doesNotMatch(ownerUiSource, /blocker\.actionUrl \? <Link/, "Platform support guidance must not open customer-scoped setup or billing routes as the operator.");
 assert.match(ownerUiSource, /Nitrado credentials, Discord private content, payment secrets and raw player locations are excluded/, "Support view must explain its sensitive-data boundary.");
 const ownerServerDetailSource = readFileSync("functions/api/owner/servers/[serverId].ts", "utf8");

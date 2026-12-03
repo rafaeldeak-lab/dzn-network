@@ -118,7 +118,7 @@
     "test:automation-cron-schema-upgrades": "tsx scripts/test-automation-cron-schema-upgrades.ts",
     "test:automation-cron-history-backfill": "tsx scripts/test-automation-cron-history-backfill.ts",
     "test:server-lifecycle-resource-control": "tsx scripts/test-server-lifecycle-resource-control.ts",
-    "test:owner-console": "tsx scripts/test-owner-console.ts && tsx scripts/test-owner-page-auth-guard.ts",
+    "test:owner-console": "tsx scripts/test-owner-console.ts && tsx scripts/test-owner-page-auth-guard.ts && tsx scripts/test-owner-support-people.ts && tsx scripts/test-owner-payment-evidence.ts",
     "test:creator-event-governance": "tsx scripts/test-creator-event-governance.ts",
     "test:performance-foundation": "tsx scripts/test-performance-foundation.ts",
     "test:discord-guilds": "tsx scripts/test-discord-guilds.ts",
