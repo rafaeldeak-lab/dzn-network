@@ -465,7 +465,53 @@ function EmptyDashboard() {
           <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
+      <UnlinkedDashboardBilling />
     </div>
+  );
+}
+
+// A customer can subscribe from pricing before they link their first server.
+function UnlinkedDashboardBilling() {
+  const [canManage, setCanManage] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    let mounted = true;
+    void getBillingStatus().then((billing) => {
+      if (mounted) setCanManage(billing.stripe_customer_exists);
+    }, () => {
+      if (mounted) setMessage("Could not check your billing status. You can still try opening Stripe or contact support.");
+    });
+    return () => { mounted = false; };
+  }, []);
+
+  async function manageBilling() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await createPortalSession();
+      window.location.assign(session.url);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not open billing portal.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="unlinked-billing-title" className="relative z-10 mt-8 border-t border-white/10 pt-6">
+      <PanelHeader icon={<Gauge className="h-5 w-5" />} title="Billing & Plan" />
+      <p id="unlinked-billing-title" className="mt-2 max-w-2xl text-sm text-zinc-300">
+        Already subscribed? Manage your payment method or turn off renewal without linking a server.
+      </p>
+      <button type="button" disabled={busy || canManage === false} onClick={manageBilling}
+        className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-4 py-2 text-xs font-black uppercase text-cyan-50 disabled:opacity-55">
+        {busy ? "Opening portal..." : "Manage Billing"}
+      </button>
+      {canManage === false ? <p className="mt-2 text-sm text-zinc-400">No Stripe billing account is linked yet.</p> : null}
+      {message ? <p role="status" className="mt-2 text-sm text-orange-100">{message}</p> : null}
+      <Link href="/refunds" className="ml-4 inline-flex min-h-11 items-center text-sm text-cyan-200 underline">Cancellation and support details</Link>
+    </section>
   );
 }
 

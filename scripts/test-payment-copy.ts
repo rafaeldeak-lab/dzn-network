@@ -39,6 +39,10 @@ for (const policyRoute of ["terms", "privacy", "refunds"]) {
   assert.doesNotMatch(policy, /no refunds|non-refundable|waive all|tax included/i);
   assert.ok(route.includes(`href=\"/${policyRoute}\"`), `Pricing should link to /${policyRoute}.`);
 }
+const dashboard = readFileSync("components/onboarding/dashboard.tsx", "utf8");
+const emptyBilling = dashboard.slice(dashboard.indexOf("function EmptyDashboard()"), dashboard.indexOf("type DashboardTabKey"));
+assert.ok(emptyBilling.includes("<UnlinkedDashboardBilling />"), "Purchasers without linked servers must have access to billing management.");
+assert.ok(["getBillingStatus()", "stripe_customer_exists", "createPortalSession()", "Manage Billing", 'href="/refunds"'].every((item) => emptyBilling.includes(item)));
 const terms = readFileSync("app/terms/page.tsx", "utf8");
 assert.match(terms, /GBP 0.*two-day trial.*GBP 2 per month/i);
 assert.match(terms, /Pro[\s\S]*GBP 10[\s\S]*no free trial[\s\S]*GBP 10 per month/i);
