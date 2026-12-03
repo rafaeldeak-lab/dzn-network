@@ -2,7 +2,7 @@ import { serverSubscriptionStatements } from "./automation";
 import { requireDb } from "./db";
 import { isBillingTrialRemindersEnabled } from "./feature-flags";
 import { trialReminderStateStatement } from "./billing-trial-reminders";
-import { billingAccountStatement, getPlanFromStripePriceId,
+import { billingAccountStatement, ensureOwnerEntitlementProjectionColumns, getPlanFromStripePriceId,
   normalizePlanKey, ownerEntitlementsStatement, starterTrialClaimStatement } from "./plans";
 import { retrieveStripeSubscription, stripeId, stripeTimestamp, stripeSubscriptionPeriodEnd, stripeSubscriptionPeriodStart,
   stripeSubscriptionPriceId, type StripeEvent } from "./stripe";
@@ -112,6 +112,7 @@ export async function reconcileBillingWebhook(env: Env, event: StripeEvent) {
   const statements = [guard, db.prepare(`INSERT INTO billing_webhook_versions (stripe_mode, stripe_customer_id, version) VALUES (?, ?, 1)
     ON CONFLICT(stripe_mode, stripe_customer_id) DO UPDATE SET version = billing_webhook_versions.version + 1`).bind(mode, customerId)];
   if (!superseded) {
+    await ensureOwnerEntitlementProjectionColumns(env);
     const values = { stripeCustomerId: customerId, stripeSubscriptionId: subscriptionId, planKey, status: subscription.status,
       currentPeriodStart, currentPeriodEnd, cancelAtPeriodEnd };
     if (planKey === "starter") {
