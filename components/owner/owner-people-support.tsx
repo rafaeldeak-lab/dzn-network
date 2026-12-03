@@ -85,6 +85,17 @@ export function OwnerPeopleSupport() {
             {person.discordIdMasked ? <p className="mt-1 text-xs text-zinc-400">Discord ID: {person.discordIdMasked}</p> : null}
             <p className="mt-2 text-sm font-bold text-cyan-100">{setupLabels[person.setupState]}</p>
             <p className="mt-1 text-xs text-zinc-300">{person.verifiedServerCount} verified / {person.linkedServerCount} saved</p>
+            {person.billing ? (
+              <dl className="mt-3 space-y-1 border-t border-white/10 pt-2 text-xs">
+                <div><dt className="font-bold text-zinc-300">Stored plan access</dt>
+                  <dd className="text-zinc-200">{person.billing.accountState === "recorded"
+                    ? [person.billing.planKey, person.billing.accessStatus].filter((value): value is string => value != null).map(formatBillingLabel).join(" · ") || "Status not recorded"
+                    : person.billing.accountState === "not_found" ? "No billing account found" : "Plan access unavailable"}</dd></div>
+                <div><dt className="font-bold text-zinc-300">Latest live invoice notice</dt>
+                  <dd className="text-zinc-200">{invoiceLabel(person.billing.paymentEvidence.status)}
+                    {person.billing.paymentEvidence.recordedAt ? " · " + new Date(person.billing.paymentEvidence.recordedAt).toLocaleString() : ""}</dd></div>
+              </dl>
+            ) : null}
             {typeof person.onboardingStep === "number" ? <p className="mt-1 text-xs text-zinc-300">Last setup step: {person.onboardingStep}</p> : null}
             {typeof person.completionPercent === "number" ? <p className="mt-1 text-xs text-zinc-300">Setup progress: {person.completionPercent}%</p> : null}
             {person.lastSetupAt ? <p className="mt-1 text-xs text-zinc-400">Last setup activity: {new Date(person.lastSetupAt).toLocaleString()}</p> : null}
@@ -93,4 +104,17 @@ export function OwnerPeopleSupport() {
       </ul> : null}
     </section>
   );
+}
+
+function formatBillingLabel(value: string) {
+  return value.replaceAll("_", " ").replace(/^./, (character) => character.toUpperCase());
+}
+
+function invoiceLabel(status: NonNullable<PersonSummary["billing"]>["paymentEvidence"]["status"]) {
+  switch (status) {
+    case "invoice_recorded": return "Paid invoice notice recorded";
+    case "payment_failure_recorded": return "Payment failed notice recorded";
+    case "unavailable": return "Invoice history unavailable";
+    default: return "No verified invoice notice";
+  }
 }
