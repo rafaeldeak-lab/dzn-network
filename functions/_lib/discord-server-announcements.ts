@@ -269,7 +269,7 @@ function buildAnnouncementPayload(env: Partial<Env> | Record<string, unknown>, i
   const planKey = normalizePlanKey(input.planKey ?? server?.plan_key);
   const appUrl = getAppUrl(env);
   const profileUrl = profileUrlForServer(appUrl, server);
-  const statsUrl = statsUrlForServer(appUrl, server);
+  const statsUrl = `${appUrl}/leaderboards`;
   const advertiseUrl = `${appUrl}/dashboard`;
   const inviteUrl = validateDiscordInviteUrl(server?.public_discord_invite ?? null);
   const networkRank = typeof server?.network_rank === "number" && Number.isFinite(server.network_rank) ? `#${server.network_rank}` : "Pending";
@@ -616,12 +616,7 @@ async function tableExists(db: D1Database, name: string) {
 
 function profileUrlForServer(appUrl: string, server?: Partial<AnnouncementServerRow> | null) {
   const slug = typeof server?.public_slug === "string" && server.public_slug.trim() ? server.public_slug.trim() : null;
-  return slug ? `${appUrl}/servers/${encodeURIComponent(slug)}` : `${appUrl}/servers`;
-}
-
-function statsUrlForServer(appUrl: string, server?: Partial<AnnouncementServerRow> | null) {
-  const slug = typeof server?.public_slug === "string" && server.public_slug.trim() ? server.public_slug.trim() : null;
-  return slug ? `${appUrl}/servers/${encodeURIComponent(slug)}#stats` : `${appUrl}/api/public/leaderboards`;
+  return slug ? `${appUrl}/servers/profile?slug=${encodeURIComponent(slug)}` : `${appUrl}/servers`;
 }
 
 function isSafeButtonUrl(value: string) {
