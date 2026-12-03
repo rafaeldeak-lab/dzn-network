@@ -38,7 +38,7 @@ import {
   queueDiscordPostUpdatesForGuild,
 } from "../functions/_lib/automation";
 import { getPublicCacheDebugForServer } from "../functions/_lib/public-cache";
-import { dispatchQueuedDiscordPostUpdates } from "../functions/_lib/discord-posting";
+import { dispatchDiscordPostsForGuild, dispatchQueuedDiscordPostUpdates } from "../functions/_lib/discord-posting";
 import { onRequest as postingDestinations } from "../functions/api/servers/[serverId]/posting-destinations";
 import { getOwnerDiscordOverview } from "../functions/_lib/owner-discord-control";
 import { onRequest as runAutoPostsNow } from "../functions/api/servers/[serverId]/auto-posts/run-now";
@@ -1255,6 +1255,113 @@ async function run() {
       revokeSql(db, grantId);
     }
   });
+  const minute = 60 * 1000;
+  for (const [digest, period, tooEarly] of [
+    ["daily_summary_embed", 24 * 60, 24 * 60 - 1],
+    ["weekly_recap", 7 * 24 * 60, 2 * 24 * 60],
+  ] as const) {
+    await test(`${digest} honors cadence for scheduled delivery and owner bulk refresh`, async ({ db, env }) => {
+      db.sqlite.prepare("UPDATE server_subscriptions SET status = 'active' WHERE guild_id = ?").run(scope.guildId);
+      db.sqlite.prepare("UPDATE linked_servers SET status = 'archived', lifecycle_status = 'archived_hidden' WHERE id = 'same-guild-other-server'").run();
+      db.sqlite.prepare(`INSERT INTO server_posting_destinations (
+        id, guild_id, post_type, discord_channel_id, discord_webhook_url, enabled, created_by_discord_id, created_at, updated_at
+      ) VALUES ('digest-destination', ?, ?, '99999999', 'https://discord.com/api/webhooks/12345678/local-test-token',
+        1, ?, '2026-09-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z')`)
+        .run(scope.guildId, digest, actor.discord_id);
+      const oldEdit = new Date(Date.now() - tooEarly * minute).toISOString();
+      db.sqlite.prepare(`INSERT INTO server_posting_state (
+        id, guild_id, post_type, discord_channel_id, discord_message_id, last_edited_at, last_payload_hash, created_at, updated_at
+      ) VALUES ('digest-state', ?, ?, '99999999', 'existing-message', ?, 'old-hash', ?, ?)`)
+        .run(scope.guildId, digest, oldEdit, oldEdit, oldEdit);
+
+      const previousFetch = globalThis.fetch;
+      const discordCalls: Array<[string, string | undefined]> = [];
+      globalThis.fetch = async (input, init) => {
+        discordCalls.push([String(input), init?.method]);
+        return new Response("{}");
+      };
+
+      try {
+        const queueDaily = async () => {
+          if (digest === "daily_summary_embed") {
+            assert.equal(await queueDiscordPostUpdatesForGuild(env, scope.guildId, "pro", [digest], "digest-cadence-test"), 1);
+          }
+        };
+        const runDigestDispatch = async () => {
+          const result = await dispatchQueuedDiscordPostUpdates(env, { maxJobs: 1 });
+          // A prior one-job scan may resume past our only weekly destination.
+          return digest === "weekly_recap" && result.processed === 0
+            ? dispatchQueuedDiscordPostUpdates(env, { maxJobs: 1 })
+            : result;
+        };
+        await queueDaily();
+        const early = await runDigestDispatch();
+        if (digest === "daily_summary_embed") assert.equal(early.results[0]?.status, "skipped_not_due");
+        else assert.equal(early.processed, 0);
+        const bulkEarly = await dispatchDiscordPostsForGuild(env, scope.guildId, { maxJobs: 1, force: true });
+        assert.equal(bulkEarly.results[0]?.status, "skipped_not_due");
+        assert.deepEqual(discordCalls, []);
+        assert.equal(db.sqlite.prepare("SELECT last_edited_at FROM server_posting_state WHERE id = 'digest-state'").get()?.last_edited_at, oldEdit);
+
+        db.sqlite.prepare("UPDATE server_posting_state SET last_edited_at = ? WHERE id = 'digest-state'")
+          .run(new Date(Date.now() - (period + 1) * minute).toISOString());
+        await queueDaily();
+        const due = await runDigestDispatch();
+        assert.equal(due.results[0]?.status, "edited");
+        assert.deepEqual(discordCalls, [
+          ["https://discord.com/api/webhooks/12345678/local-test-token/messages/existing-message", "PATCH"],
+        ]);
+        assert.equal(due.results[0]?.message_id, "existing-message");
+        assert.equal((await dispatchDiscordPostsForGuild(env, scope.guildId, { maxJobs: 1, force: true })).posted, 0);
+
+        db.sqlite.prepare("UPDATE server_posting_state SET last_edited_at = ? WHERE id = 'digest-state'")
+          .run(new Date(Date.now() - (period + 1) * minute).toISOString());
+        await queueDaily();
+        let downgraded = false;
+        db.beforeFirst = (sql) => {
+          if (downgraded || !sql.includes("SELECT discord_message_id, last_payload_hash, last_edited_at, last_dispatch_status FROM server_posting_state")) return;
+          downgraded = true;
+          db.sqlite.prepare("UPDATE server_subscriptions SET plan_key = 'starter' WHERE guild_id = ?").run(scope.guildId);
+        };
+        const locked = await runDigestDispatch();
+        db.beforeFirst = null;
+        assert.equal(downgraded, true);
+        assert.equal(locked.results[0]?.status, "skipped_plan_locked");
+        assert.equal(discordCalls.length, 1);
+
+        db.sqlite.prepare("UPDATE server_subscriptions SET plan_key = 'pro' WHERE guild_id = ?").run(scope.guildId);
+        assert.equal((await dispatchDiscordPostsForGuild(env, "11110000", { maxJobs: 1, force: true })).posted, 0);
+        await queueDaily();
+        let archived = false;
+        db.beforeFirst = (sql) => {
+          if (archived || !sql.includes("SELECT discord_message_id, last_payload_hash, last_edited_at, last_dispatch_status FROM server_posting_state")) return;
+          archived = true;
+          db.sqlite.prepare("UPDATE linked_servers SET status = 'archived', lifecycle_status = 'archived_hidden' WHERE id = ?").run(scope.linkedServerId);
+        };
+        const ineligible = await runDigestDispatch();
+        db.beforeFirst = null;
+        assert.equal(archived, true);
+        assert.equal(ineligible.results[0]?.status, "skipped_plan_locked");
+        assert.equal(discordCalls.length, 1);
+
+        db.sqlite.prepare("UPDATE linked_servers SET status = 'live', lifecycle_status = 'active_live' WHERE id = ?").run(scope.linkedServerId);
+        await queueDaily();
+        let disabled = false;
+        db.beforeFirst = (sql) => {
+          if (disabled || !sql.includes("SELECT enabled, discord_webhook_url FROM server_posting_destinations")) return;
+          disabled = true;
+          db.sqlite.prepare("UPDATE server_posting_destinations SET enabled = 0 WHERE id = 'digest-destination'").run();
+        };
+        const optOut = await runDigestDispatch();
+        assert.equal(disabled, true);
+        assert.equal(optOut.results[0]?.status, "skipped_disabled");
+        assert.equal(discordCalls.length, 1);
+      } finally {
+        globalThis.fetch = previousFetch;
+        db.beforeFirst = null;
+      }
+    });
+  }
   await test("Free-compatible delivery rerenders after grant revocation", async ({ db, env }) => {
     const subscriptionBefore = db.sqlite.prepare("SELECT * FROM server_subscriptions").all();
     const grantId = await grant(env);
