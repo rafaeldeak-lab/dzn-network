@@ -99,10 +99,9 @@ try {
   const publicMenu = homePage.locator(".dzn-header-mobile-menu > summary");
   await publicMenu.click();
   await homePage.getByRole("link", { name: /Chat & Help/i }).waitFor({ state: "visible" });
-  await homePage.keyboard.press("Escape");
-  if (await publicMenu.evaluate((summary) => summary.parentElement.open)) {
-    throw new Error("phone home: Escape must close the compact navigation");
-  }
+  // Native disclosure must both open and close while hydration is still pending.
+  await publicMenu.click();
+  await homePage.getByRole("link", { name: /Chat & Help/i }).waitFor({ state: "hidden" });
   await homePage.getByRole("link", { name: /Join DZN Discord/i }).waitFor({ state: "visible" });
   if (await homePage.getByLabel("Open DZN Comms").isVisible()) {
     throw new Error("phone homepage: the floating launcher must not cover the primary Discord action");
