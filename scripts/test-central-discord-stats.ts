@@ -207,6 +207,31 @@ async function run() {
     assert.equal(receipt()[0].period_start_utc, "2026-12-07");
   });
 
+  await test("same counts next week remain quiet; changed counts send once", async ({ env, snapshot, options, requests, receipt, getVerifications }) => {
+    assert.equal((await publishCentralDiscordStatsDigest(env, options)).status, "sent");
+    const next = { ...options, now: new Date("2026-12-14T18:12:00Z") };
+    const newImport = { lastSuccessfulAdmImportAt: "2026-12-14T17:59:00Z" };
+    snapshot(newImport, "2026-12-14T18:03:00Z");
+    assert.deepEqual(await publishCentralDiscordStatsDigest(env, next),
+      { status: "no_op", reason: "central_stats_unchanged" });
+    assert.equal(getVerifications(), 1);
+    assert.equal(receipt().length, 1);
+    snapshot({ ...newImport, totals: { statsActiveServers: 4, killsTracked: 12346, totalEventsTracked: 67891 } }, "2026-12-14T18:06:00Z");
+    assert.equal((await publishCentralDiscordStatsDigest(env, next)).status, "sent");
+    assert.equal((await publishCentralDiscordStatsDigest(env, next)).status, "no_op");
+    assert.equal(requests.length, 2);
+    assert.notEqual(receipt()[0]?.snapshot_key, receipt()[1]?.snapshot_key);
+  });
+
+  await test("an uncertain create is not repeated next week on identical data", async ({ env, snapshot, options, requests, receipt }) => {
+    assert.equal((await publishCentralDiscordStatsDigest(env, { ...options, request: async () => { throw new Error("ambiguous create"); } })).status, "failed");
+    snapshot({ lastSuccessfulAdmImportAt: "2026-12-14T17:59:00Z" }, "2026-12-14T18:03:00Z");
+    assert.deepEqual(await publishCentralDiscordStatsDigest(env, { ...options, now: new Date("2026-12-14T18:12:00Z") }),
+      { status: "no_op", reason: "central_stats_unchanged" });
+    assert.equal(requests.length, 0);
+    assert.equal(receipt().length, 1);
+  });
+
   for (const [label, response, storedStatus, reason] of [
     ["Discord rejects", () => new Response(null, { status: 403 }), "failed", "central_stats_discord_rejected"],
     ["Discord ambiguous", () => { throw new Error("transport timeout"); }, "uncertain", "central_stats_delivery_uncertain"],
@@ -233,9 +258,9 @@ async function run() {
     assert.equal(requests.length, 1);
   });
 
-  await test("the following Monday opens a new period and distinct nonce", async ({ env, snapshot, options, requests, receipt }) => {
+  await test("changed data the following Monday opens a new period and distinct nonce", async ({ env, snapshot, options, requests, receipt }) => {
     assert.equal((await publishCentralDiscordStatsDigest(env, options)).status, "sent");
-    snapshot({ lastSuccessfulAdmImportAt: "2026-12-14T17:00:00Z" }, "2026-12-14T18:00:00Z");
+    snapshot({ lastSuccessfulAdmImportAt: "2026-12-14T17:00:00Z", totals: { statsActiveServers: 5, killsTracked: 12347, totalEventsTracked: 67895 } }, "2026-12-14T18:00:00Z");
     assert.equal((await publishCentralDiscordStatsDigest(env, { ...options, now: new Date("2026-12-14T18:05:00Z") })).status, "sent");
     assert.deepEqual(receipt().map((row) => row.period_start_utc).sort(), ["2026-12-07", "2026-12-14"]);
     const nonces = requests.map((request) => JSON.parse(String(request.init?.body)).nonce);

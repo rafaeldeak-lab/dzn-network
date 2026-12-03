@@ -65,6 +65,7 @@ export type DiscordPostDispatchStatus =
   | "sent"
   | "edited"
   | "skipped_unchanged"
+  | "skipped_no_data"
   | "skipped_not_due"
   | "skipped_plan_locked"
   | "skipped_disabled"
@@ -165,8 +166,8 @@ class DiscordDeliveryError extends Error {
 }
 
 class DiscordRequestTimeoutError extends Error {
-  constructor(public readonly operation: "post" | "edit", public readonly mode: "bot" | "webhook") {
-    super("discord_request_timeout");
+  constructor(public readonly operation: "post" | "edit", public readonly mode: "bot" | "webhook", reason = "discord_request_timeout") {
+    super(reason);
     this.name = "DiscordRequestTimeoutError";
   }
 }
@@ -219,8 +220,9 @@ export async function dispatchQueuedDiscordPostUpdates(
       budgetExhausted = true;
       break;
     }
+    const claim = await db.prepare("UPDATE automation_jobs SET status = 'running', attempts = attempts + 1, updated_at = ? WHERE id = ? AND status = 'queued'").bind(now, job.id).run();
+    if (claim.success !== true || claim.meta.changes !== 1) continue;
     processed += 1;
-    await db.prepare("UPDATE automation_jobs SET status = 'running', attempts = attempts + 1, updated_at = ? WHERE id = ?").bind(now, job.id).run();
     try {
       const result = await processPostJob(env, job, budget);
       results.push(result);
@@ -312,17 +314,63 @@ async function processPostJob(env: Env, job: QueuedPostJob, budget?: DiscordDisp
   }
 
   return processConfiguredPostingDestination(env, destination, listingContext, {
-    force: true,
+    force: false,
     revalidateAccessBeforeDelivery: requiresPublishingAccessRevalidation(publishingAccess),
     budget,
   });
 }
 
+type PostingListingContext = { plan_key?: unknown; planKey?: unknown; subscription_status?: unknown; subscriptionStatus?: unknown };
+type PostingDispatchOptions = { force?: boolean; revalidateAccessBeforeDelivery?: boolean; budget?: DiscordDispatchBudget };
+
 async function processConfiguredPostingDestination(
   env: Env,
   destination: PostingDestination,
-  listingContext: { plan_key?: unknown; planKey?: unknown; subscription_status?: unknown; subscriptionStatus?: unknown },
-  options: { force?: boolean; revalidateAccessBeforeDelivery?: boolean; budget?: DiscordDispatchBudget } = {},
+  listingContext: PostingListingContext,
+  options: PostingDispatchOptions = {},
+): Promise<DiscordPostDispatchDetail> {
+  const db = requireDb(env);
+  // Separate from user-visible delivery state and scoped to this one channel/type.
+  const scope = "dzn-discord-dispatch-lock:" + destination.guild_id;
+  const id = scope + ":" + destination.post_type + ":" + destination.discord_channel_id;
+  const token = crypto.randomUUID();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 60_000).toISOString();
+  const lock = await db.prepare(
+    `INSERT INTO server_posting_state (id, guild_id, post_type, discord_channel_id, last_payload_hash, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(guild_id, post_type, discord_channel_id) DO UPDATE SET
+         last_payload_hash = excluded.last_payload_hash, updated_at = excluded.updated_at
+       WHERE server_posting_state.updated_at <= ?`,
+  ).bind(id, scope, destination.post_type, destination.discord_channel_id, token, now.toISOString(), expiresAt, now.toISOString()).run();
+  if (lock.success !== true) throw new Error("discord_destination_claim_failed");
+  if (lock.meta.changes !== 1) {
+    return {
+      guild_id: destination.guild_id,
+      post_type: destination.post_type,
+      channel_id: destination.discord_channel_id,
+      status: "skipped_not_due",
+      message_id: null,
+      reason: "Another dispatch is already processing this destination.",
+    };
+  }
+  try {
+    return await publishConfiguredPostingDestination(env, destination, listingContext, options);
+  } finally {
+    try {
+      await db.prepare("DELETE FROM server_posting_state WHERE id = ? AND last_payload_hash = ?").bind(id, token).run();
+    } catch {
+      // A stale lease expires; never report a Discord send as failed for cleanup only.
+      console.warn("DZN Discord destination lease cleanup deferred.");
+    }
+  }
+}
+
+async function publishConfiguredPostingDestination(
+  env: Env,
+  destination: PostingDestination,
+  listingContext: PostingListingContext,
+  options: PostingDispatchOptions,
 ): Promise<DiscordPostDispatchDetail> {
   if (Number(destination.enabled ?? 0) !== 1) {
     await recordPostingDispatchStatus(env, destination, "skipped_disabled", "Posting destination is disabled.");
@@ -383,7 +431,7 @@ async function processConfiguredPostingDestination(
   const listingPlanKey = normalizeListingPlanKey(effectiveListingContext);
   // Digests refresh their stored Discord message only on their own rolling
   // schedule. Neither an ADM event nor a bulk refresh overrides the cadence.
-  if ((digestInterval !== null || (options.revalidateAccessBeforeDelivery && !options.force)) &&
+  if ((digestInterval !== null || !options.force) &&
     !isAutoPostDue(destination.post_type, listingPlanKey, state?.last_edited_at)) {
     await recordPostingDispatchStatus(env, destination, "skipped_not_due", null);
     return {
@@ -417,26 +465,49 @@ async function processConfiguredPostingDestination(
     }
   }
 
+  if (!options.force && !hasMeaningfulAutoPostData(destination.post_type, cache)) {
+    return {
+      guild_id: destination.guild_id,
+      post_type: destination.post_type,
+      channel_id: destination.discord_channel_id,
+      status: "skipped_no_data",
+      message_id: state?.discord_message_id ?? null,
+      reason: "No substantive data to publish.",
+    };
+  }
   const payload = renderDiscordPostPayload(destination.post_type, cache, listingPlanKey);
-  const payloadHash = await hashPayload(payload);
-  const computedDeliveryIdentity = await createPostingDeliveryIdentity(destination, cache, listingPlanKey);
-  const deliveryIdentity = state?.last_dispatch_status === "bot_delivery_retry_pending" && state.last_payload_hash
-    ? state.last_payload_hash
-    : computedDeliveryIdentity;
+  const payloadHash = "v2:" + await hashPostingContent(payload);
+  const deliveryIdentity = await createPostingDeliveryIdentity(destination, cache, listingPlanKey);
   const oldPayloadHash = state?.last_payload_hash ?? null;
-  if (["webhook_delivery_ambiguous", "bot_delivery_ambiguous"].includes(state?.last_dispatch_status ?? "")
-    && state?.last_payload_hash === deliveryIdentity) {
+  if (state && ["webhook_delivery_ambiguous", "bot_delivery_ambiguous", "bot_delivery_retry_pending"].includes(state.last_dispatch_status ?? "")) {
     return {
       guild_id: destination.guild_id,
       post_type: destination.post_type,
       channel_id: destination.discord_channel_id,
       status: "skipped_unchanged",
       message_id: state.discord_message_id ?? null,
-      reason: "A previous Discord create remained ambiguous after safe retry; automatic retry is suppressed to prevent a duplicate post.",
+      reason: "A previous Discord create has no confirmed receipt. No replacement is sent.",
       old_payload_hash: oldPayloadHash,
       new_payload_hash: deliveryIdentity,
       last_edited_at: state.last_edited_at ?? null,
       message_state_found: true,
+    };
+  }
+  const legacyPublishedHash = state?.discord_message_id && oldPayloadHash && /^[a-f0-9]{64}$/.test(oldPayloadHash);
+  if (!options.force && legacyPublishedHash) {
+    // Older hashes covered render timestamps. Establish a new baseline without editing Discord.
+    const baseline = await db.prepare(
+      `UPDATE server_posting_state SET last_payload_hash = ?
+       WHERE guild_id = ? AND post_type = ? AND discord_channel_id = ? AND last_payload_hash = ?`,
+    ).bind(payloadHash, destination.guild_id, destination.post_type, destination.discord_channel_id, oldPayloadHash).run();
+    if (baseline.success !== true || baseline.meta.changes !== 1) throw new Error("discord_content_baseline_not_saved");
+    return {
+      guild_id: destination.guild_id,
+      post_type: destination.post_type,
+      channel_id: destination.discord_channel_id,
+      status: "skipped_unchanged",
+      message_id: state?.discord_message_id ?? null,
+      reason: "Established the changed-data baseline without editing Discord.",
     };
   }
   if (!options.force && state?.last_payload_hash === payloadHash) {
@@ -493,13 +564,8 @@ async function processConfiguredPostingDestination(
   } catch (error) {
     const message = error instanceof Error ? error.message : "Discord post update failed";
     if (error instanceof DiscordRequestTimeoutError && error.operation === "post") {
-      if (error.mode === "webhook") {
-        await recordAmbiguousDiscordDelivery(env, destination, deliveryIdentity, message, "webhook_delivery_ambiguous");
-      } else if (state?.last_dispatch_status === "bot_delivery_retry_pending" && state.last_payload_hash === deliveryIdentity) {
-        await recordAmbiguousDiscordDelivery(env, destination, deliveryIdentity, message, "bot_delivery_ambiguous");
-      } else {
-        await recordAmbiguousDiscordDelivery(env, destination, deliveryIdentity, message, "bot_delivery_retry_pending");
-      }
+      await recordAmbiguousDiscordDelivery(env, destination, deliveryIdentity, message,
+        error.mode === "bot" ? "bot_delivery_ambiguous" : "webhook_delivery_ambiguous");
     } else {
       await recordPostingStateError(env, destination, message);
     }
@@ -691,7 +757,7 @@ function requiresPublishingAccessRevalidation(access: Awaited<ReturnType<typeof 
 export async function dispatchDiscordPostsForGuild(env: Env, guildId: string, options: { maxJobs?: number; force?: boolean } = {}) {
   await ensureAutomationSchema(env);
   const maxJobs = Math.max(1, Math.min(Math.trunc(Number(options.maxJobs ?? 25)) || 25, 100));
-  const result = await processDuePostingDestinations(env, { guildId, maxJobs, force: options.force ?? true });
+  const result = await processDuePostingDestinations(env, { guildId, maxJobs, force: options.force ?? false });
   return {
     ok: result.failed === 0,
     processed: result.processed,
@@ -1132,7 +1198,8 @@ async function deliverDiscordPayload(
       return { mode: "bot", ...delivery };
     } catch (error) {
       if (error instanceof DiscordRequestTimeoutError) throw error;
-      if (!destination.discord_webhook_url) throw error;
+      if (!destination.discord_webhook_url || existingMessageId || !(error instanceof DiscordDeliveryError)
+        || error.operation !== "post" || ![401, 403, 404].includes(error.status)) throw error;
       console.warn("DZN DISCORD BOT POST FAILED, WEBHOOK FALLBACK", {
         guildId: destination.guild_id,
         postType: destination.post_type,
@@ -1169,7 +1236,7 @@ async function sendOrEditWithBot(
       { mode: "bot", operation: "edit", timeoutMs },
     );
     if (editResponse.ok) return { messageId, operation: "edited" as const };
-    if (![403, 404].includes(editResponse.status)) {
+    if (editResponse.status !== 404) {
       throw new DiscordDeliveryError(`Discord bot edit failed with ${editResponse.status}`, editResponse.status, "edit", "bot");
     }
     messageId = null;
@@ -1184,11 +1251,15 @@ async function sendOrEditWithBot(
     },
     { mode: "bot", operation: "post", timeoutMs },
   );
+  if (sendResponse.status >= 500 || sendResponse.status === 408) {
+    throw new DiscordRequestTimeoutError("post", "bot", "discord_create_outcome_unknown");
+  }
   if (!sendResponse.ok) {
     throw new DiscordDeliveryError(`Discord bot post failed with ${sendResponse.status}`, sendResponse.status, "post", "bot");
   }
   const message = await sendResponse.json().catch(() => null) as { id?: string } | null;
-  return { messageId: typeof message?.id === "string" ? message.id : null, operation: "sent" as const };
+  if (typeof message?.id !== "string" || !message.id) throw new DiscordRequestTimeoutError("post", "bot", "discord_create_receipt_missing");
+  return { messageId: message.id, operation: "sent" as const };
 }
 
 async function sendOrEditWithWebhook(webhookUrl: string, payload: DiscordPayload, existingMessageId: string | null, timeoutMs = DISCORD_REQUEST_TIMEOUT_MS) {
@@ -1210,11 +1281,15 @@ async function sendOrEditWithWebhook(webhookUrl: string, payload: DiscordPayload
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) },
     { mode: "webhook", operation: "post", timeoutMs },
   );
+  if (sendResponse.status >= 500 || sendResponse.status === 408) {
+    throw new DiscordRequestTimeoutError("post", "webhook", "discord_create_outcome_unknown");
+  }
   if (!sendResponse.ok) {
     throw new DiscordDeliveryError(`Discord webhook post failed with ${sendResponse.status}`, sendResponse.status, "post", "webhook");
   }
   const message = await sendResponse.json().catch(() => null) as { id?: string } | null;
-  return { messageId: typeof message?.id === "string" ? message.id : null, operation: "sent" as const };
+  if (typeof message?.id !== "string" || !message.id) throw new DiscordRequestTimeoutError("post", "webhook", "discord_create_receipt_missing");
+  return { messageId: message.id, operation: "sent" as const };
 }
 
 function stripWebhookOnlyFields(payload: DiscordPayload) {
@@ -1289,7 +1364,9 @@ async function recordPostingDispatchStatus(
         last_dispatch_attempt_at = excluded.last_dispatch_attempt_at,
         last_dispatch_status = excluded.last_dispatch_status,
         last_dispatch_error = excluded.last_dispatch_error,
-        updated_at = excluded.updated_at`,
+        updated_at = excluded.updated_at
+      WHERE COALESCE(server_posting_state.last_dispatch_status, '') NOT IN
+        ('webhook_delivery_ambiguous', 'bot_delivery_ambiguous', 'bot_delivery_retry_pending')`,
     )
     .bind(
       crypto.randomUUID(),
@@ -1378,6 +1455,7 @@ async function fetchDiscordDeliveryRequest(
     if (error instanceof Error && error.message === "discord_request_timeout") {
       throw new DiscordRequestTimeoutError(options.operation, options.mode);
     }
+    if (options.operation === "post") throw new DiscordRequestTimeoutError("post", options.mode, "discord_create_outcome_unknown");
     throw error;
   }
 }
@@ -1825,6 +1903,32 @@ function renderDiscordPostPayloadLegacy(postType: AutoPostType, cache: PublicCac
       },
     ],
   };
+}
+
+function hasMeaningfulAutoPostData(postType: AutoPostType, cache: PublicCache | null) {
+  if (!cache) return false;
+  // This renderer has no event records for admin feeds; never auto-send its placeholder.
+  if (postType === "admin_logs_embed" || postType === "admin_alerts_embed") return false;
+  const hasStatus = Boolean(cache.last_status_update_at)
+    && (Boolean(cache.server_status && cache.server_status !== "unknown")
+      || cache.server_online !== null || cache.current_player_count !== null);
+  if (postType === "basic_status_embed" || postType === "priority_status_embed") return hasStatus;
+  return hasStatus || (typeof cache.network_rank === "number" && Number.isFinite(cache.network_rank));
+}
+
+function hashPostingContent(payload: DiscordPayload) {
+  return hashPayload(payload.embeds.map(({ title, description }) => ({
+    title,
+    description: description.split("\n")
+      .filter((line) => !/^(?:Updated at|Last checked|Latest ADM update|Plan|Refresh interval|ADM check interval):/.test(line))
+      .join("\n"),
+  })));
+}
+
+export function discordPostingContentForTest(postType: AutoPostType, cache: PublicCache | null, planKey: string) {
+  return hasMeaningfulAutoPostData(postType, cache)
+    ? hashPostingContent(renderDiscordPostPayload(postType, cache, planKey))
+    : null;
 }
 
 function postTitle(postType: AutoPostType) {

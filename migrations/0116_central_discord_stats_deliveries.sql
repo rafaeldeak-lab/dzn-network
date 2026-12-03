@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS central_discord_stats_deliveries (
   reason TEXT,
   claimed_at TEXT NOT NULL,
   completed_at TEXT,
+  snapshot_key TEXT NOT NULL,
   PRIMARY KEY (guild_id, period_start_utc),
   CHECK (status <> 'sent' OR message_id IS NOT NULL)
 );

@@ -129,6 +129,7 @@ async function fixture(migrate = true) {
     stripe_customer_id, stripe_subscription_id, current_period_end, created_at, updated_at)
     VALUES ('synthetic-subscription', ?, ?, 'pro', 'canceled', 'cus_synthetic', 'sub_synthetic', '2026-07-18', '2026-01-01', '2026-01-01')`)
     .run(scope.guildId, scope.ownerDiscordId);
+  db.sqlite.prepare("INSERT INTO server_public_cache (id, guild_id, public_server_name, current_player_count, max_player_count, server_online, server_status, last_status_update_at, updated_at) VALUES ('synthetic-public-cache', ?, 'Synthetic public server', 4, 20, 1, 'online', '2026-09-01', '2026-09-01')").run(scope.guildId);
   return { db, env };
 }
 
@@ -1162,7 +1163,7 @@ async function run() {
     assert.equal(dispatched.results[0]?.status, "skipped_plan_locked");
     assert.deepEqual(db.sqlite.prepare("SELECT * FROM server_subscriptions").all(), subscriptionBefore);
   });
-  await test("timed-out bot creates retry through the dispatcher with a stable nonce", async ({ db, env }) => {
+  await test("timed-out bot create does not risk a second message", async ({ db, env }) => {
     env.DISCORD_BOT_TOKEN = "synthetic-bot-token";
     const grantId = await grant(env);
     db.sqlite.prepare("UPDATE linked_servers SET status = 'archived', lifecycle_status = 'archived_hidden' WHERE id = 'same-guild-other-server'").run();
@@ -1201,17 +1202,16 @@ async function run() {
 
       db.sqlite.prepare("UPDATE automation_jobs SET run_after = '2026-01-01T00:00:00.000Z' WHERE job_type = 'discord-post-update'").run();
       const retried = await dispatchQueuedDiscordPostUpdates(env, { maxJobs: 1 });
-      assert.equal(retried.sent, 1);
-      assert.equal(retried.results[0]?.message_id, "reconciled-message");
+      assert.equal(retried.sent, 0);
+      assert.equal(retried.results[0]?.status, "skipped_unchanged");
       assert.equal(db.sqlite.prepare("SELECT status FROM automation_jobs WHERE job_type = 'discord-post-update'").get()?.status, "completed");
-      assert.equal(nonces.length, 2);
-      assert.equal(nonces[0], nonces[1]);
+      assert.equal(nonces.length, 1);
     } finally {
       globalThis.fetch = previousFetch;
       revokeSql(db, grantId);
     }
   });
-  await test("two ambiguous bot creates stop before Discord's nonce window expires", async ({ db, env }) => {
+  await test("upstream errors after a create never trigger a replacement", async ({ db, env }) => {
     env.DISCORD_BOT_TOKEN = "synthetic-bot-token";
     const grantId = await grant(env);
     db.sqlite.prepare("UPDATE linked_servers SET status = 'archived', lifecycle_status = 'archived_hidden' WHERE id = 'same-guild-other-server'").run();
@@ -1229,31 +1229,60 @@ async function run() {
     globalThis.fetch = async (_input, init) => {
       const body = JSON.parse(String(init?.body ?? "{}")) as { nonce?: string };
       nonces.push(body.nonce ?? "");
-      return new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted", "AbortError")), { once: true });
-      });
+      return new Response("upstream error", { status: 502 });
     };
     try {
       const first = await dispatchQueuedDiscordPostUpdates(env, { maxJobs: 1 });
       assert.equal(first.failed, 1);
-      assert.equal(db.sqlite.prepare("SELECT last_dispatch_status FROM server_posting_state WHERE guild_id = ?").get(scope.guildId)?.last_dispatch_status, "bot_delivery_retry_pending");
-
-      db.sqlite.prepare("UPDATE automation_jobs SET run_after = '2026-01-01T00:00:00.000Z' WHERE job_type = 'discord-post-update'").run();
-      const second = await dispatchQueuedDiscordPostUpdates(env, { maxJobs: 1 });
-      assert.equal(second.failed, 1);
       assert.equal(db.sqlite.prepare("SELECT last_dispatch_status FROM server_posting_state WHERE guild_id = ?").get(scope.guildId)?.last_dispatch_status, "bot_delivery_ambiguous");
-      assert.deepEqual(nonces.length, 2);
-      assert.equal(nonces[0], nonces[1]);
 
       db.sqlite.prepare("UPDATE automation_jobs SET run_after = '2026-01-01T00:00:00.000Z' WHERE job_type = 'discord-post-update'").run();
+      db.sqlite.prepare("UPDATE server_public_cache SET current_player_count = 8").run();
       const suppressed = await dispatchQueuedDiscordPostUpdates(env, { maxJobs: 1 });
       assert.equal(suppressed.failed, 0);
       assert.equal(suppressed.results[0]?.status, "skipped_unchanged");
-      assert.equal(nonces.length, 2, "A third Discord create must not be attempted.");
+      assert.equal(nonces.length, 1, "Changed data must not replace an unconfirmed create.");
     } finally {
       globalThis.fetch = previousFetch;
       revokeSql(db, grantId);
     }
+  });
+  await test("Starter edits one real-data status and never receives Pro recap", async ({ db, env }) => {
+    db.sqlite.prepare("UPDATE server_subscriptions SET plan_key = 'starter', status = 'active' WHERE guild_id = ?").run(scope.guildId);
+    for (const [id, type] of [["a-starter-status", "basic_status_embed"], ["b-pro-recap", "weekly_recap"]]) {
+      db.sqlite.prepare(`INSERT INTO server_posting_destinations
+        (id, guild_id, post_type, discord_channel_id, discord_webhook_url, enabled, created_by_discord_id, created_at, updated_at)
+        VALUES (?, ?, ?, '99999999', 'https://discord.com/api/webhooks/12345678/local-test-token', 1, ?, '2026-09-01', '2026-09-01')`)
+        .run(id, scope.guildId, type, actor.discord_id);
+    }
+    const original = globalThis.fetch;
+    const methods: string[] = [];
+    globalThis.fetch = async (_input, init) => {
+      methods.push(init?.method ?? "GET");
+      return Response.json({ id: "starter-existing-message" });
+    };
+    const dispatch = () => dispatchDiscordPostsForGuild(env, scope.guildId, { maxJobs: 25 });
+    const ageStatus = (minutes: number) => db.sqlite.prepare("UPDATE server_posting_state SET last_edited_at = ? WHERE guild_id = ?")
+      .run(new Date(Date.now() - minutes * 60_000).toISOString(), scope.guildId);
+    try {
+      const firstRuns = await Promise.all([dispatch(), dispatch()]);
+      assert.equal(firstRuns.reduce((count, result) => count + result.sent, 0), 1);
+      assert.deepEqual(methods, ["POST"], "Overlapping runs create one message, with no Starter recap.");
+      ageStatus(8);
+      db.sqlite.prepare("UPDATE server_posting_state SET last_payload_hash = ? WHERE guild_id = ?").run("a".repeat(64), scope.guildId);
+      assert.match((await dispatch()).results[0]?.reason ?? "", /baseline without editing Discord/);
+      assert.deepEqual(methods, ["POST"]);
+      db.sqlite.prepare("UPDATE server_public_cache SET last_status_update_at = '2026-09-02'").run();
+      assert.equal((await dispatch()).results[0]?.status, "skipped_unchanged");
+      db.sqlite.prepare("UPDATE server_public_cache SET current_player_count = 8").run();
+      ageStatus(6);
+      assert.equal((await dispatch()).posted, 0, "Starter must stay quiet before seven minutes.");
+      ageStatus(8);
+      const changed = await dispatch();
+      assert.equal(changed.edited, 1);
+      assert.equal(changed.results[0]?.message_id, "starter-existing-message");
+      assert.deepEqual(methods, ["POST", "PATCH"]);
+    } finally { globalThis.fetch = original; }
   });
   const minute = 60 * 1000;
   for (const [digest, period, tooEarly] of [
@@ -1316,6 +1345,12 @@ async function run() {
 
         db.sqlite.prepare("UPDATE server_posting_state SET last_edited_at = ? WHERE id = 'digest-state'")
           .run(new Date(Date.now() - (period + 1) * minute).toISOString());
+        db.sqlite.prepare("UPDATE server_public_cache SET last_status_update_at = '2026-09-02', last_adm_update_at = '2026-09-02'").run();
+        await queueDaily();
+        const unchanged = await runDigestDispatch();
+        assert.equal(unchanged.results[0]?.status, "skipped_unchanged");
+        assert.equal(discordCalls.length, 1);
+
         await queueDaily();
         let downgraded = false;
         db.beforeFirst = (sql) => {

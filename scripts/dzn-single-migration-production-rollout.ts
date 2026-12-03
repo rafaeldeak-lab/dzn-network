@@ -351,7 +351,7 @@ const MIGRATION_PLANS: Record<string, MigrationPlan> = {
     predecessor: "0115_vault_cabinets.sql",
     tables: [{
       name: "central_discord_stats_deliveries",
-      columns: ["guild_id", "channel_id", "period_start_utc", "status", "message_id", "reason", "claimed_at", "completed_at"],
+      columns: ["guild_id", "channel_id", "period_start_utc", "status", "message_id", "reason", "claimed_at", "completed_at", "snapshot_key"],
       foreignKeys: [],
     }],
     indexes: [],
