@@ -105,7 +105,7 @@
     "test:adm-sync-runner": "tsx scripts/test-adm-sync-runner.ts",
     "test:metadata-sync-runner": "tsx scripts/test-metadata-sync-runner.ts",
     "test:discord-posts-cron": "tsx scripts/test-discord-posts-cron.ts",
-    "test:discord-server-announcements": "tsx scripts/test-discord-server-announcements.ts",
+    "test:discord-server-announcements": "tsx scripts/test-discord-server-announcements.ts && tsx scripts/test-discord-announcement-receipts.ts",
     "test:cron-auth-contract": "tsx scripts/test-cron-auth-contract.ts",
     "test:github-workflows": "tsx scripts/test-github-workflow-boundary.ts",
     "test:pages-runtime-build": "tsx scripts/test-pages-runtime-build.ts",
