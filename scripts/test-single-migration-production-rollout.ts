@@ -25,6 +25,7 @@ const migrations = [
   "0113_dzn_server_status_evidence.sql",
   "0114_dzn_comms_chat_interactions.sql",
   "0115_vault_cabinets.sql",
+  "0116_central_discord_stats_deliveries.sql",
 ];
 
 assert.match(workflow, /name: DZN Single Migration Production Rollout/);
