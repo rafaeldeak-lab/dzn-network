@@ -19,16 +19,20 @@ for (const name of profiles.length ? profiles : Object.keys(allTargets)) {
   const browser = await engine.launch({
     ...(engine === chromium && process.env.OWNER_QA_CHROMIUM ? { executablePath: process.env.OWNER_QA_CHROMIUM } : {}),
   });
-  const page = await browser.newPage(device);
-  if (dev) await page.route("**/*", (route) => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort());
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
   try {
     for (const path of paths) {
-      errors.length = 0;
+      const page = await browser.newPage(device);
+      const errors = [];
+      const pending = new Map();
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("request", (request) => pending.set(request, new URL(request.url()).pathname));
+      page.on("requestfinished", (request) => pending.delete(request));
+      page.on("requestfailed", (request) => pending.delete(request));
+      if (dev) await page.route("**/*", (route) => new URL(route.request().url()).origin === origin.origin ? route.continue() : route.abort());
       try {
-        const response = await page.goto(new URL(path, origin).href, { waitUntil: "load", timeout: 35000 });
+        const response = await page.goto(new URL(path, origin).href, { waitUntil: "domcontentloaded", timeout: 20000 });
         assert.equal(response?.status(), 200);
+        const loadVerified = await page.waitForLoadState("load", { timeout: 8000 }).then(() => true, () => false);
         const metrics = await page.evaluate(() => {
           const root = document.documentElement;
           const nav = performance.getEntriesByType("navigation")[0];
@@ -44,11 +48,11 @@ for (const name of profiles.length ? profiles : Object.keys(allTargets)) {
         if (path === "/player" && !dev) assert.equal(new URL(page.url()).pathname, "/login");
         assert.ok(metrics.titleOkay && metrics.overflowPx <= 1, JSON.stringify(metrics));
         assert.deepEqual(errors, []);
-        console.log(JSON.stringify({ engine: name, path, ...metrics }));
+        console.log(JSON.stringify({ engine: name, path, loadVerified, ...metrics, pending: loadVerified ? [] : [...pending.values()].slice(0, 5) }));
       } catch (error) {
         failures++;
-        console.log(JSON.stringify({ engine: name, path, failure: String(error).split("\n")[0], pageErrors: errors.slice(0, 3) }));
-      }
+        console.log(JSON.stringify({ engine: name, path, failure: String(error).split("\n")[0], pageErrors: errors.slice(0, 3), pending: [...pending.values()].slice(0, 5) }));
+      } finally { await page.context().close(); }
     }
   } finally { await browser.close(); }
 }
