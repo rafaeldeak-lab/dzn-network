@@ -9,10 +9,11 @@ type PublicStatusInput = {
 
 const SERVER_STATUS_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
 
-function hasFreshStatusEvidence(value: string | null | undefined, now: number) {
-  if (!value) return false;
+export function publicServerStatusEvidence(value: string | null | undefined, now = Date.now()) {
+  if (!value) return null;
   const confirmedAt = Date.parse(value);
-  return Number.isFinite(confirmedAt) && confirmedAt <= now && now - confirmedAt <= SERVER_STATUS_EVIDENCE_MAX_AGE_MS;
+  if (!Number.isFinite(confirmedAt) || confirmedAt > now) return null;
+  return { confirmedAt, isFresh: now - confirmedAt <= SERVER_STATUS_EVIDENCE_MAX_AGE_MS };
 }
 
 // Presentation only: lifecycle defaults and saved tokens are not verification evidence.
@@ -22,7 +23,7 @@ export function publicServerStatusPresentation(server: PublicStatusInput): {
 } {
   if (server.lifecycle?.historical) return { label: server.lifecycle.label ?? "Legacy / Offline", tone: "zinc" };
   if (server.status.toLowerCase() !== "live") return { label: "Setup incomplete", tone: "orange" };
-  if (hasFreshStatusEvidence(server.server_status_confirmed_at, Date.now())) {
+  if (publicServerStatusEvidence(server.server_status_confirmed_at)?.isFresh) {
     return server.is_online ? { label: "Online", tone: "emerald" } : { label: "Offline", tone: "zinc" };
   }
   const checked = [server.metadata_last_checked_at, server.player_count_last_checked_at]

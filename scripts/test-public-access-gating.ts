@@ -109,6 +109,7 @@ const baseServer = {
   server_status: "online",
   is_online: true,
   last_sync_at: "2026-05-17T10:00:00.000Z",
+  server_status_confirmed_at: "2026-05-17T10:01:00.000Z",
   metadata_last_checked_at: "2026-05-17T10:01:00.000Z",
   player_count_last_checked_at: "2026-05-17T10:01:00.000Z",
   player_count_source: "nitrado",
@@ -237,6 +238,15 @@ assert.equal(previewServer.access_level, "preview");
 assert.equal(previewServer.public_discord_invite, null);
 assert.equal(previewServer.public_website_url, null);
 assert.equal(previewServer.public_rules, null);
+assert.equal(previewServer.platform, baseServer.platform);
+assert.equal(previewServer.map_name, baseServer.map_name);
+assert.equal(previewServer.public_short_description, baseServer.public_short_description);
+assert.equal(previewServer.public_description, baseServer.public_description);
+assert.equal(previewServer.server_status_confirmed_at, baseServer.server_status_confirmed_at, "Guests may see last verified status evidence.");
+assert.equal(previewServer.last_sync_at, null, "Private operational timestamps must not be used as guest freshness evidence.");
+assert.equal(previewServer.network_status?.last_sync_at, null);
+assert.equal(JSON.stringify(previewServer).includes("https://discord.gg/pandora"), false, "The configured invite remains outside the guest payload.");
+assert.equal(JSON.stringify(previewServer).includes("Player A"), false, "Detailed player rows and events remain outside the guest payload.");
 assert.equal(previewServer.current_players, 6);
 assert.equal(previewServer.unique_players, 0);
 assert.equal(previewServer.kd_label, "Login required");

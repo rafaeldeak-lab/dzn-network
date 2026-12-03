@@ -41,7 +41,7 @@ import {
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { publicServerStatusPresentation } from "@/lib/public-server-status";
+import { publicServerStatusEvidence, publicServerStatusPresentation } from "@/lib/public-server-status";
 import { PUBLIC_SERVER_DIRECTORY_MODES, countPublicServerDirectoryModes, matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
 import { PublicVaultShowcase } from "@/components/vault/public-vault-showcase";
 
@@ -78,6 +78,7 @@ type PublicServer = {
   map_name: string | null;
   mission: string | null;
   server_status: string | null;
+  server_status_confirmed_at?: string | null;
   is_online: boolean;
   last_sync_at: string | null;
   metadata_last_checked_at: string | null;
@@ -1500,6 +1501,7 @@ export function ServerProfile({ server }: { server: PublicServer }) {
   const statsPending = server.stats_sync === "Pending";
   const statsActiveWithoutKills = server.stats_sync === "Active" && server.total_kills === 0;
   const historicalLifecycle = Boolean(server.lifecycle?.historical);
+  const profileHref = publicServerProfileHref(server.public_slug);
   const players = server.top_players ?? [];
   const pvpLeaderboard = server.pvp_leaderboard ?? players;
   const kd = server.kd_label || calculateServerKd(server.total_kills, server.total_deaths);
@@ -1519,6 +1521,7 @@ export function ServerProfile({ server }: { server: PublicServer }) {
   }, []);
 
   useEffect(() => {
+    if (isLocked) return;
     let active = true;
 
     async function loadAdvancedShowcase() {
@@ -1544,9 +1547,10 @@ export function ServerProfile({ server }: { server: PublicServer }) {
     return () => {
       active = false;
     };
-  }, [server.linked_server_id]);
+  }, [isLocked, server.linked_server_id]);
 
   useEffect(() => {
+    if (isLocked) return;
     let active = true;
 
     async function loadServerWarsRecord() {
@@ -1574,7 +1578,7 @@ export function ServerProfile({ server }: { server: PublicServer }) {
     return () => {
       active = false;
     };
-  }, [server.linked_server_id]);
+  }, [isLocked, server.linked_server_id]);
 
   return (
     <div className="relative pb-8 pt-4">
@@ -1596,29 +1600,33 @@ export function ServerProfile({ server }: { server: PublicServer }) {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full border border-violet-300/25 bg-violet-400/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-violet-100">DZN Network</span>
-                <StatusPill {...publicServerStatusPresentation(server)} />
+                {!isLocked ? <StatusPill {...publicServerStatusPresentation(server)} /> : null}
               </div>
               <h1 className="mt-2 max-w-full break-words text-3xl font-black uppercase leading-none text-white [overflow-wrap:anywhere] sm:text-4xl">
                 {server.server_name}
               </h1>
-              <p className="mt-2 break-words text-sm font-bold text-zinc-300 [overflow-wrap:anywhere]">{server.nitrado_service_name ?? server.guild_name ?? "Verified DZN community"}</p>
-              <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold uppercase text-zinc-400">
-                <MetaChip icon={Gamepad2} label={server.platform ?? "Platform awaiting data"} />
-                <MetaChip icon={Target} label={server.server_type} />
-                <MetaChip icon={Map} label={publicMapLabel(server.map_name ?? server.mission)} />
-                <MetaChip icon={MapPin} label={publicServerStatusPresentation(server).label} />
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <StatusPill label={server.adm_status === "Connected" ? "ADM Connected" : server.adm_status === "Discovered" ? "ADM Discovered" : "ADM Needs Review"} tone={server.adm_status === "Connected" ? "emerald" : server.adm_status === "Discovered" ? "cyan" : "orange"} />
-                <StatusPill label={historicalLifecycle ? "Stats Preserved" : `Stats Sync ${server.stats_sync}`} tone={historicalLifecycle ? "zinc" : server.stats_sync === "Active" ? "emerald" : server.stats_sync === "Pending" ? "orange" : "zinc"} />
-              </div>
+              <p className="mt-2 break-words text-sm font-bold text-zinc-300 [overflow-wrap:anywhere]">{isLocked ? "Public server preview" : server.nitrado_service_name ?? server.guild_name ?? "Verified DZN community"}</p>
+              {!isLocked ? (
+                <>
+                  <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold uppercase text-zinc-400">
+                    <MetaChip icon={Gamepad2} label={server.platform ?? "Platform awaiting data"} />
+                    <MetaChip icon={Target} label={server.server_type} />
+                    <MetaChip icon={Map} label={publicMapLabel(server.map_name ?? server.mission)} />
+                    <MetaChip icon={MapPin} label={publicServerStatusPresentation(server).label} />
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <StatusPill label={server.adm_status === "Connected" ? "ADM Connected" : server.adm_status === "Discovered" ? "ADM Discovered" : "ADM Needs Review"} tone={server.adm_status === "Connected" ? "emerald" : server.adm_status === "Discovered" ? "cyan" : "orange"} />
+                    <StatusPill label={historicalLifecycle ? "Stats Preserved" : `Stats Sync ${server.stats_sync}`} tone={historicalLifecycle ? "zinc" : server.stats_sync === "Active" ? "emerald" : server.stats_sync === "Pending" ? "orange" : "zinc"} />
+                  </div>
+                </>
+              ) : null}
               <ServerCardBadges badges={server.showcaseBadges ?? server.badges} max={8} className="mt-3" />
-              <ServerReputationBadges server={server} />
+              {!isLocked ? <ServerReputationBadges server={server} /> : null}
             </div>
           </div>
 
           {isLocked ? (
-            <LockedProfileStats server={server} />
+            <GuestServerAvailability server={server} />
           ) : (
             <div className="grid gap-2 rounded-lg border border-white/10 bg-black/38 p-3">
               <div className="grid grid-cols-2 gap-2">
@@ -1645,23 +1653,26 @@ export function ServerProfile({ server }: { server: PublicServer }) {
         </div>
       ) : null}
 
-      {statsPending ? (
+      {!isLocked && statsPending ? (
         <div className="mt-5 rounded-lg border border-orange-300/20 bg-orange-400/10 p-5 text-sm font-bold leading-6 text-orange-50">
           Stats sync is pending while this server is being prepared.
         </div>
       ) : null}
-      {statsActiveWithoutKills ? (
+      {!isLocked && statsActiveWithoutKills ? (
         <div className="mt-5 rounded-lg border border-cyan-300/20 bg-cyan-400/10 p-5 text-sm font-bold leading-6 text-cyan-50">
           Player activity is syncing. PvP kills will appear once detected.
         </div>
       ) : null}
       {isLocked ? (
-        <LoginToUnlockBanner
-          className="mt-5"
-          returnTo={`/servers/profile?slug=${server.public_slug}`}
-          title="Unlock this server's full public profile"
-          text="Log in with Discord to view player stats, full leaderboards, reviews, recent activity, and server invite links."
-        />
+        <>
+          <GuestServerJoining server={server} />
+          <LoginToUnlockBanner
+            className="mt-5"
+            returnTo={profileHref}
+            title="Full server details"
+            text="Log in with Discord for detailed stats, player rankings, reviews, recent activity and any community invite the owner has added."
+          />
+        </>
       ) : null}
 
       <ProProfileAdvertPanel server={server} />
@@ -1671,13 +1682,13 @@ export function ServerProfile({ server }: { server: PublicServer }) {
       <section className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="grid gap-4">
           <ServerTagsPanel tags={tags} />
-          <CommunityInfoPanel server={server} />
+          {!isLocked ? <CommunityInfoPanel server={server} /> : null}
           <ReviewsPanel key={server.public_slug} server={server} />
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
             {isLocked ? (
               <>
-                <LockedSectionPanel title="PvP Leaderboard" icon={Trophy} returnTo={`/servers/profile?slug=${server.public_slug}`} text="Log in to view this server's ranked players, kills, K/D, deaths, and longest kill records." />
-                <LockedSectionPanel title="Recent Activity" icon={Crosshair} returnTo={`/servers/profile?slug=${server.public_slug}`} text="Recent synced activity is available after Discord login." />
+                <LockedSectionPanel title="PvP Leaderboard" icon={Trophy} returnTo={profileHref} text="Log in to view this server's ranked players, kills, K/D, deaths, and longest kill records." />
+                <LockedSectionPanel title="Recent Activity" icon={Crosshair} returnTo={profileHref} text="Recent synced activity is available after Discord login." />
               </>
             ) : (
               <>
@@ -1687,10 +1698,14 @@ export function ServerProfile({ server }: { server: PublicServer }) {
             )}
           </div>
 
-          <ServerAdvancedShowcasePanel payload={advancedPayload} loading={advancedLoading} error={advancedError} server={server} />
-          <ProfileDisclosure id="server-wars" label="Server Wars history">
-              <ServerWarsProfilePanel payload={serverWarsPayload} loading={serverWarsLoading} error={serverWarsError} />
-          </ProfileDisclosure>
+          {!isLocked ? (
+            <>
+              <ServerAdvancedShowcasePanel payload={advancedPayload} loading={advancedLoading} error={advancedError} server={server} />
+              <ProfileDisclosure id="server-wars" label="Server Wars history">
+                <ServerWarsProfilePanel payload={serverWarsPayload} loading={serverWarsLoading} error={serverWarsError} />
+              </ProfileDisclosure>
+            </>
+          ) : null}
 
           <ProfileDisclosure id="factions-achievements" label="Factions and achievements" contentClassName="grid gap-4 md:grid-cols-2">
               <FeaturePreviewPanel title="Factions" icon={Users} text="Faction profiles and territory status are planned for this public page." variant="faction" />
@@ -1702,14 +1717,14 @@ export function ServerProfile({ server }: { server: PublicServer }) {
           <div className="dzn-profile-top-players-aside">
             <GlassPanel title="Top Players" icon={Flame}>
               {isLocked ? (
-                <LockedInlinePanel returnTo={`/servers/profile?slug=${server.public_slug}`} text="Log in to unlock detailed player rankings." />
+                <LockedInlinePanel returnTo={profileHref} text="Log in to unlock detailed player rankings." />
               ) : (
                 <TopPlayersPanel players={players} />
               )}
             </GlassPanel>
           </div>
           {isLocked ? (
-            <LockedSectionPanel title="Network Status" icon={BarChart3} returnTo={`/servers/profile?slug=${server.public_slug}`} text="Sync health, joins, and detailed server status are available to logged-in members." />
+            <LockedSectionPanel title="Network Status" icon={BarChart3} returnTo={profileHref} text="Sync health, joins, and detailed server status are available to logged-in members." />
           ) : (
             <NetworkStatusPanel server={server} />
           )}
@@ -2250,25 +2265,82 @@ function HeroStat({ icon: Icon, label, value, title }: { icon: typeof Activity; 
   );
 }
 
-function LockedProfileStats({ server }: { server: PublicServer }) {
+const publicStatusTimeFormat = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "UTC",
+});
+
+function GuestServerAvailability({ server }: { server: PublicServer }) {
+  const evidence = publicServerStatusEvidence(server.server_status_confirmed_at);
+  const isLiveListing = server.status.trim().toLowerCase() === "live" && !server.lifecycle?.historical;
+  const presentation = publicServerStatusPresentation(server);
+  const status = isLiveListing && !evidence?.isFresh
+    ? { label: "Current status unverified", tone: "zinc" as const }
+    : presentation;
+  const verifiedAt = evidence ? new Date(evidence.confirmedAt) : null;
+
   return (
-    <div className="grid gap-3 rounded-xl border border-violet-300/20 bg-black/42 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_0_28px_rgba(139,92,246,0.14)]">
+    <section aria-label="Public server availability" className="grid gap-3 rounded-xl border border-violet-300/20 bg-black/42 p-4">
       <div className="grid grid-cols-2 gap-3">
-        <HeroStat label="Server Type" value={server.server_type} icon={Target} />
-        <HeroStat label="Global Rank" value={server.rank ? `#${server.rank}` : "Preview"} icon={Trophy} />
-        <HeroStat label="Server Score" value={server.score_label || "Preview"} icon={Gauge} />
-        <HeroStat label="Access" value="Login Required" icon={Lock} />
+        <HeroStat label="Platform" value={server.platform?.trim() || "Not confirmed"} icon={Gamepad2} />
+        <HeroStat label="Map" value={publicMapLabel(server.map_name)} icon={Map} />
       </div>
-      <div className="rounded-lg border border-violet-300/20 bg-violet-400/10 p-3">
-        <p className="text-[10px] font-black uppercase text-violet-100/75">Full profile locked</p>
-        <p className="mt-1 text-sm font-bold leading-6 text-zinc-200">Discord login unlocks player stats, K/D, recent activity, and server invite links.</p>
+      <HeroStat label="Server Type" value={server.server_type || "Not specified"} icon={Target} />
+      <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[10px] font-black uppercase tracking-wide text-zinc-400">Server status</p>
+          <StatusPill {...status} />
+        </div>
+        {verifiedAt ? (
+          <p className="mt-2 text-xs leading-5 text-zinc-300">
+            Last verified <time dateTime={verifiedAt.toISOString()}>{publicStatusTimeFormat.format(verifiedAt)} UTC</time>
+            {isLiveListing && !evidence?.isFresh ? ". A fresh status check is not available." : "."}
+          </p>
+        ) : (
+          <p className="mt-2 text-xs leading-5 text-zinc-400">No verified status check is available yet.</p>
+        )}
       </div>
-    </div>
+    </section>
+  );
+}
+
+function GuestServerJoining({ server }: { server: PublicServer }) {
+  const isLiveListing = server.status.trim().toLowerCase() === "live" && !server.lifecycle?.historical;
+  const name = server.server_name?.trim();
+  const platform = server.platform?.trim();
+  const shortDescription = server.public_short_description?.trim();
+  const description = server.public_description?.trim();
+
+  return (
+    <section aria-label="About this server and how to join" className="glass-surface animated-border mt-5 grid gap-5 rounded-lg p-4 sm:grid-cols-2 sm:p-5">
+      <div className="min-w-0">
+        <h2 className="text-base font-black uppercase text-white">About this server</h2>
+        {shortDescription ? <p className="mt-2 break-words text-sm font-bold leading-6 text-zinc-100">{shortDescription}</p> : null}
+        {description && description !== shortDescription ? (
+          <p className="mt-2 whitespace-pre-line break-words text-sm leading-6 text-zinc-300">{description}</p>
+        ) : null}
+        {!shortDescription && !description ? (
+          <p className="mt-2 text-sm leading-6 text-zinc-400">The owner hasn’t added a public description yet.</p>
+        ) : null}
+      </div>
+      <div className="min-w-0">
+        <h2 className="text-base font-black uppercase text-white">How to join</h2>
+        {isLiveListing && name ? (
+          <>
+            <p className="mt-2 break-words text-sm leading-6 text-zinc-300">
+              {platform ? <>Open DayZ on <strong>{platform}</strong></> : <>Open the DayZ server browser</>}, choose <strong>Community</strong> and search for <strong>{name}</strong>.
+            </p>
+            {!platform ? <p className="mt-2 text-sm leading-6 text-zinc-400">This listing hasn’t confirmed its platform.</p> : null}
+            <p className="mt-2 text-sm leading-6 text-zinc-400">If you can’t find it, sign in with Discord to check for a community invite or joining details from the owner.</p>
+          </>
+        ) : (
+          <p className="mt-2 text-sm leading-6 text-zinc-400">Joining details aren’t available for this listing right now.</p>
+        )}
+      </div>
+    </section>
   );
 }
 
 function CommunityInfoPanel({ server }: { server: PublicServer }) {
-  const isLocked = Boolean(server.is_locked);
   const hasDescription = Boolean(server.public_short_description || server.public_description || server.public_rules || server.public_language || server.public_region_label || server.public_discord_invite || server.public_website_url);
   const languageRegion = [server.public_language, server.public_region_label].filter(Boolean).join(" / ") || "Not specified";
   const hasDiscord = Boolean(server.public_discord_invite);
@@ -2313,11 +2385,6 @@ function CommunityInfoPanel({ server }: { server: PublicServer }) {
                   Join Discord
                   <ExternalLink className="h-4 w-4" />
                 </a>
-              ) : isLocked ? (
-                <Link href={`/login?returnTo=${encodeURIComponent(`/servers/profile?slug=${server.public_slug}`)}`} className="inline-flex items-center justify-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-4 py-3 text-xs font-black uppercase text-violet-100 transition hover:border-violet-200/55 hover:bg-violet-400/18">
-                  Login to view Discord invite
-                  <Lock className="h-4 w-4" />
-                </Link>
               ) : (
                 <span className="inline-flex items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] px-4 py-3 text-xs font-black uppercase text-zinc-400">
                   Discord invite not added yet
