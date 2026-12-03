@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ExternalLink, LifeBuoy, RefreshCw, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { OwnerPeopleSupport } from "./owner-people-support";
 import { PlayerRequestSupportPanel } from "./player-request-support-panel";
 
 type LifecycleStatus =
@@ -66,6 +67,10 @@ type OwnerServer = {
     subscriptionReferencePresent: boolean;
     currentPeriodEnd: string | null;
     cancelAtPeriodEnd: boolean;
+  };
+  paymentEvidence?: {
+    status: "invoice_recorded" | "payment_failure_recorded" | "no_receipt" | "unavailable";
+    recordedAt: string | null;
   };
   onboarding: {
     verifiedServer: boolean;
@@ -223,6 +228,7 @@ type DiscordOverview = {
   } | null;
   serverAnnouncements: DiscordAnnouncementHealth | null;
   postingMode: DiscordPostingMode;
+  centralStatsConfigured?: boolean;
   generatedAt: string;
 };
 
@@ -276,6 +282,7 @@ type DiscordDestinationModal =
   | { kind: "configure"; slot: string }
   | { kind: "permissions"; slot: string }
   | { kind: "test"; slot: string }
+  | { kind: "disable"; slot: string }
   | null;
 
 type DestinationMappingForm = {
@@ -371,6 +378,7 @@ const LIFECYCLE_COPY: { status: LifecycleStatus; label: string; description: str
 const NAV_ITEMS = [
   "Overview",
   "Servers",
+  "People / Setup",
   "Lifecycle",
   "Resource Control",
   "Discord Control",
@@ -393,124 +401,96 @@ export function OwnerConsole() {
 
   useEffect(() => {
     const syncView = () => {
-      setActiveView(new URLSearchParams(location.search).get("view") === "player-requests" ? "Player Requests" : "Overview");
+      const view = new URLSearchParams(location.search).get("view");
+      setActiveView(view === "player-requests" ? "Player Requests" : view === "support-people" ? "People / Setup" : "Overview");
     };
     syncView(); window.addEventListener("popstate", syncView);
     return () => window.removeEventListener("popstate", syncView);
   }, []);
 
+  const dataGroup = activeView === "Servers" || activeView === "Resource Control" ? "servers"
+    : activeView === "Discord Control" ? "discord"
+    : activeView === "Audit Log" ? "audit"
+    : activeView === "Player Requests" ? "player-requests"
+    : activeView === "People / Setup" ? "support-people" : "overview";
+  const [loadedGroup, setLoadedGroup] = useState<string | null>(null);
+
   useEffect(() => {
-    let active = true;
+    if (dataGroup === "player-requests" || dataGroup === "support-people") return;
+    const controller = new AbortController();
+    async function read<T>(path: string): Promise<T> {
+      const response = await fetch(path, { cache: "no-store", signal: controller.signal });
+      if (!response.ok) throw response.status;
+      return response.json() as Promise<T>;
+    }
 
     async function loadOwnerConsole() {
+      setLoadedGroup(null);
+      setStatus("loading");
+      setError(null);
       try {
-        const [
-          overviewResponse,
-          serversResponse,
-          auditResponse,
-          discordOverviewResponse,
-          discordPostTypesResponse,
-          discordChannelsResponse,
-          discordMappingsResponse,
-          discordTemplatesResponse,
-          discordOptionsResponse,
-          discordAuditResponse,
-        ] = await Promise.all([
-          fetch("/api/owner/overview", { cache: "no-store" }),
-          fetch("/api/owner/servers", { cache: "no-store" }),
-          fetch("/api/owner/audit-log", { cache: "no-store" }),
-          fetch("/api/owner/discord/overview", { cache: "no-store" }),
-          fetch("/api/owner/discord/post-types", { cache: "no-store" }),
-          fetch("/api/owner/discord/channels", { cache: "no-store" }),
-          fetch("/api/owner/discord/channel-mappings", { cache: "no-store" }),
-          fetch("/api/owner/discord/templates", { cache: "no-store" }),
-          fetch("/api/owner/discord/options", { cache: "no-store" }),
-          fetch("/api/owner/discord/audit-log", { cache: "no-store" }),
-        ]);
-
-        if (!active) return;
-
-        const responses = [
-          overviewResponse,
-          serversResponse,
-          auditResponse,
-          discordOverviewResponse,
-          discordPostTypesResponse,
-          discordChannelsResponse,
-          discordMappingsResponse,
-          discordTemplatesResponse,
-          discordOptionsResponse,
-          discordAuditResponse,
-        ];
-        const firstBlocked = responses.find((response) => response.status === 401 || response.status === 403);
-        if (firstBlocked) {
-          setStatus(firstBlocked.status === 401 ? "unauthorized" : "forbidden");
-          return;
+        if (dataGroup === "overview") {
+          const result = await read<{ overview: OwnerOverview }>("/api/owner/overview");
+          if (controller.signal.aborted) return;
+          setOverview(result.overview);
+        } else if (dataGroup === "servers") {
+          const result = await read<{ servers?: OwnerServer[] }>("/api/owner/servers");
+          if (controller.signal.aborted) return;
+          setServers(result.servers ?? []);
+        } else if (dataGroup === "audit") {
+          const [{ auditLog: base }, { auditLog: discord }] = await Promise.all([
+            read<{ auditLog?: AuditLog }>("/api/owner/audit-log"),
+            read<{ auditLog?: AuditLogItem[] }>("/api/owner/discord/audit-log").catch((error: unknown) => {
+              if (error === 401 || error === 403) throw error;
+              return { auditLog: undefined };
+            }),
+          ]);
+          if (controller.signal.aborted) return;
+          setAuditLog({
+            message: discord?.length ? "Discord owner actions recorded." : base?.message ?? "No owner actions recorded yet.",
+            phase: discord?.length ? "phase_2a_discord" : base?.phase ?? "phase_1_read_only",
+            items: discord?.length ? discord : base?.items ?? [],
+          });
+        } else {
+          const [overview, types, mappings, templates, options, audit] = await Promise.all([
+            read<{ overview: DiscordOverview }>("/api/owner/discord/overview"),
+            read<{ postTypes?: DiscordPostType[] }>("/api/owner/discord/post-types"),
+            read<{ mappings?: DiscordChannelSlot[] }>("/api/owner/discord/channel-mappings"),
+            read<{ templates?: DiscordTemplate[] }>("/api/owner/discord/templates"),
+            read<{ options?: DiscordOptions }>("/api/owner/discord/options"),
+            read<{ auditLog?: AuditLogItem[] }>("/api/owner/discord/audit-log"),
+          ]);
+          if (controller.signal.aborted) return;
+          setDiscordControl({
+            overview: overview.overview,
+            postTypes: types.postTypes ?? [],
+            channels: mappings.mappings ?? [],
+            templates: templates.templates ?? [],
+            options: options.options ?? {
+              postTypes: [],
+              linkedServers: [{ value: "network", label: "All Network / Network-wide", slug: null, lifecycleStatus: null, lifecycleLabel: "Network-wide", status: null, role: "network" }],
+              destinationSlots: mappings.mappings ?? [],
+            },
+            auditLog: audit.auditLog ?? [],
+          });
         }
-        if (responses.some((response) => !response.ok)) {
-          setStatus("error");
-          setError("Owner console data could not be loaded.");
-          return;
-        }
-
-        const [
-          overviewJson,
-          serversJson,
-          auditJson,
-          discordOverviewJson,
-          discordPostTypesJson,
-          discordChannelsJson,
-          discordMappingsJson,
-          discordTemplatesJson,
-          discordOptionsJson,
-          discordAuditJson,
-        ] = await Promise.all([
-          overviewResponse.json(),
-          serversResponse.json(),
-          auditResponse.json(),
-          discordOverviewResponse.json(),
-          discordPostTypesResponse.json(),
-          discordChannelsResponse.json(),
-          discordMappingsResponse.json(),
-          discordTemplatesResponse.json(),
-          discordOptionsResponse.json(),
-          discordAuditResponse.json(),
-        ]);
-
-        if (!active) return;
-
-        setOverview(overviewJson.overview);
-        setServers(serversJson.servers ?? []);
-        setAuditLog({
-          message: (discordAuditJson.auditLog ?? []).length > 0 ? "Discord owner actions recorded." : auditJson.auditLog?.message ?? "No owner actions recorded yet.",
-          phase: (discordAuditJson.auditLog ?? []).length > 0 ? "phase_2a_discord" : auditJson.auditLog?.phase ?? "phase_1_read_only",
-          items: discordAuditJson.auditLog ?? auditJson.auditLog?.items ?? [],
-        });
-        setDiscordControl({
-          overview: discordOverviewJson.overview,
-          postTypes: discordPostTypesJson.postTypes ?? [],
-          channels: discordMappingsJson.mappings ?? discordChannelsJson.channels ?? [],
-          templates: discordTemplatesJson.templates ?? [],
-          options: discordOptionsJson.options ?? {
-            postTypes: discordTemplatesJson.templates ?? [],
-            linkedServers: [{ value: "network", label: "All Network / Network-wide", slug: null, lifecycleStatus: null, lifecycleLabel: "Network-wide", status: null, role: "network" }],
-            destinationSlots: discordMappingsJson.mappings ?? discordChannelsJson.channels ?? [],
-          },
-          auditLog: discordAuditJson.auditLog ?? [],
-        });
+        setLoadedGroup(dataGroup);
         setStatus("ready");
-      } catch {
-        if (!active) return;
-        setStatus("error");
-        setError("Owner console data could not be loaded.");
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        setLoadedGroup(dataGroup);
+        if (failure === 401 || failure === 403) {
+          setStatus(failure === 401 ? "unauthorized" : "forbidden");
+        } else {
+          setStatus("error");
+          setError("This console section could not be loaded. You can still open another section.");
+        }
       }
     }
 
     void loadOwnerConsole();
-    return () => {
-      active = false;
-    };
-  }, []);
+    return () => controller.abort();
+  }, [dataGroup]);
 
   const lifecycleCounts = useMemo(() => {
     if (!overview) return [];
@@ -524,7 +504,11 @@ export function OwnerConsole() {
     return <OwnerShell activeView={activeView} setActiveView={setActiveView}><PlayerRequestSupportPanel /></OwnerShell>;
   }
 
-  if (status === "loading") {
+  if (activeView === "People / Setup") {
+    return <OwnerShell activeView={activeView} setActiveView={setActiveView}><OwnerPeopleSupport /></OwnerShell>;
+  }
+
+  if (status === "loading" || loadedGroup !== dataGroup) {
     return <OwnerShell activeView={activeView} setActiveView={setActiveView}><LoadingPanel /></OwnerShell>;
   }
 
@@ -598,9 +582,11 @@ function OwnerShell({ activeView, setActiveView, children }: {
                   const url = new URL(location.href);
                   for (const key of ["view", "q", "status", "request", "cursor"]) url.searchParams.delete(key);
                   if (item === "Player Requests") url.searchParams.set("view", "player-requests");
+                  if (item === "People / Setup") url.searchParams.set("view", "support-people");
                   window.history.pushState(null, "", url.pathname + url.search);
                   setActiveView(item);
                 }}
+                aria-current={activeView === item ? "page" : undefined}
                 className={`w-auto shrink-0 whitespace-nowrap rounded-lg border px-3 py-2 text-left text-sm font-bold transition lg:w-full ${
                   activeView === item
                     ? "border-cyan-300/40 bg-cyan-300/[0.12] text-white shadow-[0_0_24px_rgba(34,211,238,0.12)]"
@@ -612,7 +598,9 @@ function OwnerShell({ activeView, setActiveView, children }: {
             ))}
           </nav>
 
-          <div className="mt-auto flex flex-wrap gap-1.5 pt-3 lg:grid">
+          <details className="group mt-auto pt-2 lg:pt-3">
+            <summary className="min-h-9 cursor-pointer text-xs font-bold text-zinc-300">More owner tools</summary>
+            <div className="max-h-[34dvh] flex flex-wrap gap-1.5 overflow-auto pb-2 lg:grid">
             <Link href="/" className="block rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-bold text-zinc-300 hover:border-cyan-300/30 hover:text-white">
               View Public Site
             </Link>
@@ -634,7 +622,8 @@ function OwnerShell({ activeView, setActiveView, children }: {
             <Link href="/owner/store" className="block rounded-lg border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-2 text-sm font-bold text-emerald-100 hover:border-emerald-300/40 hover:text-white">
               Manage Store Drafts
             </Link>
-          </div>
+            </div>
+          </details>
         </aside>
 
         <section className="min-h-0 overflow-hidden px-3 py-3 sm:px-4 lg:px-5">
@@ -695,6 +684,10 @@ function OverviewPanel({ overview, lifecycleCounts }: { overview: OwnerOverview;
 }
 
 function ServersPanel({ servers }: { servers: OwnerServer[] }) {
+  const [serverQuery, setServerQuery] = useState("");
+  const q = serverQuery.trim().toLowerCase();
+  const matches = servers.filter((server) => !q || [server.serverName, server.slug, server.id, server.owner.username,
+    server.owner.discordId, server.guild.name, server.nitradoServiceId].some((value) => value?.toLowerCase().includes(q)));
   const [supportSelection, setSupportSelection] = useState<OwnerServer | null>(null);
   const [supportServer, setSupportServer] = useState<OwnerServer | null>(null);
   const [supportStatus, setSupportStatus] = useState<"idle" | "loading" | "error">("idle");
@@ -727,9 +720,29 @@ function ServersPanel({ servers }: { servers: OwnerServer[] }) {
   return (
     <div className="relative flex h-full min-h-0 flex-col gap-3 overflow-hidden">
       <PanelHeader eyebrow="Server Management" title="All linked servers" description="Read-only operational inventory and support access for every connected DZN server. Customer credentials and private content stay hidden." />
+      <label className="flex items-center gap-2 text-xs font-bold text-zinc-300">
+        <span className="sr-only">Search linked servers</span>
+        <input type="search" value={serverQuery} onChange={(event) => setServerQuery(event.target.value)} placeholder="Search server, owner or ID"
+          className="min-h-11 min-w-0 flex-1 rounded-lg border border-white/10 bg-black/40 px-3 text-sm text-white focus-visible:outline-2 focus-visible:outline-cyan-300" />
+        <span aria-live="polite">{matches.length} found</span>
+      </label>
       <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-white/10 bg-black/30">
         <div className="h-full overflow-auto">
-          <table className="min-w-[1500px] w-full border-collapse text-left text-sm">
+          <div className="grid gap-2 p-2 xl:hidden">
+            {matches.map((server) => (
+              <article key={server.id} className="min-w-0 rounded-lg border border-white/10 p-3">
+                <h3 className="break-words text-sm font-black text-white">{server.serverName}</h3>
+                <p className="mt-1 break-words text-xs text-zinc-300">{server.owner.username ?? "Unknown owner"} · {server.lifecycleLabel}</p>
+                <p className="mt-1 text-xs text-cyan-100">{ownerPlanAccessLabel(server.billing)}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="button" className="min-h-11 rounded-lg border border-violet-300/30 px-3 text-xs font-bold text-violet-100" onClick={() => void openSupportView(server)}>Support view</button>
+                  {server.publicProfileUrl ? <Link href={server.publicProfileUrl} className="inline-flex min-h-11 items-center rounded-lg border border-white/10 px-3 text-xs text-cyan-100">Public profile</Link> : null}
+                </div>
+              </article>
+            ))}
+          </div>
+          {matches.length === 0 ? <p className="p-3 text-sm text-zinc-400">No linked servers match this search.</p> : null}
+          <table className="hidden min-w-[1500px] w-full border-collapse text-left text-sm xl:table">
             <thead className="sticky top-0 z-10 bg-zinc-950/95 text-xs uppercase tracking-[0.16em] text-zinc-400 backdrop-blur">
               <tr>
                 <th className="px-4 py-3">Server</th>
@@ -744,7 +757,7 @@ function ServersPanel({ servers }: { servers: OwnerServer[] }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/10">
-              {servers.map((server) => (
+              {matches.map((server) => (
                 <tr key={server.id} className="align-top hover:bg-white/[0.025]">
                   <td className="px-4 py-4">
                     <div className="font-black text-white">{server.serverName}</div>
@@ -769,7 +782,7 @@ function ServersPanel({ servers }: { servers: OwnerServer[] }) {
                   <td className="px-4 py-4 text-zinc-300">
                     <div>Status: {server.status ?? "unknown"}</div>
                     <div className="mt-1 text-xs text-zinc-500">Listing: {server.listingVisibility ?? "default"}</div>
-                    <div className={`mt-2 text-xs font-black uppercase ${server.billing.paid ? "text-emerald-200" : "text-amber-200"}`}>{server.billing.paid ? "Paid" : "Not paid"}</div>
+                    <div className={`mt-2 text-xs font-black uppercase ${server.billing.paid ? "text-emerald-200" : "text-amber-200"}`}>{ownerPlanAccessLabel(server.billing)}</div>
                     <div className="mt-1 text-xs text-zinc-500">Plan: {server.billing.planKey ?? server.plan.key ?? "none"} / {server.billing.status ?? server.plan.status ?? "unknown"}</div>
                     <div className="mt-2 text-xs font-bold text-cyan-200">Setup notice: {setupNoticeLabel(server.setupNotification.websiteStatus)}</div>
                   </td>
@@ -904,7 +917,10 @@ function ServerSupportView({ selection, server, status, onClose, onRefresh }: {
             <SupportValue label="Token health" value={server.tokenStatus} />
           </SupportSection>
           <SupportSection title="Billing status">
-            <SupportValue label="Payment state" value={server.billing.paid ? "Paid - active access" : "Not paid - no active paid plan"} />
+            <SupportValue label="Plan access" value={ownerPlanAccessLabel(server.billing)} />
+            <SupportValue label="Latest live invoice notice" value={ownerInvoiceEvidenceLabel(server.paymentEvidence)} />
+            <SupportValue label="Notice recorded" value={formatDate(server.paymentEvidence?.recordedAt)} />
+            <p className="text-[11px] leading-5 text-zinc-400">A recorded invoice notice is not a statement of money collected or an outstanding balance. Trials are not payments.</p>
             <SupportValue label="Billing record" value={server.billing.accountPresent ? `Present (${server.billing.source})` : "No billing account found"} />
             <SupportValue label="Plan / status" value={`${server.billing.planKey ?? "none"} / ${server.billing.status ?? "unknown"}`} />
             <SupportValue label="Customer reference" value={server.billing.customerReferencePresent ? "Present" : "Not present"} />
@@ -912,6 +928,8 @@ function ServerSupportView({ selection, server, status, onClose, onRefresh }: {
             <SupportValue label="Current period ends" value={formatDate(server.billing.currentPeriodEnd)} />
           </SupportSection>
           <SupportSection title="Setup checks">
+            <SupportValue label="Discord link" value={server.guild.guildId || server.guild.discordGuildId ? "Linked" : "Not linked"} />
+            <SupportValue label="Nitrado link" value={server.nitradoServiceId ? "Linked" : "Not linked"} />
             <SupportValue label="DZN verified" value={supportCheckLabel(server.onboarding.verifiedServer)} />
             <SupportValue label="Token saved" value={supportCheckLabel(server.onboarding.tokenRecordPresent)} />
             <SupportValue label="Token valid" value={supportCheckLabel(server.onboarding.tokenValid)} />
@@ -1013,6 +1031,29 @@ function SupportValue({ label, value }: { label: string; value: string }) {
       <span className="max-w-[65%] break-words text-right font-bold text-zinc-200">{value}</span>
     </div>
   );
+}
+
+function ownerPlanAccessLabel(billing: OwnerServer["billing"]) {
+  switch (billing.status?.toLowerCase()) {
+    case "trialing": return "Trial active";
+    case "past_due": return "Past due";
+    case "unpaid": return "Unpaid";
+    case "incomplete": return "Checkout incomplete";
+    case "incomplete_expired": return "Checkout expired";
+    case "canceled": return "Canceled";
+    case "paused": return "Paused";
+    case "active": return billing.paid ? "Active plan" : "Free access";
+    default: return billing.paid ? "Plan access active" : "No active paid plan";
+  }
+}
+
+function ownerInvoiceEvidenceLabel(evidence: OwnerServer["paymentEvidence"]) {
+  switch (evidence?.status) {
+    case "invoice_recorded": return "Paid invoice notice recorded";
+    case "payment_failure_recorded": return "Payment failed notice recorded";
+    case "unavailable": return "Invoice history unavailable";
+    default: return "No verified invoice notice";
+  }
 }
 
 function supportCheckLabel(value: boolean | null) {
@@ -1243,8 +1284,8 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
-      <PanelHeader eyebrow="Discord Control" title="DZN Discord command centre" description="Owner-only Discord setup actions. Auto-posting remains disabled; only a confirmed manual test embed can send." />
-      <div className="grid min-h-0 flex-1 gap-3 overflow-hidden xl:grid-cols-[360px_minmax(0,1fr)_420px]">
+      <PanelHeader eyebrow="Discord Control" title="DZN Discord command centre" description="Manage owner-only preview destinations and see the separately configured weekly network stats." />
+      <div className="grid min-h-0 flex-1 gap-3 overflow-hidden xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="grid min-h-0 gap-3 overflow-auto pr-1">
           <section className="rounded-lg border border-white/10 bg-white/[0.035] p-3">
             <h2 className="text-lg font-black text-white">Discord Overview</h2>
@@ -1272,13 +1313,14 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
           <section className="rounded-lg border border-emerald-300/20 bg-emerald-300/[0.04] p-3">
             <h2 className="text-lg font-black text-white">Discord Safety / Guards</h2>
             <div className="mt-3 grid gap-2">
-              <BooleanTile label="Production Discord posting" enabled={false} />
+              <BooleanTile label="Production Discord posting from this panel" enabled={false} />
+              <BooleanTile label="Weekly network stats configured separately" enabled={data.overview.centralStatsConfigured === true} />
               <BooleanTile label="Manual test send only" enabled />
               <BooleanTile label="Secrets displayed" enabled={false} />
               <BooleanTile label="Owner-only access" enabled />
             </div>
             <p className="mt-3 text-xs leading-5 text-zinc-400">
-              Auto posting stays off. DZN_DISCORD_NOTIFICATIONS_ENABLED=false. Preview does not send unless Send Test Embed is confirmed. This console never returns bot tokens, client secrets, webhook URLs, Nitrado tokens, Cloudflare secrets or runtime encryption keys.
+              These controls manage manually tested destinations, not the weekly stats scheduler. Preview does not send unless Send Test Embed is confirmed. This console never returns bot tokens, client secrets, webhook URLs, Nitrado tokens, Cloudflare secrets or runtime encryption keys.
             </p>
             {actionStatus ? <p className="mt-3 rounded border border-cyan-300/20 bg-cyan-300/10 px-3 py-2 text-xs font-bold text-cyan-100">{actionStatus}</p> : null}
           </section>
@@ -1404,7 +1446,7 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
 
           <section className="min-h-0 overflow-hidden rounded-lg border border-white/10 bg-white/[0.035] p-3">
             <h2 className="text-lg font-black text-white">Auto post types</h2>
-            <p className="mt-1 text-xs text-zinc-400">Every type remains disabled for automatic production sending. Use the dropdown above to preview one at a time.</p>
+            <p className="mt-1 text-xs text-zinc-400">Use the dropdown above to preview these templates. This panel does not change automatic production posting.</p>
             <div className="mt-3 flex flex-wrap gap-1.5 overflow-auto">
               {data.postTypes.map((postType) => (
                 <span key={postType.key} className="rounded border border-white/10 bg-black/25 px-2 py-1 text-[11px] font-bold text-zinc-300">
@@ -1501,16 +1543,16 @@ function DiscordControlPanel({ data }: { data: DiscordControlData }) {
                       >
                         Send test embed
                       </button>
-                      <button
-                        type="button"
-                        disabled={inFlightAction !== null || !configured}
-                        onClick={() => void runDiscordAction(`disable-${channel.slot}`, async () => {
-                          await postJson(`/api/owner/discord/channel-mappings/${channel.slot}/disable`, { reason: "Owner console mapping disable" });
-                          return `${channel.label} mapping disabled.`;
-                        })}
-                        className="w-full whitespace-nowrap rounded border border-red-300/30 bg-red-300/10 px-2 py-1.5 text-center text-[11px] font-black text-red-100 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Disable
+                      <button type="button" role="switch"
+                        aria-label={channel.label + " preview destination"}
+                        aria-checked={configured && channel.status !== "disabled"}
+                        disabled={inFlightAction !== null}
+                        onClick={() => setDestinationModal({ kind: configured && channel.status !== "disabled" ? "disable" : "configure", slot: channel.slot })}
+                        className="flex min-h-11 w-full items-center justify-between gap-2 rounded border border-white/10 bg-black/25 px-2 text-xs font-black text-zinc-200 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50">
+                        <span>{configured && channel.status !== "disabled" ? "On" : "Off"}</span>
+                        <span aria-hidden className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors motion-reduce:transition-none ${configured && channel.status !== "disabled" ? "border-cyan-300/50 bg-cyan-500/45" : "border-white/20 bg-zinc-700"}`}>
+                          <span className={`absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white transition-transform motion-reduce:transition-none ${configured && channel.status !== "disabled" ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -1595,6 +1637,13 @@ function DiscordDestinationModalPanel({
   const savingDestination = inFlightAction === `save-${channel.slot}`;
   const sendingTest = inFlightAction === `test-${channel.slot}`;
 
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    closeButton.current?.focus();
+    return () => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); };
+  }, [modal.kind, modal.slot]);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center overflow-x-hidden bg-black/75 p-3 backdrop-blur-md" role="dialog" aria-modal="true" aria-labelledby="discord-destination-modal-title">
       <div className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#050814] shadow-[0_24px_100px_rgba(0,0,0,0.65)]">
@@ -1609,10 +1658,12 @@ function DiscordDestinationModalPanel({
                 ? "Discord calls a server a guild internally. Paste your Discord Server ID and the channel ID you want DZN to post to."
                 : modal.kind === "permissions"
                   ? "Permission checks show whether the bot can safely post to this Discord Channel."
-                  : "This sends one manual owner-triggered test embed only. Auto posting stays disabled."}
+                  : modal.kind === "disable"
+                    ? "This only switches off this preview destination. It does not change weekly network stats or other Discord channels."
+                    : "This sends one manual owner-triggered test embed only. Auto posting stays disabled."}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="shrink-0 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200 hover:border-white/20 hover:bg-white/[0.08]" aria-label="Close Discord destination modal">
+          <button ref={closeButton} type="button" onClick={onClose} className="shrink-0 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black text-zinc-200 hover:border-white/20 hover:bg-white/[0.08]" aria-label="Close Discord destination modal">
             X
           </button>
         </header>
@@ -1633,6 +1684,17 @@ function DiscordDestinationModalPanel({
             </div>
           </div>
 
+          {modal.kind === "disable" ? (
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={onClose} className="min-h-11 rounded border border-white/10 px-4 text-xs font-bold">Cancel</button>
+              <button type="button" disabled={inFlightAction !== null} className="min-h-11 rounded border border-rose-300/30 bg-rose-400/10 px-4 text-xs font-bold text-rose-100 disabled:opacity-50"
+                onClick={() => void runDiscordAction(`disable-${channel.slot}`, async () => {
+                  await postJson(`/api/owner/discord/channel-mappings/${encodeURIComponent(channel.slot)}/disable`, { reason: "Owner console mapping disable" });
+                  onClose();
+                  return `${channel.label} mapping disabled.`;
+                })}>Confirm switch off</button>
+            </div>
+          ) : null}
           {modal.kind === "configure" ? (
             <div className="mt-4 grid gap-3">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1653,10 +1715,9 @@ function DiscordDestinationModalPanel({
                   <input value={form.channelName} onChange={(event) => updateMappingForm(channel.slot, "channelName", event.target.value)} placeholder="announcements" className="min-w-0 rounded border border-white/10 bg-black/40 px-2 py-2 text-xs font-semibold normal-case tracking-normal text-white outline-none focus:border-cyan-300/40" />
                 </label>
               </div>
-              <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-bold text-zinc-300">
-                <input type="checkbox" checked readOnly className="accent-cyan-300" />
-                Enable destination when saved
-              </label>
+              <p className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-bold text-zinc-300">
+                Saving enables this mapping for owner previews and explicitly confirmed tests only.
+              </p>
               {configured ? (
                 <p className="rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-[11px] leading-5 text-zinc-500">
                   Advanced details: Discord Server ID <span className="break-all text-zinc-400">{channel.guildId}</span> / Discord Channel ID <span className="break-all text-zinc-400">{channel.channelId}</span>
@@ -1766,6 +1827,7 @@ function PermissionCheckRow({ label, value }: { label: string; value: boolean | 
 function destinationModalTitle(kind: NonNullable<DiscordDestinationModal>["kind"], label: string) {
   if (kind === "configure") return `Configure ${label} destination`;
   if (kind === "permissions") return `Check ${label} permissions`;
+  if (kind === "disable") return `Switch off ${label} destination`;
   return `Send ${label} test embed`;
 }
 

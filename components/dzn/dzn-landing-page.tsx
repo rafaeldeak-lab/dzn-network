@@ -28,7 +28,6 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { PAYMENT_COPY } from "@/lib/billing/payment-copy";
 import {
-  AnimatePresence,
   MotionConfig,
   motion,
   useReducedMotion,
@@ -43,7 +42,6 @@ import type { AuthResponse } from "@/components/onboarding/types";
 import { fetchJsonWithRetry } from "@/lib/client-fetch";
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "@/lib/public-discord";
 import { stripPublicUrl } from "@/lib/public-display-text";
-import { DznLogo } from "./dzn-logo";
 import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
 
 const fadeUp: Variants = {
@@ -346,7 +344,7 @@ const HOME_STATS_REFRESH_MS = 30000;
 const HOME_STATS_LAST_GOOD_KEY = "dzn:lastGoodHomeStats";
 const HOME_STATS_LAST_GOOD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 type HomeStatsLoadState = "loading_initial" | "loaded" | "refreshing" | "refresh_failed" | "error_initial";
-const CINEMATIC_BG = "/media/dzn-cinematic-survivor.png";
+const CINEMATIC_BG = "/media/dzn-cinematic-survivor-home.webp";
 const BUILD_IMAGE_ASSETS = {
   hero: "/dzn/build/build-hero.webp",
   walls: "/dzn/build/full-walls.webp",
@@ -576,6 +574,11 @@ function loadLastGoodHomeStats(): HomeStats | null {
     const cachedAt = typeof (parsed as { cached_at?: unknown }).cached_at === "string" ? (parsed as { cached_at: string }).cached_at : null;
     if (cachedAt && Date.now() - new Date(cachedAt).getTime() > HOME_STATS_LAST_GOOD_MAX_AGE_MS) return null;
     const normalized = normalizeHomeStats(parsed.data && !parsed.totals ? parsed.data : parsed);
+    if (!isPublicHomeStatsPreview(normalized)) {
+      // Older versions could leave signed-in data on a shared browser.
+      window.localStorage.removeItem(HOME_STATS_LAST_GOOD_KEY);
+      return null;
+    }
     return hasMeaningfulHomeStats(normalized)
       ? { ...normalized, stale: true, source: "local_fallback" }
       : null;
@@ -584,8 +587,12 @@ function loadLastGoodHomeStats(): HomeStats | null {
   }
 }
 
+function isPublicHomeStatsPreview(value: HomeStats) {
+  return value.access_level === "preview" && value.is_locked && !value.loggedIn;
+}
+
 function saveLastGoodHomeStats(value: HomeStats) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !isPublicHomeStatsPreview(value)) return;
   try {
     window.localStorage.setItem(HOME_STATS_LAST_GOOD_KEY, JSON.stringify({ ...value, cached_at: new Date().toISOString() }));
   } catch {
@@ -686,18 +693,21 @@ function useHomepageAuth(): HomepageAuthState {
 
 export function DznLandingPage() {
   const reduceMotion = useReducedMotion();
-  const [isLoading, setIsLoading] = useState(true);
   const authState = useHomepageAuth();
   const liveStats = useHomeStats();
   const isAuthLoading = authState.status === "loading";
-  const isLoggedIn = authState.status === "logged_in" || liveStats.data.loggedIn;
-  const isPreviewMode = !isLoggedIn && !isAuthLoading && (liveStats.data.previewMode || liveStats.data.is_locked || liveStats.data.access_level === "preview");
+  // The account check, not a stats payload (which can arrive or be restored first),
+  // is the authority for showing the full homepage.
+  const isLoggedIn = authState.status === "logged_in";
+  const isPreviewMode = !isLoggedIn;
   const displayHomeStats = useMemo(
-    () => (isLoggedIn ? unlockHomeStatsForLoggedIn(liveStats.data) : liveStats.data),
+    () => isLoggedIn
+      ? unlockHomeStatsForLoggedIn(liveStats.data)
+      : isPublicHomeStatsPreview(liveStats.data) ? liveStats.data : emptyHomeStats,
     [isLoggedIn, liveStats.data],
   );
-  const homeStatsPending = (liveStats.loadState === "loading_initial" || liveStats.loadState === "error_initial")
-    && !hasMeaningfulHomeStats(displayHomeStats);
+  const homeStatsPending = (liveStats.loadState === "loading_initial" || liveStats.loadState === "error_initial"
+    || displayHomeStats.source === "fallback_empty") && !hasMeaningfulHomeStats(displayHomeStats);
   const loggedInContext = isLoggedIn
     ? authState.manageableServersCount > 0
       ? "connected_server"
@@ -736,11 +746,6 @@ export function DznLandingPage() {
     preloadBuildLeaderboardImages();
   }, []);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setIsLoading(false), reduceMotion ? 120 : 950);
-    return () => window.clearTimeout(timer);
-  }, [reduceMotion]);
-
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -748,7 +753,6 @@ export function DznLandingPage() {
         style={{ "--dzn-home-bg": `url("${CINEMATIC_BG}")` } as CSSProperties}
       >
         <HomeAliveBackground reducedMotion={Boolean(reduceMotion)} />
-        <LoadingOverlay isVisible={isLoading} />
         <SiteHeaderAuthState
           authenticated={authState.status === "logged_in"}
           checkingAccount={authState.status === "loading"}
@@ -756,7 +760,7 @@ export function DznLandingPage() {
           returnTo="/"
         />
         <motion.main
-          initial="hidden"
+          initial={false}
           animate="show"
           variants={stagger}
           className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-col gap-[18px] px-4 pb-7 pt-3 sm:px-6 lg:px-8"
@@ -776,7 +780,7 @@ export function DznLandingPage() {
             <HomepagePreviewUnlock />
           ) : (
             <>
-              <GameModeGrid counts={displayHomeStats.gameModes} />
+              <GameModeGrid counts={displayHomeStats.gameModes} dataPending={homeStatsPending} />
               <NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />
               <NetworkPulse homeStats={displayHomeStats} dataPending={homeStatsPending} />
               <EventLeaderboardPanel homeStats={displayHomeStats} />
@@ -819,40 +823,6 @@ function HomeAliveBackground({ reducedMotion }: { reducedMotion: boolean }) {
         </>
       )}
     </div>
-  );
-}
-
-function LoadingOverlay({ isVisible }: { isVisible: boolean }) {
-  return (
-    <AnimatePresence>
-      {isVisible ? (
-        <motion.div
-          className="fixed inset-0 z-[90] grid place-items-center bg-[#02030a]"
-          initial={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.55, ease: "easeOut" } }}
-        >
-          <motion.div
-            className="relative flex w-[min(86vw,360px)] flex-col items-center gap-5"
-            initial={{ opacity: 0, y: 12, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.55, ease: "easeOut" }}
-          >
-            <DznLogo />
-            <div className="h-px w-full overflow-hidden bg-white/10">
-              <motion.div
-                className="h-full bg-gradient-to-r from-cyan-300 via-violet-300 to-orange-300"
-                initial={{ x: "-100%" }}
-                animate={{ x: "100%" }}
-                transition={{ duration: 0.95, ease: "easeInOut", repeat: Infinity }}
-              />
-            </div>
-            <p className="text-xs font-semibold uppercase text-violet-100/65">
-              Synchronizing server competition telemetry
-            </p>
-          </motion.div>
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
   );
 }
 
@@ -1366,7 +1336,7 @@ function PricingUpgradeSection() {
   );
 }
 
-function GameModeGrid({ counts }: { counts: HomeStats["gameModes"] }) {
+function GameModeGrid({ counts, dataPending }: { counts: HomeStats["gameModes"]; dataPending: boolean }) {
   const modes = [
     {
       title: "PVP",
@@ -1425,7 +1395,7 @@ function GameModeGrid({ counts }: { counts: HomeStats["gameModes"] }) {
                     <Icon className="h-6 w-6" />
                   </span>
                   <span className="dzn-game-mode-count">
-                    {formatModeServerCount(count)}
+                    {dataPending ? "Syncing" : formatModeServerCount(count)}
                   </span>
                 </div>
                 <h3 className="dzn-game-mode-title">{mode.title}</h3>

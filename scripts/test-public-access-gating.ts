@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { DznLandingPage } from "../components/dzn/dzn-landing-page";
 
 import { applyLeaderboardsAccess, applyServerLeaderboardAccess } from "../functions/_lib/public-leaderboards";
 import { applyHomeStatsAccess, buildPublicBuildEventLeaderboardRows, getRecentActivity } from "../functions/api/public/home-stats";
@@ -831,6 +835,23 @@ assert.equal(globalsSource.includes("@keyframes dznHomeMistFar"), true);
 assert.equal(reducedMotionBlock.includes(".dzn-home-hero-mist"), true);
 assert.equal(reducedMotionBlock.includes(".dzn-home-hero-airlight"), true);
 assert.equal(landingRenderBlock.includes("isPreviewMode ? ("), true);
+assert.match(landingRenderBlock, /const isLoggedIn = authState\.status === "logged_in";/);
+assert.match(landingRenderBlock, /isPublicHomeStatsPreview\(liveStats\.data\) \? liveStats\.data : emptyHomeStats/);
+assert.match(landingRenderBlock, /<GameModeGrid counts=\{displayHomeStats\.gameModes\} dataPending=\{homeStatsPending\}/);
+assert.match(homepageSource, /dataPending \? "Syncing" : formatModeServerCount\(count\)/);
+assert.match(homepageSource, /if \(typeof window === "undefined" \|\| !isPublicHomeStatsPreview\(value\)\) return;/);
+const initialHomepageHtml = renderToStaticMarkup(createElement(DznLandingPage));
+assert.doesNotMatch(initialHomepageHtml, /Synchronizing server competition telemetry|z-\[90\]/, "SSR must not cover the homepage with a startup splash.");
+assert.doesNotMatch(initialHomepageHtml, /dzn-home-bg[^;]*dzn-cinematic-survivor\.png/, "The homepage must not fetch the original 2 MB PNG.");
+assert.match(initialHomepageHtml, /dzn-cinematic-survivor-home\.webp/);
+assert.match(initialHomepageHtml, /<section[^>]*>\s*<div[^>]*style="opacity:1;transform:none"/, "The first hero panel must be visible before hydration.");
+const homeBackground = readFileSync("public/media/dzn-cinematic-survivor-home.webp");
+assert.equal(homeBackground.toString("ascii", 8, 12), "WEBP");
+assert.ok(homeBackground.length < 300_000, "The homepage background must stay below 300 kB.");
+
+assert.match(initialHomepageHtml, /Recent activity unlocks after Discord login/);
+assert.match(initialHomepageHtml, /Global server nodes, sync status, and live map intelligence unlock after Discord login/);
+assert.doesNotMatch(initialHomepageHtml, /Loading live DZN operational globe|0 SERVERS|dzn-game-mode-count/i);
 assert.equal(landingRenderBlock.includes("<NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />"), true);
 assert.equal(landingRenderBlock.includes("unlockHomeStatsForLoggedIn"), true);
 assert.equal(homepageSource.includes("function useHomepageAuth"), true);
