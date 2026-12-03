@@ -346,6 +346,17 @@ const MIGRATION_PLANS: Record<string, MigrationPlan> = {
       "dzn_vault_audit_actor_anonymise_only",
     ],
   },
+  "0116_central_discord_stats_deliveries.sql": {
+    migration: "0116_central_discord_stats_deliveries.sql",
+    predecessor: "0115_vault_cabinets.sql",
+    tables: [{
+      name: "central_discord_stats_deliveries",
+      columns: ["guild_id", "channel_id", "period_start_utc", "status", "message_id", "reason", "claimed_at", "completed_at"],
+      foreignKeys: [],
+    }],
+    indexes: [],
+    triggers: [],
+  },
 };
 
 const [command, ...rest] = process.argv.slice(2);
