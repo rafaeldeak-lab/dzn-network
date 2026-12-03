@@ -42,6 +42,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { publicServerStatusPresentation } from "@/lib/public-server-status";
+import { PUBLIC_SERVER_DIRECTORY_MODES, countPublicServerDirectoryModes, matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
 import { PublicVaultShowcase } from "@/components/vault/public-vault-showcase";
 
 import { AnimatedBackground } from "@/components/dzn/animated-background";
@@ -444,7 +445,7 @@ type ReviewsResponse = {
   error?: string;
 };
 
-const filters = ["All", "PVP", "DEATHMATCH", "PVE", "PVP / PVE"];
+const filters = ["All", ...PUBLIC_SERVER_DIRECTORY_MODES] as const;
 const PUBLIC_NETWORK_LAST_GOOD_PREFIX = "dzn:lastGoodPublicNetwork:";
 const PUBLIC_NETWORK_CACHE_MAX_AGE_MS = 10 * 60 * 1000;
 const PUBLIC_NETWORK_LIVE_REFRESH_MS = 45_000;
@@ -481,7 +482,7 @@ export function PublicNetwork() {
   const [server, setServer] = useState<PublicServer | null>(() => slug ? initialCache?.server ?? null : null);
   const [stats, setStats] = useState<PublicStats | null>(() => slug ? null : initialCache?.stats ?? null);
   const [serverGroups, setServerGroups] = useState<PublicServerGroups>(() => slug ? emptyPublicServerGroups() : publicServerGroupsFromPayload(initialCache, initialCache?.servers ?? []));
-  const [filter, setFilter] = useState("All");
+  const [filter, setFilter] = useState<PublicServerDirectoryFilter>("All");
   const [loading, setLoading] = useState(() => !initialCache);
   const [loadState, setLoadState] = useState<PublicLoadState>(() => initialCache ? "loaded" : "loading_initial");
   const [error, setError] = useState("");
@@ -605,10 +606,14 @@ export function PublicNetwork() {
 
   const sortedServers = useMemo(() => [...servers].sort((a, b) => serverSortRank(a) - serverSortRank(b)), [servers]);
   const filteredServers = useMemo(
-    () => (filter === "All" ? sortedServers : sortedServers.filter((item) => item.server_type === filter)),
+    () => filterPublicServerGroup(sortedServers, filter),
     [filter, sortedServers],
   );
-  const calculatedStats = useMemo(() => stats ?? buildStats(servers), [stats, servers]);
+  const calculatedStats = useMemo(() => {
+    if (!stats) return buildStats(servers);
+    // Responses and snapshots from an older deployment can still have case-sensitive mode counts.
+    return servers.length ? { ...stats, ...countPublicServerDirectoryModes(servers) } : stats;
+  }, [stats, servers]);
   const visibleSavedServerIdsKey = useMemo(() => {
     const ids = new Set<string>();
     if (server?.linked_server_id) ids.add(server.linked_server_id);
@@ -761,8 +766,8 @@ function ServerBrowser({
   allServers: PublicServer[];
   groups: PublicServerGroups;
   stats: PublicStats;
-  filter: string;
-  setFilter: (filter: string) => void;
+  filter: PublicServerDirectoryFilter;
+  setFilter: (filter: PublicServerDirectoryFilter) => void;
   loading: boolean;
   loadState: PublicLoadState;
   error: string;
@@ -815,6 +820,7 @@ function ServerBrowser({
                 key={item}
                 type="button"
                 onClick={() => setFilter(item)}
+                aria-pressed={filter === item}
                 className={`rounded-lg border px-4 py-2 text-xs font-black uppercase transition ${
                   filter === item
                     ? "border-violet-300/45 bg-violet-500/20 text-white shadow-[0_0_24px_rgba(139,92,246,0.25)]"
@@ -3044,7 +3050,7 @@ function publicServerGroupsFromPayload(payload: PublicServerGroupPayload | null 
   };
 }
 
-function publicServerGroupsForFilter(groups: PublicServerGroups, filter: string, fallbackServers: PublicServer[]): PublicServerGroups {
+function publicServerGroupsForFilter(groups: PublicServerGroups, filter: PublicServerDirectoryFilter, fallbackServers: PublicServer[]): PublicServerGroups {
   const source = groupHasServers(groups) ? groups : derivePublicServerGroups(fallbackServers);
   return {
     spotlightServers: filterPublicServerGroup(source.spotlightServers, filter),
@@ -3064,9 +3070,9 @@ function derivePublicServerGroups(servers: PublicServer[]): PublicServerGroups {
   return { spotlightServers, featuredServers, recommendedServers, standardServers };
 }
 
-function filterPublicServerGroup(servers: PublicServer[], filter: string) {
+function filterPublicServerGroup(servers: PublicServer[], filter: PublicServerDirectoryFilter) {
   if (filter === "All") return servers;
-  return servers.filter((server) => server.server_type === filter);
+  return servers.filter((server) => matchesPublicServerDirectoryMode(server.server_type, filter));
 }
 
 function uniquePublicServers(servers: PublicServer[]) {
@@ -3370,9 +3376,7 @@ function formatRelativeTime(value: string | null) {
 function buildStats(servers: PublicServer[]): PublicStats {
   return {
     totalServers: servers.length,
-    pvpServers: servers.filter((server) => server.server_type === "PVP").length,
-    pveServers: servers.filter((server) => server.server_type === "PVE").length,
-    deathmatchServers: servers.filter((server) => server.server_type === "DEATHMATCH").length,
+    ...countPublicServerDirectoryModes(servers),
     statsSyncActive: servers.filter((server) => server.stats_sync === "Active").length,
     statsSyncPending: servers.filter((server) => server.stats_sync !== "Active").length,
   };
