@@ -566,8 +566,7 @@ export async function ensureBillingSchema(env: Env) {
       )`,
     )
     .run();
-  await ensureColumn(env, "owner_plan_entitlements", "public_publish_interval_minutes", "INTEGER NOT NULL DEFAULT 1440");
-  await ensureColumn(env, "owner_plan_entitlements", "visibility_weight", "INTEGER NOT NULL DEFAULT 0");
+  await ensureOwnerEntitlementProjectionColumns(env);
 
   await db
     .prepare(
@@ -973,12 +972,35 @@ function automationPlan(planKey: PlanKey) {
   };
 }
 
+const ownerEntitlementSchemaInFlight = new WeakMap<D1Database, Promise<void>>();
+
+// Migration 0012 predates these compatibility columns. A webhook can be the first billing request.
+export async function ensureOwnerEntitlementProjectionColumns(env: Env) {
+  const db = requireDb(env);
+  const inFlight = ownerEntitlementSchemaInFlight.get(db);
+  if (inFlight) return inFlight;
+  const work = (async () => {
+    await ensureColumn(env, "owner_plan_entitlements", "public_publish_interval_minutes", "INTEGER NOT NULL DEFAULT 1440");
+    await ensureColumn(env, "owner_plan_entitlements", "visibility_weight", "INTEGER NOT NULL DEFAULT 0");
+  })();
+  ownerEntitlementSchemaInFlight.set(db, work);
+  try { await work; }
+  finally { ownerEntitlementSchemaInFlight.delete(db); }
+}
+
 async function ensureColumn(env: Env, tableName: string, columnName: string, definition: string) {
   const db = requireDb(env);
-  const columns = await db.prepare(`PRAGMA table_info(${tableName})`).all<{ name: string }>();
-  const exists = (columns.results ?? []).some((column) => column.name === columnName);
-  if (!exists) {
+  const columnExists = async () => {
+    const columns = await db.prepare(`PRAGMA table_info(${tableName})`).all<{ name: string }>();
+    if (!columns.success) throw new Error("Could not inspect billing schema");
+    return (columns.results ?? []).some((column) => column.name === columnName);
+  };
+  if (await columnExists()) return;
+  try {
     await db.prepare(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`).run();
+  } catch (error) {
+    // Another request may complete the same additive upgrade concurrently.
+    if (!(await columnExists())) throw error;
   }
 }
 

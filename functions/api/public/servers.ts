@@ -33,6 +33,7 @@ import { getPlanVisualTreatment, getServerVisualShowcase, type PlanVisualTreatme
 import { buildServerBadgeCollection, type PublicLockedBadge, type ServerBadgeCollection } from "../../../lib/badges/rules";
 import { normalizeListingPlanKey } from "../../../lib/billing/plans";
 import { formatPublicServerName } from "../../../lib/public-display-text";
+import { countPublicServerDirectoryModes } from "../../../lib/public-server-directory-modes";
 import {
   SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES,
   SERVER_LIFECYCLE_PUBLIC_LIVE_STATUSES,
@@ -1717,9 +1718,7 @@ function publicRatingOrNull(value: unknown): 1 | 2 | 3 | 4 | 5 | null {
 function buildPublicStats(servers: SafePublicServer[]) {
   return {
     totalServers: servers.length,
-    pvpServers: servers.filter((server) => server.server_type === "PVP").length,
-    pveServers: servers.filter((server) => server.server_type === "PVE").length,
-    deathmatchServers: servers.filter((server) => server.server_type === "DEATHMATCH").length,
+    ...countPublicServerDirectoryModes(servers),
     statsSyncActive: servers.filter((server) => server.stats_sync === "Active").length,
     statsSyncPending: servers.filter((server) => server.stats_sync !== "Active").length,
   };

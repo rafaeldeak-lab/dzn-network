@@ -55,6 +55,9 @@ async function run() {
         method: "POST", body, headers: { "stripe-signature": `t=${time},v1=${sig}` },
       }), params: {}, data: {}, waitUntil() {}, next: async () => new Response(null, { status: 404 }) });
     }
+    // Reproduce D1 built exclusively from published migrations, before any billing page warms its schema.
+    await db.prepare("ALTER TABLE owner_plan_entitlements DROP COLUMN public_publish_interval_minutes").run();
+    await db.prepare("ALTER TABLE owner_plan_entitlements DROP COLUMN visibility_weight").run();
     const allStatuses = await Promise.all(Array.from({ length: 8 }, async () => (await deliver("evt_local_duplicate")).status));
     assert.deepEqual(allStatuses, Array(8).fill(200));
     assert.equal((await db.prepare("SELECT count(*) AS n FROM billing_webhook_receipts").first())?.n, 1);
@@ -63,7 +66,10 @@ async function run() {
     const reads = providerReads;
     assert.equal((await deliver("evt_local_duplicate")).status, 200);
     assert.equal(providerReads, reads);
-    console.log("PASS local workerd/D1: eight concurrent signed deliveries commit one receipt and one revision");
+    const columns = (await db.prepare("PRAGMA table_info(owner_plan_entitlements)").all<{ name: string }>()).results;
+    assert.ok(columns.some((column: { name: string }) => column.name === "public_publish_interval_minutes"));
+    assert.ok(columns.some((column: { name: string }) => column.name === "visibility_weight"));
+    console.log("PASS local workerd/D1: eight concurrent signed deliveries upgrade cold entitlements and commit one receipt and revision");
 
     const tables = ["billing_webhook_receipts", "billing_webhook_versions", "owner_billing_accounts", "owner_plan_entitlements",
       "owner_starter_trial_claims", "server_subscriptions", "server_sync_state", "linked_servers", "users"];

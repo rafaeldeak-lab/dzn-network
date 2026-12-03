@@ -140,7 +140,8 @@ export async function recordDiscordServerAnnouncementEvent(env: Env, input: Anno
   const planKey = normalizePlanKey(input.planKey ?? server?.plan_key);
   const dedupeKey = buildDedupeKey(input.eventType, server?.id ?? input.serverId ?? null, planKey, now);
   if (await isAnnouncementDedupeBlocked(env, input.eventType, server?.id ?? input.serverId ?? null, planKey, now)) {
-    return recordAnnouncementSkip(env, input, dedupeKey, "skipped_dedupe", "Announcement dedupe window is still active.");
+    // A deduped retry must not replace the original successful delivery receipt.
+    return skipped("skipped_dedupe", dedupeKey, "Announcement dedupe window is still active.");
   }
 
   const payload = buildAnnouncementPayload(env, {
@@ -155,7 +156,7 @@ export async function recordDiscordServerAnnouncementEvent(env: Env, input: Anno
   }
 
   try {
-    const delivery = await sendDiscordAnnouncement(botToken, channelId, payload);
+    const delivery = await sendDiscordAnnouncement(botToken, channelId, payload, dedupeKey);
     await upsertAnnouncementPost(env, {
       serverId: server?.id ?? input.serverId ?? null,
       eventType: input.eventType,
@@ -269,7 +270,7 @@ function buildAnnouncementPayload(env: Partial<Env> | Record<string, unknown>, i
   const planKey = normalizePlanKey(input.planKey ?? server?.plan_key);
   const appUrl = getAppUrl(env);
   const profileUrl = profileUrlForServer(appUrl, server);
-  const statsUrl = statsUrlForServer(appUrl, server);
+  const statsUrl = `${appUrl}/leaderboards`;
   const advertiseUrl = `${appUrl}/dashboard`;
   const inviteUrl = validateDiscordInviteUrl(server?.public_discord_invite ?? null);
   const networkRank = typeof server?.network_rank === "number" && Number.isFinite(server.network_rank) ? `#${server.network_rank}` : "Pending";
@@ -355,14 +356,17 @@ function buildAnnouncementButtons(buttons: Array<{ label: string; url: string } 
   return components.length ? [{ type: 1, components }] : undefined;
 }
 
-async function sendDiscordAnnouncement(botToken: string, channelId: string, payload: DiscordMessagePayload) {
+async function sendDiscordAnnouncement(botToken: string, channelId: string, payload: DiscordMessagePayload, dedupeKey: string) {
+  // Discord enforces the same nonce for short-lived concurrent sends; D1 receipts cover later replays.
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`dzn-announcement:${channelId}:${dedupeKey}`));
+  const nonce = Array.from(new Uint8Array(digest).slice(0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
   const response = await fetch(`${DISCORD_API_BASE}/channels/${encodeURIComponent(channelId)}/messages`, {
     method: "POST",
     headers: {
       authorization: `Bot ${botToken}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...payload, nonce, enforce_nonce: true }),
   });
   if (!response.ok) {
     throw new Error(`Discord announcement post failed with ${response.status}`);
@@ -442,16 +446,10 @@ function buildDedupeKey(eventType: DiscordAnnouncementEventType, serverId: strin
 
 async function isAnnouncementDedupeBlocked(env: Env, eventType: DiscordAnnouncementEventType, serverId: string | null | undefined, planKey: string | null | undefined, now: Date) {
   const db = requireDb(env);
-  if (eventType === "new_server" || eventType === "pro_showcase_thread") {
+  // Legacy skip upserts may have changed status to "skipped_dedupe" but retained the message ID.
+  if (eventType !== "server_bump") {
     const row = await db
-      .prepare(`SELECT id FROM ${ANNOUNCEMENT_TABLE} WHERE dedupe_key = ? AND status = 'sent' LIMIT 1`)
-      .bind(buildDedupeKey(eventType, serverId, planKey, now))
-      .first<{ id: string }>();
-    return Boolean(row);
-  }
-  if (eventType === "weekly_spotlight") {
-    const row = await db
-      .prepare(`SELECT id FROM ${ANNOUNCEMENT_TABLE} WHERE dedupe_key = ? AND status = 'sent' LIMIT 1`)
+      .prepare(`SELECT id FROM ${ANNOUNCEMENT_TABLE} WHERE dedupe_key = ? AND (status = 'sent' OR message_id IS NOT NULL) LIMIT 1`)
       .bind(buildDedupeKey(eventType, serverId, planKey, now))
       .first<{ id: string }>();
     return Boolean(row);
@@ -463,7 +461,7 @@ async function isAnnouncementDedupeBlocked(env: Env, eventType: DiscordAnnouncem
       `SELECT id FROM ${ANNOUNCEMENT_TABLE}
        WHERE server_id = ?
          AND event_type = 'server_bump'
-         AND status = 'sent'
+         AND (status = 'sent' OR message_id IS NOT NULL)
          AND datetime(created_at) >= datetime(?)
        LIMIT 1`,
     )
@@ -543,7 +541,9 @@ async function upsertAnnouncementPost(env: Env, input: {
         thread_id = COALESCE(excluded.thread_id, discord_announcement_posts.thread_id),
         status = excluded.status,
         failure_reason = excluded.failure_reason,
-        updated_at = excluded.updated_at`,
+        updated_at = excluded.updated_at
+      WHERE discord_announcement_posts.status <> 'sent'
+        AND discord_announcement_posts.message_id IS NULL`,
     )
     .bind(
       crypto.randomUUID(),
@@ -616,12 +616,7 @@ async function tableExists(db: D1Database, name: string) {
 
 function profileUrlForServer(appUrl: string, server?: Partial<AnnouncementServerRow> | null) {
   const slug = typeof server?.public_slug === "string" && server.public_slug.trim() ? server.public_slug.trim() : null;
-  return slug ? `${appUrl}/servers/${encodeURIComponent(slug)}` : `${appUrl}/servers`;
-}
-
-function statsUrlForServer(appUrl: string, server?: Partial<AnnouncementServerRow> | null) {
-  const slug = typeof server?.public_slug === "string" && server.public_slug.trim() ? server.public_slug.trim() : null;
-  return slug ? `${appUrl}/servers/${encodeURIComponent(slug)}#stats` : `${appUrl}/api/public/leaderboards`;
+  return slug ? `${appUrl}/servers/profile?slug=${encodeURIComponent(slug)}` : `${appUrl}/servers`;
 }
 
 function isSafeButtonUrl(value: string) {

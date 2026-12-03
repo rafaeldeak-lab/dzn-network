@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { onRequestGet as legacyServerProfileRoute } from "../functions/servers/[slug]";
 
 import {
   buildBumpEmbed,
@@ -44,7 +45,7 @@ assert.equal(sanitizeDiscordAnnouncementText("@everyone join @here", 200), "ever
 const safeServer = {
   id: "server-nuketown",
   server_name: "@everyone NukeTown DEATHMATCH",
-  public_slug: "nuketown",
+  public_slug: "nuketown-deathmatch",
   public_short_description: "Fast PvP without mass mentions.",
   public_description: "Stored server profile data only.",
   public_discord_invite: "https://discord.gg/5kTwpVQn8a",
@@ -70,8 +71,35 @@ for (const payload of [
   assert.match(json, /View Stats \/ Leaderboard/);
   assert.match(json, /Advertise Your Server/);
   assert.match(json, /Join Server Discord/);
+  const buttons = new Map(payload.components?.flatMap((row) => row.components.map((button) => [button.label, new URL(button.url)] as const)));
+  const profile = buttons.get("View DZN Profile");
+  assert.equal(profile?.pathname, "/servers/profile");
+  assert.equal(profile?.search, "?slug=nuketown-deathmatch");
+  assert.equal(payload.embeds[0].fields?.find((field) => field.name === "DZN Profile")?.value, profile?.href);
+  assert.equal(buttons.get("View Stats / Leaderboard")?.pathname, "/leaderboards");
   assert.match(json, new RegExp(fairnessRule.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.doesNotMatch(json, /TOKEN_ENCRYPTION_KEY|DISCORD_BOT_TOKEN|SESSION_SECRET|webhook|encrypted_token/i);
+}
+
+const withoutSlug = buildFreeListingEmbed({ server: { ...safeServer, public_slug: " " } });
+const withoutSlugButtons = new Map(withoutSlug.components?.flatMap((row) => row.components.map((button) => [button.label, new URL(button.url)] as const)));
+assert.equal(withoutSlugButtons.get("View DZN Profile")?.pathname, "/servers");
+assert.equal(withoutSlugButtons.get("View Stats / Leaderboard")?.pathname, "/leaderboards");
+
+async function assertLegacyProfileNavigation() {
+  const navigate = (path: string) => legacyServerProfileRoute({
+    request: new Request(`https://www.dayz-network.com${path}`),
+    next: async () => new Response("fallback"),
+  } as Parameters<typeof legacyServerProfileRoute>[0]);
+  const oldShowcase = await navigate("/servers/nuketown-deathmatch?source=discord&slug=unrelated");
+  assert.equal(oldShowcase.status, 302);
+  assert.equal(oldShowcase.headers.get("location"), "/servers/profile?source=discord&slug=nuketown-deathmatch");
+  assert.match(oldShowcase.headers.get("cache-control") ?? "", /no-store/);
+  const oldPlainLink = await navigate("/servers/nuketown-deathmatch");
+  assert.equal(oldPlainLink.headers.get("location"), "/servers/profile?slug=nuketown-deathmatch");
+  for (const path of ["/servers", "/servers/profile?slug=nuketown-deathmatch", "/servers/preview", "/servers/nuketown-deathmatch/community", "/servers/nuketown-deathmatch/events", "/servers/profile.html", "/servers/%2f"]) {
+    assert.equal(await (await navigate(path)).text(), "fallback", `${path} must not be captured by legacy profile redirect`);
+  }
 }
 
 const migration = readFileSync("migrations/0056_discord_server_announcements.sql", "utf8");
@@ -156,4 +184,9 @@ assert.match(cloudflareEnv, /DZN_DISCORD_SERVER_ANNOUNCEMENTS_ENABLED\?: string/
 assert.match(cloudflareEnv, /DZN_DISCORD_ADVERT_CHANNEL_ID\?: string/);
 assert.match(cloudflareEnv, /DZN_DISCORD_SHOWCASE_CHANNEL_ID\?: string/);
 
-console.log("Discord server announcement infrastructure tests passed.");
+assertLegacyProfileNavigation().then(() => {
+  console.log("Discord server announcement infrastructure tests passed.");
+}).catch((error: unknown) => {
+  console.error(error);
+  process.exitCode = 1;
+});

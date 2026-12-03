@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { publicServerStatusPresentation } from "../lib/public-server-status";
+import { publicServerStatusEvidence, publicServerStatusPresentation } from "../lib/public-server-status";
 
 const metadataSource = readFileSync("functions/_lib/server-metadata.ts", "utf8");
 const publicServersSource = readFileSync("functions/api/public/servers.ts", "utf8");
@@ -28,6 +28,17 @@ assert.doesNotMatch(publicServersSource, /COALESCE\(server_public_cache\.server_
 assert.match(publicServersSource, /linked_servers\.server_status AS server_status/, "Public status must come from the linked server record.");
 assert.match(publicServersSource, /linked_servers\.is_online AS is_online/, "Public online state must come from the linked server record.");
 assert.match(publicServersSource, /LEFT JOIN dzn_server_status_evidence ON dzn_server_status_evidence\.server_id = linked_servers\.id/, "Public status must require isolated confirmation evidence.");
+
+const verificationNow = Date.parse("2026-12-03T08:30:00Z");
+assert.equal(publicServerStatusEvidence(null, verificationNow), null);
+assert.equal(publicServerStatusEvidence("invalid evidence", verificationNow), null);
+assert.equal(publicServerStatusEvidence("2026-12-03T08:31:00Z", verificationNow), null);
+assert.deepEqual(publicServerStatusEvidence("2026-12-03T08:15:00Z", verificationNow), {
+  confirmedAt: Date.parse("2026-12-03T08:15:00Z"), isFresh: true,
+});
+assert.deepEqual(publicServerStatusEvidence("2026-12-03T08:14:59Z", verificationNow), {
+  confirmedAt: Date.parse("2026-12-03T08:14:59Z"), isFresh: false,
+});
 
 const confirmedAt = new Date().toISOString();
 assert.deepEqual(publicServerStatusPresentation({ status: "live", is_online: true, server_status_confirmed_at: confirmedAt }), { label: "Online", tone: "emerald" });
