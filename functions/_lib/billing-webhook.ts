@@ -21,7 +21,11 @@ type Account = { discord_user_id: string; stripe_customer_id: string | null; str
   cancel_at_period_end: number; updated_at: string };
 
 // Stripe retries failures. Do not acknowledge an event until the whole projection is committed.
-export async function reconcileBillingWebhook(env: Env, event: StripeEvent) {
+export async function reconcileBillingWebhook(env: Env, event: StripeEvent): Promise<void> {
+  await reconcileBillingWebhookAttempt(env, event, true);
+}
+
+async function reconcileBillingWebhookAttempt(env: Env, event: StripeEvent, mayRetryCheckout: boolean): Promise<void> {
   if (!supported.has(event.type)) return;
   const mode = env.STRIPE_SECRET_KEY?.startsWith("sk_live_") ? "live" : env.STRIPE_SECRET_KEY?.startsWith("sk_test_") ? "test" : null;
   if (!mode || typeof event.livemode !== "boolean" || event.livemode !== (mode === "live") || !/^evt_[A-Za-z0-9_]+$/.test(event.id ?? "")) throw new Error("Invalid event identity");
@@ -133,6 +137,15 @@ export async function reconcileBillingWebhook(env: Env, event: StripeEvent) {
   } catch (error) {
     // Includes a lost batch response after COMMIT and a concurrent identical delivery.
     if (await duplicate()) return;
+    if (checkout && mayRetryCheckout) {
+      const current = await db.prepare("SELECT version FROM billing_webhook_versions WHERE stripe_mode = ? AND stripe_customer_id = ?")
+        .bind(mode, customerId).first<{ version: number }>();
+      // Stripe sends subscription and Checkout events together. Re-read all provider and D1 proof once
+      // if another event advanced this customer's revision. Never retry using the stale write plan.
+      if ((current?.version ?? 0) > (revision?.version ?? 0)) {
+        return reconcileBillingWebhookAttempt(env, event, false);
+      }
+    }
     throw error;
   }
 

@@ -191,6 +191,21 @@ async function run() {
   assert.equal(competing.db.sqlite.prepare("SELECT outcome FROM billing_webhook_receipts").get()?.outcome, "superseded");
   console.log("PASS delayed checkout completion cannot replace the current subscription or resurrect access");
 
+  const simultaneousCheckout = await fixture();
+  provider = async () => subscription();
+  simultaneousCheckout.db.beforeBatch = async () => {
+    simultaneousCheckout.db.beforeBatch = undefined;
+    await deliver(simultaneousCheckout, event("evt_subscription_before_checkout", "customer.subscription.updated",
+      { id: "sub_owner", object: "subscription", customer: "cus_owner" }), 200);
+  };
+  const simultaneousReads = fetches;
+  await deliver(simultaneousCheckout, event("evt_checkout_after_subscription", "checkout.session.completed",
+    { id: "cs_simultaneous", mode: "subscription", customer: "cus_owner", subscription: "sub_owner", metadata: { discord_user_id: "discord-owner" } }), 200);
+  assert.equal(fetches - simultaneousReads, 3, "Checkout must refresh provider truth after the competing commit.");
+  assert.equal(count(simultaneousCheckout, "billing_webhook_receipts"), 2);
+  assert.equal(account(simultaneousCheckout).plan_status, "active");
+  console.log("PASS simultaneous subscription and Checkout events converge in one delivery attempt with fresh provider proof");
+
   const replacement = await fixture();
   replacement.db.sqlite.exec("UPDATE owner_billing_accounts SET plan_status = 'canceled' WHERE discord_user_id = 'discord-owner'");
   provider = async () => subscription({ id: "sub_replacement", items: { data: [{ price: { id: "price_pro_fixture" } }] } });
