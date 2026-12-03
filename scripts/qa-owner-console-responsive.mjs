@@ -138,7 +138,10 @@ for (const name of targets.length ? targets : Object.keys(browserTargets).filter
       await activate(shortcut);
       await page.waitForFunction(() => {
         const r = document.getElementById("owner-discord-destinations")?.getBoundingClientRect();
-        return r && r.top >= -1 && r.top < innerHeight;
+        if (!r || r.top < -1 || r.top >= innerHeight) return false;
+        const scrollRoot = document.scrollingElement;
+        const atEnd = scrollRoot && scrollRoot.scrollHeight - scrollRoot.clientHeight - scrollRoot.scrollTop <= 2;
+        return r.top <= 40 || atEnd;
       });
       const announcements = page.locator("article").filter({ has: page.getByRole("heading", { name: "Announcements", exact: true }) });
       for (const button of ["Configure", "Check permissions", "Send test embed"]) {

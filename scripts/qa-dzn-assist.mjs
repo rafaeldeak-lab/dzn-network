@@ -96,11 +96,11 @@ try {
 
   const homePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await homePage.goto(baseUrl, { waitUntil: "domcontentloaded" });
-  const publicMenu = homePage.getByRole("button", { name: "Menu", exact: true });
+  const publicMenu = homePage.locator(".dzn-header-mobile-menu > summary");
   await publicMenu.click();
   await homePage.getByRole("link", { name: /Chat & Help/i }).waitFor({ state: "visible" });
   await homePage.keyboard.press("Escape");
-  if (await publicMenu.getAttribute("aria-expanded") !== "false") {
+  if (await publicMenu.evaluate((summary) => summary.parentElement.open)) {
     throw new Error("phone home: Escape must close the compact navigation");
   }
   await homePage.getByRole("link", { name: /Join DZN Discord/i }).waitFor({ state: "visible" });

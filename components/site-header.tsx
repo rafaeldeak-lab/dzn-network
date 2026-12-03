@@ -158,14 +158,18 @@ export function SiteHeader({
 }: SiteHeaderProps) {
   const [fetchedAuthState, setFetchedAuthState] = useState<HeaderAuthProbeState>({ authenticated: false, navigation: null });
   const [checking, setChecking] = useState(authenticated === undefined);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const mobileMenuButton = useRef<HTMLButtonElement>(null);
+  const mobileMenu = useRef<HTMLDetailsElement>(null);
+  const mobileMenuSummary = useRef<HTMLElement>(null);
   const mobileLinksId = useId();
   const mobileActionsId = useId();
   const pathname = usePathname();
+  const menuPathname = useRef(pathname);
 
   useEffect(() => {
-    setMobileMenuOpen(false);
+    if (pathname !== menuPathname.current && mobileMenu.current) {
+      mobileMenu.current.open = false;
+    }
+    menuPathname.current = pathname;
   }, [pathname]);
 
   useEffect(() => {
@@ -220,28 +224,27 @@ export function SiteHeader({
       <nav
         className={`dzn-header-nav ${resolvedAuthenticated ? "dzn-header-nav--authenticated" : "dzn-header-nav--logged-out"}`}
         aria-label="Main navigation"
-        data-mobile-menu-open={mobileMenuOpen}
         onKeyDown={(event) => {
-          if (event.key === "Escape" && mobileMenuOpen && mobileMenuButton.current?.offsetWidth) {
-            setMobileMenuOpen(false);
-            mobileMenuButton.current.focus();
+          if (event.key === "Escape" && mobileMenu.current?.open && mobileMenuSummary.current?.offsetWidth) {
+            mobileMenu.current.open = false;
+            mobileMenuSummary.current.focus();
           }
         }}
         aria-busy={authProbePending}
         data-auth-state={resolvedAuthenticated ? "authenticated" : authProbePending ? "checking-public" : "anonymous"}
       >
         <SiteHomeLink />
-        <button
-          ref={mobileMenuButton}
-          type="button"
-          className="dzn-header-menu-button"
-          aria-expanded={mobileMenuOpen}
-          aria-controls={`${mobileLinksId} ${mobileActionsId}`}
-          onClick={() => setMobileMenuOpen((open) => !open)}
-        >
-          {mobileMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
-          Menu
-        </button>
+        <details ref={mobileMenu} className="dzn-header-mobile-menu">
+          <summary
+            ref={mobileMenuSummary}
+            className="dzn-header-menu-button"
+            aria-controls={`${mobileLinksId} ${mobileActionsId}`}
+          >
+            <Menu className="dzn-header-menu-icon-open" aria-hidden="true" />
+            <X className="dzn-header-menu-icon-close" aria-hidden="true" />
+            Menu
+          </summary>
+        </details>
 
         <div id={mobileLinksId} className="dzn-header-links">
           {navLinks.map((link) => {

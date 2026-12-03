@@ -10717,7 +10717,7 @@ button.dzn-header-action {
 }
 
 /* A compact, in-flow disclosure leaves the first phone viewport for page content. */
-.dzn-header-menu-button {
+.dzn-header-mobile-menu {
   display: none;
 }
 
@@ -10728,8 +10728,14 @@ button.dzn-header-action {
     backdrop-filter: none;
   }
 
+  .dzn-header-mobile-menu {
+    display: block;
+  }
+
   .dzn-header-menu-button {
-    display: inline-flex;
+    display: flex;
+    list-style: none;
+    cursor: pointer;
     align-items: center;
     justify-content: center;
     gap: 7px;
@@ -10741,6 +10747,15 @@ button.dzn-header-action {
     color: #e0f2fe;
     font-size: 0.8rem;
     font-weight: 800;
+  }
+
+  .dzn-header-menu-button::-webkit-details-marker {
+    display: none;
+  }
+
+  .dzn-header-mobile-menu:not([open]) .dzn-header-menu-icon-close,
+  .dzn-header-mobile-menu[open] .dzn-header-menu-icon-open {
+    display: none;
   }
 
   .dzn-header-menu-button:focus-visible {
@@ -10757,7 +10772,7 @@ button.dzn-header-action {
     grid-column: 1 / -1;
   }
 
-  .dzn-header-nav[data-mobile-menu-open="false"] > :is(.dzn-header-links, .dzn-header-actions) {
+  .dzn-header-nav > .dzn-header-mobile-menu:not([open]) ~ :is(.dzn-header-links, .dzn-header-actions) {
     display: none;
   }
 
