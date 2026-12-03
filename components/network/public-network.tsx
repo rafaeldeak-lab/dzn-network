@@ -735,8 +735,8 @@ export function PublicNetwork() {
 
   return (
     <SavedServersContext.Provider value={savedServersContext}>
-      <main className="relative min-h-screen overflow-hidden bg-[#02030a] text-white">
-        <AnimatedBackground />
+      <main className="dzn-public-server-page relative min-h-screen overflow-hidden bg-[#02030a] text-white">
+        <AnimatedBackground compactOnMobile />
         <div className="relative z-10 flex min-h-screen flex-col">
           <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-5 py-6 sm:px-6 lg:px-8">
             {slug ? (
@@ -779,7 +779,7 @@ function ServerBrowser({
   const realEmpty = loadState === "empty_real_data";
   const visibleGroups = useMemo(() => publicServerGroupsForFilter(groups, filter, allServers), [allServers, filter, groups]);
   return (
-    <div className="pb-16 pt-16">
+    <div className="pb-16 pt-3 sm:pt-16">
       <motion.header
         initial={{ opacity: 0, y: 18 }}
         animate={{ opacity: 1, y: 0 }}
@@ -983,7 +983,7 @@ function DiscoveryServerCard({ server, index, variant }: { server: PublicServer;
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.32, delay: index * 0.04 }}
-      className={`relative overflow-hidden rounded-xl border border-white/10 bg-[#060817]/82 p-4 shadow-[0_18px_70px_rgba(0,0,0,0.34)] backdrop-blur-xl ${isSpotlight ? "shadow-[0_24px_90px_rgba(250,204,21,0.12)]" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
+      className={`dzn-server-listing-card relative overflow-hidden rounded-xl border border-white/10 bg-[#060817]/82 p-4 shadow-[0_18px_70px_rgba(0,0,0,0.34)] backdrop-blur-xl ${isSpotlight ? "shadow-[0_24px_90px_rgba(250,204,21,0.12)]" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
       style={cardAccentStyle}
     >
       {isSpotlight ? <ServerThemeBanner theme={server.themeBanner} overlay /> : null}
@@ -1071,14 +1071,14 @@ function StatsRow({ stats }: { stats: PublicStats | null }) {
   ];
 
   return (
-    <div className="mt-9 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <div className="dzn-server-directory-metrics mt-6 grid grid-cols-2 gap-3 sm:mt-9 lg:grid-cols-5">
       {rows.map((row, index) => (
         <motion.div
           key={row.label}
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, delay: index * 0.04 }}
-          className="glass-surface animated-border rounded-lg p-4"
+          className={`glass-surface animated-border rounded-lg p-4 ${row.syncSummary ? "max-sm:col-span-2" : ""}`}
         >
           <div className="relative z-10">
             <row.icon className={`h-6 w-6 ${toneClass(row.tone)}`} />
@@ -1209,7 +1209,7 @@ function ServerCard({ server, index }: { server: PublicServer; index: number }) 
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.36, delay: index * 0.05 }}
       whileHover={{ y: -5 }}
-      className={`glass-surface animated-border rounded-lg p-5 ${isAdvertised ? "dzn-server-card--boosted" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
+      className={`dzn-server-listing-card glass-surface animated-border rounded-lg p-5 ${isAdvertised ? "dzn-server-card--boosted" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
       style={cardAccentStyle}
     >
       <div className="relative z-10">

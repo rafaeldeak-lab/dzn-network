@@ -52,6 +52,8 @@ assert.equal(launcherSource.includes('"hidden md:block"'), true, "Phone launcher
 assert.equal(launcherSource.includes('h-11 w-11'), true, "The compact phone launcher must preserve a stable touch target.");
 assert.equal(launcherSource.includes('pathname === "/"'), true, "The phone homepage must identify the route with its large primary actions.");
 assert.equal(launcherSource.includes('"max-md:hidden"'), true, "The phone homepage must defer to the visible Chat and Help navigation while its Discord action is on screen.");
+assert.match(launcherSource, /const inlineOnMobile = pathname === "\/owner".*\s+pathname === "\/servers"/, "Phone owner and server surfaces must keep Help in flow.");
+assert.match(launcherSource, /inlineOnMobile \? "max-md:relative [^"]+max-md:flex-col/, "An in-flow phone launcher must not cover scroll content.");
 assert.equal(launcherSource.includes("safe-area-inset-bottom"), true, "The launcher must clear mobile safe-area controls.");
 assert.equal(launcherSource.includes("safe-area-inset-left"), true, "The launcher must clear mobile safe-area controls in landscape.");
 assert.equal(launcherSource.includes("safe-area-inset-right"), true, "The compact phone launcher must clear the right safe-area control.");

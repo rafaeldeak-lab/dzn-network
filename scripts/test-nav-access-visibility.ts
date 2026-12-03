@@ -11,7 +11,7 @@ const publicAccessPolicyDoc = readFileSync("docs/PUBLIC_ACCESS_POLICY.md", "utf8
 const loggedOutHeaderBlock = sourceBlock(siteHeaderSource, "const loggedOutHeaderLinks", "const starterHeaderLinks");
 const starterHeaderBlock = sourceBlock(siteHeaderSource, "const starterHeaderLinks", "const proHeaderLinks");
 const proHeaderBlock = sourceBlock(siteHeaderSource, "const proHeaderLinks", "let pageHeaderAuthState");
-const headerActionBlock = sourceBlock(siteHeaderSource, "<div className=\"dzn-header-actions\">", "{resolvedAuthenticated && showLogout");
+const headerActionBlock = sourceBlock(siteHeaderSource, "<div id={mobileActionsId} className=\"dzn-header-actions\">", "{resolvedAuthenticated && showLogout");
 
 assert.equal(loggedOutHeaderBlock.includes("Features"), false);
 assert.equal(loggedOutHeaderBlock.includes("Pricing"), true);

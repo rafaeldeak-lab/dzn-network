@@ -90,16 +90,6 @@ body {
   }
 }
 
-html.dzn-owner-console-active,
-body.dzn-owner-console-active {
-  height: 100%;
-  overflow: hidden;
-}
-
-body.dzn-owner-console-active {
-  padding-bottom: 0;
-}
-
 body.dzn-pricing-modal-open {
   padding-bottom: 0;
 }
@@ -10713,5 +10703,123 @@ button.dzn-header-action {
 
   .leaderboard-ref-page .dzn-advanced-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* A compact, in-flow disclosure leaves the first phone viewport for page content. */
+.dzn-header-mobile-menu {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .dzn-header-nav {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    backdrop-filter: none;
+  }
+
+  .dzn-header-mobile-menu {
+    display: block;
+  }
+
+  .dzn-header-menu-button {
+    display: flex;
+    list-style: none;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 5px 12px;
+    border: 1px solid rgba(103, 232, 249, 0.4);
+    border-radius: 6px;
+    background: #0c1930;
+    color: #e0f2fe;
+    font-size: 0.8rem;
+    font-weight: 800;
+  }
+
+  .dzn-header-menu-button::-webkit-details-marker {
+    display: none;
+  }
+
+  .dzn-header-mobile-menu:not([open]) .dzn-header-menu-icon-close,
+  .dzn-header-mobile-menu[open] .dzn-header-menu-icon-open {
+    display: none;
+  }
+
+  .dzn-header-menu-button:focus-visible {
+    outline: 2px solid #67e8f9;
+    outline-offset: 2px;
+  }
+
+  .dzn-header-menu-button svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .dzn-header-nav > :is(.dzn-header-links, .dzn-header-actions) {
+    grid-column: 1 / -1;
+  }
+
+  .dzn-header-nav > .dzn-header-mobile-menu:not([open]) ~ :is(.dzn-header-links, .dzn-header-actions) {
+    display: none;
+  }
+
+  .dzn-header-nav .dzn-header-action {
+    min-height: 44px;
+  }
+
+  /* Keep the site colors without sampling an animated fixed layer behind cards. */
+  .dzn-public-server-background {
+    display: none;
+  }
+
+  .dzn-public-server-page {
+    isolation: isolate;
+    background:
+      radial-gradient(ellipse at 86% 0%, #271842 0, transparent 34rem),
+      radial-gradient(ellipse at 12% 1%, #101e36 0, transparent 36rem),
+      #02030a;
+  }
+
+  :is(.dzn-public-server-page, .dzn-home-page, .dzn-leaderboard-page) :is(.glass-surface, [class*="backdrop-blur"], .dzn-home-panel, .dzn-preview-locked-panel, .dzn-preview-conversion) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  :is(.dzn-public-server-page, .dzn-home-page, .dzn-leaderboard-page) .animated-border::before,
+  .dzn-home-bg-image,
+  .dzn-home-hero-card::before,
+  .dzn-home-cta::after,
+  .dzn-leaderboard-page .leaderboard-ref-hero-art,
+  .dzn-leaderboard-page .leaderboard-ref-stat-card {
+    animation: none;
+  }
+
+  .dzn-public-server-page .animated-border::before,
+  .dzn-public-server-page .animated-border::after {
+    content: none;
+  }
+
+  .dzn-public-server-page .dzn-server-listing-card,
+  .dzn-public-server-page .dzn-advanced-showcase--server {
+    background-color: #0a1020;
+    box-shadow: none;
+  }
+
+  .dzn-public-server-page .dzn-server-listing-card {
+    transform: none !important;
+  }
+
+  .dzn-home-page .dzn-home-background {
+    position: absolute;
+    bottom: auto;
+    height: min(860px, 140svh);
+  }
+
+  .dzn-home-page :is(.dzn-home-smoke, .dzn-home-particle, .dzn-home-grid, .dzn-home-hero-atmosphere),
+  .dzn-leaderboard-page :is(.leaderboard-ref-embers) {
+    display: none;
   }
 }

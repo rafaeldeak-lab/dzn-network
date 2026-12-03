@@ -59,7 +59,7 @@ export function OwnerPeopleSupport() {
   }
 
   return (
-    <section className="h-full min-h-0 overflow-auto rounded-xl border border-white/10 bg-black/30 p-4 sm:p-6">
+    <section className="min-w-0 rounded-xl lg:h-full lg:min-h-0 lg:overflow-auto border border-white/10 bg-black/30 p-4 sm:p-6">
       <p className="text-xs font-bold uppercase tracking-widest text-cyan-200">Owner support</p>
       <h2 className="mt-1 text-xl font-black text-white sm:text-2xl">People and setup</h2>
       <p className="mt-2 max-w-2xl text-sm text-zinc-300">Find a player or owner by exact Discord username or ID, including people who haven’t finished linking a server. Lookups are audited. Contact details and credentials aren’t shown.</p>
@@ -67,7 +67,7 @@ export function OwnerPeopleSupport() {
         <label className="grid min-w-0 flex-1 gap-1 text-sm font-bold text-zinc-200">
           Exact Discord username or ID
           <input required minLength={3} maxLength={64} autoComplete="off" spellCheck={false} value={query} onChange={(event) => setQuery(event.target.value)}
-            className="min-h-11 w-full rounded-lg border border-white/15 bg-zinc-950 px-3 text-white focus-visible:outline-2 focus-visible:outline-cyan-300" />
+            className="min-h-11 w-full min-w-0 rounded-lg border border-white/15 bg-zinc-950 px-3 text-white focus-visible:outline-2 focus-visible:outline-cyan-300" />
         </label>
         <button type="submit" disabled={loading || query.trim().length < 3}
           className="min-h-11 rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-4 text-sm font-bold text-cyan-100 disabled:opacity-50">Search setup</button>

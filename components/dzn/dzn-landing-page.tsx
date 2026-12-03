@@ -799,7 +799,7 @@ export function DznLandingPage() {
 
 function HomeAliveBackground({ reducedMotion }: { reducedMotion: boolean }) {
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+    <div aria-hidden="true" className="dzn-home-background pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div className="dzn-home-bg-image" />
       <div className="dzn-home-haze" />
       <div className="dzn-home-grid" />

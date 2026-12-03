@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogIn,
   LogOut,
+  Menu,
   MessageCircle,
   Plus,
   Server,
@@ -17,9 +18,10 @@ import {
   Trophy,
   User,
   Wrench,
+  X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { DznPulseBell, DznPulseProvider } from "@/components/dzn-pulse/dzn-pulse-provider";
 import { clearClientAuthState, logoutAndRedirect } from "@/components/onboarding/api";
@@ -156,6 +158,19 @@ export function SiteHeader({
 }: SiteHeaderProps) {
   const [fetchedAuthState, setFetchedAuthState] = useState<HeaderAuthProbeState>({ authenticated: false, navigation: null });
   const [checking, setChecking] = useState(authenticated === undefined);
+  const mobileMenu = useRef<HTMLDetailsElement>(null);
+  const mobileMenuSummary = useRef<HTMLElement>(null);
+  const mobileLinksId = useId();
+  const mobileActionsId = useId();
+  const pathname = usePathname();
+  const menuPathname = useRef(pathname);
+
+  useEffect(() => {
+    if (pathname !== menuPathname.current && mobileMenu.current) {
+      mobileMenu.current.open = false;
+    }
+    menuPathname.current = pathname;
+  }, [pathname]);
 
   useEffect(() => {
     if (authenticated !== undefined) return;
@@ -209,12 +224,29 @@ export function SiteHeader({
       <nav
         className={`dzn-header-nav ${resolvedAuthenticated ? "dzn-header-nav--authenticated" : "dzn-header-nav--logged-out"}`}
         aria-label="Main navigation"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && mobileMenu.current?.open && mobileMenuSummary.current?.offsetWidth) {
+            mobileMenu.current.open = false;
+            mobileMenuSummary.current.focus();
+          }
+        }}
         aria-busy={authProbePending}
         data-auth-state={resolvedAuthenticated ? "authenticated" : authProbePending ? "checking-public" : "anonymous"}
       >
         <SiteHomeLink />
+        <details ref={mobileMenu} className="dzn-header-mobile-menu">
+          <summary
+            ref={mobileMenuSummary}
+            className="dzn-header-menu-button"
+            aria-controls={`${mobileLinksId} ${mobileActionsId}`}
+          >
+            <Menu className="dzn-header-menu-icon-open" aria-hidden="true" />
+            <X className="dzn-header-menu-icon-close" aria-hidden="true" />
+            Menu
+          </summary>
+        </details>
 
-        <div className="dzn-header-links">
+        <div id={mobileLinksId} className="dzn-header-links">
           {navLinks.map((link) => {
             const LinkIcon = link.icon;
             return (
@@ -226,7 +258,7 @@ export function SiteHeader({
           })}
         </div>
 
-        <div className="dzn-header-actions">
+        <div id={mobileActionsId} className="dzn-header-actions">
           {resolvedAuthenticated ? <DznPulseBell className="dzn-header-pulse-bell" /> : null}
           <a href={DZN_PUBLIC_DISCORD_INVITE_URL} target="_blank" rel="noopener noreferrer" className="dzn-header-action dzn-header-action--discord">
             <MessageCircle className="dzn-header-action-icon" aria-hidden="true" />
@@ -288,7 +320,7 @@ function HeaderLogoVideo() {
   const [useVideo, setUseVideo] = useState(false);
 
   useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const media = window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 720px)");
     const syncMotionPreference = () => setUseVideo(!media.matches);
 
     syncMotionPreference();

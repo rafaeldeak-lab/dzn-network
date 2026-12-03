@@ -51,7 +51,9 @@ async function run() {
   assert.match(workspaceSource, /STORE_DRAFT_ADMIN_DISABLED/);
   assert.match(workspaceSource, /Public Store[\s\S]*Checkout[\s\S]*Payments[\s\S]*Fulfilment/);
   assert.doesNotMatch(workspaceSource, /api\/stripe|create-checkout|checkout\/session|activateProduct|publishProduct/);
-  assert.match(ownerConsoleSource, /href="\/owner\/store"/);
+  assert.match(ownerConsoleSource, /\{ href: "\/owner\/store", label: "Manage Store Drafts"/);
+  assert.match(ownerConsoleSource, /OWNER_TOOLS\.map\(\(\{ href, label, accent \}\) => \(\s*<Link key=\{href\} href=\{href\}/);
+  assert.match(ownerConsoleSource, /if \(page\) router\.push\(page\.href\)/);
 
   const mf = new Miniflare({
     modules: true,
