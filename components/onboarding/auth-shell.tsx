@@ -107,6 +107,7 @@ export function AuthShell({
   authStartHref = "/api/auth/discord/start",
   hideNavActions = false,
   resolveAuthMode = false,
+  generalSignIn = false,
 }: {
   title: string;
   description: string;
@@ -114,6 +115,7 @@ export function AuthShell({
   authStartHref?: string;
   hideNavActions?: boolean;
   resolveAuthMode?: boolean;
+  generalSignIn?: boolean;
 }) {
   const [startBaseHref, setStartBaseHref] = useState(authStartHref);
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -207,7 +209,7 @@ export function AuthShell({
           >
             <div className="mb-5 inline-flex items-center gap-3 text-xs font-black uppercase tracking-normal text-violet-200 sm:mb-6">
               <ShieldCheck className="h-5 w-5" />
-              Owner Verification
+              {generalSignIn ? "DZN Network Sign-In" : "Owner Verification"}
             </div>
             <h1 className="max-w-xl text-5xl font-black uppercase leading-[0.92] text-white drop-shadow-[0_0_30px_rgba(139,92,246,0.25)] sm:text-6xl lg:text-7xl">
               {title}
@@ -237,7 +239,7 @@ export function AuthShell({
             </div>
           </motion.div>
 
-          <MissionBriefingPanel />
+          {generalSignIn ? <GeneralSignInPanel /> : <MissionBriefingPanel />}
         </section>
 
         <div className="flex items-end justify-between pb-2 text-[10px] font-black uppercase tracking-normal text-zinc-500">
@@ -329,6 +331,33 @@ function AuthMissionBackground() {
       ))}
       <div className="auth-radar absolute bottom-[-8rem] left-1/2 h-72 w-72 -translate-x-1/2 rounded-full border border-cyan-300/20" />
     </div>
+  );
+}
+
+function GeneralSignInPanel() {
+  return (
+    <aside aria-labelledby="dzn-sign-in-guide" className="glass-surface animated-border rounded-xl p-4 sm:p-6">
+      <h2 id="dzn-sign-in-guide" className="text-lg font-black uppercase text-violet-200 sm:text-xl">
+        What you can do on DZN
+      </h2>
+      <dl className="mt-4 grid gap-3">
+        <div className="rounded-lg border border-white/10 bg-black/28 p-4">
+          <dt className="text-base font-black text-white">Players</dt>
+          <dd className="mt-1 text-sm leading-6 text-zinc-300">
+            Use the free Player Hub and manage your DZN profile. You only need a Discord account to sign in.
+          </dd>
+        </div>
+        <div className="rounded-lg border border-white/10 bg-black/28 p-4">
+          <dt className="text-base font-black text-white">Server owners</dt>
+          <dd className="mt-1 text-sm leading-6 text-zinc-300">
+            Sign in with Discord to get started. During server setup, DZN checks your community permissions and connects your Nitrado service.
+          </dd>
+        </div>
+      </dl>
+      <Link href="/servers" className="mt-4 inline-flex text-sm font-bold text-cyan-200 underline underline-offset-4 hover:text-white">
+        Browse servers without signing in
+      </Link>
+    </aside>
   );
 }
 

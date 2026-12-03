@@ -41,4 +41,14 @@ assert.equal(authNavBlock.includes("{hideActions ? null : ("), true);
 assert.equal(authNavBlock.includes("Servers"), true);
 assert.equal(authNavBlock.includes("Add Your Server"), true);
 
+// The shared login is for players as well as owners. Keep server-only
+// instructions on the owner signup surface without changing return targets.
+assert.match(loginAuthShellBlock, /generalSignIn/);
+assert.match(loginAuthShellBlock, /Player Hub is free/);
+assert.doesNotMatch(signupPageSource, /generalSignIn/);
+assert.ok(authShellSource.includes('generalSignIn ? "DZN Network Sign-In" : "Owner Verification"'));
+assert.ok(authShellSource.includes("generalSignIn ? <GeneralSignInPanel /> : <MissionBriefingPanel />"));
+assert.equal(safeReturnTo("/player"), "/player");
+assert.equal(safeReturnTo("/player?tab=profile"), "/player?tab=profile");
+
 console.log("Auth return flow tests passed.");

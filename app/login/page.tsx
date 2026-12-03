@@ -12,11 +12,12 @@ export default function LoginPage() {
   return (
     <AuthShell
       title="Login to DZN Network"
-      description="Connect Discord so DZN can verify that you own or administer the community you want to list."
+      description="Use Discord to sign in. The Player Hub is free and you do not need to own a DayZ server."
       actionLabel="Login with Discord"
       authStartHref="/api/auth/mock/start"
       hideNavActions
       resolveAuthMode
+      generalSignIn
     />
   );
 }
