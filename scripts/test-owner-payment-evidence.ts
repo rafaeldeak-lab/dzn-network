@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { getOwnerPaymentEvidence, type OwnerServerRow } from "../functions/_lib/owner-console";
 import type { Env } from "../functions/_lib/types";
 
-const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void; prepare(sql: string): { get(...args: string[]): Record<string, unknown> | undefined } } };
 const sqlite = new DatabaseSync(":memory:");
 sqlite.exec(`
   CREATE TABLE linked_servers(id TEXT, user_id TEXT, guild_id TEXT);
