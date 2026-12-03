@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { StarterCheckoutButton } from "./starter-checkout-button";
 import { dashboardBillingPlan, dashboardServerPlan } from "./dashboard-plan-display";
-import { discordSetupEvidence, isCurrentDiscordCache, verifiedDiscordCache, type DiscordChannelCache } from "./dashboard-discord-state";
+import { discordSetupEvidence, discordVerificationExpiresAt, isCurrentDiscordCache, summarizeDiscordAutoPosts, verifiedDiscordCache, type DiscordChannelCache, type DiscordPostingSetupRead } from "./dashboard-discord-state";
 import { dashboardAccessLabel, dashboardAdvertisingListing, dashboardAdvancedStatsMessage, dashboardBillingPeriod, dashboardBumpCount, dashboardCurrentAdvertisingDetails, dashboardPromotionCredits, dashboardSelectedServerAccess } from "./dashboard-detail-display";
 import { OpponentPicker } from "@/components/server-wars/opponent-picker";
 import { PAYMENT_COPY } from "../../lib/billing/payment-copy";
@@ -539,6 +539,7 @@ function ServerDashboard({
   const [advertisingStatus, setAdvertisingStatus] = useState<AdvertisingBumpStatus | null>(null);
   const [advertisingStatusGeneratedAt, setAdvertisingStatusGeneratedAt] = useState<string | null>(null);
   const [postingSetups, setPostingSetups] = useState<PostingChannelSetup[]>([]);
+  const [postingSetupRead, setPostingSetupRead] = useState<DiscordPostingSetupRead>("loading");
   const [postingOptions, setPostingOptions] = useState<PostingOptionSummary[]>([]);
   const [discordChannelCache, setDiscordChannelCache] = useState<DiscordChannelCache | null>(() => loadDiscordChannelCache(serverProp.id, serverProp.guild_id));
   const [discordPostingChannels, setDiscordPostingChannels] = useState<DiscordPostingChannel[]>(() => loadDiscordChannelCache(serverProp.id, serverProp.guild_id)?.channels ?? []);
@@ -1208,7 +1209,12 @@ function ServerDashboard({
         },
       );
       if (activeServerIdRef.current !== requestServerId) return false;
-      if (posting?.setups) setPostingSetups(posting.setups);
+      if (Array.isArray(posting?.setups)) {
+        setPostingSetups(posting.setups);
+        setPostingSetupRead("ready");
+      } else {
+        setPostingSetupRead("unavailable");
+      }
       if (posting?.post_type_options) setPostingOptions(posting.post_type_options);
       if (channels && requestId === discordRequestIdRef.current && !discordVerificationInFlightRef.current) {
         setDiscordChannelsResponse(channels);
@@ -1235,6 +1241,7 @@ function ServerDashboard({
       return true;
     } catch (error) {
       if (activeServerIdRef.current !== requestServerId || isOptionalRequestCancelled(error)) return false;
+      setPostingSetupRead("unavailable");
       setDiscordChannelsWarning(error instanceof Error ? error.message : "Discord posting setup is temporarily unavailable.");
       return false;
     } finally {
@@ -4285,7 +4292,9 @@ function ServerDashboard({
           {activeTab === "discord-posts" ? (
           <DiscordAutoPostsPanel
             serverId={server.id}
+            guildId={server.guild_id}
             setups={postingSetups}
+            setupRead={postingSetupRead}
             options={postingOptions}
             channels={effectiveDiscordPostingChannels}
             channelsResponse={discordChannelsResponse}
@@ -4298,7 +4307,10 @@ function ServerDashboard({
             onChannelsRefresh={() => refreshDiscordChannels({ live: true })}
             runDashboardAction={runDashboardAction}
             onSaved={(result) => {
-              setPostingSetups(result.setups ?? []);
+              if (Array.isArray(result.setups)) {
+                setPostingSetups(result.setups);
+                setPostingSetupRead("ready");
+              }
               if (result.post_type_options) setPostingOptions(result.post_type_options);
             }}
           />
@@ -5901,7 +5913,9 @@ function AdvertisingBoostPanel({
 
 function DiscordAutoPostsPanel({
   serverId,
+  guildId,
   setups,
+  setupRead,
   options,
   channels,
   channelsResponse,
@@ -5916,7 +5930,9 @@ function DiscordAutoPostsPanel({
   onSaved,
 }: {
   serverId: string;
+  guildId: string;
   setups: PostingChannelSetup[];
+  setupRead: DiscordPostingSetupRead;
   options: PostingOptionSummary[];
   channels: DiscordPostingChannel[];
   channelsResponse: DiscordChannelsResponse | null;
@@ -5944,6 +5960,15 @@ function DiscordAutoPostsPanel({
   const [message, setMessage] = useState("");
   const [testTypeByChannel, setTestTypeByChannel] = useState<Record<string, string>>({});
   const [dispatchDiagnosticsOpenByChannel, setDispatchDiagnosticsOpenByChannel] = useState<Record<string, boolean>>({});
+  const [, refreshVerificationDisplay] = useState(0);
+
+  useEffect(() => {
+    const expiresAt = discordVerificationExpiresAt(channelCache, serverId, guildId);
+    if (expiresAt === null) return;
+    // Expire the label locally even when the owner leaves this tab open. Never poll Discord.
+    const expiry = window.setTimeout(() => refreshVerificationDisplay((value) => value + 1), Math.max(0, expiresAt - Date.now()) + 1);
+    return () => window.clearTimeout(expiry);
+  }, [channelCache, serverId, guildId]);
 
   const effectiveOptions = options.length ? options : fallbackPostingOptions();
   const groupedOptions = useMemo(() => groupPostingOptions(effectiveOptions), [effectiveOptions]);
@@ -5996,12 +6021,9 @@ function DiscordAutoPostsPanel({
   const channelCanPost = selectedChannel ? selectedChannelPermission.canPost || webhookFallbackConfigured : webhookFallbackConfigured;
   const canSave = Boolean(channelForSave && selectedPostTypes.length && selectedLockedCount === 0 && channelCanPost);
   const diagnostics = channelsResponse?.diagnostics;
-  const hasPermissionWarnings = channels.some((channel) => channel.can_view && !channel.can_post) || setups.some((setup) => setup.missing_permissions.length > 0);
-  const botStatus = formatDiscordBotStatus({
-    botConnected: channelsResponse?.bot_connected,
-    usingCachedConnectedState: usingCachedChannelState && channelCache?.last_bot_connected_state === true,
-    responseErrorCode,
-    hasPermissionWarnings,
+  const setupSummary = summarizeDiscordAutoPosts({
+    serverId, guildId, response: channelsResponse, cache: channelCache,
+    verificationFailed: channelFetchFailed, verifying: channelsLoading, setups, setupRead,
   });
   const channelCountLabel = channelsLoading
     ? "Loading"
@@ -6009,7 +6031,6 @@ function DiscordAutoPostsPanel({
       ? `${channelCache.last_channel_count} (last known)`
       : String(channels.length);
   const channelWarningText = channelsWarning || (channelFetchFailure?.message ?? "");
-  const activeSetupCount = setups.filter((setup) => setup.status === "active").length;
   const saveHelperText = getDiscordAutoPostSaveHelper({
     hasChannel: Boolean(channelForSave),
     selectedPostTypesCount: selectedPostTypes.length,
@@ -6191,26 +6212,23 @@ function DiscordAutoPostsPanel({
         <div>
           <PanelHeader icon={<Bell className="h-5 w-5" />} title="Discord Auto Posts" />
           <p className="mt-3 text-xs leading-5 text-zinc-400">
-            DZN already knows your connected Discord server. Choose where each automatic post should go.
+            Verify the bot, save a posting channel, then confirm that a message reaches Discord.
           </p>
         </div>
-        <div className="rounded-lg border border-white/10 bg-black/24 px-3 py-2 text-[10px] font-black uppercase text-zinc-300">
-          {activeSetupCount} active setups
-        </div>
+        {setupRead === "ready" ? (
+          <div className="rounded-lg border border-white/10 bg-black/24 px-3 py-2 text-[10px] font-black uppercase text-zinc-300">
+            {setupSummary.activeSetupCount} active setups
+          </div>
+        ) : null}
       </div>
-      {activeSetupCount === 0 ? (
-        <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-400/10 px-3 py-2 text-xs font-bold leading-5 text-amber-50">
-          No auto posts are active yet. Choose a channel, select post types, then save setup.
-        </p>
-      ) : null}
+      <DiscordAutoPostsSetupSummary summary={setupSummary} />
 
-      <div className="mt-4 grid gap-3 rounded-xl border border-cyan-300/15 bg-cyan-400/5 p-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-4 grid gap-3 rounded-xl border border-cyan-300/15 bg-cyan-400/5 p-3 sm:grid-cols-2 lg:grid-cols-3">
         <MiniInfo label="Discord Server" value={formatPublicServerName(channelsResponse?.guild_name ?? connectedServerName, "Unknown")} />
-        <MiniInfo label="Bot status" value={botStatus} />
         <MiniInfo label="Channels Found" value={channelCountLabel} />
         <MiniInfo label="Plan" value={planName} />
       </div>
-      <button type="button" onClick={() => void onChannelsRefresh()} disabled={channelsLoading}
+      <button id="dzn-discord-verify" type="button" onClick={() => void onChannelsRefresh()} disabled={channelsLoading}
         className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-xs font-bold text-cyan-50 disabled:opacity-55">
         <RefreshCw className={`h-4 w-4 ${channelsLoading ? "animate-spin" : ""}`} />
         {channelsLoading ? "Checking Discord..." : "Recheck Channels"}
@@ -6252,6 +6270,8 @@ function DiscordAutoPostsPanel({
           <div className="grid content-start gap-3">
             <p className="text-[10px] font-black uppercase text-zinc-400">Step 1: Choose Channel</p>
             <select
+              id="dzn-discord-choose"
+              aria-label="Posting channel"
               value={selectedChannelId}
               onChange={(event) => selectChannel(event.target.value)}
               disabled={channelsLoading || channels.length === 0}
@@ -6435,7 +6455,7 @@ function DiscordAutoPostsPanel({
           </div>
         </div>
       ) : null}
-      <div className="mt-3 grid gap-3">
+      <div id="dzn-discord-saved" className="mt-3 grid gap-3">
         {setups.length ? setups.map((setup) => {
           const testType = testTypeByChannel[setup.channel_id] ?? setup.post_types.find((postType) => postType.enabled)?.key ?? setup.post_types[0]?.key ?? "";
           const channel = channelById.get(setup.channel_id) ?? null;
@@ -6522,7 +6542,7 @@ function DiscordAutoPostsPanel({
                       <option key={postType.key} value={postType.key} className="bg-[#080b16] text-white">{postType.label}</option>
                     ))}
                   </select>
-                  <button type="button" disabled={busyChannel === `${setup.channel_id}:test`} onClick={() => runSetupAction(setup, "test")} className="rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-[10px] font-black uppercase text-cyan-50 disabled:opacity-55">
+                  <button id={discordTestButtonId(setup.channel_id)} type="button" disabled={busyChannel === `${setup.channel_id}:test`} onClick={() => runSetupAction(setup, "test")} className="rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-[10px] font-black uppercase text-cyan-50 disabled:opacity-55">
                     {busyChannel === `${setup.channel_id}:test` ? "Testing..." : "Test"}
                   </button>
                   <button type="button" onClick={() => editSetup(setup)} className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-black uppercase text-zinc-100">Edit</button>
@@ -6575,6 +6595,48 @@ function DiscordAutoPostsPanel({
       ) : null}
       {message ? <p className="mt-3 text-xs font-bold text-cyan-100">{message}</p> : null}
     </DashboardPanel>
+  );
+}
+
+function discordTestButtonId(channelId: string) {
+  return `dzn-discord-test-${encodeURIComponent(channelId)}`;
+}
+
+function DiscordAutoPostsSetupSummary({ summary }: { summary: ReturnType<typeof summarizeDiscordAutoPosts> }) {
+  const steps = [
+    { title: "Bot status", ...summary.bot },
+    { title: "Posting channel", ...summary.channel },
+    { title: "Last delivery", ...summary.delivery },
+  ];
+  const nextLink = summary.next.target === "verify" ? { href: "#dzn-discord-verify", label: "Go to Recheck Channels" }
+    : summary.next.target === "choose" ? { href: "#dzn-discord-choose", label: "Go to posting channel" }
+      : summary.next.target === "saved" ? { href: "#dzn-discord-saved", label: "Go to saved setups" }
+        : summary.next.target === "test" && summary.next.channelId
+          ? { href: `#${discordTestButtonId(summary.next.channelId)}`, label: "Go to Test" }
+          : summary.next.target === "link" ? { href: "/setup", label: "Open Discord setup" } : null;
+
+  return (
+    <section aria-label="Discord auto-post setup summary" className="mt-4 space-y-3">
+      <ol className="grid gap-3 sm:grid-cols-3">
+        {steps.map((step, index) => (
+          <li key={step.title} className="min-w-0 rounded-lg border border-white/10 bg-black/24 p-3">
+            <h3 className="text-[11px] font-black uppercase tracking-wide text-zinc-400">{index + 1}. {step.title}</h3>
+            <p className={`mt-1 break-words text-sm font-black ${step.tone === "good" ? "text-emerald-100" : step.tone === "attention" ? "text-amber-100" : "text-zinc-100"}`}>{step.label}</p>
+            <p className="mt-1 break-words text-xs leading-5 text-zinc-300">{step.detail}</p>
+            {index === 2 && summary.latestProblemAt ? (
+              <p className="mt-1 text-[11px] leading-5 text-zinc-300">Attempt: <time dateTime={summary.latestProblemAt}>{formatDashboardDate(summary.latestProblemAt)}</time></p>
+            ) : null}
+            {index === 2 && summary.lastConfirmedAt ? (
+              <p className="mt-1 text-[11px] leading-5 text-zinc-300">Last confirmed: <time dateTime={summary.lastConfirmedAt}>{formatDashboardDate(summary.lastConfirmedAt)}</time></p>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      <div className="rounded-lg border border-cyan-300/15 bg-cyan-400/5 px-3 py-2.5 text-xs leading-5 text-cyan-50">
+        <p><strong>Next step:</strong> {summary.next.detail}</p>
+        {nextLink ? <a href={nextLink.href} className="mt-1 inline-block font-bold underline underline-offset-2">{nextLink.label}</a> : null}
+      </div>
+    </section>
   );
 }
 
@@ -7840,22 +7902,6 @@ function normalizeDiscordChannelName(value: string | null | undefined, channelId
 function formatDiscordIdEnding(value: string | null | undefined) {
   const normalized = String(value ?? "").replace(/\D/g, "");
   return normalized ? normalized.slice(-4) : "unknown";
-}
-
-function formatDiscordBotStatus(input: {
-  botConnected?: boolean | null;
-  usingCachedConnectedState: boolean;
-  responseErrorCode: string | null;
-  hasPermissionWarnings: boolean;
-}) {
-  if (input.responseErrorCode === "missing_bot_token") return "Not configured";
-  if (input.botConnected === false) return "Not installed";
-  if (input.responseErrorCode) return "Check unavailable";
-  if (input.botConnected === true) {
-    return input.hasPermissionWarnings ? "Missing permissions" : "Connected";
-  }
-  if (input.usingCachedConnectedState) return "Last known connected";
-  return "Not checked yet";
 }
 
 function getDiscordAutoPostSaveHelper(input: {

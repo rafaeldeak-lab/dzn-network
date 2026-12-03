@@ -643,10 +643,10 @@ assert.match(dashboardSource, /No auto posts are active yet\. Choose a channel, 
 assert.match(dashboardSource, /Choose a channel first\./);
 assert.match(dashboardSource, /Select at least one post type\./);
 assert.match(dashboardSource, /Ready to save auto post setup\./);
-assert.match(dashboardSource, /formatDiscordBotStatus/);
+assert.match(dashboardSource, /summarizeDiscordAutoPosts/);
 assert.match(dashboardSource, /getDiscordAutoPostSaveHelper/);
 assert.doesNotMatch(dashboardSource, /<MiniInfo label="Bot"/);
-assert.equal(dashboardSource.includes('label="Bot status" value={botStatus}'), true);
+assert.match(dashboardSource, /title: "Bot status", \.\.\.summary\.bot/);
 assert.equal(dashboardSource.includes("Saved destinations / #"), false);
 assert.doesNotMatch(dashboardSource, /#saved-/);
 assert.doesNotMatch(dashboardSource, /Choose a channel and allowed posts/);
