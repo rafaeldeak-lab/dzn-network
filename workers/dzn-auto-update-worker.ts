@@ -19,7 +19,7 @@ type WorkerExecutionContext = {
 type SchedulerTask = {
   label: AutomationCronJobType;
   path: string;
-  cadence: "every-minute" | "every-five-minutes";
+  cadence: "every-minute" | "every-five-minutes" | "weekly-central-stats";
   timeoutMs: number;
   body: Record<string, unknown>;
 };
@@ -84,6 +84,13 @@ const TASKS: SchedulerTask[] = [
       mode: "single_bounded",
     },
   },
+  {
+    label: "central-discord-stats",
+    path: "/api/sync/central-discord-stats/run",
+    cadence: "weekly-central-stats",
+    timeoutMs: 16_000,
+    body: { source: "cloudflare-scheduled" },
+  },
 ];
 
 export async function scheduled(
@@ -124,7 +131,7 @@ export async function fetch(request: Request, env: Env): Promise<Response> {
 
 export async function runAutoUpdateTick(env: Env, options: { cron: string | null; scheduledTime: number }) {
   const secret = getCronSecret(env);
-  const dueTasks = getDueTasks(options);
+  const dueTasks = getDueTasks(env, options);
   if (!secret) {
     console.warn("DZN AUTO UPDATE WORKER SECRET MISSING", { worker: WORKER_NAME });
     return {
@@ -172,8 +179,14 @@ export async function runAutoUpdateTick(env: Env, options: { cron: string | null
   return { ok, worker: WORKER_NAME, results };
 }
 
-function getDueTasks(options: { cron: string | null; scheduledTime: number }) {
-  return TASKS.filter((task) => task.cadence === "every-minute" || isFiveMinuteTick(options));
+function getDueTasks(env: Env, options: { cron: string | null; scheduledTime: number }) {
+  return TASKS.filter((task) => {
+    if (task.cadence === "every-minute") return true;
+    if (task.cadence === "every-five-minutes") return isFiveMinuteTick(options);
+    if (env.DZN_CENTRAL_STATS_WEEKLY_ENABLED !== "true" || options.cron?.includes("manual")) return false;
+    const time = new Date(options.scheduledTime);
+    return time.getUTCDay() === 1 && time.getUTCHours() === 18 && isFiveMinuteTick(options);
+  });
 }
 
 function isFiveMinuteTick(options: { cron: string | null; scheduledTime: number }) {
@@ -206,6 +219,7 @@ async function runTask(
     const response = await globalThis.fetch(new URL(task.path, baseUrl).toString(), {
       method: "POST",
       headers,
+      ...(task.label === "central-discord-stats" ? { redirect: "error" as const } : {}),
       body: JSON.stringify({
         ...task.body,
         scheduled_time: options.scheduledTime,

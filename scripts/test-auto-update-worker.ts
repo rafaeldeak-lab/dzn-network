@@ -293,6 +293,33 @@ async function main() {
   assert.equal(calls[0].url, "https://dzn.test/api/sync/metadata/run");
   assert.equal(calls[1].url, "https://dzn.test/api/sync/player-link-notifications/run");
 
+  const dueMonday = Date.UTC(2026, 11, 7, 18, 5);
+  for (const [label, toggle, cron, time, expected] of [
+    ["disabled", undefined, "* * * * *", dueMonday, false],
+    ["wrong day", "true", "* * * * *", Date.UTC(2026, 11, 8, 18, 5), false],
+    ["before window", "true", "* * * * *", Date.UTC(2026, 11, 7, 17, 55), false],
+    ["after window", "true", "* * * * *", Date.UTC(2026, 11, 7, 19, 0), false],
+    ["wrong minute", "true", "* * * * *", Date.UTC(2026, 11, 7, 18, 4), false],
+    ["manual", "true", "manual-auto-update-test", dueMonday, false],
+    ["scheduled", "true", "* * * * *", dueMonday, true],
+  ] as const) {
+    const centralCalls: string[] = [];
+    const result = await withMockFetch(async (input, init) => {
+      if (String(input).endsWith("/api/sync/central-discord-stats/run")) {
+        assert.equal(init?.method, "POST");
+        assert.equal(init?.redirect, "error");
+        assert.equal(new Headers(init?.headers).get("x-dzn-cron-secret"), "unit-test-secret");
+        centralCalls.push(String(input));
+      }
+      return jsonResponse({ ok: true, task_status: "success", processed: 1, skipped: 0, failed: 0 });
+    }, () => runAutoUpdateTick({ ...makeWorkerEnv(), DZN_CENTRAL_STATS_WEEKLY_ENABLED: toggle }, {
+      cron,
+      scheduledTime: time,
+    }));
+    assert.equal(result.ok, true, label);
+    assert.deepEqual(centralCalls, expected ? ["https://dzn.test/api/sync/central-discord-stats/run"] : [], label);
+  }
+
   console.log("Auto-update Worker tests passed.");
 }
 
