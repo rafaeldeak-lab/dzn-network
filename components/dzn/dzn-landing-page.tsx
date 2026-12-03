@@ -576,6 +576,11 @@ function loadLastGoodHomeStats(): HomeStats | null {
     const cachedAt = typeof (parsed as { cached_at?: unknown }).cached_at === "string" ? (parsed as { cached_at: string }).cached_at : null;
     if (cachedAt && Date.now() - new Date(cachedAt).getTime() > HOME_STATS_LAST_GOOD_MAX_AGE_MS) return null;
     const normalized = normalizeHomeStats(parsed.data && !parsed.totals ? parsed.data : parsed);
+    if (!isPublicHomeStatsPreview(normalized)) {
+      // Older versions could leave signed-in data on a shared browser.
+      window.localStorage.removeItem(HOME_STATS_LAST_GOOD_KEY);
+      return null;
+    }
     return hasMeaningfulHomeStats(normalized)
       ? { ...normalized, stale: true, source: "local_fallback" }
       : null;
@@ -584,8 +589,12 @@ function loadLastGoodHomeStats(): HomeStats | null {
   }
 }
 
+function isPublicHomeStatsPreview(value: HomeStats) {
+  return value.access_level === "preview" && value.is_locked && !value.loggedIn;
+}
+
 function saveLastGoodHomeStats(value: HomeStats) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !isPublicHomeStatsPreview(value)) return;
   try {
     window.localStorage.setItem(HOME_STATS_LAST_GOOD_KEY, JSON.stringify({ ...value, cached_at: new Date().toISOString() }));
   } catch {
@@ -690,14 +699,18 @@ export function DznLandingPage() {
   const authState = useHomepageAuth();
   const liveStats = useHomeStats();
   const isAuthLoading = authState.status === "loading";
-  const isLoggedIn = authState.status === "logged_in" || liveStats.data.loggedIn;
-  const isPreviewMode = !isLoggedIn && !isAuthLoading && (liveStats.data.previewMode || liveStats.data.is_locked || liveStats.data.access_level === "preview");
+  // The account check, not a stats payload (which can arrive or be restored first),
+  // is the authority for showing the full homepage.
+  const isLoggedIn = authState.status === "logged_in";
+  const isPreviewMode = !isLoggedIn;
   const displayHomeStats = useMemo(
-    () => (isLoggedIn ? unlockHomeStatsForLoggedIn(liveStats.data) : liveStats.data),
+    () => isLoggedIn
+      ? unlockHomeStatsForLoggedIn(liveStats.data)
+      : isPublicHomeStatsPreview(liveStats.data) ? liveStats.data : emptyHomeStats,
     [isLoggedIn, liveStats.data],
   );
-  const homeStatsPending = (liveStats.loadState === "loading_initial" || liveStats.loadState === "error_initial")
-    && !hasMeaningfulHomeStats(displayHomeStats);
+  const homeStatsPending = (liveStats.loadState === "loading_initial" || liveStats.loadState === "error_initial"
+    || displayHomeStats.source === "fallback_empty") && !hasMeaningfulHomeStats(displayHomeStats);
   const loggedInContext = isLoggedIn
     ? authState.manageableServersCount > 0
       ? "connected_server"
@@ -776,7 +789,7 @@ export function DznLandingPage() {
             <HomepagePreviewUnlock />
           ) : (
             <>
-              <GameModeGrid counts={displayHomeStats.gameModes} />
+              <GameModeGrid counts={displayHomeStats.gameModes} dataPending={homeStatsPending} />
               <NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />
               <NetworkPulse homeStats={displayHomeStats} dataPending={homeStatsPending} />
               <EventLeaderboardPanel homeStats={displayHomeStats} />
@@ -1366,7 +1379,7 @@ function PricingUpgradeSection() {
   );
 }
 
-function GameModeGrid({ counts }: { counts: HomeStats["gameModes"] }) {
+function GameModeGrid({ counts, dataPending }: { counts: HomeStats["gameModes"]; dataPending: boolean }) {
   const modes = [
     {
       title: "PVP",
@@ -1425,7 +1438,7 @@ function GameModeGrid({ counts }: { counts: HomeStats["gameModes"] }) {
                     <Icon className="h-6 w-6" />
                   </span>
                   <span className="dzn-game-mode-count">
-                    {formatModeServerCount(count)}
+                    {dataPending ? "Syncing" : formatModeServerCount(count)}
                   </span>
                 </div>
                 <h3 className="dzn-game-mode-title">{mode.title}</h3>
