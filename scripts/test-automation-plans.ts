@@ -153,7 +153,7 @@ assert.equal(postingEndpointSource.includes("queued_job_count"), true);
 const runNowEndpointSource = readFileSync("functions/api/servers/[serverId]/auto-posts/run-now.ts", "utf8");
 assert.equal(runNowEndpointSource.includes("dispatchDiscordPostsForGuild"), true);
 assert.equal(runNowEndpointSource.includes("isActiveSubscriptionStatus"), true);
-assert.equal(runNowEndpointSource.includes("force: true"), true);
+assert.equal(runNowEndpointSource.includes("force: false"), true);
 const discordChannelsEndpointSource = readFileSync("functions/api/servers/[serverId]/discord-channels.ts", "utf8");
 assert.equal(discordChannelsEndpointSource.includes("fetchDiscordPostingChannels"), true);
 assert.equal(discordChannelsEndpointSource.includes("can_post"), true);

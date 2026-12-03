@@ -64,6 +64,14 @@ export async function publishCentralDiscordStatsDigest(env: DigestEnv, options: 
       "SELECT payload_json, generated_at FROM public_api_snapshots WHERE snapshot_key = ? AND access_level = 'preview' LIMIT 1",
     ).bind(publicApiSnapshotKey("home-stats", "preview")).first<SnapshotRow>();
     snapshot = parseWeeklySnapshot(row, nowMs);
+    if (snapshot) {
+      const previous = await db.prepare(
+        'SELECT snapshot_key FROM central_discord_stats_deliveries WHERE guild_id = ? AND period_start_utc < ? AND status IN (\'sent\', \'claimed\', \'uncertain\') ORDER BY period_start_utc DESC LIMIT 1',
+      ).bind(guildId, periodStart).first<{ snapshot_key: string }>();
+      if (previous?.snapshot_key === snapshotChangeKey(snapshot)) {
+        return { status: "no_op", reason: "central_stats_unchanged" };
+      }
+    }
   } catch {
     return { status: "failed", reason: "central_stats_storage_unavailable" };
   }
@@ -84,9 +92,9 @@ export async function publishCentralDiscordStatsDigest(env: DigestEnv, options: 
     nonce = await stableNonce(guildId, channelId, periodStart);
     const claim = await db.prepare(
       `INSERT OR IGNORE INTO central_discord_stats_deliveries
-         (guild_id, channel_id, period_start_utc, status, claimed_at)
-       VALUES (?, ?, ?, 'claimed', ?)`,
-    ).bind(guildId, channelId, periodStart, startedAt).run();
+         (guild_id, channel_id, period_start_utc, status, claimed_at, snapshot_key)
+       VALUES (?, ?, ?, 'claimed', ?, ?)`,
+    ).bind(guildId, channelId, periodStart, startedAt, snapshotChangeKey(snapshot)).run();
     if (claim.success !== true || (claim.meta.changes !== 0 && claim.meta.changes !== 1)) {
       return { status: "failed", reason: "central_stats_storage_unavailable" };
     }
@@ -160,6 +168,11 @@ function parseWeeklySnapshot(row: SnapshotRow | null, nowMs: number): WeeklySnap
   const eventsTracked = payload.totals.totalEventsTracked;
   if (!isCount(activeStatsServers) || activeStatsServers === 0 || !isCount(killsTracked) || !isCount(eventsTracked) || eventsTracked === 0 || eventsTracked < killsTracked) return null;
   return { generatedAt: row.generated_at, admSyncedAt: payload.lastSuccessfulAdmImportAt, activeStatsServers, killsTracked, eventsTracked };
+}
+
+function snapshotChangeKey(snapshot: WeeklySnapshot) {
+  // A new poll or import timestamp alone is not new stats.
+  return JSON.stringify([snapshot.activeStatsServers, snapshot.killsTracked, snapshot.eventsTracked]);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

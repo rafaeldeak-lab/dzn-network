@@ -8,6 +8,7 @@ import {
 } from "../functions/api/sync/discord-posts/run";
 import {
   createPostingDeliveryIdentityForTest,
+  discordPostingContentForTest,
   createTestPostDeliveryIdentityForTest,
   fetchDiscordRequestForTest,
   sendDiscordBotMessageForTest,
@@ -202,6 +203,20 @@ async function run() {
       last_adm_update_at: "2026-09-28T10:00:00.000Z",
       network_rank: 1,
     };
+    for (const [postType, plan] of [["basic_status_embed", "starter"], ["priority_status_embed", "pro"], ["weekly_recap", "pro"]] as const) {
+      const first = await discordPostingContentForTest(postType, stableServerState, plan);
+      assert.match(first ?? "", /^[0-9a-f]{64}$/);
+      assert.equal(first, await discordPostingContentForTest(postType, {
+        ...stableServerState,
+        last_status_update_at: "2026-09-28T11:00:00.000Z",
+        last_adm_update_at: "2026-09-28T11:00:00.000Z",
+      }, plan), "Fresher poll timestamps are not a content change.");
+      assert.notEqual(first, await discordPostingContentForTest(postType, {
+        ...stableServerState, current_player_count: 7,
+      }, plan), "A new player count is a content change.");
+    }
+    assert.equal(discordPostingContentForTest("basic_status_embed", null, "starter"), null);
+    assert.equal(discordPostingContentForTest("admin_logs_embed", stableServerState, "pro"), null);
     const firstIdentity = await createPostingDeliveryIdentityForTest(stableDestination, stableServerState, "pro");
     const retryIdentity = await createPostingDeliveryIdentityForTest(stableDestination, { ...stableServerState }, "pro");
     assert.equal(firstIdentity, retryIdentity, "A retry must keep the same nonce identity when only render time changes.");

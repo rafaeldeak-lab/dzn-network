@@ -25,7 +25,7 @@ export const onRequest: PagesFunction = async ({ request, env, params }) => {
 
   const result = await dispatchDiscordPostsForGuild(env, context.guildId, {
     maxJobs: 25,
-    force: true,
+    force: false,
   });
 
   return json(result);
