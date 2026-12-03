@@ -108,9 +108,25 @@ for (const name of targets.length ? targets : Object.keys(browserTargets).filter
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
         for (let step = 1; step <= 8; step++) {
           await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 25 }] });
+          await new Promise((resolve) => setTimeout(resolve, 32));
         }
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await page.waitForFunction(() => window.scrollY > 120);
+        // A tap while the native fling is still settling only stops inertia.
+        await page.evaluate(() => new Promise((resolve) => {
+          let y = window.scrollY;
+          let lastMove = performance.now();
+          function settled(now) {
+            if (window.scrollY !== y) {
+              y = window.scrollY;
+              lastMove = now;
+            }
+            if (now - lastMove >= 200) resolve();
+            else requestAnimationFrame(settled);
+          }
+          requestAnimationFrame(settled);
+        }));
+        await cdp.detach();
         assert.ok((await picker.boundingBox()).y < pickerTop - 100, "Owner navigation scrolls with the document, not pinning the content.");
       }
     }

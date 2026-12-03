@@ -188,7 +188,9 @@ async function run() {
   assert.match(ownerQueuePage, /hasPermissionedVerifiedOwnerRole && !hasAssignableVerifiedOwnerRole/, "A rejected legacy role must not make delivery look blocked when an assignable zero-permission candidate exists.");
   const ownerConsole = readFileSync("components/owner/owner-console.tsx", "utf8");
   assert.doesNotMatch(ownerConsole, /ownerDiscordAccessEnabled/, "The owner console must not compile a runtime feature flag into static output.");
-  assert.match(ownerConsole, /<Link href="\/owner\/discord-access"/, "The owner console must retain the static route entry point while the API enforces the runtime feature gate.");
+  assert.match(ownerConsole, /\{ href: "\/owner\/discord-access", label: "Review Discord Owner Access"/, "The owner console must retain the static route entry point while the API enforces the runtime feature gate.");
+  assert.match(ownerConsole, /OWNER_TOOLS\.map\(\(\{ href, label, accent \}\) => \(\s*<Link key=\{href\} href=\{href\}/, "Desktop owner tools must link to their configured routes.");
+  assert.match(ownerConsole, /if \(page\) router\.push\(page\.href\)/, "The phone owner picker must navigate to its configured static tool routes.");
 
   const sqlite = new DatabaseSync(":memory:");
   const db = localD1(sqlite);
