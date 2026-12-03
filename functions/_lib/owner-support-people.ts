@@ -1,3 +1,4 @@
+import { getOwnerPeopleBillingSummaries, unavailableOwnerPeopleBilling, type OwnerPeopleBillingSummary } from "./owner-people-billing";
 import type { Env, SessionUser } from "./types";
 
 const RESULT_LIMIT = 10;
@@ -13,6 +14,7 @@ export type OwnerSupportPerson = {
   onboardingStep: number | null;
   completionPercent: number | null;
   lastSetupAt: string | null;
+  billing: OwnerPeopleBillingSummary;
 };
 
 type PersonRow = {
@@ -58,7 +60,9 @@ export async function searchOwnerSupportPeople(env: Env, query: NonNullable<Retu
   ).bind(query.value, RESULT_LIMIT + 1).all<PersonRow>();
   if (result.success !== true) throw new Error("owner_people_query_failed");
   const rows = result.results ?? [];
-  const people: OwnerSupportPerson[] = rows.slice(0, RESULT_LIMIT).map((row) => ({
+  const displayedRows = rows.slice(0, RESULT_LIMIT);
+  const billingByUser = await getOwnerPeopleBillingSummaries(env, displayedRows.map((row) => row.discord_id));
+  const people: OwnerSupportPerson[] = displayedRows.map((row) => ({
     discordIdMasked: DISCORD_ID.test(row.discord_id) ? row.discord_id.slice(0, 4) + "..." + row.discord_id.slice(-4) : "[redacted]",
     username: row.username,
     setupState: row.verified_server_count > 0 ? "linked"
@@ -68,6 +72,7 @@ export async function searchOwnerSupportPeople(env: Env, query: NonNullable<Retu
     onboardingStep: row.current_step,
     completionPercent: row.completion_percent,
     lastSetupAt: row.draft_updated_at,
+    billing: billingByUser.get(row.discord_id) ?? unavailableOwnerPeopleBilling(),
   }));
   return { people, truncated: rows.length > RESULT_LIMIT };
 }

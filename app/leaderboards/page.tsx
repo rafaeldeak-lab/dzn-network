@@ -481,10 +481,10 @@ export default function LeaderboardsPage() {
           <div className="leaderboard-ref-hero-intel leaderboard-reference-hero-intel dzn-leaderboard-hero__intel">
             {!initialError ? (
               <div className="leaderboard-ref-stats leaderboard-reference-stat-grid dzn-leaderboard-stat-grid">
-                <StatCard icon={RadioTower} label="Servers Ranked" value={String(payload.top_servers.length)} tone="violet" />
-                <StatCard icon={Skull} label="Kills Tracked" value={formatNumber(totalKills)} tone="cyan" />
-                <StatCard icon={Users} label={playerRankingSummary.label} value={playerRankingSummary.value} tone="orange" />
-                <StatCard icon={Crosshair} label="Longest Kill" value={formatDistance(longestKill)} tone="red" />
+                <StatCard icon={RadioTower} label="Servers Ranked" value={loading ? "Syncing" : String(payload.top_servers.length)} tone="violet" />
+                <StatCard icon={Skull} label="Kills Tracked" value={loading ? "Syncing" : formatNumber(totalKills)} tone="cyan" />
+                <StatCard icon={Users} label={playerRankingSummary.label} value={loading ? "Syncing" : playerRankingSummary.value} tone="orange" />
+                <StatCard icon={Crosshair} label="Longest Kill" value={loading ? "Syncing" : formatDistance(longestKill)} tone="red" />
               </div>
             ) : null}
           </div>

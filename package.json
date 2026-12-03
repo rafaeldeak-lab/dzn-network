@@ -158,7 +158,7 @@
     "test:private-supporter-cards": "tsx scripts/test-private-supporter-cards.ts",
     "qa:server-community-directory": "node scripts/qa-server-community-directory.mjs",
     "test:auth-return-flow": "tsx scripts/test-auth-return-flow.ts",
-    "test:public-access-gating": "tsx scripts/test-public-access-gating.ts && npm run test:premium-showcase && npm run test:advanced-leaderboards",
+    "test:public-access-gating": "tsx scripts/test-public-access-gating.ts && tsx scripts/test-public-listing-metrics.ts && npm run test:premium-showcase && npm run test:advanced-leaderboards",
     "test:nav-access-visibility": "tsx scripts/test-nav-access-visibility.ts",
     "test:dashboard-package-visibility": "tsx scripts/test-dashboard-package-visibility.ts",
     "test:dashboard-loading": "tsx scripts/test-dashboard-loading.ts",

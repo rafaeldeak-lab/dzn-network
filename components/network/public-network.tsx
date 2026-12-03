@@ -801,7 +801,7 @@ function ServerBrowser({
         </div>
       </motion.header>
 
-      {!initialError ? <StatsRow stats={stats} /> : null}
+      {!initialError ? <StatsRow stats={loading ? null : stats} /> : null}
       {isPreview ? (
         <LoginToUnlockBanner
           className="mt-6"
@@ -1061,12 +1061,12 @@ function VisibilityLabels({ server }: { server: PublicServer }) {
   );
 }
 
-function StatsRow({ stats }: { stats: PublicStats }) {
+function StatsRow({ stats }: { stats: PublicStats | null }) {
   const rows = [
-    { label: "Total Servers", value: stats.totalServers, icon: RadioTower, tone: "violet" },
-    { label: "PvP Servers", value: stats.pvpServers, icon: Crosshair, tone: "red" },
-    { label: "PvE Servers", value: stats.pveServers, icon: ShieldCheck, tone: "cyan" },
-    { label: "Deathmatch", value: stats.deathmatchServers, icon: Skull, tone: "orange" },
+    { label: "Total Servers", value: stats?.totalServers, icon: RadioTower, tone: "violet" },
+    { label: "PvP Servers", value: stats?.pvpServers, icon: Crosshair, tone: "red" },
+    { label: "PvE Servers", value: stats?.pveServers, icon: ShieldCheck, tone: "cyan" },
+    { label: "Deathmatch", value: stats?.deathmatchServers, icon: Skull, tone: "orange" },
     { label: "Stats Sync", value: null, icon: Activity, tone: "emerald", syncSummary: true },
   ];
 
@@ -1082,7 +1082,9 @@ function StatsRow({ stats }: { stats: PublicStats }) {
         >
           <div className="relative z-10">
             <row.icon className={`h-6 w-6 ${toneClass(row.tone)}`} />
-            {row.syncSummary ? (
+            {!stats ? (
+              <p className="mt-4 text-2xl font-black text-white">Syncing</p>
+            ) : row.syncSummary ? (
               <div aria-label={`${stats.statsSyncActive} Active, ${stats.statsSyncPending} Pending`} className="mt-4 flex flex-wrap items-center gap-1.5">
                 <span className="whitespace-nowrap rounded-md border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1 text-sm font-black text-emerald-100">
                   {stats.statsSyncActive} Active

@@ -65,6 +65,8 @@ for (const name of targets.length ? targets : Object.keys(browserTargets).filter
         return route.fulfill({ json: { ok: true, people: [{
           username: "fixture.user", discordIdMasked: "1234...5678", setupState: "setup_incomplete",
           linkedServerCount: 0, verifiedServerCount: 0, onboardingStep: 2, completionPercent: 40, lastSetupAt: null,
+          billing: { accountState: "recorded", planKey: "starter", accessStatus: "past_due",
+            paymentEvidence: { status: "payment_failure_recorded", recordedAt: "2026-12-03T19:00:00Z" } },
         }], truncated: false } });
       }
       return route.fulfill({ json: {} });
@@ -85,6 +87,8 @@ for (const name of targets.length ? targets : Object.keys(browserTargets).filter
     await page.getByRole("button", { name: "Search setup" }).click();
     await page.getByText("Setup incomplete", { exact: true }).waitFor();
     await page.getByText("Last setup step: 2", { exact: true }).waitFor();
+    await page.getByText("Starter · Past due", { exact: true }).waitFor();
+    await page.getByText(/Payment failed notice recorded/).waitFor();
 
     failDiscordOverview = false;
     await page.getByRole("button", { name: "Discord Control", exact: true }).click();
