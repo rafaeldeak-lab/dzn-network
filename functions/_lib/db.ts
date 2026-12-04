@@ -203,6 +203,24 @@ export async function ensureMockUser(env: Env) {
   return { userId: MOCK_USER_ID, user: mockUser };
 }
 
+export async function getOwnedOnboardingServerCandidates(env: Env, userId: string, id: string | null) {
+  if (!env.DB) return [];
+  await ensureServerLogConfigTable(env);
+  const scope = id === null ? "" : "AND linked_servers.id = ?";
+  const statement = env.DB.prepare(
+    `SELECT linked_servers.id, linked_servers.guild_id, linked_servers.nitrado_service_id, server_log_config.adm_path
+       FROM linked_servers
+       LEFT JOIN server_log_config ON server_log_config.linked_server_id = linked_servers.id
+       WHERE linked_servers.user_id = ? ${scope}
+         AND lower(COALESCE(linked_servers.status, 'pending')) NOT IN ('deleted', 'merged')
+         AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
+       LIMIT 2`,
+  );
+  const result = await statement.bind(...(id === null ? [userId] : [userId, id]))
+    .all<{ id: string; guild_id: string; nitrado_service_id: string | null; adm_path: string | null }>();
+  return result.results ?? [];
+}
+
 export async function getCurrentLinkedServer(env: Env, userId: string, options: { includePrivateAdmPath?: boolean } = {}) {
   const servers = await getLinkedServersForUser(env, userId, options);
   return servers?.[0] ?? null;

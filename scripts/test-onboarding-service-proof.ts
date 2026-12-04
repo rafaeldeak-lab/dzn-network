@@ -197,7 +197,10 @@ async function main() {
       const { db, env, cookie } = await fixture();
       const calls: string[] = [];
       checkedFetch(() => provider(game, { id: 999 }), calls);
-      const response = await invoke(goLive, env, cookie, "POST", { user_id: "other", linked_server_id: "foreign", token: "forged", nitrado_service_id: "98765" });
+      const denied = await invoke(goLive, env, cookie, "POST", { linked_server_id: "foreign" });
+      assert.equal(denied.status, 404);
+      assert.equal(calls.length, 0);
+      const response = await invoke(goLive, env, cookie, "POST", { user_id: "other", linked_server_id: "server", token: "forged", nitrado_service_id: "98765" });
       assert.equal(response.status, 200, "Verified supported service can activate; request fields cannot choose another owner/service");
       assert.equal(calls.length, 1);
       assert.equal(db.sqlite.prepare("SELECT status FROM linked_servers").get()?.status, "live");
@@ -307,6 +310,33 @@ async function main() {
       assert.equal((await invoke(goLive, env, cookie)).status, 400, "Saved checks remain a prerequisite");
       assert.equal(calls, 0);
       assert.equal(db.sqlite.prepare("SELECT status FROM linked_servers").get()?.status, "pending");
+      db.sqlite.close();
+      scenarios++;
+    }
+    {
+      const { db, env, cookie } = await fixture();
+      env.MOCK_NITRADO = "true";
+      globalThis.fetch = async () => { throw new Error("No external requests in fixture"); };
+      db.sqlite.exec(`
+        UPDATE owner_billing_accounts SET plan_key = 'pro', plan_status = 'active';
+        UPDATE linked_servers SET status = 'live', updated_at = '2020-01-01' WHERE id = 'server';
+        UPDATE onboarding_checks SET last_tested_at = '2020-01-01' WHERE linked_server_id = 'server';
+        INSERT INTO linked_servers (id, user_id, guild_id, discord_guild_id, server_name, server_type, nitrado_service_id, public_slug)
+          VALUES ('second', 'owner', '123456', 'guild', 'Synthetic Second', 'PVE', '67890', 'synthetic-second');
+      `);
+      await storePendingNitradoToken(env, "owner", "second", "synthetic-second-token");
+      const before = db.sqlite.prepare("SELECT * FROM onboarding_checks WHERE linked_server_id = 'server'").get();
+      const request = { linked_server_id: "second" };
+      assert.equal((await invoke(testSetup, env, cookie, "POST", request)).status, 200);
+      assert.equal(db.sqlite.prepare("SELECT service_access FROM onboarding_checks WHERE linked_server_id = 'second'").get()?.service_access, 1, "Run Test must record the selected second server");
+      assert.deepEqual(db.sqlite.prepare("SELECT * FROM onboarding_checks WHERE linked_server_id = 'server'").get(), before);
+      assert.equal((await invoke(goLive, env, cookie, "POST", request)).status, 200);
+      assert.equal(db.sqlite.prepare("SELECT status FROM linked_servers WHERE id = 'second'").get()?.status, "live");
+      assert.equal(db.sqlite.prepare("SELECT updated_at FROM linked_servers WHERE id = 'server'").get()?.updated_at, "2020-01-01");
+      for (const handler of [testSetup, goLive]) {
+        assert.equal((await invoke(handler, env, cookie)).status, 400, "Multiple eligible targets must not fall back");
+        assert.equal((await invoke(handler, env, cookie, "POST", { linked_server_id: "unknown" })).status, 404);
+      }
       db.sqlite.close();
       scenarios++;
     }

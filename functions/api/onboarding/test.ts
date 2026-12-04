@@ -1,4 +1,4 @@
-import { getCurrentLinkedServer, getSessionUser, saveServerAdmPath } from "../../_lib/db";
+import { getSessionUser, saveServerAdmPath } from "../../_lib/db";
 import { DiscordChannelFetchError, fetchDiscordPostingChannels } from "../../_lib/discord-posting";
 import { json, methodNotAllowed } from "../../_lib/http";
 import { isMockAuth, isMockNitrado } from "../../_lib/mock";
@@ -7,6 +7,7 @@ import { getOnboardingServiceProof, onboardingProofStillCurrent, saveOnboardingS
 import { planAdmBackfillJobsForServer, type AdmImportJobProgressResult } from "../../_lib/adm-sync";
 import { refreshNitradoServerMetadata } from "../../_lib/server-metadata";
 import { canAccessOwnerOnboarding, OWNER_ONBOARDING_PLAN_REQUIRED } from "../../_lib/owner-onboarding-access";
+import { resolveOnboardingTarget } from "../../_lib/onboarding-target";
 import type { Env, PagesFunction } from "../../_lib/types";
 
 export const onRequest: PagesFunction = async ({ request, env }) => {
@@ -19,10 +20,9 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     return json({ error: OWNER_ONBOARDING_PLAN_REQUIRED.message, error_code: OWNER_ONBOARDING_PLAN_REQUIRED.code }, { status: 403 });
   }
 
-  const linkedServer = await getCurrentLinkedServer(env, user.id, { includePrivateAdmPath: true });
-  if (!linkedServer || typeof linkedServer.id !== "string") {
-    return json({ error: "No linked server found" }, { status: 400 });
-  }
+  const target = await resolveOnboardingTarget(env, user.id, request);
+  if (target.response) return target.response;
+  const linkedServer = target.server;
   if (typeof linkedServer.nitrado_service_id !== "string" || !linkedServer.nitrado_service_id) {
     return json({ error: "No Nitrado service selected" }, { status: 400 });
   }

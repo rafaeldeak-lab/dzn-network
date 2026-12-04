@@ -539,7 +539,7 @@ export function SetupWizard() {
     setBusy(true);
     setMessage("");
     try {
-      await saveOnboarding({
+      const saved = await saveOnboarding({
         discordGuildId: selectedGuild,
         serverType,
         tags: selectedTags,
@@ -547,6 +547,7 @@ export function SetupWizard() {
         nitradoServiceId: selectedService,
         linkedServerId: validatedLinkedServerId,
       });
+      setValidatedLinkedServerId(saved.linkedServerId);
       setChecks(null);
       setVerificationProgress(INITIAL_VERIFICATION_PROGRESS);
       setStep(5);
@@ -583,7 +584,8 @@ export function SetupWizard() {
         activeIndex: 4,
         completedCount: Math.max(current.completedCount, 4),
       }));
-      const result = await testOnboarding();
+      if (!validatedLinkedServerId) throw new Error("Save the selected server before running checks.");
+      const result = await testOnboarding(validatedLinkedServerId);
       const mergedChecks = mergeChecksWithBotStatus(result.checks, latestBotStatus, selectedGuild);
       setChecks(mergedChecks);
       setVerificationProgress({
@@ -610,7 +612,8 @@ export function SetupWizard() {
     setBusy(true);
     setMessage("");
     try {
-      const result = await testAdmPath(path);
+      if (!validatedLinkedServerId) throw new Error("Save the selected server before running checks.");
+      const result = await testAdmPath(path, validatedLinkedServerId);
       setChecks(result.checks);
       setVerificationProgress((current) => ({
         ...current,
@@ -629,7 +632,8 @@ export function SetupWizard() {
     setPublishError("");
     setDraftCleanupWarning("");
     try {
-      await goLive();
+      if (!validatedLinkedServerId) throw new Error("Save the selected server before publishing.");
+      await goLive(validatedLinkedServerId);
       draftFlushSuppressedRef.current = true;
       setPublicationComplete(true);
       if (draftAutosaveTimerRef.current !== null) {
@@ -638,7 +642,8 @@ export function SetupWizard() {
       }
       await draftSaveChainRef.current.catch(() => undefined);
       const refreshed = await getMe().catch(() => null);
-      setPublishedServer(refreshed?.linkedServer ?? null);
+      setPublishedServer(refreshed?.linkedServers?.find((item) => item.id === validatedLinkedServerId)
+        ?? (refreshed?.linkedServer?.id === validatedLinkedServerId ? refreshed.linkedServer : null));
       const preserveUnrelatedDraft = reviewMode;
       const draftSchemaUnavailable = draftHydrated && !draftAvailable && draftStatus === "unavailable";
       let draftCleared = preserveUnrelatedDraft || draftSchemaUnavailable;
