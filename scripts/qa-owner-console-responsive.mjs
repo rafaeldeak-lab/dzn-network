@@ -85,7 +85,7 @@ for (const name of targets.length ? targets : Object.keys(browserTargets).filter
         assert.deepEqual(route.request().postDataJSON(), { query: "fixture.user" });
         return route.fulfill({ json: { ok: true, people: [{
           username: "fixture.user", discordIdMasked: "1234...5678", setupState: "setup_incomplete",
-          linkedServerCount: 0, verifiedServerCount: 0, onboardingStep: 2, completionPercent: 40, lastSetupAt: null,
+          linkedServerCount: 0, verifiedServerCount: 0, onboardingStep: 3, completionPercent: 40, lastSetupAt: "2026-12-03T18:00:00Z",
           billing: { accountState: "recorded", planKey: "starter", accessStatus: "past_due",
             paymentEvidence: { status: "payment_failure_recorded", recordedAt: "2026-12-03T19:00:00Z" } },
         }], truncated: false } });
@@ -142,7 +142,9 @@ for (const name of targets.length ? targets : Object.keys(browserTargets).filter
     await page.getByRole("textbox", { name: "Exact Discord username or ID" }).fill("fixture.user");
     await activate(page.getByRole("button", { name: "Search setup" }));
     await page.getByText("Setup incomplete", { exact: true }).waitFor();
-    await page.getByText("Last setup step: 2", { exact: true }).waitFor();
+    await page.getByText("Last saved step: Nitrado Token + Service ID", { exact: true }).waitFor();
+    const savedTime = page.locator('time[datetime="2026-12-03T18:00:00.000Z"]');
+    assert.ok((await savedTime.innerText()).trim(), "Saved setup time is shown");
     await page.getByText("Starter · Past due", { exact: true }).waitFor();
     await page.getByText(/Payment failed notice recorded/).waitFor();
 

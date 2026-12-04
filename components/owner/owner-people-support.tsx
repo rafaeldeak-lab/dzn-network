@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { getOnboardingStepLabel } from "@/lib/onboarding-steps";
 
 import type { OwnerSupportPerson as PersonSummary } from "../../functions/_lib/owner-support-people";
 
@@ -79,7 +80,10 @@ export function OwnerPeopleSupport() {
         {result?.truncated ? <p>Multiple people matched. Search by exact Discord ID to narrow the results.</p> : null}
       </div>
       {result?.people.length ? <ul className="mt-3 grid gap-2 md:grid-cols-2">
-        {result.people.map((person, index) => (
+        {result.people.map((person, index) => {
+          const stage = getOnboardingStepLabel(person.onboardingStep);
+          const savedAt = person.lastSetupAt ? new Date(person.lastSetupAt) : null;
+          return (
           <li key={(person.discordIdMasked ?? person.username ?? "person") + index} className="min-w-0 rounded-lg border border-white/10 bg-white/[0.03] p-3">
             <h3 className="break-words font-bold text-white">{person.username ?? "Discord user"}</h3>
             {person.discordIdMasked ? <p className="mt-1 text-xs text-zinc-400">Discord ID: {person.discordIdMasked}</p> : null}
@@ -96,11 +100,12 @@ export function OwnerPeopleSupport() {
                     {person.billing.paymentEvidence.recordedAt ? " · " + new Date(person.billing.paymentEvidence.recordedAt).toLocaleString() : ""}</dd></div>
               </dl>
             ) : null}
-            {typeof person.onboardingStep === "number" ? <p className="mt-1 text-xs text-zinc-300">Last setup step: {person.onboardingStep}</p> : null}
+            {stage ? <p className="mt-1 text-xs text-zinc-300">Last saved step: {stage}</p> : null}
             {typeof person.completionPercent === "number" ? <p className="mt-1 text-xs text-zinc-300">Setup progress: {person.completionPercent}%</p> : null}
-            {person.lastSetupAt ? <p className="mt-1 text-xs text-zinc-400">Last setup activity: {new Date(person.lastSetupAt).toLocaleString()}</p> : null}
+            {savedAt && Number.isFinite(savedAt.getTime()) ? <p className="mt-1 text-xs text-zinc-400">Setup last saved: <time dateTime={savedAt.toISOString()}>{savedAt.toLocaleString()}</time></p> : null}
           </li>
-        ))}
+          );
+        })}
       </ul> : null}
     </section>
   );
