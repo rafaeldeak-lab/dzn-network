@@ -1,8 +1,9 @@
-import { getCurrentLinkedServer, getSessionUser, requireDb } from "../../_lib/db";
+import { getSessionUser, requireDb } from "../../_lib/db";
 import { json, methodNotAllowed } from "../../_lib/http";
 import { isMockAuth } from "../../_lib/mock";
 import { getOnboardingServiceProof, saveOnboardingServiceChecks } from "../../_lib/onboarding-service-proof";
 import { canAccessOwnerOnboarding, OWNER_ONBOARDING_PLAN_REQUIRED } from "../../_lib/owner-onboarding-access";
+import { resolveOnboardingTarget } from "../../_lib/onboarding-target";
 import type { PagesFunction } from "../../_lib/types";
 
 export const onRequest: PagesFunction = async ({ request, env }) => {
@@ -15,10 +16,9 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     return json({ error: OWNER_ONBOARDING_PLAN_REQUIRED.message, error_code: OWNER_ONBOARDING_PLAN_REQUIRED.code }, { status: 403 });
   }
 
-  const linkedServer = await getCurrentLinkedServer(env, user.id);
-  if (!linkedServer || typeof linkedServer.id !== "string") {
-    return json({ error: "No linked server found" }, { status: 400 });
-  }
+  const target = await resolveOnboardingTarget(env, user.id, request);
+  if (target.response) return target.response;
+  const linkedServer = target.server;
 
   const db = requireDb(env);
   const checks = await db

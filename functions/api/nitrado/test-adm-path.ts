@@ -1,14 +1,11 @@
-import { getCurrentLinkedServer, getSessionUser, saveServerAdmPath } from "../../_lib/db";
-import { json, methodNotAllowed, readJson } from "../../_lib/http";
+import { getSessionUser, saveServerAdmPath } from "../../_lib/db";
+import { json, methodNotAllowed } from "../../_lib/http";
 import { isMockAuth, isMockNitrado } from "../../_lib/mock";
 import { getAdmLogStoragePath, mockAdmLogDetection, testExactNitradoAdmPath } from "../../_lib/nitrado";
 import { getNitradoTokenForLinkedServer } from "../../_lib/onboarding";
 import { canAccessOwnerOnboarding, OWNER_ONBOARDING_PLAN_REQUIRED } from "../../_lib/owner-onboarding-access";
+import { resolveOnboardingTarget } from "../../_lib/onboarding-target";
 import type { PagesFunction } from "../../_lib/types";
-
-type TestAdmPathBody = {
-  path?: string;
-};
 
 export const onRequest: PagesFunction = async ({ request, env }) => {
   if (request.method !== "POST") return methodNotAllowed();
@@ -20,14 +17,11 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     return json({ error: OWNER_ONBOARDING_PLAN_REQUIRED.message, error_code: OWNER_ONBOARDING_PLAN_REQUIRED.code }, { status: 403 });
   }
 
-  const body = await readJson<TestAdmPathBody>(request);
-  const admPath = sanitizeAdmPath(body.path);
+  const target = await resolveOnboardingTarget(env, user.id, request);
+  if (target.response) return target.response;
+  const linkedServer = target.server;
+  const admPath = sanitizeAdmPath(typeof target.body.path === "string" ? target.body.path : undefined);
   if (!admPath) return json({ error: "Manual ADM log path is required" }, { status: 400 });
-
-  const linkedServer = await getCurrentLinkedServer(env, user.id, { includePrivateAdmPath: true });
-  if (!linkedServer || typeof linkedServer.id !== "string") {
-    return json({ error: "No linked server found" }, { status: 400 });
-  }
   if (typeof linkedServer.nitrado_service_id !== "string" || !linkedServer.nitrado_service_id) {
     return json({ error: "No Nitrado service selected" }, { status: 400 });
   }
