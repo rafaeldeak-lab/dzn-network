@@ -58,6 +58,8 @@ interface CloudflareEnv {
     fetch(input: Request | string, init?: RequestInit): Promise<Response>;
   };
   DB: D1Database;
+  DZN_DISCORD_INTERACTIONS_APP_ID?: string;
+  DZN_DISCORD_INTERACTIONS_PUBLIC_KEY?: string;
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
   DISCORD_REDIRECT_URI?: string;

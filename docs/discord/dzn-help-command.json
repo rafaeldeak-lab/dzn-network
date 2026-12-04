@@ -1,0 +1,11 @@
+{
+  "name": "dzn-help",
+  "type": 1,
+  "description": "Get DZN Network setup and support links privately.",
+  "integration_types": [
+    0
+  ],
+  "contexts": [
+    0
+  ]
+}
