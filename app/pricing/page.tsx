@@ -143,6 +143,11 @@ const comparisonGroups = [
 export default function PricingPage() {
   return (
     <main className="min-h-screen bg-[#04070c] pb-16 text-white">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <Suspense fallback={null}>
+          <PricingCheckoutStatus />
+        </Suspense>
+      </div>
       <section className="relative min-h-[560px] overflow-hidden border-b border-cyan-300/20 bg-[#03060b]">
         <Image src="/media/pricing/dzn-pricing-command-outpost-v1.webp" alt="" fill priority sizes="100vw" className="object-cover object-[68%_center]" />
         <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(3,6,11,0.98)_0%,rgba(3,6,11,0.93)_35%,rgba(3,6,11,0.46)_72%,rgba(3,6,11,0.7)_100%)]" aria-hidden="true" />
@@ -186,9 +191,6 @@ export default function PricingPage() {
             <p className="text-xs font-black uppercase text-violet-200">Choose your owner plan</p>
             <h2 id="choose-plan-title" className="mt-2 text-3xl font-black uppercase sm:text-4xl">Start small or run the full DZN toolkit</h2>
             <p className="mt-4 text-sm font-semibold leading-6 text-zinc-300">Players use DZN for free. These subscriptions are for server owners who want connected tracking, publishing and community-growth tools.</p>
-            <Suspense fallback={null}>
-              <PricingCheckoutStatus />
-            </Suspense>
           </div>
           <div className="mt-9 grid items-stretch gap-4 lg:grid-cols-[0.82fr_1.18fr]">
             <article className="flex flex-col border border-cyan-200/35 bg-[linear-gradient(145deg,#081721,#07101a)] p-5 sm:p-7">

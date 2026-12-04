@@ -46,13 +46,14 @@ import {
   testOnboarding,
   validateNitradoToken,
 } from "./api";
-import type { AdmApiDebug, AuthResponse, DiscordBotStatusResponse, DiscordGuild, LinkedServer, NitradoService, OnboardingChecks } from "./types";
+import type { AdmApiDebug, DiscordBotStatusResponse, DiscordGuild, LinkedServer, NitradoService, OnboardingChecks } from "./types";
 import { DznLogo } from "@/components/dzn/dzn-logo";
 import { getServerCategoryOption, SERVER_CATEGORY_OPTIONS } from "./server-category-options";
 import { DZN_BOT_INSTALL_PERMISSIONS } from "@/lib/discord-bot-permissions";
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "@/lib/public-discord";
 import { DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
 
+import { canStartOwnerSetup } from "./owner-setup-access";
 import { getOnboardingStepLabel, onboardingStepLabels as steps } from "@/lib/onboarding-steps";
 
 const serverTypes = ["PVP", "DEATHMATCH", "PVE", "PVP / PVE"];
@@ -132,11 +133,6 @@ async function loadOnboardingDraftWithRetry() {
     }
   }
   throw lastError;
-}
-
-function canStartOwnerSetup(navigation: AuthResponse["navigation"]) {
-  const planStatus = navigation?.plan_status?.trim().toLowerCase();
-  return navigation?.plan_tier !== "free" && (planStatus === "active" || planStatus === "trialing");
 }
 
 export function SetupWizard() {
