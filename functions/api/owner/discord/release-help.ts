@@ -1,0 +1,57 @@
+import { DZN_HELP_APP, releaseDznHelp } from "../../../_lib/dzn-help-release";
+import { requirePlatformOwner } from "../../../_lib/platform-owner";
+import type { PagesFunction } from "../../../_lib/types";
+
+const headers = {
+  "cache-control": "private, no-store",
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
+const origin = "https://dayz-network.com";
+const path = "/api/owner/discord/release-help";
+
+export const onRequest: PagesFunction = async ({ request, env }) => {
+  const configured = env.DZN_DISCORD_HELP_RELEASE_MODE;
+  const url = new URL(request.url);
+  if (url.origin !== origin || url.pathname !== path || (configured !== "guild" && configured !== "global")) {
+    return new Response(null, { status: 404, headers });
+  }
+  if (request.method !== "GET" && request.method !== "POST") {
+    return new Response(null, { status: 405, headers: { ...headers, allow: "GET, POST" } });
+  }
+  const auth = await requirePlatformOwner(env, request, { mode: request.method === "GET" ? "page" : "api" });
+  if (!auth.ok) return auth.response;
+  if (env.DZN_DISCORD_INTERACTIONS_APP_ID !== DZN_HELP_APP || !/^[0-9a-f]{64}$/i.test(env.DZN_DISCORD_INTERACTIONS_PUBLIC_KEY ?? "")) {
+    return page("Interactions are not configured for the official app.", 503);
+  }
+  const label = configured === "guild" ? "Register /dzn-help for the DZN Network Discord only" :
+    "Register /dzn-help for all servers with the official app";
+  if (request.method === "GET") {
+    return page(`<p>This does not post a message, change any plan or edit other commands.</p>
+    <form method="post" action="${path}"><button name="confirm" value="release-${configured}">${label}</button></form>`, 200);
+  }
+  // A normal same-origin browser form has a matching Origin, and cannot be framed.
+  if (request.headers.get("origin") !== origin ||
+      !request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded") ||
+      request.headers.get("content-length") !== String(("confirm=release-" + configured).length)) {
+    return page("Registration not confirmed.", 403);
+  }
+  if (await request.text() !== "confirm=release-" + configured) return page("Registration not confirmed.", 403);
+
+  const result = await releaseDznHelp({
+    appId: env.DZN_DISCORD_INTERACTIONS_APP_ID,
+    clientId: env.DISCORD_CLIENT_ID,
+    clientSecret: env.DISCORD_CLIENT_SECRET,
+    mode: configured,
+  });
+  // Only fixed outcomes are recorded, never request bodies, account information, or credentials.
+  console.info("DZN help registration", { scope: configured, outcome: result.ok ? (result.changed ? "created" : "already_verified") : result.reason });
+  if (!result.ok) return page(`Not verified: ${result.reason}. No automatic retry.`, result.reason === "COMMAND_CONFLICT" ? 409 : 502);
+  return page(result.changed ? "Discord confirmed the new help command." : "Discord confirmed the existing help command.", 200);
+};
+
+function page(status: string, code: number) {
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>DZN command release</title></head><body><main><h1>DZN command release</h1>${status}</main></body></html>`, { status: code, headers });
+}
