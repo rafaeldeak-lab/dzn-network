@@ -53,15 +53,7 @@ import { DZN_BOT_INSTALL_PERMISSIONS } from "@/lib/discord-bot-permissions";
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "@/lib/public-discord";
 import { DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
 
-const steps = [
-  "Connect Discord Server",
-  "Add DZN Bot",
-  "Server Type & Categories",
-  "Nitrado Token + Service ID",
-  "Select Nitrado Service",
-  "Review & Test",
-  "Go Live",
-];
+import { getOnboardingStepLabel, onboardingStepLabels as steps } from "@/lib/onboarding-steps";
 
 const serverTypes = ["PVP", "DEATHMATCH", "PVE", "PVP / PVE"];
 const tags = [
@@ -422,7 +414,7 @@ export function SetupWizard() {
     [services, selectedService, validatedService],
   );
   const stepLabels = useMemo(
-    () => steps.map((label, index) => (index === 4 && directServiceValidated ? "Confirm Nitrado Server" : label)),
+    () => steps.map((label, index) => getOnboardingStepLabel(index, directServiceValidated) ?? label),
     [directServiceValidated],
   );
 
