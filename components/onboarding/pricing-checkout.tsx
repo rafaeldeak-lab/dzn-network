@@ -1,14 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { ArrowRight, RefreshCw } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { ApiRequestError, createCheckoutSession, getBillingPlans, getMe } from "./api";
+import { canStartOwnerSetup } from "./owner-setup-access";
 import { StarterCheckoutButton } from "./starter-checkout-button";
 import { PAYMENT_COPY, pricingReturnTo } from "../../lib/billing/payment-copy";
 
+const CHECKOUT_CONFIRMATION_RETURN = "/pricing?billing=confirmation_pending";
+const STATUS_PANEL_CLASS = "my-4 border border-amber-300/40 bg-amber-300/10 px-4 py-3 text-sm font-semibold leading-6 text-amber-50";
+const STATUS_ACTION_CLASS = "mt-2 inline-flex min-h-11 items-center gap-2 rounded border border-cyan-200/40 px-3 text-cyan-100 hover:bg-cyan-400/10";
+
 export function PricingCheckout({ planKey }: { planKey: "starter" | "pro" }) {
+  return <Suspense fallback={null}><PricingCheckoutGate planKey={planKey} /></Suspense>;
+}
+
+function PricingCheckoutGate({ planKey }: { planKey: "starter" | "pro" }) {
+  const billing = useSearchParams().get("billing");
+  return billing === "confirmation_pending" ? null : <PricingCheckoutAction planKey={planKey} />;
+}
+
+function PricingCheckoutAction({ planKey }: { planKey: "starter" | "pro" }) {
   const [state, setState] = useState<"loading" | "login" | "ready" | "paused" | "error">("loading");
   const [returnTo, setReturnTo] = useState("/setup");
   const [retry, setRetry] = useState(0);
@@ -59,23 +73,57 @@ export function PricingCheckout({ planKey }: { planKey: "starter" | "pro" }) {
 }
 
 export function PricingCheckoutStatus() {
-  const searchParams = useSearchParams();
-  const billing = searchParams.get("billing");
-  if (!billing) return null;
+  const billing = useSearchParams().get("billing");
+  if (billing === "confirmation_pending") return <CheckoutConfirmation />;
 
   const message = billing === "cancelled"
     ? "Checkout cancelled. No payment was taken and no trial was started. Your existing DZN access has not changed."
-    : billing === "confirmation_pending"
-      ? "Stripe returned successfully. DZN is confirming the subscription before setup can start. Refresh this page in a moment, then reopen owner setup."
-      : billing === "setup_required"
-        ? "Owner setup starts only after Starter or Pro is active or trialing. Choose a plan and complete Stripe Checkout first; signing in or visiting setup does not start a payment or trial."
-        : null;
+    : billing === "setup_required"
+      ? "Owner setup starts only after Starter or Pro is active or trialing. Choose a plan and complete Stripe Checkout first; signing in or visiting setup does not start a payment or trial."
+      : null;
 
-  if (!message) return null;
+  return message ? <div role="status" className={STATUS_PANEL_CLASS}>{message}</div> : null;
+}
+
+function CheckoutConfirmation() {
+  const [state, setState] = useState<"checking" | "pending" | "ready" | "login" | "error">("checking");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+    let active = true;
+    async function check() {
+      try {
+        const auth = await getMe(controller.signal);
+        if (!active) return;
+        setState(auth.authenticated !== true ? "login" : canStartOwnerSetup(auth.navigation) ? "ready" : "pending");
+      } catch (error) {
+        if (active) setState(error instanceof ApiRequestError && error.status === 401 ? "login" : "error");
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    void check();
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [retry]);
+
+  const message = state === "ready" ? "DZN has confirmed your plan access. You can continue setup."
+    : state === "login" ? "Sign back in to check this subscription and continue setup."
+      : state === "error" ? "DZN couldn’t check your subscription. Check again in a moment. You don’t need to start another checkout."
+        : state === "checking" ? "Checking your DZN subscription..."
+          : "DZN hasn’t confirmed your subscription yet. Wait a moment, then check again. You don’t need to start another checkout.";
 
   return (
-    <div role="status" className="mt-6 border border-amber-300/40 bg-amber-300/10 px-4 py-3 text-sm font-semibold leading-6 text-amber-50">
-      {message}
+    <div className={STATUS_PANEL_CLASS}>
+      <p role="status">{message}</p>
+      {state === "ready" ? <Link className={STATUS_ACTION_CLASS} href="/setup?billing=success">Continue setup<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link> : null}
+      {state === "login" ? <Link className={STATUS_ACTION_CLASS} href={`/login?returnTo=${encodeURIComponent(CHECKOUT_CONFIRMATION_RETURN)}`}>Sign in to check subscription<ArrowRight aria-hidden="true" className="h-4 w-4" /></Link> : null}
+      {state === "pending" || state === "error" ? <button type="button" className={STATUS_ACTION_CLASS} onClick={() => { setState("checking"); setRetry(n => n + 1); }}><RefreshCw aria-hidden="true" className="h-4 w-4" />Check again</button> : null}
     </div>
   );
 }
