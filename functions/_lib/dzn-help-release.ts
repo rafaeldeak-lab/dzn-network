@@ -16,10 +16,10 @@ type CommandInfo = {
 };
 
 export async function releaseDznHelp({
-  appId, clientId, clientSecret, mode, send = fetch,
+  appId, clientId, clientSecret, mode, inspectOnly = false, send = fetch,
 }: {
   appId?: string; clientId?: string; clientSecret?: string;
-  mode: HelpReleaseMode; send?: typeof fetch;
+  mode: HelpReleaseMode; inspectOnly?: boolean; send?: typeof fetch;
 }): Promise<TransportResult> {
   if (appId !== DZN_HELP_APP || clientId !== appId || !clientSecret?.trim()) {
     return { ok: false, reason: "CREDENTIAL_MISMATCH" };
@@ -45,6 +45,21 @@ export async function releaseDznHelp({
     if (!initial.ok) return { ok: false, reason: "PROVIDER_UNAVAILABLE" };
     const list = await initial.json() as CommandInfo[];
     if (!Array.isArray(list)) return { ok: false, reason: "NOT_CONFIRMED" };
+    if (inspectOnly) {
+      // The new HTTP handler handles only this command, not older Gateway commands.
+      const otherMode = mode === "guild" ? "global" : "guild";
+      const otherScope = otherMode === "guild" ? "/guilds/" + DZN_TEST_GUILD : "";
+      const other = await send(API + "/applications/" + appId + otherScope + "/commands", {
+        headers: authorization, redirect: "error", signal: AbortSignal.timeout(5000),
+      });
+      if (!other.ok) return { ok: false, reason: "PROVIDER_UNAVAILABLE" };
+      const otherList = await other.json() as CommandInfo[];
+      if (!Array.isArray(otherList)) return { ok: false, reason: "NOT_CONFIRMED" };
+      if (list.some((entry) => !isExpected(entry, mode)) || otherList.some((entry) => !isExpected(entry, otherMode))) {
+        return { ok: false, reason: "COMMAND_CONFLICT" };
+      }
+      return { ok: true, changed: false };
+    }
     const matches = list.filter((item) => item?.type === 1 && item.name === command.name);
     if (matches.length === 1 && isExpected(matches[0], mode)) return { ok: true, changed: false };
     if (matches.length) return { ok: false, reason: "COMMAND_CONFLICT" };

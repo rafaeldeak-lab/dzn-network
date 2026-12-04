@@ -30,25 +30,29 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     "Register /dzn-help for all servers with the official app";
   if (request.method === "GET") {
     return page(`<p>This does not post a message, change any plan or edit other commands.</p>
-    <form method="post" action="${path}"><button name="confirm" value="release-${configured}">${label}</button></form>`, 200);
+    <form method="post" action="${path}"><button name="confirm" value="inspect">Check existing commands without changing anything</button> <button name="confirm" value="release-${configured}">${label}</button></form>`, 200);
   }
   // A normal same-origin browser form has a matching Origin, and cannot be framed.
   if (request.headers.get("origin") !== origin ||
       !request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded") ||
-      request.headers.get("content-length") !== String(("confirm=release-" + configured).length)) {
+      !["15", String(("confirm=release-" + configured).length)].includes(request.headers.get("content-length") ?? "")) {
     return page("Registration not confirmed.", 403);
   }
-  if (await request.text() !== "confirm=release-" + configured) return page("Registration not confirmed.", 403);
+  const payload = await request.text();
+  const inspectOnly = payload === "confirm=inspect";
+  if (!inspectOnly && payload !== "confirm=release-" + configured) return page("Registration not confirmed.", 403);
 
   const result = await releaseDznHelp({
     appId: env.DZN_DISCORD_INTERACTIONS_APP_ID,
     clientId: env.DISCORD_CLIENT_ID,
     clientSecret: env.DISCORD_CLIENT_SECRET,
     mode: configured,
+    inspectOnly,
   });
   // Only fixed outcomes are recorded, never request bodies, account information, or credentials.
   console.info("DZN help registration", { scope: configured, outcome: result.ok ? (result.changed ? "created" : "already_verified") : result.reason });
   if (!result.ok) return page(`Not verified: ${result.reason}. No automatic retry.`, result.reason === "COMMAND_CONFLICT" ? 409 : 502);
+  if (inspectOnly) return page("Discord command lists checked. No conflicting commands found in the checked scopes. Nothing changed.", 200);
   return page(result.changed ? "Discord confirmed the new help command." : "Discord confirmed the existing help command.", 200);
 };
 

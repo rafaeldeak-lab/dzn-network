@@ -12,7 +12,7 @@ const scoped = (mode: HelpReleaseMode) => ({
   ...(mode === "guild" ? { guild_id: GUILD } : { integration_types: [0], contexts: [0] }),
 });
 type Reply = [number, unknown];
-const fixture = (mode: HelpReleaseMode, replies: Reply[], opts?: { appId?: string; clientId?: string }) => {
+const fixture = (mode: HelpReleaseMode, replies: Reply[], opts?: { appId?: string; clientId?: string; inspectOnly?: boolean }) => {
   const seen: Array<{ url: string; method: string; body: string }> = [];
   const send: typeof fetch = async (input, init) => {
     const url = String(input), method = init?.method ?? "GET", body = String(init?.body ?? "");
@@ -26,7 +26,7 @@ const fixture = (mode: HelpReleaseMode, replies: Reply[], opts?: { appId?: strin
   return {
     seen, execute: () => releaseDznHelp({
       appId: opts?.appId ?? DZN_HELP_APP, clientId: opts?.clientId ?? DZN_HELP_APP,
-      clientSecret: "mock-only-secret", mode, send,
+      clientSecret: "mock-only-secret", mode, inspectOnly: opts?.inspectOnly, send,
     }),
   };
 };
@@ -45,6 +45,12 @@ async function main() {
     assert.equal(registered.name, "dzn-help");
     assert.equal("contexts" in registered, mode === "global");
     assert.doesNotMatch(success.seen[2].body, /mock-only/);
+    const inspect = fixture(mode, [grant, [200, [expected]], [200, []]], { inspectOnly: true });
+    assert.deepEqual(await inspect.execute(), { ok: true, changed: false });
+    assert.deepEqual(inspect.seen.map(x => x.method), ["POST", "GET", "GET"]);
+    const inspectConflict = fixture(mode, [grant, [200, []], [200, [{ name: "other", type: 1 }]]], { inspectOnly: true });
+    assert.deepEqual(await inspectConflict.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
+    assert.deepEqual(inspectConflict.seen.map(x => x.method), ["POST", "GET", "GET"]);
     const repeat = fixture(mode, [grant, [200, [expected]]]);
     assert.deepEqual(await repeat.execute(), { ok: true, changed: false });
     assert.equal(repeat.seen.length, 2);
