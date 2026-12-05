@@ -13,6 +13,7 @@ type CommandInfo = {
   id?: string; application_id?: string; guild_id?: string;
   type?: number; name?: string; description?: string;
   options?: unknown[]; integration_types?: number[]; contexts?: number[];
+  default_member_permissions?: string | null;
 };
 
 export async function releaseDznHelp({
@@ -64,7 +65,8 @@ export async function releaseDznHelp({
     if (matches.length === 1 && isExpected(matches[0], mode)) return { ok: true, changed: false };
     if (matches.length) return { ok: false, reason: "COMMAND_CONFLICT" };
 
-    const guildCommand = { name: command.name, type: command.type, description: command.description };
+    // The guild pilot is disabled for ordinary members by default; Discord administrators retain access.
+    const guildCommand = { name: command.name, type: command.type, description: command.description, default_member_permissions: "0" };
     const created = await send(route, {
       method: "POST", headers: { ...authorization, "content-type": "application/json" },
       body: JSON.stringify(mode === "guild" ? guildCommand : command),
@@ -89,7 +91,7 @@ function isExpected(item: CommandInfo | null, mode: HelpReleaseMode) {
   return Boolean(item && typeof item.id === "string" && /^\d{17,20}$/.test(item.id) &&
     item.application_id === DZN_HELP_APP && item.type === command.type && item.name === command.name &&
     item.description === command.description && (item.options === undefined || (Array.isArray(item.options) && item.options.length === 0)) &&
-    (mode === "guild" ? item.guild_id === DZN_TEST_GUILD :
+    (mode === "guild" ? item.guild_id === DZN_TEST_GUILD && item.default_member_permissions === "0" :
       item.guild_id === undefined && Array.isArray(item.integration_types) && item.integration_types.length === 1 &&
       item.integration_types[0] === 0 && Array.isArray(item.contexts) && item.contexts.length === 1 && item.contexts[0] === 0));
 }

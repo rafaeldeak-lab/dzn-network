@@ -9,7 +9,7 @@ const SCOPE = "applications.commands.update";
 const scoped = (mode: HelpReleaseMode) => ({
   id: CMD, application_id: DZN_HELP_APP, type: 1, name: "dzn-help",
   description: "Get DZN Network setup and support links privately.",
-  ...(mode === "guild" ? { guild_id: GUILD } : { integration_types: [0], contexts: [0] }),
+  ...(mode === "guild" ? { guild_id: GUILD, default_member_permissions: "0" } : { integration_types: [0], contexts: [0] }),
 });
 type Reply = [number, unknown];
 const fixture = (mode: HelpReleaseMode, replies: Reply[], opts?: { appId?: string; clientId?: string; inspectOnly?: boolean }) => {
@@ -51,6 +51,15 @@ async function main() {
     const inspectConflict = fixture(mode, [grant, [200, []], [200, [{ name: "other", type: 1 }]]], { inspectOnly: true });
     assert.deepEqual(await inspectConflict.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
     assert.deepEqual(inspectConflict.seen.map(x => x.method), ["POST", "GET", "GET"]);
+    if (mode === "guild") {
+      assert.equal(registered.default_member_permissions, "0");
+      const visible = { ...expected, default_member_permissions: null };
+      const wrongExisting = fixture(mode, [grant, [200, [visible]]]);
+      assert.deepEqual(await wrongExisting.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
+      const wrongReadback = fixture(mode, [grant, [200, []], [201, expected], [200, visible]]);
+      assert.deepEqual(await wrongReadback.execute(), { ok: false, reason: "NOT_CONFIRMED" });
+    }
+
     const repeat = fixture(mode, [grant, [200, [expected]]]);
     assert.deepEqual(await repeat.execute(), { ok: true, changed: false });
     assert.equal(repeat.seen.length, 2);
