@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { DZN_HELP_APP, releaseDznHelp, type HelpReleaseMode } from "../functions/_lib/dzn-help-release";
 import { onRequest } from "../functions/api/owner/discord/release-help";
-import type { PagesContext } from "../functions/_lib/types";
+import type { Env, PagesContext } from "../functions/_lib/types";
 
 const GUILD = "1504922257481531402";
 const CMD = "123456789012345678";
@@ -89,6 +89,64 @@ async function main() {
   assert.equal((await invoke(new Request(route, { method: "DELETE" }), "guild")).status, 405);
   const unauth = await invoke(new Request(route, { method: "POST" }), "guild");
   assert.equal(unauth.status, 401);
+  // Exercise the actual route, including real owner authorization, against fake
+  // session storage and a Discord transport that cannot make any real request.
+  const browserOwner = "123456789012345670";
+  const post = (body: string, overrides: Record<string, string> = {}, member = browserOwner) => {
+    const request = new Request(route, {
+      method: "POST", body, headers: {
+        cookie: "dzn_session=mock-browser-session",
+        origin: "https://dayz-network.com",
+        "content-type": "application/x-www-form-urlencoded",
+        ...overrides,
+      },
+    });
+    return { request, invoke: () => onRequest({
+      request, params: {}, data: {}, waitUntil: () => {}, next: async () => new Response(),
+      env: {
+        DZN_DISCORD_HELP_RELEASE_MODE: "guild", DZN_PLATFORM_OWNER_DISCORD_IDS: browserOwner,
+        DZN_DISCORD_INTERACTIONS_APP_ID: DZN_HELP_APP, DZN_DISCORD_INTERACTIONS_PUBLIC_KEY: "a".repeat(64),
+        DISCORD_CLIENT_ID: DZN_HELP_APP, DISCORD_CLIENT_SECRET: "mock-only-secret",
+        SESSION_SECRET: "mock-only-session-key",
+        DB: { prepare: () => ({ bind: () => ({ first: async () => ({
+          id: "mock-user", discord_id: member, username: "mock", avatar: null,
+        }) }) }) } as unknown as Env["DB"],
+      },
+    }) };
+  };
+  const actualFetch = globalThis.fetch;
+  const requests: string[] = [];
+  const inspectWithNoLength = post("confirm=inspect");
+  assert.equal(inspectWithNoLength.request.headers.get("content-length"), null);
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      assert.match(url, /^https:\/\/discord\.com\/api\/v10\//);
+      requests.push((init?.method ?? "GET") + " " + url);
+      return url.endsWith("/oauth2/token") ? Response.json(grant[1]) : Response.json([]);
+    };
+    const inspected = await inspectWithNoLength.invoke();
+    assert.equal(inspected.status, 200);
+    assert.match(await inspected.text(), /Nothing changed/);
+    assert.equal((await post("confirm=inspect", { "content-length": "15" }).invoke()).status, 200);
+    const n = requests.length;
+    assert.equal(n, 6);
+    assert.ok(requests.every(x => x.endsWith("/oauth2/token") || x.startsWith("GET ")));
+    for (const bad of [
+      post("confirm=inspect", { origin: "https://other.example" }),
+      post("confirm=inspect", { "content-type": "application/x-www-form-urlencodedevil" }),
+      post("confirm=inspect", { "content-length": "999" }),
+      post("confirm=inspect", { "content-length": "1" }),
+      post("confirm=inspect&extra=" + "x".repeat(1024)),
+      post("\uFEFFconfirm=inspect"),
+      post("confirm=release-global"),
+      post("confirm=inspect", {}, "123456789012345671"),
+    ]) assert.equal((await bad.invoke()).status, 403);
+    assert.equal(requests.length, n);
+  } finally {
+    globalThis.fetch = actualFetch;
+  }
+
   console.log("Scoped Discord registration: fixed targets, safe reruns, conflict and credential guards passed.");
 }
 main().catch((err) => { console.error(err); process.exitCode = 1; });

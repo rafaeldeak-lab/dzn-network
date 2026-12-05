@@ -32,13 +32,13 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     return page(`<p>This does not post a message, change any plan or edit other commands.</p>
     <form method="post" action="${path}"><button name="confirm" value="inspect">Check existing commands without changing anything</button> <button name="confirm" value="release-${configured}">${label}</button></form>`, 200);
   }
-  // A normal same-origin browser form has a matching Origin, and cannot be framed.
-  if (request.headers.get("origin") !== origin ||
-      !request.headers.get("content-type")?.startsWith("application/x-www-form-urlencoded") ||
-      !["15", String(("confirm=release-" + configured).length)].includes(request.headers.get("content-length") ?? "")) {
+  // The browser controls Origin. Size is enforced on the stream, not inferred
+  // from Content-Length, which may be absent on HTTP/2.
+  const mediaType = request.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (request.headers.get("origin") !== origin || mediaType !== "application/x-www-form-urlencoded") {
     return page("Registration not confirmed.", 403);
   }
-  const payload = await request.text();
+  const payload = await readConfirmation(request, ("confirm=release-" + configured).length);
   const inspectOnly = payload === "confirm=inspect";
   if (!inspectOnly && payload !== "confirm=release-" + configured) return page("Registration not confirmed.", 403);
 
@@ -58,4 +58,31 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
 
 function page(status: string, code: number) {
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>DZN command release</title></head><body><main><h1>DZN command release</h1>${status}</main></body></html>`, { status: code, headers });
+}
+
+async function readConfirmation(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = request.headers.get("content-length");
+  if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > maxBytes)) return null;
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const body = new Uint8Array(maxBytes);
+  let offset = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (offset + value.byteLength > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      body.set(value, offset);
+      offset += value.byteLength;
+    }
+    if (declared !== null && Number(declared) !== offset) return null;
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body.subarray(0, offset));
+  } catch {
+    return null;
+  } finally {
+    reader.releaseLock();
+  }
 }
