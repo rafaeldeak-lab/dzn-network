@@ -104,6 +104,8 @@ async function run() {
     const production = unstable_readConfig({ config: "wrangler.toml", env: "production" });
     const preview = unstable_readConfig({ config: "wrangler.toml", env: "preview" });
     assert.deepEqual({ ...production.vars }, {
+      DZN_DISCORD_INTERACTIONS_APP_ID: "1504270029795885178",
+      DZN_DISCORD_INTERACTIONS_PUBLIC_KEY: "7776b5b2ef3d7aa5a5d27da597443b6a3e6b6fb3a6dd088525413c07814e1604",
       DZN_GAMES_HUB_ENABLED: "false",
       DZN_GAMES_TRIVIA_ENABLED: "true",
       DZN_GAMES_WORD_CHAIN_ENABLED: "true",

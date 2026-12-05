@@ -8,6 +8,9 @@ database_name = "dzn_network_db"
 database_id = "37515c66-2787-49e4-8568-a461517e975e"
 
 [env.production.vars]
+# Discord application ID and Ed25519 verification key are public, not credentials.
+DZN_DISCORD_INTERACTIONS_APP_ID = "1504270029795885178"
+DZN_DISCORD_INTERACTIONS_PUBLIC_KEY = "7776b5b2ef3d7aa5a5d27da597443b6a3e6b6fb3a6dd088525413c07814e1604"
 DZN_GAMES_HUB_ENABLED = "false"
 DZN_GAMES_TRIVIA_ENABLED = "true"
 DZN_GAMES_WORD_CHAIN_ENABLED = "true"
