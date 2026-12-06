@@ -64,7 +64,8 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
       allowed_mentions: { parse: [] },
       content: [
         "**DZN Network help**",
-        "Set up your server or link Discord: <https://dayz-network.com/setup>",
+        "Player Hub (free): <https://dayz-network.com/player>",
+        "Set up a DayZ server: <https://dayz-network.com/setup>",
         "Browse servers: <https://dayz-network.com/servers>",
         `Get help in the DZN community: <${DZN_PUBLIC_DISCORD_INVITE_URL}>`,
       ].join("\n"),
