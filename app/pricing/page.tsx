@@ -186,6 +186,7 @@ export default function PricingPage() {
             <p className="text-xs font-black uppercase text-violet-200">Choose your owner plan</p>
             <h2 id="choose-plan-title" className="mt-2 text-3xl font-black uppercase sm:text-4xl">Start small or run the full DZN toolkit</h2>
             <p className="mt-4 text-sm font-semibold leading-6 text-zinc-300">Players use DZN for free. These subscriptions are for server owners who want connected tracking, publishing and community-growth tools.</p>
+            <p className="mt-2 text-sm leading-6 text-zinc-200">To link a Discord server in DZN, use the account that owns the server or has Administrator permission.</p>
             <Suspense fallback={null}>
               <PricingCheckoutStatus />
             </Suspense>
