@@ -8,6 +8,7 @@ assert.equal(canManageDiscordGuild({ owner: true, permissions: "0" }), true);
 assert.equal(canManageDiscordGuild({ owner: false, permissions: "8" }), true);
 assert.equal(canManageDiscordGuild({ owner: false, permissions: "1099511627784" }), true);
 assert.equal(canManageDiscordGuild({ owner: false, permissions: "0" }), false);
+assert.equal(canManageDiscordGuild({ owner: false, permissions: "32" }), false, "Manage Server alone can install a Discord app but must not be treated as DZN linking authority.");
 assert.equal(canManageDiscordGuild({ owner: false, permissions: "not-a-number" }), false);
 
 const permissionOne = BigInt(1);

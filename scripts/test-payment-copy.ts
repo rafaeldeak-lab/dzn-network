@@ -31,6 +31,9 @@ assert.equal(pricingReturnTo("/setup"), "/setup");
 const route = readFileSync("app/pricing/page.tsx", "utf8");
 const checkout = readFileSync("components/onboarding/pricing-checkout.tsx", "utf8");
 assert.ok(route.includes("PAYMENT_FAQS") && route.includes("PAYMENT_COPY.consent"));
+const planSection = route.slice(route.indexOf('id="choose-plan"'), route.indexOf('aria-labelledby="pro-tools-title"'));
+assert.match(planSection, /Players use DZN for free\.[\s\S]*To link a Discord server in DZN, use the account that owns the server or has Administrator permission\.[\s\S]*<PricingCheckout planKey="starter"[\s\S]*<PricingCheckout planKey="pro"/,
+  "Both checkout options must disclose Discord linking eligibility before payment, without requiring paid access for players.");
 assert.match(route, /description:[\s\S]*PAYMENT_COPY\.starterOffer[\s\S]*PAYMENT_COPY\.proTerms/,
   "Pricing metadata must disclose both Starter and Pro billing terms.");
 for (const policyRoute of ["terms", "privacy", "refunds"]) {
