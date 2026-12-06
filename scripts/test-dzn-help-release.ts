@@ -80,6 +80,28 @@ async function main() {
     assert.equal(excessScope.seen.length, 1);
   }
 
+  // A global command must remain available to ordinary guild members. The
+  // admin-only permission default belongs only to the private guild pilot.
+  const publicCommand = scoped("global");
+  for (const default_member_permissions of ["0", "32"]) {
+    const restricted = { ...publicCommand, default_member_permissions };
+    const inspect = fixture("global", [grant, [200, [restricted]], [200, []]], { inspectOnly: true });
+    assert.deepEqual(await inspect.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
+    assert.deepEqual(inspect.seen.map(x => x.method), ["POST", "GET", "GET"]);
+    const existing = fixture("global", [grant, [200, [restricted]]]);
+    assert.deepEqual(await existing.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
+    assert.deepEqual(existing.seen.map(x => x.method), ["POST", "GET"]);
+    const created = fixture("global", [grant, [200, []], [201, restricted]]);
+    assert.deepEqual(await created.execute(), { ok: false, reason: "NOT_CONFIRMED" });
+    assert.deepEqual(created.seen.map(x => x.method), ["POST", "GET", "POST"]);
+    const readback = fixture("global", [grant, [200, []], [201, publicCommand], [200, restricted]]);
+    assert.deepEqual(await readback.execute(), { ok: false, reason: "NOT_CONFIRMED" });
+    assert.deepEqual(readback.seen.map(x => x.method), ["POST", "GET", "POST", "GET"]);
+  }
+  const explicitPublic = { ...publicCommand, default_member_permissions: null };
+  const nullDefault = fixture("global", [grant, [200, []], [201, explicitPublic], [200, explicitPublic]]);
+  assert.deepEqual(await nullDefault.execute(), { ok: true, changed: true });
+
   const route = "https://dayz-network.com/api/owner/discord/release-help";
   const invoke = (request: Request, config?: string) => onRequest({
     request, env: { DZN_DISCORD_HELP_RELEASE_MODE: config },

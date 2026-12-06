@@ -92,6 +92,7 @@ function isExpected(item: CommandInfo | null, mode: HelpReleaseMode) {
     item.application_id === DZN_HELP_APP && item.type === command.type && item.name === command.name &&
     item.description === command.description && (item.options === undefined || (Array.isArray(item.options) && item.options.length === 0)) &&
     (mode === "guild" ? item.guild_id === DZN_TEST_GUILD && item.default_member_permissions === "0" :
-      item.guild_id === undefined && Array.isArray(item.integration_types) && item.integration_types.length === 1 &&
+      item.guild_id === undefined && (item.default_member_permissions === null || item.default_member_permissions === undefined) &&
+      Array.isArray(item.integration_types) && item.integration_types.length === 1 &&
       item.integration_types[0] === 0 && Array.isArray(item.contexts) && item.contexts.length === 1 && item.contexts[0] === 0));
 }
