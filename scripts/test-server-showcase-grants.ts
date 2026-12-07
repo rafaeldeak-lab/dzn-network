@@ -3111,10 +3111,12 @@ async function runLocalD1() {
     const db = await mf.getD1Database("DB");
     const tables = ["users", "discord_guilds", "linked_servers", "server_subscriptions", "sessions",
       "server_gallery_images", "server_showcase_grants", "server_showcase_grant_audit",
-      "server_visual_loadouts", "server_customisation_audit_log", "server_badge_awards"];
+      "server_visual_loadouts", "server_customisation_audit_log", "server_badge_awards", "promotion_impressions", "listing_view_totals"];
     const schema = fixtureDb.db.sqlite.prepare(`SELECT name, tbl_name, type, sql FROM sqlite_master WHERE sql IS NOT NULL
       ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 ELSE 2 END, name`).all();
-    for (const row of schema) if (tables.includes(String(row.tbl_name))) await db.prepare(String(row.sql)).run();
+    const selectedSchema = schema.filter((row) => tables.includes(String(row.tbl_name)));
+    // Restore the fixture rows before restoring triggers; importing impression history must not count it again.
+    for (const row of selectedSchema) if (row.type !== "trigger") await db.prepare(String(row.sql)).run();
     for (const table of tables) {
       for (const row of fixtureDb.db.sqlite.prepare(`SELECT * FROM ${table}`).all()) {
         const columns = Object.keys(row); columns.forEach(column => assert.match(column, /^[a-z_]+$/));
@@ -3122,6 +3124,7 @@ async function runLocalD1() {
           .bind(...Object.values(row)).run();
       }
     }
+    for (const row of selectedSchema) if (row.type === "trigger") await db.prepare(String(row.sql)).run();
     const env = { ...fixtureDb.env, DB: db as unknown as D1Database };
     const results = await Promise.all(Array.from({ length: 8 }, () => changeShowcaseGrant(env, actor, { action: "grant", requestId: randomUUID() })));
     assert.ok(results.every(result => result.status === 200));
