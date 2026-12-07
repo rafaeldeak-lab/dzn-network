@@ -4,13 +4,17 @@ import { DZN_SUPPORT_EMAIL, DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
 
 export const metadata: Metadata = {
   title: "Cancellations and Refunds | DZN Network",
-  description: "How to cancel a DZN Starter or Pro subscription and request billing support or a refund review.",
+  description: "Information on DZN subscriptions, digital purchases, cancellations and refunds.",
   alternates: { canonical: "/refunds" },
 };
 
 export default function RefundsPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Cancellations and Refunds" updated="7 September 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Cancellations and Refunds" updated="7 December 2026">
+      <PolicySection title="Digital supporter items">
+        <p>Supporter cards and other digital cosmetics are optional one-time purchases. If you request immediate delivery and acknowledge that you may lose the right to cancel, your cancellation right may end once delivery begins, where applicable.</p>
+        <p>This does not remove your rights if digital content is faulty, not delivered, or not as described. Contact <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a> if you need help with a purchase.</p>
+      </PolicySection>
       <PolicySection title="Cancel a subscription">
         <p>Open <strong className="text-white">Dashboard &gt; Billing &amp; Plan &gt; Manage Billing</strong> and use Stripe&apos;s customer portal to turn off renewal. You can do this at any time.</p>
         <p>For an eligible Starter trial, cancel before the trial deadline shown by Stripe to avoid the first GBP 2 payment. Pro has no trial and its first GBP 10 payment is due when you confirm Checkout. Both plans otherwise renew monthly.</p>

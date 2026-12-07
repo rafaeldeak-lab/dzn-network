@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 
 import {
-  createOrResumeStoreCheckout,
+  createOrResumeStoreCheckout as createCheckoutWithExplicitConsent,
   listPublishedStore,
   listStorePurchases,
   publishStoreProduct,
@@ -13,6 +13,11 @@ import type { Env, SessionUser } from "../functions/_lib/types";
 import type { StripeEvent } from "../functions/_lib/stripe";
 import { readActiveStoreSupporterCards } from "../functions/_lib/store-entitlements";
 import { eraseOrRetainAccountUser } from "../functions/_lib/deletion";
+import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION } from "../lib/store-purchase-consent";
+
+// Most scenarios below exercise payment handling after the customer has consented.
+const createOrResumeStoreCheckout: typeof createCheckoutWithExplicitConsent = (env, request, user, input, options) =>
+  createCheckoutWithExplicitConsent(env, request, user, { ...input, digitalDeliveryConsent: true }, options);
 
 const owner: SessionUser = { id: "owner", discord_id: "100000000000000001", username: "owner", avatar: null };
 const buyer: SessionUser = { id: "buyer", discord_id: "100000000000000002", username: "buyer", avatar: null };
@@ -122,6 +127,16 @@ async function run() {
     const checkoutNow = new Date();
     const checkoutStartedAt = Math.floor(checkoutNow.getTime() / 1000);
     const expiresAt = checkoutStartedAt + 35 * 60;
+    for (const digitalDeliveryConsent of [undefined, false, "true", 1]) {
+      const refused = await createCheckoutWithExplicitConsent(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
+        { publicationId: published.publication.id, requestKey: "buyer-request-no-consent", digitalDeliveryConsent }, {
+          createCheckout: async () => { throw new Error("Checkout must not start without explicit consent"); },
+        });
+      assert.equal(refused.ok, false);
+      if (refused.ok) throw new Error("Checkout accepted missing consent");
+      assert.equal(refused.error, "DELIVERY_CONSENT_REQUIRED");
+    }
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM store_commerce_orders").first<{ total: number }>())?.total, 0);
     const checkout = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
       { publicationId: published.publication.id, requestKey: "buyer-request-0001" }, {
         createId: sequence(["orderid", "itemid", "numberid"]),
@@ -142,6 +157,14 @@ async function run() {
         },
       });
     assert.equal(checkout.ok, true);
+    const orderSnapshot = await db.prepare("SELECT immutable_item_snapshot_json FROM store_commerce_orders WHERE request_key = ?")
+      .bind("buyer-request-0001").first<{ immutable_item_snapshot_json: string }>();
+    assert.ok(orderSnapshot);
+    assert.deepEqual(JSON.parse(orderSnapshot.immutable_item_snapshot_json).digitalDeliveryConsent, {
+      version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT, acceptedAt: checkoutNow.toISOString(),
+    });
+    await assert.rejects(() => db.prepare("UPDATE store_commerce_orders SET immutable_item_snapshot_json = '{}' WHERE request_key = ?")
+      .bind("buyer-request-0001").run());
     assert.equal(checkoutCreates, 1);
     assert.deepEqual(await db.prepare(`SELECT reservation_expires_at, checkout_url_expires_at
       FROM store_commerce_orders WHERE id = 'store_order_orderid'`).first(), {
@@ -158,6 +181,14 @@ async function run() {
       });
     assert.equal(resumed.ok, true);
     assert.equal(checkoutCreates, 1);
+
+    const wrongItemRetry = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
+      { publicationId: "different-publication", requestKey: "buyer-request-0001" }, {
+        retrieveCheckout: async () => { throw new Error("A retry for a different item must not return the old checkout"); },
+      });
+    assert.equal(wrongItemRetry.ok, false);
+    if (wrongItemRetry.ok) throw new Error("A retry for a different item succeeded");
+    assert.equal(wrongItemRetry.error, "ORDER_CONSENT_RESTART_REQUIRED");
 
     await db.prepare("UPDATE store_commerce_orders SET status = 'expired' WHERE id = 'store_order_orderid'").run();
     assert.equal((await db.prepare("SELECT reserved_quantity FROM store_catalog_publications").first<{ reserved_quantity: number }>())?.reserved_quantity, 0);

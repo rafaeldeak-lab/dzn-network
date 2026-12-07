@@ -6,6 +6,7 @@ import { Check, LoaderCircle, PackageCheck, ReceiptText, RefreshCw, ShieldCheck,
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { RewardsCabinet } from "@/components/store/rewards-cabinet";
+import { STORE_DELIVERY_CONSENT_TEXT } from "@/lib/store-purchase-consent";
 
 type CatalogProduct = {
   publication_id: string;
@@ -47,6 +48,7 @@ export function Storefront() {
   const [checkoutEnabled, setCheckoutEnabled] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [deliveryConsent, setDeliveryConsent] = useState<Record<string, boolean>>({});
   const retryKeys = useRef(new Map<string, string>());
   const storeSectionStatus = state === "ready" && products.length > 0
     ? "Available now"
@@ -84,7 +86,7 @@ export function Storefront() {
   }, [load]);
 
   async function buy(product: CatalogProduct) {
-    if (busyId || !checkoutEnabled) return;
+    if (busyId || !checkoutEnabled || !deliveryConsent[product.publication_id]) return;
     setBusyId(product.publication_id);
     setMessage("");
     const storageKey = `dzn-store-retry:${product.publication_id}`;
@@ -96,14 +98,14 @@ export function Storefront() {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ publicationId: product.publication_id, requestKey }),
+        body: JSON.stringify({ publicationId: product.publication_id, requestKey, digitalDeliveryConsent: true }),
       });
       const payload = await response.json().catch(() => null) as { checkout?: { url?: string }; message?: string; error?: string } | null;
       if (response.status === 401) {
         router.push(`/login?returnTo=${encodeURIComponent("/store")}`);
         return;
       }
-      if (!response.ok && payload?.error === "ORDER_EXPIRED") {
+      if (!response.ok && (payload?.error === "ORDER_EXPIRED" || payload?.error === "ORDER_CONSENT_RESTART_REQUIRED")) {
         retryKeys.current.delete(product.publication_id);
         clearRetryKey(storageKey);
       }
@@ -168,7 +170,11 @@ export function Storefront() {
                   <p className="mt-1 text-xs font-bold text-zinc-500">One-time, account-bound purchase</p>
                   {remaining !== null ? <p className="mt-2 text-xs font-black uppercase text-amber-200">{remaining} remaining</p> : null}
                 </div>
-                <button type="button" disabled={!checkoutEnabled || busyId !== null || remaining === 0} onClick={() => void buy(product)} className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 bg-cyan-300 px-4 text-sm font-black uppercase text-slate-950 hover:bg-cyan-200 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400">
+                {checkoutEnabled ? <label className="mt-5 flex items-start gap-3 text-sm leading-6 text-zinc-300">
+                  <input type="checkbox" checked={deliveryConsent[product.publication_id] === true} onChange={(event) => setDeliveryConsent((current) => ({ ...current, [product.publication_id]: event.target.checked }))} className="mt-1 h-4 w-4 shrink-0 accent-violet-400" />
+                  <span>{STORE_DELIVERY_CONSENT_TEXT} <Link href="/refunds" className="font-bold text-cyan-200 underline underline-offset-4">Cancellations and refunds</Link></span>
+                </label> : null}
+                <button type="button" disabled={!checkoutEnabled || !deliveryConsent[product.publication_id] || busyId !== null || remaining === 0} onClick={() => void buy(product)} className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 bg-cyan-300 px-4 text-sm font-black uppercase text-slate-950 hover:bg-cyan-200 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400">
                   {busyId === product.publication_id ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
                   {busyId === product.publication_id ? "Opening secure checkout" : checkoutEnabled ? "Buy with Stripe" : "Checkout paused"}
                 </button>

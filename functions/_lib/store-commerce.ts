@@ -1,6 +1,7 @@
 import { requireDb } from "./db";
 import { getAppUrl, stripeFormRequest, stripeGetRequest, stripeId, type StripeEvent } from "./stripe";
 import type { Env, SessionUser } from "./types";
+import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION } from "../../lib/store-purchase-consent";
 
 const ID = /^[A-Za-z0-9_-]{3,128}$/;
 const REQUEST_KEY = /^[A-Za-z0-9_-]{12,128}$/;
@@ -43,6 +44,7 @@ type OrderRow = {
   stripe_payment_intent_id: string | null;
   reservation_expires_at: string;
   checkout_url_expires_at: string | null;
+  immutable_item_snapshot_json: string;
 };
 
 type CheckoutSession = {
@@ -199,7 +201,7 @@ export async function createOrResumeStoreCheckout(
   env: Env,
   request: Request,
   user: SessionUser,
-  input: { publicationId?: unknown; requestKey?: unknown },
+  input: { publicationId?: unknown; requestKey?: unknown; digitalDeliveryConsent?: unknown },
   options: StoreCommerceOptions = {},
 ) {
   const access = checkoutAccess(env);
@@ -207,11 +209,15 @@ export async function createOrResumeStoreCheckout(
   const publicationId = identifier(input.publicationId);
   const requestKey = text(input.requestKey);
   if (!publicationId || !requestKey || !REQUEST_KEY.test(requestKey)) return failure(400, "INVALID_ORDER_REQUEST", "Choose a valid product and retry key.");
+  if (input.digitalDeliveryConsent !== true) return failure(400, "DELIVERY_CONSENT_REQUIRED", "Please confirm the digital delivery terms before checkout.");
   const db = requireDb(env);
   const now = options.now ?? new Date();
   await expireAbandonedStoreOrders(db, now);
   let order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
     .bind(user.id, requestKey).first<OrderRow>();
+  if (order && (order.publication_id !== publicationId || !hasDeliveryConsent(order))) {
+    return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "This earlier checkout cannot be resumed. Please wait for it to expire before starting again.");
+  }
   if (order?.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);
   if (order && order.status !== "checkout_pending") {
     return failure(409, "ORDER_EXPIRED", "That checkout attempt has ended. Start a new checkout for the item.");
@@ -236,7 +242,8 @@ export async function createOrResumeStoreCheckout(
     const orderNumber = `DZN-${now.toISOString().slice(0, 10).replaceAll("-", "")}-${createId(options).slice(0, 10).toUpperCase()}`;
     const snapshot = JSON.stringify({ productKey: publication.product_key, name: publication.name,
       productType: publication.product_type, fulfilmentKind: publication.fulfilment_kind,
-      publicationId, accountBound: true, noCompetitiveAdvantage: true });
+      publicationId, accountBound: true, noCompetitiveAdvantage: true,
+      digitalDeliveryConsent: { version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT, acceptedAt: now.toISOString() } });
     const checkoutExpiresAt = Math.floor(now.getTime() / 1000) + CHECKOUT_RESERVATION_SECONDS;
     try {
       const writes = await db.batch([
@@ -265,6 +272,9 @@ export async function createOrResumeStoreCheckout(
     order = await db.prepare("SELECT * FROM store_commerce_orders WHERE id = ?").bind(orderId).first<OrderRow>();
   }
   if (!order) return failure(503, "ORDER_UNAVAILABLE", "The order could not be loaded.");
+  if (order.publication_id !== publicationId || !hasDeliveryConsent(order)) {
+    return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "This earlier checkout cannot be resumed. Please wait for it to expire before starting again.");
+  }
   if (order.stripe_mode !== access.mode || Boolean(order.livemode) !== access.livemode) {
     return failure(409, "ORDER_MODE_CHANGED", "This order was prepared for a different Stripe mode and cannot be reused.");
   }
@@ -302,6 +312,17 @@ export async function createOrResumeStoreCheckout(
     .bind(session.id, new Date((session.expires_at ?? 0) * 1000).toISOString(), now.toISOString(), order.id).run();
   if (changes(updated) !== 1) return failure(503, "CHECKOUT_SAVE_FAILED", "Checkout was created but could not be safely attached. Retry the same order.");
   return checkoutSuccess(order, session);
+}
+
+function hasDeliveryConsent(order: OrderRow) {
+  try {
+    const snapshot = JSON.parse(order.immutable_item_snapshot_json) as { digitalDeliveryConsent?: { version?: unknown; text?: unknown; acceptedAt?: unknown } };
+    const consent = snapshot.digitalDeliveryConsent;
+    return consent?.version === STORE_DELIVERY_CONSENT_VERSION && consent.text === STORE_DELIVERY_CONSENT_TEXT
+      && typeof consent.acceptedAt === "string" && Number.isFinite(Date.parse(consent.acceptedAt));
+  } catch {
+    return false;
+  }
 }
 
 export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBody: string, options: StoreWebhookOptions = {}) {
