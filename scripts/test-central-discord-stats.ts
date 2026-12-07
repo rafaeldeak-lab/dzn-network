@@ -8,6 +8,9 @@ import {
   publishCentralDiscordStatsDigest,
 } from "../functions/_lib/central-discord-stats";
 import type { DiscordPostingChannel } from "../functions/_lib/discord-posting";
+import type { Env } from "../functions/_lib/types";
+import { handleCentralDiscordStatsRun } from "../functions/api/sync/central-discord-stats/run";
+import { runAutoUpdateTick } from "../workers/dzn-auto-update-worker";
 
 type Row = Record<string, unknown>;
 type LocalSqlite = { exec(sql: string): void; close(): void; prepare(sql: string): {
@@ -190,7 +193,7 @@ async function run() {
     assert.equal(requests.length, 1);
     assert.equal(requests[0].input, `https://discord.com/api/v10/channels/${channelId}/messages`);
     assert.equal(requests[0].init?.method, "POST");
-    assert.equal(requests[0].init?.redirect, "error");
+    assert.equal(requests[0].init?.redirect, "manual");
     const body = String(requests[0].init?.body);
     const payload = JSON.parse(body);
     assert.match(payload.nonce, /^[0-9a-f]{24}$/);
@@ -234,6 +237,7 @@ async function run() {
 
   for (const [label, response, storedStatus, reason] of [
     ["Discord rejects", () => new Response(null, { status: 403 }), "failed", "central_stats_discord_rejected"],
+    ...[301, 302, 307, 308].map((status) => [`Discord redirect ${status}`, () => new Response(null, { status, headers: { location: "https://redirect.invalid/" } }), "uncertain", "central_stats_discord_redirect"] as const),
     ["Discord ambiguous", () => { throw new Error("transport timeout"); }, "uncertain", "central_stats_delivery_uncertain"],
     ["Discord mismatched receipt", () => Response.json({ id: messageId, channel_id: otherChannelId }), "uncertain", "central_stats_delivery_uncertain"],
   ] as const) {
@@ -272,6 +276,63 @@ async function run() {
     assert.deepEqual(await publishCentralDiscordStatsDigest(env, options),
       { status: "failed", reason: "central_stats_storage_unavailable" });
     assert.equal(requests.length, 0);
+  });
+
+  await test("scheduler through authenticated Pages route persists one receipt and stays quiet on unchanged data", async ({
+    env, options, snapshot, requests, receipt,
+  }) => {
+    const cronSecret = "synthetic-composed-cron-secret";
+    const pages = { ...env, DZN_CRON_SECRET: cronSecret } as Env;
+    const worker = {
+      DZN_APP_URL: "https://pages.invalid",
+      DZN_CRON_SECRET: cronSecret,
+      DZN_CENTRAL_STATS_WEEKLY_ENABLED: "true",
+    } as Env;
+    // Isolate other Worker tasks. The central task uses the real scheduler, route and publisher.
+    const actualFetch = globalThis.fetch;
+    let runtimeNow = new Date("2026-12-07T18:15:00Z");
+    let pagesRequests = 0;
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      assert.equal(url.origin, "https://pages.invalid");
+      if (url.pathname !== "/api/sync/central-discord-stats/run") {
+        return Response.json({ ok: true, task_status: "success", processed: 1 });
+      }
+      pagesRequests++;
+      assert.equal(init?.redirect, "manual");
+      return handleCentralDiscordStatsRun(
+        { env: pages, request: new Request(url, init) },
+        (target) => publishCentralDiscordStatsDigest(target, { ...options, now: runtimeNow }),
+        async () => { throw new Error("fresh fixture must not rebuild the snapshot"); },
+        () => runtimeNow,
+      );
+    };
+    try {
+      const tick = async () => {
+        const results = await runAutoUpdateTick(worker, { cron: "* * * * *", scheduledTime: runtimeNow.getTime() });
+        const central = results.results.find((item) => item.label === "central-discord-stats");
+        assert.ok(central && "body" in central && central.body, "expected a central result");
+        assert.equal(central.ok, true);
+        return central.body as Record<string, unknown>;
+      };
+      assert.equal((await tick()).task_status, "success");
+      assert.equal(receipt()[0]?.message_id, messageId);
+      runtimeNow = new Date("2026-12-07T18:20:00Z");
+      assert.equal((await tick()).no_op_reason, "central_stats_already_handled");
+      runtimeNow = new Date("2026-12-14T18:15:00Z");
+      const nextImport = { lastSuccessfulAdmImportAt: "2026-12-14T17:59:00Z" };
+      snapshot(nextImport, "2026-12-14T18:03:00Z");
+      assert.equal((await tick()).no_op_reason, "central_stats_unchanged");
+      assert.equal(requests.length, 1);
+      snapshot({ ...nextImport, totals: { statsActiveServers: 4, killsTracked: 12346, totalEventsTracked: 67891 } }, "2026-12-14T18:06:00Z");
+      assert.equal((await tick()).task_status, "success");
+      assert.equal(receipt().length, 2);
+      assert.equal(requests.length, 2);
+      assert.equal(pagesRequests, 4);
+      assert.ok(requests.every(({ input, init }) => input === `https://discord.com/api/v10/channels/${channelId}/messages` && init?.redirect === "manual"));
+    } finally {
+      globalThis.fetch = actualFetch;
+    }
   });
 
   console.log("Central weekly Discord stats: timing, scope, safe public data, receipt, concurrency, failures passed.");
