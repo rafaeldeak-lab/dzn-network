@@ -17,11 +17,11 @@ const fixture = (mode: HelpReleaseMode, replies: Reply[], opts?: { appId?: strin
   const send: typeof fetch = async (input, init) => {
     const url = String(input), method = init?.method ?? "GET", body = String(init?.body ?? "");
     assert.match(url, /^https:\/\/discord\.com\/api\/v10\//);
-    assert.equal(init?.redirect, "error");
+    assert.equal(init?.redirect, "manual");
     seen.push({ url, method, body });
     assert.ok(replies.length, "unexpected provider call");
     const [status, data] = replies.shift()!;
-    return Response.json(data, { status });
+    return Response.json(data, { status, ...(status >= 300 && status < 400 ? { headers: { location: "https://redirect.invalid/" } } : {}) });
   };
   return {
     seen, execute: () => releaseDznHelp({
@@ -33,6 +33,21 @@ const fixture = (mode: HelpReleaseMode, replies: Reply[], opts?: { appId?: strin
 const grant: Reply = [200, { scope: SCOPE, token_type: "Bearer", access_token: "mock-only-bearer" }];
 
 async function main() {
+  const expectedGuild = scoped("guild");
+  for (const status of [301, 302, 307, 308]) {
+    const redirect: Reply = [status, expectedGuild];
+    for (const [prefix, inspectOnly, reason] of [
+      [[], false, "PROVIDER_UNAVAILABLE"],
+      [[grant], false, "PROVIDER_UNAVAILABLE"],
+      [[grant, [200, []]], true, "PROVIDER_UNAVAILABLE"],
+      [[grant, [200, []]], false, "NOT_CONFIRMED"],
+      [[grant, [200, []], [201, expectedGuild]], false, "NOT_CONFIRMED"],
+    ] as [Reply[], boolean, string][]) {
+      const flow = fixture("guild", [...prefix, redirect], { inspectOnly });
+      assert.deepEqual(await flow.execute(), { ok: false, reason });
+      assert.equal(flow.seen.length, prefix.length + 1, "no redirect may trigger a follow-up or replacement");
+    }
+  }
   for (const mode of ["guild", "global"] as const) {
     const expected = scoped(mode);
     const success = fixture(mode, [grant, [200, []], [201, expected], [200, expected]]);
