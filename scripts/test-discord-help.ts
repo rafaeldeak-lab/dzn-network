@@ -58,7 +58,11 @@ async function main() {
   assert.equal(body.type, 4);
   assert.equal(body.data.flags, 68);
   assert.deepEqual(body.data.allowed_mentions, { parse: [] });
-  assert.match(body.data.content, /https:\/\/dayz-network\.com\/setup/);
+  assert.deepEqual(body.data.content.split("\n").slice(1, 4), [
+    "Player Hub (free): <https://dayz-network.com/player>",
+    "Set up a DayZ server: <https://dayz-network.com/setup>",
+    "Browse servers: <https://dayz-network.com/servers>",
+  ]);
   assert.match(body.data.content, /https:\/\/discord\.gg\//);
   assert.doesNotMatch(JSON.stringify(body), /do-not-echo|@everyone|member|123456789012345678/);
   console.log("Discord help: signed PING and private reply pass; invalid requests fail closed.");
