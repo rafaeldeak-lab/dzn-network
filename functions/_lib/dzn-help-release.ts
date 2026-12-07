@@ -25,9 +25,10 @@ export async function releaseDznHelp({
   if (appId !== DZN_HELP_APP || clientId !== appId || !clientSecret?.trim()) {
     return { ok: false, reason: "CREDENTIAL_MISMATCH" };
   }
+  // The Pages compatibility date rejects redirect: "error". Manual mode keeps credentials on Discord; the response.ok guards reject every 3xx.
   try {
     const grant = await send(API + "/oauth2/token", {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials", scope: COMMAND_SCOPE,
@@ -42,7 +43,7 @@ export async function releaseDznHelp({
     const authorization = { authorization: `Bearer ${token.access_token}` };
     const scope = mode === "guild" ? `/guilds/${DZN_TEST_GUILD}` : "";
     const route = `${API}/applications/${appId}${scope}/commands`;
-    const initial = await send(route, { headers: authorization, redirect: "error", signal: AbortSignal.timeout(5000) });
+    const initial = await send(route, { headers: authorization, redirect: "manual", signal: AbortSignal.timeout(5000) });
     if (!initial.ok) return { ok: false, reason: "PROVIDER_UNAVAILABLE" };
     const list = await initial.json() as CommandInfo[];
     if (!Array.isArray(list)) return { ok: false, reason: "NOT_CONFIRMED" };
@@ -51,7 +52,7 @@ export async function releaseDznHelp({
       const otherMode = mode === "guild" ? "global" : "guild";
       const otherScope = otherMode === "guild" ? "/guilds/" + DZN_TEST_GUILD : "";
       const other = await send(API + "/applications/" + appId + otherScope + "/commands", {
-        headers: authorization, redirect: "error", signal: AbortSignal.timeout(5000),
+        headers: authorization, redirect: "manual", signal: AbortSignal.timeout(5000),
       });
       if (!other.ok) return { ok: false, reason: "PROVIDER_UNAVAILABLE" };
       const otherList = await other.json() as CommandInfo[];
@@ -70,13 +71,13 @@ export async function releaseDznHelp({
     const created = await send(route, {
       method: "POST", headers: { ...authorization, "content-type": "application/json" },
       body: JSON.stringify(mode === "guild" ? guildCommand : command),
-      redirect: "error", signal: AbortSignal.timeout(5000),
+      redirect: "manual", signal: AbortSignal.timeout(5000),
     });
     if (!created.ok) return { ok: false, reason: "NOT_CONFIRMED" };
     const reported = await created.json() as CommandInfo;
     if (!isExpected(reported, mode)) return { ok: false, reason: "NOT_CONFIRMED" };
     const read = await send(`${route}/${reported.id}`, {
-      headers: authorization, redirect: "error", signal: AbortSignal.timeout(5000),
+      headers: authorization, redirect: "manual", signal: AbortSignal.timeout(5000),
     });
     if (!read.ok) return { ok: false, reason: "NOT_CONFIRMED" };
     const verified = await read.json() as CommandInfo;
