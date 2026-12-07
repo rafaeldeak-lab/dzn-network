@@ -77,12 +77,8 @@ stalledLoader.dispose();
 const railRouteSource = readFileSync("functions/api/public/server-rail.ts", "utf8");
 assert.doesNotMatch(railRouteSource, /LIMIT\s+96/i, "Canonical server selection must happen before the public rail limit.");
 assert.match(railRouteSource, /readPublicServerCanonicalEvidence/, "Duplicate service records must use authoritative canonical evidence.");
-assert.match(railRouteSource, /promotion_impressions/, "The rail must read its existing aggregated view ledger.");
-assert.match(railRouteSource, /readRailAllTimeViewCounts/, "The rail must explicitly use its durable all-time view reader.");
+assert.match(railRouteSource, /readLifetimeListingViews/, "The rail uses the shared lifetime counter.");
 assert.doesNotMatch(railRouteSource, /occurred_at\s*>=|cutoff\s*=\s*new Date/, "The public total must not discard older ledger rows through a rolling reporting cutoff.");
-assert.match(railRouteSource, /WITH RECURSIVE lineage_seed/, "All-time views must retain the lineage of reconciled server records.");
-assert.match(railRouteSource, /legacy\.merged_into_server_id = view_lineage\.id/, "Historic merged server records must contribute their views to the canonical listing.");
-assert.match(railRouteSource, /FROM json_each\(\?\)/, "Lineage seeds must use one JSON binding rather than exceeding D1's parameter limit on duplicate-heavy listings.");
 assert.match(railRouteSource, /WHERE status = 'approved'/, "The rail must expose the same approved-review summary as public server listings.");
 assert.doesNotMatch(railRouteSource, /WHERE status = 'active'/, "The retired active-review status must not suppress public rail ratings.");
 assert.match(railRouteSource, /maxAge:\s*15,\s*staleWhileRevalidate:\s*45/, "Live player counts must not remain behind the five-minute stale rail cache.");
@@ -272,11 +268,16 @@ function createRailDb(
         return {
           bind: (...bindings: string[]) => ({
             all: async () => {
-              assert.equal(bindings.length, 1, "The lineage reader must keep its D1 parameter count constant.");
-              const seedRows = JSON.parse(bindings[0]) as Array<{ id: string; canonicalId: string }>;
+              assert.equal(bindings.length, 1, "The lineage reader keeps a fixed binding count.");
+              const seedIds = JSON.parse(bindings[0]) as string[];
               const canonicalIdBySourceId = new Map<string, string>();
-              for (const seed of seedRows) {
-                canonicalIdBySourceId.set(seed.id, seed.canonicalId);
+              for (const id of seedIds) {
+                canonicalIdBySourceId.set(id, id);
+                const service = candidates.find((candidate) => candidate.id === id)?.nitrado_service_id;
+                if (!service) continue;
+                for (const candidate of candidates) {
+                  if (candidate.nitrado_service_id === service) canonicalIdBySourceId.set(String(candidate.id), id);
+                }
               }
 
               let addedLineage = true;

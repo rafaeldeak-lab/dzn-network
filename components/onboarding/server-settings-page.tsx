@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 
+import { formatLifetimeListingViews, preserveLifetimeListingViews, rememberLifetimeListingViews } from "@/lib/listing-view-display";
 import { DznLogo } from "@/components/dzn/dzn-logo";
 import { clearClientAuthState, getMe, logoutAndRedirect } from "./api";
 import { SaveProgressButton, useSaveProgress } from "./save-progress";
@@ -268,6 +269,8 @@ type PromotionAnalyticsEvent = {
 
 type PromotionAnalyticsResponse = {
   ok: true;
+  server: { id: string };
+  viewsAllTime: number | null;
   impressionsLast7Days: number;
   clicksLast7Days: number;
   activePromotionCount: number;
@@ -407,6 +410,7 @@ export function ServerSettingsPage() {
   const [promotionStatusLoading, setPromotionStatusLoading] = useState(false);
   const [promotionStatusError, setPromotionStatusError] = useState<string | null>(null);
   const [promotionAnalytics, setPromotionAnalytics] = useState<PromotionAnalyticsResponse | null>(null);
+  const promotionAnalyticsRequestRef = useRef(0);
   const [promotionAnalyticsLoading, setPromotionAnalyticsLoading] = useState(false);
   const [promotionAnalyticsError, setPromotionAnalyticsError] = useState<string | null>(null);
   const [promotionAction, setPromotionAction] = useState<PromotionActionState>({ promotionType: null, busy: false, message: null, error: null });
@@ -738,6 +742,7 @@ export function ServerSettingsPage() {
   async function refreshPromotionAnalytics(serverId = settings?.server.id ?? selectedServerId) {
     if (!serverId) return;
     const endpoint = `/api/servers/${encodeURIComponent(serverId)}/promotion-analytics`;
+    const requestId = ++promotionAnalyticsRequestRef.current;
     setPromotionAnalyticsLoading(true);
     setPromotionAnalyticsError(null);
     try {
@@ -747,11 +752,21 @@ export function ServerSettingsPage() {
         headers: { accept: "application/json" },
       });
       const data = await readApiResponse<PromotionAnalyticsResponse>(response, endpoint, "Promotion results could not be loaded right now.");
-      setPromotionAnalytics(data);
+      if (requestId !== promotionAnalyticsRequestRef.current || data.server?.id !== serverId) return;
+      const confirmedViews = rememberLifetimeListingViews(data.server.id, data.viewsAllTime);
+      setPromotionAnalytics((previous) => ({
+        ...data,
+        viewsAllTime: preserveLifetimeListingViews(
+          previous?.server.id === data.server.id ? previous.viewsAllTime : null,
+          confirmedViews,
+        ),
+      }));
     } catch (error) {
-      setPromotionAnalyticsError(safeErrorMessage(error, "Promotion results could not be loaded right now."));
+      if (requestId === promotionAnalyticsRequestRef.current) {
+        setPromotionAnalyticsError(safeErrorMessage(error, "Promotion results could not be loaded right now."));
+      }
     } finally {
-      setPromotionAnalyticsLoading(false);
+      if (requestId === promotionAnalyticsRequestRef.current) setPromotionAnalyticsLoading(false);
     }
   }
 
@@ -1077,7 +1092,7 @@ export function ServerSettingsPage() {
         status={promotionStatus}
         loading={promotionStatusLoading}
         error={promotionStatusError}
-        analytics={promotionAnalytics}
+        analytics={promotionAnalytics?.server.id === settings.server.id ? promotionAnalytics : null}
         analyticsLoading={promotionAnalyticsLoading}
         analyticsError={promotionAnalyticsError}
         fallbackPlanKey={settings.plan.plan_key}
@@ -2309,7 +2324,8 @@ function PromotionResultsPanel({
         </p>
       ) : null}
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
+        <InfoRow label="All-time listing views" value={loading && !analytics ? "Loading" : formatLifetimeListingViews(analytics?.viewsAllTime)} />
         <InfoRow label="Impressions 7d" value={loading && !analytics ? "Loading" : `${analytics?.impressionsLast7Days ?? 0}`} />
         <InfoRow label="Clicks 7d" value={loading && !analytics ? "Loading" : `${analytics?.clicksLast7Days ?? 0}`} />
         <InfoRow label="Active promotions" value={`${activePromotionCount}`} />

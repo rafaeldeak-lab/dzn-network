@@ -1,3 +1,4 @@
+import { readLifetimeListingViews } from "../../_lib/listing-views";
 import { requireDb } from "../../_lib/db";
 import { json, methodNotAllowed } from "../../_lib/http";
 import { publicCacheHeaders } from "../../_lib/performance";
@@ -41,11 +42,6 @@ type RailRow = {
   latest_success_sync_status: string | null;
 };
 
-type RailViewRow = {
-  server_id: string;
-  view_count: number | null;
-};
-
 export const onRequest: PagesFunction = async ({ request, env }) => {
   if (request.method !== "GET") return methodNotAllowed();
   const headers = publicCacheHeaders({ maxAge: 15, staleWhileRevalidate: 45 });
@@ -59,7 +55,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     const rows = await queryServerRail(env);
     const canonicalRows = await hydrateDuplicateCanonicalEvidence(env, rows);
     const displayRows = dedupeRailRows(canonicalRows).slice(0, 24);
-    const viewCounts = await readRailAllTimeViewCounts(env, displayRows, canonicalRows);
+    const viewCounts = await readLifetimeListingViews(env, displayRows.map(({ id }) => id));
     return json({
       ok: true,
       items: displayRows.map((row) => toRailItem(row, viewCounts)),
@@ -225,57 +221,6 @@ function numberOrZero(value: unknown) {
   return Number.isFinite(number) ? number : 0;
 }
 
-/**
- * The public rail presents a durable listing-view total. Unlike operational
- * analytics, it must not be a rolling seven-day number: a server's displayed
- * total should not fall as older impressions leave a reporting window.
- */
-async function readRailAllTimeViewCounts(env: Env, displayRows: RailRow[], allRows: RailRow[]) {
-  const canonicalIdByIdentity = new Map(displayRows.map((row) => [railIdentity(row), row.id]));
-  const canonicalIdBySourceId = new Map<string, string>();
-
-  // A current duplicate can be hidden from the public rail while still owning
-  // historic impressions. Attribute those impressions to the displayed
-  // canonical listing rather than silently starting its all-time total again.
-  for (const row of allRows) {
-    const canonicalId = canonicalIdByIdentity.get(railIdentity(row));
-    if (canonicalId) canonicalIdBySourceId.set(row.id, canonicalId);
-  }
-
-  if (canonicalIdBySourceId.size === 0) return new Map<string, number>();
-
-  try {
-    const lineageSeeds = [...canonicalIdBySourceId.entries()];
-    // D1 allows at most 100 bound parameters per query. One JSON payload keeps
-    // this query bounded even when a public server has many duplicate records.
-    const lineageSeedJson = JSON.stringify(lineageSeeds.map(([id, canonicalId]) => ({ id, canonicalId })));
-    const result = await requireDb(env).prepare(
-      `WITH RECURSIVE lineage_seed(id, canonical_id) AS (
-         SELECT json_extract(value, '$.id'),
-                json_extract(value, '$.canonicalId')
-           FROM json_each(?)
-       ),
-       view_lineage(id, canonical_id) AS (
-         SELECT id, canonical_id
-           FROM lineage_seed
-         UNION
-         SELECT legacy.id, view_lineage.canonical_id
-           FROM linked_servers AS legacy
-           JOIN view_lineage ON legacy.merged_into_server_id = view_lineage.id
-       )
-       SELECT view_lineage.canonical_id AS server_id,
-              COUNT(promotion_impressions.id) AS view_count
-         FROM view_lineage
-         LEFT JOIN promotion_impressions ON promotion_impressions.server_id = view_lineage.id
-        GROUP BY view_lineage.canonical_id`,
-    ).bind(lineageSeedJson).all<RailViewRow>();
-    return new Map((result.results ?? []).map((row) => [row.server_id, numberOrZero(row.view_count)]));
-  } catch {
-    // Older read-only environments may not yet have promotion analytics. The rail remains available without the count.
-    return new Map<string, number>();
-  }
-}
-
 function toRailItem(row: RailRow, viewCounts: Map<string, number>) {
   const listingPlanKey = normalizeListingPlanKey(row.plan_key, row.subscription_status);
   const playerCountStatus = row.player_count_status ?? "unknown";
@@ -292,7 +237,7 @@ function toRailItem(row: RailRow, viewCounts: Map<string, number>) {
     playerCountStatus,
     ratingAverage: numberOrNull(row.average_rating),
     reviewCount: Number(row.review_count ?? 0),
-    viewsAllTime: viewCounts.get(row.id) ?? 0,
+    viewsAllTime: viewCounts.get(row.id) ?? null,
     listingPlanKey,
     isPro: listingPlanKey === "pro",
     lastBumpedAt: row.last_bumped_at,

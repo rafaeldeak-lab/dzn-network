@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Eye, RadioTower, Star, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { formatLifetimeListingViews, preserveLifetimeListingViews, rememberLifetimeListingViews } from "@/lib/listing-view-display";
 import { formatPublicServerName } from "@/lib/public-display-text";
 
 const SERVER_RAIL_REFRESH_MS = 30_000;
@@ -21,7 +22,7 @@ type RailItem = {
   playerCountStatus?: string;
   ratingAverage: number | null;
   reviewCount: number;
-  viewsAllTime: number;
+  viewsAllTime: number | null;
   listingPlanKey: "free" | "starter" | "pro";
   isPro: boolean;
 };
@@ -136,10 +137,11 @@ export function LiveServerRail({ className = "" }: { className?: string }) {
         initialRetryUsesFreshRequestRef.current = false;
         clearInitialRetry();
         setReconnecting(false);
+        const confirmedItems = (payload.items ?? []).map((item) => ({ ...item, viewsAllTime: rememberLifetimeListingViews(item.id, item.viewsAllTime) }));
         setItems((currentItems) => (
           payload.stale === true && payload.items?.length === 0 && currentItems.length > 0
             ? currentItems
-            : payload.items ?? []
+            : mergeRailViewTotals(currentItems, confirmedItems)
         ));
         setResponseStale(payload.stale === true);
       },
@@ -258,9 +260,9 @@ function RailCard({ item }: { item: RailItem }) {
             <Users className="h-3.5 w-3.5 text-cyan-200" aria-hidden="true" />
             {playersLabel(item)}
           </span>
-          <span className="inline-flex items-center gap-1" aria-label={`${formatViewsLabel(item.viewsAllTime)} all-time listing views`} title="All-time listing views">
+          <span className="inline-flex items-center gap-1" aria-label={`All-time listing views: ${formatLifetimeListingViews(item.viewsAllTime)}`} title="All-time listing views">
             <Eye className="h-3.5 w-3.5 text-violet-200" aria-hidden="true" />
-            {formatViewsLabel(item.viewsAllTime)}
+            {item.viewsAllTime == null ? "Views unavailable" : `${formatLifetimeListingViews(item.viewsAllTime)} ${item.viewsAllTime === 1 ? "view" : "views"}`}
           </span>
         </div>
       </div>
@@ -283,10 +285,12 @@ function playersLabel(item: RailItem) {
   return "Players syncing";
 }
 
-function formatViewsLabel(value: number) {
-  const views = Math.max(0, Math.floor(Number(value) || 0));
-  const display = views >= 1000 ? `${(views / 1000).toFixed(views >= 10_000 ? 0 : 1).replace(/\.0$/, "")}k` : String(views);
-  return `${display} ${views === 1 ? "view" : "views"}`;
+function mergeRailViewTotals(current: RailItem[], incoming: RailItem[]) {
+  const confirmed = new Map(current.map((item) => [item.id, item.viewsAllTime]));
+  return incoming.map((item) => ({
+    ...item,
+    viewsAllTime: preserveLifetimeListingViews(confirmed.get(item.id), item.viewsAllTime),
+  }));
 }
 
 function trackRailImpression(serverId: string) {

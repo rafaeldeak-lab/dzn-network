@@ -1,3 +1,4 @@
+import { readLifetimeListingViews } from "./listing-views";
 import { normalizePlanKey } from "../../lib/billing/plans";
 import { requireDb } from "./db";
 import type { Env } from "./types";
@@ -321,7 +322,8 @@ export async function getPromotionAnalytics(env: Env, serverId: string) {
   const activePromotions = await getActivePromotionsForServer(env, normalizedServerId);
   const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const db = requireDb(env);
-  const [impressionsRow, clicksRow, recentRows] = await Promise.all([
+  const [lifetimeViews, impressionsRow, clicksRow, recentRows] = await Promise.all([
+    readLifetimeListingViews(env, [normalizedServerId]),
     db
       .prepare("SELECT COUNT(*) AS total FROM promotion_impressions WHERE server_id = ? AND occurred_at >= ?")
       .bind(normalizedServerId, cutoff)
@@ -350,6 +352,7 @@ export async function getPromotionAnalytics(env: Env, serverId: string) {
   const clicksLast7Days = Number(clicksRow?.total ?? 0);
   const recentPromotionEvents = (recentRows.results ?? []).map(toPublicAnalyticsEvent);
   return {
+    viewsAllTime: lifetimeViews.get(normalizedServerId) ?? null,
     impressionsLast7Days,
     clicksLast7Days,
     activePromotionCount: activePromotions.length,
