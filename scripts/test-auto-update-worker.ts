@@ -337,7 +337,8 @@ async function main() {
     }));
     assert.equal(attempts, 1);
     const central = result.results.find((entry) => entry.label === "central-discord-stats");
-    assert.equal(central?.status, status);
+    assert.ok(central && "processed" in central, "central result must report attempt metrics");
+    assert.equal(central.status, status);
     assert.equal(central?.ok, false);
     assert.equal(central?.processed, 0);
     assert.equal(central?.failed, 1);
