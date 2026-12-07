@@ -216,10 +216,12 @@ async function runTask(
     });
     for (const header of CRON_SECRET_HEADERS) headers.set(header, secret);
 
+    const isCentralStats = task.label === "central-discord-stats";
     const response = await globalThis.fetch(new URL(task.path, baseUrl).toString(), {
       method: "POST",
       headers,
-      ...(task.label === "central-discord-stats" ? { redirect: "error" as const } : {}),
+      // This compatibility date does not support redirect: "error". Never follow a redirect with the cron secret.
+      ...(isCentralStats ? { redirect: "manual" as const } : {}),
       body: JSON.stringify({
         ...task.body,
         scheduled_time: options.scheduledTime,
@@ -227,6 +229,17 @@ async function runTask(
       }),
       signal: controller.signal,
     });
+    if (isCentralStats && response.status >= 300 && response.status < 400) {
+      return {
+        label: task.label,
+        ok: false,
+        status: response.status,
+        processed: 0,
+        skipped: 0,
+        failed: 1,
+        body: { ok: false, task_status: "failed", error: "central_stats_endpoint_redirect" },
+      };
+    }
     const body = await response.json().catch(() => null) as Record<string, unknown> | null;
     const taskStatus = taskStatusFromBody(response, body);
     const processed = numberMetric(body?.processed ?? body?.processedCount ?? body?.processed_count);

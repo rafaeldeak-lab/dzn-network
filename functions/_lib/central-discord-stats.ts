@@ -113,16 +113,21 @@ export async function publishCentralDiscordStatsDigest(env: DigestEnv, options: 
   };
 
   let failure: "rejected" | "uncertain" = "uncertain";
+  let redirectBlocked = false;
   let messageId: string | undefined;
   try {
     const response = await (options.request ?? fetch)(`${DISCORD_API_BASE}/channels/${channelId}/messages`, {
       method: "POST",
       headers: { authorization: `Bot ${botToken}`, "content-type": "application/json" },
-      redirect: "error",
+      // Keep the bot token on the fixed Discord endpoint; manual mode works on our Pages compatibility date.
+      redirect: "manual",
       signal: AbortSignal.timeout(DISCORD_REQUEST_TIMEOUT_MS),
       body: JSON.stringify(buildPayload(snapshot, nonce)),
     });
-    if (response.ok) {
+    if (response.status >= 300 && response.status < 400) {
+      // Treat an unexpected response to a POST as uncertain and retain the no-replay receipt.
+      redirectBlocked = true;
+    } else if (response.ok) {
       const body = await response.json() as { id?: unknown; channel_id?: unknown } | null;
       if (body && isSnowflake(body.id) && body.channel_id === channelId) messageId = body.id;
     } else if (response.status >= 400 && response.status < 500 && response.status !== 408) {
@@ -136,7 +141,8 @@ export async function publishCentralDiscordStatsDigest(env: DigestEnv, options: 
       await storeResult("sent", messageId, null);
       return { status: "sent", channelId, messageId };
     }
-    const reason = failure === "rejected" ? "central_stats_discord_rejected" : "central_stats_delivery_uncertain";
+    const reason = redirectBlocked ? "central_stats_discord_redirect"
+      : failure === "rejected" ? "central_stats_discord_rejected" : "central_stats_delivery_uncertain";
     await storeResult(failure === "rejected" ? "failed" : "uncertain", null, reason);
     return { status: "failed", reason };
   } catch {

@@ -307,7 +307,7 @@ async function main() {
     const result = await withMockFetch(async (input, init) => {
       if (String(input).endsWith("/api/sync/central-discord-stats/run")) {
         assert.equal(init?.method, "POST");
-        assert.equal(init?.redirect, "error");
+        assert.equal(init?.redirect, "manual");
         assert.equal(new Headers(init?.headers).get("x-dzn-cron-secret"), "unit-test-secret");
         centralCalls.push(String(input));
       }
@@ -318,6 +318,30 @@ async function main() {
     }));
     assert.equal(result.ok, true, label);
     assert.deepEqual(centralCalls, expected ? ["https://dzn.test/api/sync/central-discord-stats/run"] : [], label);
+  }
+
+  for (const status of [301, 302, 307, 308]) {
+    let attempts = 0;
+    const result = await withMockFetch(async (input, init) => {
+      assert.equal(new URL(String(input)).origin, "https://dzn.test", "never request the redirect destination");
+      if (!String(input).endsWith("/api/sync/central-discord-stats/run")) {
+        return jsonResponse({ ok: true, task_status: "success", processed: 1 });
+      }
+      attempts++;
+      assert.equal(init?.redirect, "manual");
+      return new Response(JSON.stringify({ ok: true, task_status: "success", processed: 1 }), {
+        status, headers: { location: "https://redirect.invalid/", "content-type": "application/json" },
+      });
+    }, () => runAutoUpdateTick({ ...makeWorkerEnv(), DZN_CENTRAL_STATS_WEEKLY_ENABLED: "true" }, {
+      cron: "* * * * *", scheduledTime: dueMonday,
+    }));
+    assert.equal(attempts, 1);
+    const central = result.results.find((entry) => entry.label === "central-discord-stats");
+    assert.equal(central?.status, status);
+    assert.equal(central?.ok, false);
+    assert.equal(central?.processed, 0);
+    assert.equal(central?.failed, 1);
+    assert.equal(central?.body?.error, "central_stats_endpoint_redirect");
   }
 
   console.log("Auto-update Worker tests passed.");
