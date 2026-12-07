@@ -34,4 +34,3 @@ test("rejects branch names, malformed SHAs and unverifiable refs", () => {
   assert.equal(assessGitRange(old,old).eligible,false);
   assert.equal(assessGitRange(old,next).eligible,false);
 });
-

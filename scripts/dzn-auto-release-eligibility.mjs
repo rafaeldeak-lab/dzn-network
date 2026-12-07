@@ -70,4 +70,3 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   console.log(JSON.stringify(result));
   process.exitCode = result.eligible ? 0 : 2;
 }
-
