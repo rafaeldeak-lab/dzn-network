@@ -92,7 +92,7 @@ ADM monitoring remains a specialist subsystem. Do not genericize away or delete 
 
 ## Risk And Automation Policy
 
-- Low risk: investigate, implement in an isolated branch, test, and open a PR automatically. No direct main push, auto-merge, or production deployment.
+- Low risk: investigate, implement in an isolated branch, test, and open a PR automatically. Only the narrow, documented [routine artwork release lane](docs/DZN_GUARDED_AUTO_RELEASE.md) may be queued or merged without a separate human review after its gates pass. All other low-risk work still requires normal review; no direct main push or manual production deploy.
 - Medium risk: investigate and implement carefully in an isolated branch with stronger targeted validation. Open a PR for review. No auto-merge or production mutation.
 - High risk: investigate and, when the fix is well understood, implement carefully in an isolated branch with specialist tests and security review. Open a PR for human review. Never auto-merge or production-deploy automatically.
 - Blocked: do not implement automatically. Create/report findings for human approval.
@@ -131,7 +131,7 @@ These are forbidden unless the user gives explicit, specific approval where appr
 - Work directly in the OneDrive checkout for implementation.
 - Work on or alter the preservation branch or recovery history.
 - Push directly to `main`, force push, or rewrite `main` history.
-- Deploy production Pages or Workers as part of normal development.
+- Deploy production Pages or Workers as part of normal development. The only routine exception is the existing GitHub-connected Pages static build after an eligible, guarded artwork merge; it does not authorize a runtime deploy or a Cloudflare settings change.
 - Modify production D1, apply production migrations, or restore D1 Time Travel.
 - Change production Stripe state.
 - Change Nitrado production state.
