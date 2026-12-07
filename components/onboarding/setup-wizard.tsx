@@ -46,13 +46,14 @@ import {
   testOnboarding,
   validateNitradoToken,
 } from "./api";
-import type { AdmApiDebug, AuthResponse, DiscordBotStatusResponse, DiscordGuild, LinkedServer, NitradoService, OnboardingChecks } from "./types";
+import type { AdmApiDebug, DiscordBotStatusResponse, DiscordGuild, LinkedServer, NitradoService, OnboardingChecks } from "./types";
 import { DznLogo } from "@/components/dzn/dzn-logo";
 import { getServerCategoryOption, SERVER_CATEGORY_OPTIONS } from "./server-category-options";
 import { DZN_BOT_INSTALL_PERMISSIONS } from "@/lib/discord-bot-permissions";
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "@/lib/public-discord";
 import { DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
 
+import { canStartOwnerSetup } from "./owner-setup-access";
 import { getOnboardingStepLabel, onboardingStepLabels as steps } from "@/lib/onboarding-steps";
 
 const serverTypes = ["PVP", "DEATHMATCH", "PVE", "PVP / PVE"];
@@ -132,11 +133,6 @@ async function loadOnboardingDraftWithRetry() {
     }
   }
   throw lastError;
-}
-
-function canStartOwnerSetup(navigation: AuthResponse["navigation"]) {
-  const planStatus = navigation?.plan_status?.trim().toLowerCase();
-  return navigation?.plan_tier !== "free" && (planStatus === "active" || planStatus === "trialing");
 }
 
 export function SetupWizard() {
@@ -1828,7 +1824,7 @@ function ReviewStep({
       <div className="mt-5 rounded-xl border border-amber-300/20 bg-amber-400/10 p-4">
         <p className="text-sm font-black uppercase text-amber-100">Required Nitrado Log Settings</p>
         <p className="mt-2 text-sm leading-6 text-zinc-200">
-          For best ADM tracking, enable Admin Log and Server Log, disable Reduce Log Output, and enable Log Playerlist in your Nitrado general settings. After this server is saved, DZN will try to verify these settings automatically from the connected Nitrado service.
+          Open your server in Nitrado and go to Settings &gt; General &gt; Base settings. Check the four options below.
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <div className="rounded-lg border border-white/10 bg-black/24 px-3 py-3 text-sm font-bold text-zinc-100">
@@ -1845,7 +1841,7 @@ function ReviewStep({
           </div>
         </div>
         <p className="mt-3 text-xs font-bold leading-5 text-zinc-400">
-          If Nitrado does not expose these settings to DZN, you can manually confirm them later in Dashboard &gt; Sync Health.
+          Only save and restart your DayZ server if you changed a setting. Check for an .ADM file under Information &gt; Log Files in Nitrado. DZN Dashboard &gt; Sync Health shows import progress; it does not change Nitrado settings.
         </p>
       </div>
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
@@ -1884,19 +1880,7 @@ type SetupReviewState = {
   attention: FriendlyCheck[];
 };
 
-function getSetupReviewState({
-  guild,
-  service,
-  checks,
-  botStatus,
-  verificationProgress = INITIAL_VERIFICATION_PROGRESS,
-}: {
-  guild?: DiscordGuild;
-  service?: NitradoService;
-  checks: OnboardingChecks | null;
-  botStatus?: DiscordBotStatusResponse | null;
-  verificationProgress?: VerificationProgress;
-}): SetupReviewState {
+function getAdmSetupEvidence(checks: OnboardingChecks | null) {
   const admBackfill = checks?.admBackfill;
   const newestAdmFile = admBackfill?.newest_available_adm_file ?? checks?.admLog?.newestAdmFileName ?? null;
   const newestReadableAdmFile = admBackfill?.newest_readable_adm_file ?? (checks?.admLog?.sampleReadSucceeded ? checks.admLog.newestAdmFileName : null) ?? null;
@@ -1923,6 +1907,23 @@ function getSetupReviewState({
       || latestProcessedAdmFile
       || admImportInProgress,
   );
+  return { newestAdmFile, newestReadableAdmFile, latestProcessedAdmFile, admImportInProgress, admDiscovered, admReadable };
+}
+
+function getSetupReviewState({
+  guild,
+  service,
+  checks,
+  botStatus,
+  verificationProgress = INITIAL_VERIFICATION_PROGRESS,
+}: {
+  guild?: DiscordGuild;
+  service?: NitradoService;
+  checks: OnboardingChecks | null;
+  botStatus?: DiscordBotStatusResponse | null;
+  verificationProgress?: VerificationProgress;
+}): SetupReviewState {
+  const { newestAdmFile, newestReadableAdmFile, latestProcessedAdmFile, admImportInProgress, admDiscovered, admReadable } = getAdmSetupEvidence(checks);
   const metadataSynced = checks ? Boolean(checks.metadataSynced) : Boolean(service?.name);
   const selectedGuildId = guild?.guild_id ?? null;
   const freshBotStatus = botStatus?.guild_id && selectedGuildId && botStatus.guild_id === selectedGuildId ? botStatus : null;
@@ -2278,7 +2279,18 @@ function LiveStep({ server, publicationComplete, service, checks, finalError, cl
   const serverName = server?.display_name ?? server?.hostname ?? server?.server_name ?? service?.name ?? "Your DayZ server";
   const publicHref = server?.public_slug ? `/servers/profile?slug=${encodeURIComponent(server.public_slug)}` : "/servers";
   const isFailure = Boolean(finalError || !publicationComplete);
-  const admPending = Boolean(checks?.admLog?.admFileExists && !checks.admLog.sampleReadSucceeded);
+  const { admImportInProgress, latestProcessedAdmFile, admDiscovered, admReadable } = getAdmSetupEvidence(checks);
+  const stats = admImportInProgress
+    ? { title: "Stats import queued or running", message: "No action needed while DZN processes the logs.", ready: false }
+    : latestProcessedAdmFile
+      ? { title: "Stats import processed", message: "DZN has processed an admin log. Stats only appear when the log contains supported activity.", ready: true }
+      : !checks
+        ? { title: "Stats status not confirmed", message: "DZN has not confirmed the log import yet.", ready: false }
+        : admReadable
+          ? { title: "Waiting for the first stats import", message: "DZN can read the admin log, but has not confirmed an import yet.", ready: false }
+          : admDiscovered
+            ? { title: "Admin log found but not readable yet", message: "In Nitrado, check that the .ADM file for this server opens under Information > Log Files.", ready: false }
+            : { title: "Waiting for the first admin log", message: "In Nitrado, check that Admin Log is enabled under Settings > General, then look for an .ADM file under Information > Log Files.", ready: false };
 
   useEffect(() => {
     console.log(isFailure ? "DZN SETUP FAILURE STATE LOADED" : "DZN SETUP SUCCESS CELEBRATION LOADED");
@@ -2308,12 +2320,12 @@ function LiveStep({ server, publicationComplete, service, checks, finalError, cl
             transition={{ duration: 0.45, delay: 0.12 }}
             className="mt-7 bg-gradient-to-r from-white via-emerald-100 to-violet-100 bg-clip-text text-4xl font-black uppercase text-transparent sm:text-5xl"
           >
-            Setup Complete!
+            Server listed
           </motion.h2>
           <p className="mt-3 text-xl font-black text-white">{serverName}</p>
           <div className="mt-4 flex justify-center">
             <span className="rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-4 py-2 text-xs font-black uppercase text-emerald-100">
-              Online / Live
+              Public listing
             </span>
           </div>
           <p className="mx-auto mt-5 max-w-2xl text-base leading-7 text-zinc-300">
@@ -2324,9 +2336,11 @@ function LiveStep({ server, publicationComplete, service, checks, finalError, cl
               {cleanupWarning}
             </p>
           ) : null}
-          <p className={`mx-auto mt-4 max-w-2xl rounded-lg border px-4 py-3 text-sm font-bold leading-6 ${admPending ? "border-orange-300/20 bg-orange-400/10 text-orange-50" : "border-emerald-300/20 bg-emerald-400/10 text-emerald-50"}`}>
-            PvP stats will begin syncing automatically as ADM activity becomes available.
-          </p>
+          <div className={`mx-auto mt-4 max-w-2xl rounded-lg border px-4 py-3 text-sm leading-6 ${stats.ready ? "border-emerald-300/20 bg-emerald-400/10 text-emerald-50" : "border-amber-300/25 bg-amber-400/10 text-amber-50"}`} role="status">
+            <p className="font-bold">{stats.title}</p>
+            <p>{stats.message}</p>
+            <p className="mt-1">To check progress, open the DZN Dashboard, select {serverName}, then open Sync Health.</p>
+          </div>
 
           <div className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
@@ -2338,7 +2352,7 @@ function LiveStep({ server, publicationComplete, service, checks, finalError, cl
               <div key={item.title} className="rounded-lg border border-white/10 bg-black/24 p-4 text-left">
                 <item.icon className="h-6 w-6 text-violet-200" />
                 <p className="mt-3 text-sm font-black uppercase text-white">{item.title}</p>
-                <p className="mt-2 text-xs leading-5 text-zinc-500">Activates as the DZN sync engine comes online.</p>
+                <p className="mt-2 text-xs leading-5 text-zinc-500">Available when DZN has imported the relevant activity.</p>
               </div>
             ))}
           </div>

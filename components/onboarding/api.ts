@@ -48,8 +48,8 @@ export type ServerBadgeStatusResponse = {
   ownerCanGrantProtectedBadges: boolean;
 };
 
-export async function getMe() {
-  return request<AuthResponse>("/api/auth/me", { cache: "no-store" });
+export async function getMe(signal?: AbortSignal) {
+  return request<AuthResponse>("/api/auth/me", { cache: "no-store", signal });
 }
 
 export async function getGuilds(options: { fresh?: boolean } = {}) {
