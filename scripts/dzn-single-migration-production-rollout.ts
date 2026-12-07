@@ -4,6 +4,8 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 
 const DATABASE_NAME = "dzn_network_db";
 const DATABASE_ID = "37515c66-2787-49e4-8568-a461517e975e";
+const LISTING_VIEWS_MIGRATION = "0117_listing_view_totals.sql";
+const LISTING_VIEWS_SOURCE_HASH = "fa1718515ff9685a8f59f3577c45b48353ca76bd6775ac513881715573963daf";
 
 type ForeignKey = {
   from: string;
@@ -357,6 +359,13 @@ const MIGRATION_PLANS: Record<string, MigrationPlan> = {
     indexes: [],
     triggers: [],
   },
+  [LISTING_VIEWS_MIGRATION]: {
+    migration: LISTING_VIEWS_MIGRATION,
+    predecessor: "0116_central_discord_stats_deliveries.sql",
+    tables: [{ name: "listing_view_totals", columns: ["server_id", "views_all_time", "service_key", "merged_into_server_id"], foreignKeys: [] }],
+    indexes: ["idx_listing_view_totals_service", "idx_listing_view_totals_merge"],
+    triggers: ["listing_view_totals_increment", "listing_view_totals_link_created", "listing_view_totals_link_updated"],
+  },
 };
 
 const [command, ...rest] = process.argv.slice(2);
@@ -382,6 +391,14 @@ switch (command) {
     break;
   case "verify-schema":
     verifySchema(required("--stage-dir"), required("--objects"), required("--foreign-key-check"));
+    break;
+  case "print-listing-view-coverage-query":
+    if (required("--migration") !== LISTING_VIEWS_MIGRATION) throw new Error("Listing view coverage is only valid for 0117.");
+    console.log(`WITH raw AS (SELECT server_id, COUNT(*) AS actual FROM promotion_impressions GROUP BY server_id)
+SELECT (SELECT COUNT(*) FROM raw LEFT JOIN listing_view_totals AS total USING (server_id)
+  WHERE total.views_all_time IS NULL OR total.views_all_time < raw.actual) AS uncovered_impression_sources,
+  (SELECT COUNT(*) FROM linked_servers AS s LEFT JOIN listing_view_totals AS total ON total.server_id = s.id
+    WHERE total.server_id IS NULL) AS uncovered_listings;`);
     break;
   case "print-objects-query":
     printObjectsQuery(required("--migration"));
@@ -544,10 +561,22 @@ function sourceStatements(plan: MigrationPlan) {
       throw new Error(`${plan.migration} source hash does not match the approved state-preservation plan.`);
     }
   }
-  const withoutComments = source
+  let withoutComments = source
     .split(/\r?\n/)
     .filter((line) => !line.trim().startsWith("--"))
     .join("\n");
+  if (plan.migration === LISTING_VIEWS_MIGRATION) {
+    // Only the exact reviewed 0117 blob may seed its new table. Never parse arbitrary data-changing SQL.
+    if (createHash("sha256").update(source).digest("hex") !== LISTING_VIEWS_SOURCE_HASH) {
+      throw new Error("Listing views migration source hash does not match the approved 0117 seed.");
+    }
+    const seeds = /^INSERT OR IGNORE INTO listing_view_totals\([^;]+;/gm;
+    if (Array.from(withoutComments.matchAll(seeds)).length !== 2) {
+      throw new Error("Expected both exact 0117 seed statements.");
+    }
+    // Omit seeds only from schema matching. The unchanged source is copied into the stage.
+    withoutComments = withoutComments.replace(seeds, "");
+  }
   const statementPattern = /CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?[A-Za-z_][A-Za-z0-9_]*\s+[\s\S]*?\bEND\s*;|(?:CREATE\s+TABLE|CREATE\s+(?:UNIQUE\s+)?INDEX|ALTER\s+TABLE)\b[\s\S]*?;/gi;
   const statements: string[] = [];
   let cursor = 0;
@@ -800,12 +829,24 @@ function verifySchema(stageInput: string, objectsPath: string, foreignKeyCheckPa
     }
 
     const rowCount = Number(readRows(join(relative(resolve(process.cwd()), stageDirectory), `row-count-${table.name}.json`))[0]?.row_count ?? -1);
-    if (rowCount !== 0) throw new Error(`Migration ${plan.migration} should retain a zero-row baseline for ${table.name}; found ${rowCount}.`);
+    if (plan.migration === LISTING_VIEWS_MIGRATION && table.name === "listing_view_totals") {
+      if (!Number.isSafeInteger(rowCount) || rowCount < 0) throw new Error("Listing views row count is invalid.");
+      const coverage = readRows(join(relative(resolve(process.cwd()), stageDirectory), "listing-view-coverage.json"));
+      if (coverage.length !== 1 || coverage[0].uncovered_impression_sources !== 0 || coverage[0].uncovered_listings !== 0) {
+        throw new Error("Listing view backfill does not cover every source and listing.");
+      }
+    } else if (rowCount !== 0) {
+      throw new Error(`Migration ${plan.migration} should retain a zero-row baseline for ${table.name}; found ${rowCount}.`);
+    }
   }
 
   const foreignKeyViolations = readRows(foreignKeyCheckPath);
   if (foreignKeyViolations.length > 0) throw new Error("Production foreign_key_check returned violations after migration.");
-  console.log(`Production schema, index, constraint, foreign-key, and zero-row verification passed for ${plan.migration}.`);
+  if (plan.migration === LISTING_VIEWS_MIGRATION) {
+    console.log("Production listing view schema, foreign keys, and backfill coverage passed.");
+  } else {
+    console.log(`Production schema, index, constraint, foreign-key, and zero-row verification passed for ${plan.migration}.`);
+  }
 }
 
 function statePreservationFor(migrationName: string) {

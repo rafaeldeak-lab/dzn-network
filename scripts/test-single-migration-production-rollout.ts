@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 const workflow = readFileSync(".github/workflows/dzn-single-migration-production-rollout.yml", "utf8");
 const vaultPostApplyVerificationWorkflow = readFileSync(".github/workflows/dzn-vault-postapply-production-verification.yml", "utf8");
@@ -26,6 +26,7 @@ const migrations = [
   "0114_dzn_comms_chat_interactions.sql",
   "0115_vault_cabinets.sql",
   "0116_central_discord_stats_deliveries.sql",
+  "0117_listing_view_totals.sql",
 ];
 
 assert.match(workflow, /name: DZN Single Migration Production Rollout/);
@@ -198,6 +199,9 @@ for (const forbidden of [
 }
 
 assert.match(controller, /const MIGRATION_PLANS/);
+assert.match(controller, /0117 seed/);
+assert.match(controller, /backfill does not cover every source and listing/);
+assert.match(workflow, /print-listing-view-coverage-query/);
 assert.match(controller, /Single-migration rollout targets must be additive schema-only SQL/);
 assert.match(controller, /Duplicate migration prefixes/);
 assert.match(controller, /migrations_dir = "migrations"/);
@@ -882,3 +886,54 @@ try {
 }
 
 console.log("Single-migration production rollout safety tests passed.");
+
+const listingDirectory = mkdtempSync(join(process.cwd(), ".dzn-listing-view-migration-test-"));
+try {
+  const migration = "0117_listing_view_totals.sql";
+  const cli = resolve("node_modules/tsx/dist/cli.mjs");
+  const controllerPath = resolve("scripts/dzn-single-migration-production-rollout.ts");
+  const run = (args: string[], cwd = process.cwd()) =>
+    spawnSync(process.execPath, [cli, controllerPath, ...args], { encoding: "utf8", cwd });
+  const stage = join(listingDirectory, "stage");
+  const preparedResult = run(["prepare", "--migration", migration, "--stage-dir", stage]);
+  assert.equal(preparedResult.status, 0, preparedResult.stderr);
+  const plan = JSON.parse(readFileSync(join(stage, "migration-plan.json"), "utf8")) as {
+    expectedObjectSql: Record<string, string>;
+  };
+  assert.equal(Object.keys(plan.expectedObjectSql).length, 6);
+  const seedSource = readFileSync(join("migrations", migration), "utf8");
+  assert.equal(readFileSync(join(stage, "migrations", migration), "utf8"), seedSource, "Stage must retain the exact seed");
+  const coverageSql = run(["print-listing-view-coverage-query", "--migration", migration]);
+  assert.equal(coverageSql.status, 0);
+  assert.match(coverageSql.stdout, /total\.views_all_time < raw\.actual/);
+  assert.doesNotMatch(coverageSql.stdout, /\b(?:INSERT|UPDATE|DELETE|DROP)\b/i);
+  assert.notEqual(run(["print-listing-view-coverage-query", "--migration", "0116_central_discord_stats_deliveries.sql"]).status, 0);
+  const objects = join(stage, "objects.json");
+  const foreignCheck = join(stage, "foreign-key-check.json");
+  function rows(path: string, results: unknown[]) {
+    writeFileSync(path, JSON.stringify([{ results }]), "utf8");
+  }
+  rows(objects, Object.entries(plan.expectedObjectSql).map(([name, sql]) => ({ name, sql })));
+  rows(foreignCheck, []);
+  rows(join(stage, "table-info-listing_view_totals.json"),
+    ["server_id", "views_all_time", "service_key", "merged_into_server_id"].map((name) => ({ name })));
+  rows(join(stage, "foreign-keys-listing_view_totals.json"), []);
+  rows(join(stage, "row-count-listing_view_totals.json"), [{ row_count: 4 }]);
+  const coverage = join(stage, "listing-view-coverage.json");
+  const verify = () => run(["verify-schema", "--stage-dir", stage, "--objects", objects, "--foreign-key-check", foreignCheck]);
+  rows(coverage, [{ uncovered_impression_sources: 0, uncovered_listings: 0 }]);
+  assert.equal(verify().status, 0);
+  rows(coverage, [{ uncovered_impression_sources: 1, uncovered_listings: 0 }]);
+  assert.match(verify().stderr, /backfill does not cover every source and listing/);
+  rows(coverage, [{ uncovered_impression_sources: 0, uncovered_listings: 1 }]);
+  assert.match(verify().stderr, /backfill does not cover every source and listing/);
+
+  mkdirSync(join(listingDirectory, "migrations"));
+  writeFileSync(join(listingDirectory, "migrations", "0116_central_discord_stats_deliveries.sql"), "-- fixture");
+  writeFileSync(join(listingDirectory, "migrations", migration), seedSource + "\nDELETE FROM promotion_impressions;\n");
+  const altered = run(["prepare", "--migration", migration, "--stage-dir", "untrusted-stage"], listingDirectory);
+  assert.notEqual(altered.status, 0);
+  assert.match(altered.stderr, /source hash does not match the approved 0117 seed/);
+} finally {
+  rmSync(listingDirectory, { force: true, recursive: true });
+}
