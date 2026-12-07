@@ -12,6 +12,7 @@ const publicRouteRoots = [
   "/discord-owner-access",
   "/games",
   "/leaderboards",
+  "/legal",
   "/login",
   "/pricing",
   "/privacy",
