@@ -12,7 +12,7 @@ This sends a new weekly **snapshot**, not a seven-day leaderboard or a look-back
 
 ## Deploying a transport-only repair
 
-After human review and CI, deploy and verify Pages first, then deploy the auto-update Worker from the same merged revision using its dedicated release workflow. A Pages-only rollout leaves the old scheduler unable to reach it; a Worker-only rollout can reach old Pages and consume a weekly claim before a send is possible. Keep the window, flags, channel, and credentials unchanged. Verify both versions before the next scheduled window; do not replay a missed week or delete a receipt.
+After human review and CI, deploy and verify Pages first, then use an operator-reviewed, code-only release of the auto-update Worker from the same merged revision. Do not use the bootstrap workflow for this repair: it rewrites the cron secret after the code deploy. A Pages-only rollout leaves the old scheduler unable to reach it; a Worker-only rollout can reach old Pages and consume a weekly claim before a send is possible. Keep the window, flags, channel, and credentials unchanged. The currently enabled Worker flag is dashboard-managed plaintext; preserve it with keep_vars and verify the effective weekly flag and cron-secret binding on the final active version. Verify the Pages production bindings and exact destination as well. Do not copy or rewrite secret values. Verify both versions before the next scheduled window; do not replay a missed week or delete a receipt.
 
 Both credentialed POSTs use manual redirects on the pinned Cloudflare compatibility date and treat 3xx as a failed hop without following Location. An unexpected Discord redirect leaves an uncertain receipt, so the scheduler never sends a replacement for that period.
 

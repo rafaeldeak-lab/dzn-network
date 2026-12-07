@@ -10,6 +10,8 @@ const automationSource = readFileSync("functions/_lib/automation.ts", "utf8");
 
 assert.equal(configSource.includes('name = "dzn-auto-update-worker"'), true);
 assert.equal(configSource.includes('crons = ["* * * * *"]'), true);
+assert.match(configSource, /^keep_vars\s*=\s*true$/m, "Worker upgrades must retain dashboard-managed rollout flags.");
+assert.doesNotMatch(configSource, /^DZN_CENTRAL_STATS_WEEKLY_ENABLED\s*=/m, "Fresh Workers must not opt in from source configuration.");
 assert.equal(workerSource.includes("runAutoUpdateTick"), true);
 assert.equal(workerSource.includes("/api/sync/metadata/run"), true);
 assert.equal(workerSource.includes("/api/cron/server-wars/refresh"), true);
