@@ -185,6 +185,43 @@ async function run() {
     assert.equal(resumed.ok, true);
     assert.equal(checkoutCreates, 1);
 
+    // Simulate two requests which both passed the initial reads before one reserved the last item.
+    for (const racePhase of ["availability", "limit", "write"] as const) {
+      let hideExistingOrder = true;
+      const raceDb = new Proxy(db, {
+      get(target, property) {
+        if (property === "prepare") return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (sql.startsWith("SELECT * FROM store_commerce_orders WHERE purchasing_user_id") && hideExistingOrder) {
+            hideExistingOrder = false;
+            return { bind: () => ({ first: async () => null }) };
+          }
+          if (racePhase !== "availability" && sql.includes("FROM store_catalog_publications pub JOIN store_products")) {
+            return { bind: (id: string) => statement.bind(id, 0) };
+          }
+          if (racePhase === "write" && sql.startsWith("SELECT COUNT(*) AS total FROM store_commerce_orders")) {
+            return { bind: () => ({ first: async () => ({ total: 0 }) }) };
+          }
+          return statement;
+        };
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+      });
+      const racedRetry = await createOrResumeStoreCheckout({ ...env, DB: raceDb as unknown as D1Database },
+      new Request("https://local.test/api/store/orders"), buyer,
+      { publicationId: published.publication.id, requestKey: "buyer-request-0001" }, {
+        createId: sequence(["racedorder", "raceditem", "racednumber"]),
+        now: checkoutNow,
+        retrieveCheckout: async () => ({ id: "cs_test_checkout001", url: "https://checkout.stripe.com/c/pay/test_checkout001",
+          status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_orderid", expires_at: expiresAt,
+          metadata: { dzn_store_order_id: "store_order_orderid" } }),
+        createCheckout: async () => { throw new Error("Retry must reuse the existing checkout"); },
+      });
+      assert.equal(racedRetry.ok, true, `retry should recover after ${racePhase} race`);
+    }
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM store_commerce_orders").first<{ total: number }>())?.total, 1);
+
     const wrongItemRetry = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
       { publicationId: "different-publication", requestKey: "buyer-request-0001" }, {
         retrieveCheckout: async () => { throw new Error("A retry for a different item must not return the old checkout"); },
