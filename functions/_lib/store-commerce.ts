@@ -1,7 +1,7 @@
 import { requireDb } from "./db";
 import { getAppUrl, stripeFormRequest, stripeGetRequest, stripeId, type StripeEvent } from "./stripe";
 import type { Env, SessionUser } from "./types";
-import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION } from "../../lib/store-purchase-consent";
+import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_RECEIPT_TEXT } from "../../lib/store-purchase-consent";
 
 const ID = /^[A-Za-z0-9_-]{3,128}$/;
 const REQUEST_KEY = /^[A-Za-z0-9_-]{12,128}$/;
@@ -243,7 +243,8 @@ export async function createOrResumeStoreCheckout(
     const snapshot = JSON.stringify({ productKey: publication.product_key, name: publication.name,
       productType: publication.product_type, fulfilmentKind: publication.fulfilment_kind,
       publicationId, accountBound: true, noCompetitiveAdvantage: true,
-      digitalDeliveryConsent: { version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT, acceptedAt: now.toISOString() } });
+      digitalDeliveryConsent: { version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT,
+        receiptText: STORE_DELIVERY_RECEIPT_TEXT, acceptedAt: now.toISOString() } });
     const checkoutExpiresAt = Math.floor(now.getTime() / 1000) + CHECKOUT_RESERVATION_SECONDS;
     try {
       const writes = await db.batch([
@@ -295,6 +296,7 @@ export async function createOrResumeStoreCheckout(
     client_reference_id: order.id,
     "metadata[dzn_store_order_id]": order.id,
     "metadata[dzn_store_user_id]": user.id,
+    "payment_intent_data[description]": STORE_DELIVERY_RECEIPT_TEXT,
     "payment_intent_data[metadata][dzn_store_order_id]": order.id,
     "payment_intent_data[metadata][dzn_store_user_id]": user.id,
     expires_at: checkoutExpiresAt,
@@ -316,9 +318,9 @@ export async function createOrResumeStoreCheckout(
 
 function hasDeliveryConsent(order: OrderRow) {
   try {
-    const snapshot = JSON.parse(order.immutable_item_snapshot_json) as { digitalDeliveryConsent?: { version?: unknown; text?: unknown; acceptedAt?: unknown } };
+    const snapshot = JSON.parse(order.immutable_item_snapshot_json) as { digitalDeliveryConsent?: { version?: unknown; text?: unknown; receiptText?: unknown; acceptedAt?: unknown } };
     const consent = snapshot.digitalDeliveryConsent;
-    return consent?.version === STORE_DELIVERY_CONSENT_VERSION && consent.text === STORE_DELIVERY_CONSENT_TEXT
+    return consent?.version === STORE_DELIVERY_CONSENT_VERSION && consent.text === STORE_DELIVERY_CONSENT_TEXT && consent.receiptText === STORE_DELIVERY_RECEIPT_TEXT
       && typeof consent.acceptedAt === "string" && Number.isFinite(Date.parse(consent.acceptedAt));
   } catch {
     return false;
