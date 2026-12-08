@@ -146,9 +146,10 @@ async function run() {
         createCheckout: async (params) => {
           checkoutCreates += 1;
           assert.equal(params["line_items[0][price]"], "price_test_supporter");
-          assert.equal(params["payment_method_types[0]"], "card");
+          assert.equal(params["allowed_payment_method_types[0]"], "card");
+          assert.equal(params["payment_method_types[0]"], undefined);
           assert.equal(params["adaptive_pricing[enabled]"], "false");
-          assert.equal(params.payment_method_collection, "always");
+          assert.equal(params.payment_method_collection, undefined);
           assert.equal(params.expires_at, expiresAt);
           assert.ok(Number(params.expires_at) - checkoutStartedAt > 30 * 60);
           assert.equal(params["payment_intent_data[metadata][dzn_store_order_id]"], "store_order_orderid");
@@ -349,6 +350,7 @@ async function run() {
     await testPartialReviewBeforeCompletion(db, env, published.publication.id);
 
     await testPublicationModeIsolation(db, env);
+    await testStoreCheckoutStripeRequest(db, env);
     await db.prepare("INSERT INTO player_public_profiles (id, user_id, handle) VALUES ('public-buyer', ?, 'buyer-public')")
       .bind(buyer.id).run();
     assert.equal(await eraseOrRetainAccountUser(db as unknown as D1Database, buyer.id), 1);
@@ -365,6 +367,50 @@ async function run() {
     assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
     console.log("Store commerce runtime checks passed.");
   } finally { await mf.dispose(); }
+}
+
+async function testStoreCheckoutStripeRequest(db: D1Database, env: Env) {
+  const wireBuyer: SessionUser = { id: "wire-buyer", discord_id: "100000000000000011", username: "wire-buyer", avatar: null };
+  await db.prepare("INSERT INTO users (id, discord_id, username) VALUES (?, ?, ?)")
+    .bind(wireBuyer.id, wireBuyer.discord_id, wireBuyer.username).run();
+  await db.prepare(`INSERT INTO store_products (id, product_key, name, description, product_type, fulfilment_kind,
+    created_by_user_id, updated_by_user_id) VALUES ('wire-product','wire-supporter','Wire Supporter',
+    'Test supporter card.', 'supporter_pack', 'supporter_card', 'owner', 'owner')`).run();
+  await db.prepare("INSERT INTO store_prices (id, product_id, unit_amount_minor, created_by_user_id) VALUES ('wire-price','wire-product',200,'owner')").run();
+  const published = await publishStoreProduct(env, owner, { productId: "wire-product", priceId: "wire-price",
+    stripePriceId: "price_test_wire", publish: true }, {
+    retrievePrice: async () => ({ id: "price_test_wire", active: true, currency: "gbp", unit_amount: 200,
+      livemode: false, type: "one_time" }),
+  });
+  assert.equal(published.ok, true);
+  if (!published.ok) throw new Error("Wire product publication failed");
+
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async (input, init) => {
+    if (String(input) !== "https://api.stripe.com/v1/checkout/sessions") return originalFetch(input, init);
+    called = true;
+    assert.equal(init?.method, "POST");
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("stripe-version"), "2026-11-18.endive");
+    assert.equal(headers.get("idempotency-key"), "dzn-store-store_order_wireorder");
+    const body = new URLSearchParams(String(init?.body));
+    assert.equal(body.get("allowed_payment_method_types[0]"), "card");
+    assert.equal(body.has("payment_method_types[0]"), false);
+    assert.equal(body.has("payment_method_collection"), false);
+    return Response.json({ id: "cs_test_wire", url: "https://checkout.stripe.com/c/pay/test_wire", status: "open",
+      mode: "payment", livemode: false, client_reference_id: "store_order_wireorder", expires_at: Number(body.get("expires_at")),
+      metadata: { dzn_store_order_id: "store_order_wireorder", dzn_store_user_id: wireBuyer.id } });
+  };
+  try {
+    const result = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), wireBuyer,
+      { publicationId: published.publication.id, requestKey: "wire-request-0001" },
+      { createId: sequence(["wireorder", "wireitem", "wirenumber"]) });
+    assert.equal(result.ok, true);
+    assert.equal(called, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 }
 
 async function testFavorableCloseBeforeCompletion(db: D1Database, env: Env, publicationId: string) {
