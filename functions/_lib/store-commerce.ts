@@ -1,6 +1,7 @@
 import { requireDb } from "./db";
 import { getAppUrl, stripeFormRequest, stripeGetRequest, stripeId, type StripeEvent } from "./stripe";
 import type { Env, SessionUser } from "./types";
+import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_RECEIPT_TEXT } from "../../lib/store-purchase-consent";
 
 const ID = /^[A-Za-z0-9_-]{3,128}$/;
 const REQUEST_KEY = /^[A-Za-z0-9_-]{12,128}$/;
@@ -43,6 +44,7 @@ type OrderRow = {
   stripe_payment_intent_id: string | null;
   reservation_expires_at: string;
   checkout_url_expires_at: string | null;
+  immutable_item_snapshot_json: string;
 };
 
 type CheckoutSession = {
@@ -199,7 +201,7 @@ export async function createOrResumeStoreCheckout(
   env: Env,
   request: Request,
   user: SessionUser,
-  input: { publicationId?: unknown; requestKey?: unknown },
+  input: { publicationId?: unknown; requestKey?: unknown; digitalDeliveryConsent?: unknown },
   options: StoreCommerceOptions = {},
 ) {
   const access = checkoutAccess(env);
@@ -207,66 +209,90 @@ export async function createOrResumeStoreCheckout(
   const publicationId = identifier(input.publicationId);
   const requestKey = text(input.requestKey);
   if (!publicationId || !requestKey || !REQUEST_KEY.test(requestKey)) return failure(400, "INVALID_ORDER_REQUEST", "Choose a valid product and retry key.");
+  if (input.digitalDeliveryConsent !== true) return failure(400, "DELIVERY_CONSENT_REQUIRED", "Please confirm the digital delivery terms before checkout.");
   const db = requireDb(env);
   const now = options.now ?? new Date();
   await expireAbandonedStoreOrders(db, now);
   let order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
     .bind(user.id, requestKey).first<OrderRow>();
-  if (order?.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);
-  if (order && order.status !== "checkout_pending") {
+  if (order && (order.publication_id !== publicationId || !hasDeliveryConsent(order))) {
+    return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "This earlier checkout cannot be resumed. Please wait for it to expire before starting again.");
+  }
+  if (order && order.status !== "checkout_pending" && !(order.status === "checkout_ready" && order.stripe_checkout_session_id)) {
     return failure(409, "ORDER_EXPIRED", "That checkout attempt has ended. Start a new checkout for the item.");
   }
 
   if (!order) {
     const publication = await readPublication(db, publicationId, true);
-    if (!publication) return failure(404, "PRODUCT_NOT_AVAILABLE", "That Store item is not currently available.");
-    if (publication.stripe_mode !== access.mode || Boolean(publication.livemode) !== access.livemode) {
-      return failure(409, "PUBLICATION_MODE_CHANGED", "That Store item is not published for the active Stripe mode.");
-    }
-    const purchased = await db.prepare(`SELECT COUNT(*) AS total FROM store_commerce_orders
-      WHERE purchasing_user_id = ? AND publication_id = ? AND status IN (
-        'checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed','manual_review'
-      )`)
-      .bind(user.id, publicationId).first<{ total: number }>();
-    if (Number(purchased?.total ?? 0) >= publication.lifetime_limit_per_account) {
-      return failure(409, "PURCHASE_LIMIT_REACHED", "This account has already reached the purchase limit for that item.");
-    }
-    const orderId = `store_order_${createId(options)}`;
-    const itemId = `store_item_${createId(options)}`;
-    const orderNumber = `DZN-${now.toISOString().slice(0, 10).replaceAll("-", "")}-${createId(options).slice(0, 10).toUpperCase()}`;
-    const snapshot = JSON.stringify({ productKey: publication.product_key, name: publication.name,
-      productType: publication.product_type, fulfilmentKind: publication.fulfilment_kind,
-      publicationId, accountBound: true, noCompetitiveAdvantage: true });
-    const checkoutExpiresAt = Math.floor(now.getTime() / 1000) + CHECKOUT_RESERVATION_SECONDS;
-    try {
-      const writes = await db.batch([
-        db.prepare(`INSERT INTO store_commerce_orders (id, order_number, purchasing_user_id, publication_id,
-          request_key, status, stripe_mode, livemode, subtotal_amount_minor, tax_amount_minor,
-          total_amount_minor, immutable_item_snapshot_json, reservation_expires_at, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, 'checkout_pending', ?, ?, ?, 0, ?, ?, ?, ?, ?)`)
-          .bind(orderId, orderNumber, user.id, publicationId, requestKey, access.mode, access.livemode ? 1 : 0,
-            publication.unit_amount_minor, publication.unit_amount_minor, snapshot,
-            new Date(checkoutExpiresAt * 1000).toISOString(), now.toISOString(), now.toISOString()),
-        db.prepare(`INSERT INTO store_commerce_order_items (id, order_id, product_id, price_id, product_key,
-          product_name, fulfilment_kind, unit_amount_minor, total_amount_minor)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .bind(itemId, orderId, publication.product_id, publication.price_id, publication.product_key,
-            publication.name, publication.fulfilment_kind, publication.unit_amount_minor, publication.unit_amount_minor),
-      ]);
-      if (writes.some((result) => !result.success)) throw new Error("Store order write failed");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (/sold out/i.test(message)) return failure(409, "PRODUCT_SOLD_OUT", "That Store item has just sold out.");
-      if (/purchase limit/i.test(message)) return failure(409, "PURCHASE_LIMIT_REACHED", "This account has already reached the purchase limit for that item.");
+    if (!publication) {
       order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
         .bind(user.id, requestKey).first<OrderRow>();
-      if (!order) return failure(503, "ORDER_WRITE_FAILED", "The order could not be safely recorded.");
+      if (!order) return failure(404, "PRODUCT_NOT_AVAILABLE", "That Store item is not currently available.");
     }
-    order = await db.prepare("SELECT * FROM store_commerce_orders WHERE id = ?").bind(orderId).first<OrderRow>();
+    if (!order && publication) {
+      if (publication.stripe_mode !== access.mode || Boolean(publication.livemode) !== access.livemode) {
+        return failure(409, "PUBLICATION_MODE_CHANGED", "That Store item is not published for the active Stripe mode.");
+      }
+      const purchased = await db.prepare(`SELECT COUNT(*) AS total FROM store_commerce_orders
+        WHERE purchasing_user_id = ? AND publication_id = ? AND status IN (
+          'checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed','manual_review'
+        )`)
+        .bind(user.id, publicationId).first<{ total: number }>();
+      if (Number(purchased?.total ?? 0) >= publication.lifetime_limit_per_account) {
+        order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
+          .bind(user.id, requestKey).first<OrderRow>();
+        if (!order) return failure(409, "PURCHASE_LIMIT_REACHED", "This account has already reached the purchase limit for that item.");
+      }
+      if (!order) {
+        const orderId = `store_order_${createId(options)}`;
+        const itemId = `store_item_${createId(options)}`;
+        const orderNumber = `DZN-${now.toISOString().slice(0, 10).replaceAll("-", "")}-${createId(options).slice(0, 10).toUpperCase()}`;
+        const snapshot = JSON.stringify({ productKey: publication.product_key, name: publication.name,
+          productType: publication.product_type, fulfilmentKind: publication.fulfilment_kind,
+          publicationId, accountBound: true, noCompetitiveAdvantage: true,
+          digitalDeliveryConsent: { version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT,
+            receiptText: STORE_DELIVERY_RECEIPT_TEXT, acceptedAt: now.toISOString() } });
+        const checkoutExpiresAt = Math.floor(now.getTime() / 1000) + CHECKOUT_RESERVATION_SECONDS;
+        try {
+          const writes = await db.batch([
+            db.prepare(`INSERT INTO store_commerce_orders (id, order_number, purchasing_user_id, publication_id,
+              request_key, status, stripe_mode, livemode, subtotal_amount_minor, tax_amount_minor,
+              total_amount_minor, immutable_item_snapshot_json, reservation_expires_at, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, 'checkout_pending', ?, ?, ?, 0, ?, ?, ?, ?, ?)`)
+              .bind(orderId, orderNumber, user.id, publicationId, requestKey, access.mode, access.livemode ? 1 : 0,
+                publication.unit_amount_minor, publication.unit_amount_minor, snapshot,
+                new Date(checkoutExpiresAt * 1000).toISOString(), now.toISOString(), now.toISOString()),
+            db.prepare(`INSERT INTO store_commerce_order_items (id, order_id, product_id, price_id, product_key,
+              product_name, fulfilment_kind, unit_amount_minor, total_amount_minor)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+              .bind(itemId, orderId, publication.product_id, publication.price_id, publication.product_key,
+                publication.name, publication.fulfilment_kind, publication.unit_amount_minor, publication.unit_amount_minor),
+          ]);
+          if (writes.some((result) => !result.success)) throw new Error("Store order write failed");
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
+            .bind(user.id, requestKey).first<OrderRow>();
+          if (!order) {
+            if (/sold out/i.test(message)) return failure(409, "PRODUCT_SOLD_OUT", "That Store item has just sold out.");
+            if (/purchase limit/i.test(message)) return failure(409, "PURCHASE_LIMIT_REACHED", "This account has already reached the purchase limit for that item.");
+            return failure(503, "ORDER_WRITE_FAILED", "The order could not be safely recorded.");
+          }
+        }
+        order ??= await db.prepare("SELECT * FROM store_commerce_orders WHERE id = ?").bind(orderId).first<OrderRow>();
+      }
+    }
   }
   if (!order) return failure(503, "ORDER_UNAVAILABLE", "The order could not be loaded.");
+  if (order.publication_id !== publicationId || !hasDeliveryConsent(order)) {
+    return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "This earlier checkout cannot be resumed. Please wait for it to expire before starting again.");
+  }
   if (order.stripe_mode !== access.mode || Boolean(order.livemode) !== access.livemode) {
     return failure(409, "ORDER_MODE_CHANGED", "This order was prepared for a different Stripe mode and cannot be reused.");
+  }
+  if (order.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);
+  if (order.status !== "checkout_pending") {
+    return failure(409, "ORDER_EXPIRED", "That checkout attempt has ended. Start a new checkout for the item.");
   }
   const publication = await readPublication(db, order.publication_id, false);
   if (!publication) return failure(409, "PRODUCT_PAUSED", "That Store item is no longer available.");
@@ -285,6 +311,7 @@ export async function createOrResumeStoreCheckout(
     client_reference_id: order.id,
     "metadata[dzn_store_order_id]": order.id,
     "metadata[dzn_store_user_id]": user.id,
+    "payment_intent_data[description]": STORE_DELIVERY_RECEIPT_TEXT,
     "payment_intent_data[metadata][dzn_store_order_id]": order.id,
     "payment_intent_data[metadata][dzn_store_user_id]": user.id,
     expires_at: checkoutExpiresAt,
@@ -302,6 +329,17 @@ export async function createOrResumeStoreCheckout(
     .bind(session.id, new Date((session.expires_at ?? 0) * 1000).toISOString(), now.toISOString(), order.id).run();
   if (changes(updated) !== 1) return failure(503, "CHECKOUT_SAVE_FAILED", "Checkout was created but could not be safely attached. Retry the same order.");
   return checkoutSuccess(order, session);
+}
+
+function hasDeliveryConsent(order: OrderRow) {
+  try {
+    const snapshot = JSON.parse(order.immutable_item_snapshot_json) as { digitalDeliveryConsent?: { version?: unknown; text?: unknown; receiptText?: unknown; acceptedAt?: unknown } };
+    const consent = snapshot.digitalDeliveryConsent;
+    return consent?.version === STORE_DELIVERY_CONSENT_VERSION && consent.text === STORE_DELIVERY_CONSENT_TEXT && consent.receiptText === STORE_DELIVERY_RECEIPT_TEXT
+      && typeof consent.acceptedAt === "string" && Number.isFinite(Date.parse(consent.acceptedAt));
+  } catch {
+    return false;
+  }
 }
 
 export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBody: string, options: StoreWebhookOptions = {}) {

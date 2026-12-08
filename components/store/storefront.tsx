@@ -6,6 +6,7 @@ import { Check, LoaderCircle, PackageCheck, ReceiptText, RefreshCw, ShieldCheck,
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { RewardsCabinet } from "@/components/store/rewards-cabinet";
+import { STORE_DELIVERY_CONSENT_TEXT } from "@/lib/store-purchase-consent";
 
 type CatalogProduct = {
   publication_id: string;
@@ -47,6 +48,9 @@ export function Storefront() {
   const [checkoutEnabled, setCheckoutEnabled] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null);
+  const [deliveryConsent, setDeliveryConsent] = useState(false);
+  const purchaseDialog = useRef<HTMLDialogElement>(null);
   const retryKeys = useRef(new Map<string, string>());
   const storeSectionStatus = state === "ready" && products.length > 0
     ? "Available now"
@@ -83,8 +87,13 @@ export function Storefront() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  useEffect(() => {
+    const dialog = purchaseDialog.current;
+    if (selectedProduct && dialog && !dialog.open) dialog.showModal();
+  }, [selectedProduct]);
+
   async function buy(product: CatalogProduct) {
-    if (busyId || !checkoutEnabled) return;
+    if (busyId || !checkoutEnabled || !deliveryConsent || selectedProduct?.publication_id !== product.publication_id) return;
     setBusyId(product.publication_id);
     setMessage("");
     const storageKey = `dzn-store-retry:${product.publication_id}`;
@@ -96,14 +105,14 @@ export function Storefront() {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ publicationId: product.publication_id, requestKey }),
+        body: JSON.stringify({ publicationId: product.publication_id, requestKey, digitalDeliveryConsent: true }),
       });
       const payload = await response.json().catch(() => null) as { checkout?: { url?: string }; message?: string; error?: string } | null;
       if (response.status === 401) {
         router.push(`/login?returnTo=${encodeURIComponent("/store")}`);
         return;
       }
-      if (!response.ok && payload?.error === "ORDER_EXPIRED") {
+      if (!response.ok && (payload?.error === "ORDER_EXPIRED" || payload?.error === "ORDER_CONSENT_RESTART_REQUIRED")) {
         retryKeys.current.delete(product.publication_id);
         clearRetryKey(storageKey);
       }
@@ -165,19 +174,39 @@ export function Storefront() {
                 <p className="mt-3 flex-1 text-sm font-semibold leading-6 text-zinc-400">{product.description}</p>
                 <div className="mt-5 border-y border-white/10 py-4">
                   <p className="text-3xl font-black text-cyan-100">{money(product.unit_amount_minor, product.currency)}</p>
-                  <p className="mt-1 text-xs font-bold text-zinc-500">One-time, account-bound purchase</p>
                   {remaining !== null ? <p className="mt-2 text-xs font-black uppercase text-amber-200">{remaining} remaining</p> : null}
                 </div>
-                <button type="button" disabled={!checkoutEnabled || busyId !== null || remaining === 0} onClick={() => void buy(product)} className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 bg-cyan-300 px-4 text-sm font-black uppercase text-slate-950 hover:bg-cyan-200 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400">
-                  {busyId === product.publication_id ? <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
-                  {busyId === product.publication_id ? "Opening secure checkout" : checkoutEnabled ? "Buy with Stripe" : "Checkout paused"}
+                <button type="button" disabled={!checkoutEnabled || busyId !== null || remaining === 0} onClick={() => { setMessage(""); setDeliveryConsent(false); setSelectedProduct(product); }} className="mt-5 inline-flex min-h-12 items-center justify-center gap-2 bg-cyan-300 px-4 text-sm font-black uppercase text-slate-950 hover:bg-cyan-200 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400">
+                  <Check className="h-4 w-4" aria-hidden="true" />{checkoutEnabled ? "Buy with Stripe" : "Checkout paused"}
                 </button>
               </article>;
             })}
           </div>
         ) : null}
-        {message ? <p role="alert" className="mt-5 border border-red-300/30 bg-red-300/10 p-4 text-sm font-semibold text-red-100">{message}</p> : null}
+        {message && !selectedProduct ? <p role="alert" className="mt-5 border border-red-300/30 bg-red-300/10 p-4 text-sm font-semibold text-red-100">{message}</p> : null}
       </section>
+
+      <dialog ref={purchaseDialog} aria-labelledby="store-purchase-title" onCancel={(event) => { if (busyId) event.preventDefault(); }} onClose={() => { setSelectedProduct(null); setDeliveryConsent(false); setMessage(""); }} className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-violet-300/25 bg-[#101020] p-6 text-white shadow-2xl backdrop:bg-black/80 sm:p-8">
+        {selectedProduct ? <>
+          <p className="text-xs font-black uppercase tracking-widest text-violet-300">DZN Store</p>
+          <h2 id="store-purchase-title" className="mt-2 text-2xl font-black">Review your purchase</h2>
+          <div className="mt-5 flex items-start justify-between gap-4 border-y border-white/10 py-4">
+            <div><p className="font-bold">{selectedProduct.name}</p><p className="mt-1 text-sm text-zinc-400">One-time purchase, linked to your DZN account.</p></div>
+            <p className="shrink-0 font-black text-cyan-100">{money(selectedProduct.unit_amount_minor, selectedProduct.currency)}</p>
+          </div>
+          <label className="mt-5 flex items-start gap-3 text-sm leading-6 text-zinc-300">
+            <input type="checkbox" checked={deliveryConsent} onChange={(event) => setDeliveryConsent(event.target.checked)} disabled={busyId !== null} className="mt-1 h-4 w-4 shrink-0 accent-violet-400" />
+            <span>{STORE_DELIVERY_CONSENT_TEXT} <Link href="/refunds" className="font-bold text-cyan-200 underline underline-offset-4">Cancellations and refunds</Link></span>
+          </label>
+          {message ? <p role="alert" className="mt-4 border border-red-300/30 bg-red-300/10 p-3 text-sm text-red-100">{message}</p> : null}
+          <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button type="button" disabled={busyId !== null} onClick={() => purchaseDialog.current?.close()} className="min-h-11 rounded-lg border border-white/20 px-5 text-sm font-bold text-zinc-200 hover:border-white/50 disabled:opacity-50">Cancel</button>
+            <button type="button" disabled={!deliveryConsent || busyId !== null} onClick={() => void buy(selectedProduct)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-violet-500 px-5 text-sm font-bold text-white hover:bg-violet-400 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400">
+              {busyId ? <><LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />Opening secure checkout</> : "Continue to Stripe"}
+            </button>
+          </div>
+        </> : null}
+      </dialog>
 
       {purchases.length ? <section aria-labelledby="purchase-history" className="border-t border-white/10 bg-[#070a13] py-10">
         <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -192,7 +221,7 @@ export function Storefront() {
         </div>
       </section> : null}
 
-      <footer className="border-t border-white/10 py-8"><div className="mx-auto flex w-full max-w-7xl flex-wrap gap-x-6 gap-y-3 px-4 text-sm font-bold text-cyan-200 sm:px-6 lg:px-8"><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link><Link href="/refunds">Refunds and cancellations</Link></div></footer>
+      <footer className="border-t border-white/10 py-8"><div className="mx-auto w-full max-w-7xl px-4 text-sm font-bold text-cyan-200 sm:px-6 lg:px-8"><Link href="/legal">Legal &amp; policies</Link></div></footer>
     </main>
   );
 }

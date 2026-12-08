@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 
 import {
-  createOrResumeStoreCheckout,
+  createOrResumeStoreCheckout as createCheckoutWithExplicitConsent,
   listPublishedStore,
   listStorePurchases,
   publishStoreProduct,
@@ -12,7 +13,13 @@ import {
 import type { Env, SessionUser } from "../functions/_lib/types";
 import type { StripeEvent } from "../functions/_lib/stripe";
 import { readActiveStoreSupporterCards } from "../functions/_lib/store-entitlements";
+import { onRequest as storeWebhook } from "../functions/api/stripe/store-webhook";
 import { eraseOrRetainAccountUser } from "../functions/_lib/deletion";
+import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_RECEIPT_TEXT } from "../lib/store-purchase-consent";
+
+// Most scenarios below exercise payment handling after the customer has consented.
+const createOrResumeStoreCheckout: typeof createCheckoutWithExplicitConsent = (env, request, user, input, options) =>
+  createCheckoutWithExplicitConsent(env, request, user, { ...input, digitalDeliveryConsent: true }, options);
 
 const owner: SessionUser = { id: "owner", discord_id: "100000000000000001", username: "owner", avatar: null };
 const buyer: SessionUser = { id: "buyer", discord_id: "100000000000000002", username: "buyer", avatar: null };
@@ -122,6 +129,16 @@ async function run() {
     const checkoutNow = new Date();
     const checkoutStartedAt = Math.floor(checkoutNow.getTime() / 1000);
     const expiresAt = checkoutStartedAt + 35 * 60;
+    for (const digitalDeliveryConsent of [undefined, false, "true", 1]) {
+      const refused = await createCheckoutWithExplicitConsent(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
+        { publicationId: published.publication.id, requestKey: "buyer-request-no-consent", digitalDeliveryConsent }, {
+          createCheckout: async () => { throw new Error("Checkout must not start without explicit consent"); },
+        });
+      assert.equal(refused.ok, false);
+      if (refused.ok) throw new Error("Checkout accepted missing consent");
+      assert.equal(refused.error, "DELIVERY_CONSENT_REQUIRED");
+    }
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM store_commerce_orders").first<{ total: number }>())?.total, 0);
     const checkout = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
       { publicationId: published.publication.id, requestKey: "buyer-request-0001" }, {
         createId: sequence(["orderid", "itemid", "numberid"]),
@@ -135,6 +152,7 @@ async function run() {
           assert.equal(params.expires_at, expiresAt);
           assert.ok(Number(params.expires_at) - checkoutStartedAt > 30 * 60);
           assert.equal(params["payment_intent_data[metadata][dzn_store_order_id]"], "store_order_orderid");
+          assert.equal(params["payment_intent_data[description]"], STORE_DELIVERY_RECEIPT_TEXT);
           assert.equal(params.success_url, "https://dayz-network.com/store?store=success&order=store_order_orderid");
           return { id: "cs_test_checkout001", url: "https://checkout.stripe.com/c/pay/test_checkout001", status: "open",
             mode: "payment", livemode: false, client_reference_id: "store_order_orderid", expires_at: expiresAt,
@@ -142,6 +160,14 @@ async function run() {
         },
       });
     assert.equal(checkout.ok, true);
+    const orderSnapshot = await db.prepare("SELECT immutable_item_snapshot_json FROM store_commerce_orders WHERE request_key = ?")
+      .bind("buyer-request-0001").first<{ immutable_item_snapshot_json: string }>();
+    assert.ok(orderSnapshot);
+    assert.deepEqual(JSON.parse(orderSnapshot.immutable_item_snapshot_json).digitalDeliveryConsent, {
+      version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT, receiptText: STORE_DELIVERY_RECEIPT_TEXT, acceptedAt: checkoutNow.toISOString(),
+    });
+    await assert.rejects(() => db.prepare("UPDATE store_commerce_orders SET immutable_item_snapshot_json = '{}' WHERE request_key = ?")
+      .bind("buyer-request-0001").run());
     assert.equal(checkoutCreates, 1);
     assert.deepEqual(await db.prepare(`SELECT reservation_expires_at, checkout_url_expires_at
       FROM store_commerce_orders WHERE id = 'store_order_orderid'`).first(), {
@@ -159,6 +185,51 @@ async function run() {
     assert.equal(resumed.ok, true);
     assert.equal(checkoutCreates, 1);
 
+    // Simulate two requests which both passed the initial reads before one reserved the last item.
+    for (const racePhase of ["availability", "limit", "write"] as const) {
+      let hideExistingOrder = true;
+      const raceDb = new Proxy(db, {
+      get(target, property) {
+        if (property === "prepare") return (sql: string) => {
+          const statement = target.prepare(sql);
+          if (sql.startsWith("SELECT * FROM store_commerce_orders WHERE purchasing_user_id") && hideExistingOrder) {
+            hideExistingOrder = false;
+            return { bind: () => ({ first: async () => null }) };
+          }
+          if (racePhase !== "availability" && sql.includes("FROM store_catalog_publications pub JOIN store_products")) {
+            return { bind: (id: string) => statement.bind(id, 0) };
+          }
+          if (racePhase === "write" && sql.startsWith("SELECT COUNT(*) AS total FROM store_commerce_orders")) {
+            return { bind: () => ({ first: async () => ({ total: 0 }) }) };
+          }
+          return statement;
+        };
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+      });
+      const racedRetry = await createOrResumeStoreCheckout({ ...env, DB: raceDb as unknown as D1Database },
+      new Request("https://local.test/api/store/orders"), buyer,
+      { publicationId: published.publication.id, requestKey: "buyer-request-0001" }, {
+        createId: sequence(["racedorder", "raceditem", "racednumber"]),
+        now: checkoutNow,
+        retrieveCheckout: async () => ({ id: "cs_test_checkout001", url: "https://checkout.stripe.com/c/pay/test_checkout001",
+          status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_orderid", expires_at: expiresAt,
+          metadata: { dzn_store_order_id: "store_order_orderid" } }),
+        createCheckout: async () => { throw new Error("Retry must reuse the existing checkout"); },
+      });
+      assert.equal(racedRetry.ok, true, `retry should recover after ${racePhase} race`);
+    }
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM store_commerce_orders").first<{ total: number }>())?.total, 1);
+
+    const wrongItemRetry = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
+      { publicationId: "different-publication", requestKey: "buyer-request-0001" }, {
+        retrieveCheckout: async () => { throw new Error("A retry for a different item must not return the old checkout"); },
+      });
+    assert.equal(wrongItemRetry.ok, false);
+    if (wrongItemRetry.ok) throw new Error("A retry for a different item succeeded");
+    assert.equal(wrongItemRetry.error, "ORDER_CONSENT_RESTART_REQUIRED");
+
     await db.prepare("UPDATE store_commerce_orders SET status = 'expired' WHERE id = 'store_order_orderid'").run();
     assert.equal((await db.prepare("SELECT reserved_quantity FROM store_catalog_publications").first<{ reserved_quantity: number }>())?.reserved_quantity, 0);
 
@@ -167,8 +238,24 @@ async function run() {
       payment_intent: "pi_test_001", payment_status: "paid", amount_total: 1200, currency: "gbp",
       metadata: { dzn_store_order_id: "store_order_orderid" },
     });
-    assert.deepEqual(await reconcileStoreWebhook(env, completed, JSON.stringify(completed)), { duplicate: false, processingStatus: "processed" });
-    assert.deepEqual(await reconcileStoreWebhook(env, completed, JSON.stringify(completed)), { duplicate: true });
+    const webhookBody = JSON.stringify(completed);
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = createHmac("sha256", "whsec_store_test").update(`${timestamp}.${webhookBody}`).digest("hex");
+    const deliverWebhook = (signedBody: string, header: string) => storeWebhook({
+      env,
+      request: new Request("https://local.test/api/stripe/store-webhook", {
+        method: "POST", headers: { "stripe-signature": header }, body: signedBody,
+      }),
+      params: {}, data: {}, waitUntil() {}, next: async () => new Response(null, { status: 404 }),
+    });
+    assert.equal((await deliverWebhook(`${webhookBody} `, `t=${timestamp},v1=${signature}`)).status, 400);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM store_commerce_receipts").first<{ total: number }>())?.total, 0);
+    const delivered = await deliverWebhook(webhookBody, `t=${timestamp},v1=${signature}`);
+    assert.equal(delivered.status, 200);
+    assert.deepEqual(await delivered.json(), { received: true, duplicate: false });
+    const repeated = await deliverWebhook(webhookBody, `t=${timestamp},v1=${signature}`);
+    assert.equal(repeated.status, 200);
+    assert.deepEqual(await repeated.json(), { received: true, duplicate: true });
     assert.equal((await db.prepare("SELECT status FROM store_commerce_orders").first<{ status: string }>())?.status, "fulfilled");
     assert.deepEqual(await db.prepare("SELECT reserved_quantity, sold_quantity FROM store_catalog_publications").first(), { reserved_quantity: 0, sold_quantity: 1 });
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM store_commerce_receipts").first<{ total: number }>())?.total, 1);

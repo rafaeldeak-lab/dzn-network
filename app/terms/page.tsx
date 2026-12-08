@@ -6,16 +6,21 @@ import { DZN_SUPPORT_EMAIL, DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
 
 export const metadata: Metadata = {
   title: "Terms of Service | DZN Network",
-  description: "Terms for DZN Network player access and Starter and Pro server-owner subscriptions.",
+  description: "Terms for DZN Network player access, owner subscriptions, and digital supporter items.",
   alternates: { canonical: "/terms" },
 };
 
 export default function TermsPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="8 September 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="7 December 2026">
       <PolicySection title="About DZN">
-        <p>DZN Network is a UK-operated online platform for DayZ players, communities, and server owners. These terms apply when you use the website, connect an account or server, or buy a DZN owner subscription.</p>
+        <p>DZN Network is a UK-operated online platform for DayZ players, communities, and server owners. These terms apply when you use the website, connect an account or server, or buy a DZN owner subscription or digital supporter item.</p>
         <p>Player access, including Discord sign-in, Player Hub, and personal profiles, is free. Starter and Pro are optional subscriptions for server-owner tools and presentation features.</p>
+      </PolicySection>
+
+      <PolicySection title="Digital supporter items">
+        <p>Optional supporter cards and other digital cosmetics are one-time purchases for display on DZN. They are linked to the purchasing account and do not grant gameplay or competitive advantages. The item and price are shown before payment; these purchases do not renew as subscriptions.</p>
+        <p>When available, digital items are delivered to the purchasing account after payment is confirmed. If you ask for immediate delivery and acknowledge the effect on your cancellation right, you may lose that right once delivery begins, where applicable. Rights concerning faulty or misdescribed digital content are not affected. See <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds">cancellations and refunds</Link> for help.</p>
       </PolicySection>
 
       <PolicySection title="Seller details">
