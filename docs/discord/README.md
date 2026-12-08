@@ -1,20 +1,38 @@
 # DZN help command rollout
 
-The command serves three fixed links and responds ephemerally. It has no Discord outbound calls, production bot token, user storage, role changes, plan changes, or effect on scheduled posts.
+The command returns an ephemeral response with four links: free Player Hub, server setup, the public server browser and community help. The interaction handler makes no outbound Discord calls, writes no user data and does not affect billing, roles or scheduled posts.
 
 ## Isolated acceptance
 
-1. Use a private Discord QA app and a private test guild, never customer servers. Configure `DZN_DISCORD_INTERACTIONS_APP_ID` and `DZN_DISCORD_INTERACTIONS_PUBLIC_KEY` as variables on an approved isolated Pages instance, with no live account bindings. These two values are the application's public metadata, not its bot token or OAuth secret. For isolated Pages use a separate project; the normal DZN managed preview hosts are intentionally blocked.
-2. Only if the QA app has no existing interaction transport to preserve, save `https://<isolated-host>/api/discord/interactions` under General Information → Interactions Endpoint URL. Discord must accept the signed PING.
-3. Register one guild-scoped CHAT_INPUT command by POST to `/api/v10/applications/{app.id}/guilds/{guild.id}/commands` with the QA credential supplied securely at runtime. Use `dzn-help-command.json` without `integration_types` or `contexts` for the guild-scoped request. Read the guild's existing command list first, avoid a same-name collision, and never overwrite the whole list.
-4. Invoke `/dzn-help` four times in the private test channel, including on desktop and mobile. The runner sees the links; a second permitted test account sees no message. Check the three destinations and that no scheduled post or permission changed.
+1. Use a private Discord QA app and test guild, never customer servers. In a separate isolated Pages project with no live bindings, configure the application's public ID and public key as `DZN_DISCORD_INTERACTIONS_APP_ID` and `DZN_DISCORD_INTERACTIONS_PUBLIC_KEY`. DZN's regular managed previews are intentionally blocked.
+2. If the QA app has no existing transport to preserve, save the isolated `/api/discord/interactions` URL in its Developer Portal. Discord must accept its signed PING.
+3. Read the QA guild command list. If there is no collision, register only `dzn-help` there using `dzn-help-command.json` without `integration_types` or `contexts`. Never bulk-overwrite commands.
+4. Run the four private checks below in that QA guild. This is not a substitute for the official pilot.
 
-## After review and approval
+## Official DZN guild pilot: no global registration
 
-1. Verify the exact official DZN app ID, that its existing global and guild commands don't collide, and whether it already has an Interactions Endpoint URL or any Gateway-based command consumers. The delivery modes are mutually exclusive; stop if switching would break anything. Do not rotate a bot token for rollout.
-2. Verify the reviewed build is live and bind the two public application values to the approved production Pages deployment. Set the endpoint only once the configured build is available at `https://dayz-network.com/api/discord/interactions`.
-3. After the production endpoint accepts the signed PING, create only `dzn-help` via single-command POST to `/api/v10/applications/{app.id}/commands` using `dzn-help-command.json`. Check the returned identity/name and re-read the exact command. Repeat the private invocation checks using the official app in DZN's private test channel. No manual post in a public channel.
-4. Recheck Discovery Status. If eligible, opt into App Directory publishing only after reviewing the full checklist and the current policy. This command is not a substitute for Discord's other eligibility requirements.
-5. To roll back, remove only the newly created command by exact ID, and restore the prior endpoint setting if it was changed. Do not reset the bot, change existing installs, or alter scheduled alerts.
+1. Obtain independent review and approval for the pilot. Verify the exact official app, the active reviewed Pages build, its public ID/key bindings and the current endpoint or Gateway consumers. Inspect both guild and global command lists with the owner release preflight. Stop for conflicting commands, uncertain ownership, any existing global /dzn-help, or a transport change that would break other functionality. Do not rotate credentials.
+2. Verify Discord's signed PING for `https://dayz-network.com/api/discord/interactions` before registering the command. An unsigned endpoint check does not count.
+3. Use only **guild** mode of the approved owner release path. It targets the DZN guild with `default_member_permissions: "0"`. That defaults to administrator access, not a channel lock or an owner-only lock. Check the guild's command overrides and confirm a normal member in an ordinary channel cannot invoke the pilot. Never broaden access just to test it.
+4. From Discord's trusted guild command list, record the application ID, guild ID and exact command ID. A success notice alone does not identify which object to roll back. Do not add a second command or repeat a write when the state is unconfirmed.
+5. Run the four private checks below in DZN's OWNER ONLY `#testing`. Do not register a global command unless all four real invocations pass and wider release is separately approved.
 
-References: [Discord interactions](https://docs.discord.com/developers/interactions/overview), [application commands](https://docs.discord.com/developers/interactions/application-commands), [App Directory](https://support-dev.discord.com/hc/en-us/articles/9506257727255-App-Directory-Intro).
+## Four private checks
+
+Run four actual invocations, covering desktop and mobile where possible. Record the device, channel and result for each. For every run:
+
+- The invoker sees the response and a second account with access to that channel sees no response or notification. No public test message or scheduled update is sent.
+- The four destinations are correct: [free Player Hub](https://dayz-network.com/player), [server setup](https://dayz-network.com/setup), [public server browser](https://dayz-network.com/servers) and the official DZN community invite. For the Player Hub, starting signed out must lead back to the player destination after sign-in, not a paid owner setup flow.
+- No command permissions or scheduled-post settings changed. A fixture, unsigned request or green CI run is not a real invocation.
+
+## Separately approved wider release
+
+1. Verify the exact tested revision and recorded pilot evidence. Only then use the approved **global** release path for the existing `dzn-help-command.json`. Confirm the exact global ID from Discord independently of the guild pilot ID. Both scopes can have the same name.
+2. Verify an ordinary member in a controlled server installation can see and invoke the global command and only they can see their response. Use a controlled installation without the pilot to distinguish the two scopes. Once the global command works and cleanup is approved, remove only the verified pilot ID if no longer needed.
+3. Treat App Directory listing as a separate decision. Recheck its current eligibility and do not enable discovery merely to test the command.
+
+## Rollback
+
+Verify scope and exact ID before removing only the command created by that release. Re-read the affected command list after removal. Restore a prior endpoint only if changed for this release and safe to restore. Do not bulk-overwrite commands, reset the bot, change installs or touch scheduled alerts.
+
+References: [Discord interactions](https://docs.discord.com/developers/interactions/overview), [application commands and permissions](https://docs.discord.com/developers/interactions/application-commands), [App Directory](https://support-dev.discord.com/hc/en-us/articles/9506257727255-App-Directory-Intro).
