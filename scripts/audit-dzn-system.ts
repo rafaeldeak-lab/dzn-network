@@ -308,7 +308,7 @@ function auditDiscordAutoPosts() {
   checkIncludes("functions/_lib/discord-posting.ts", "deliverDiscordPayload", "Dispatcher delivery helper exists");
   checkIncludes("functions/_lib/discord-posting.ts", "state?.last_payload_hash === payloadHash", "Dispatcher avoids unchanged edits in scheduled mode");
   checkIncludes("functions/_lib/discord-posting.ts", "recordDiscordPostingDeliveryState", "Test and dispatcher record message state");
-  checkIncludes("functions/api/servers/[serverId]/auto-posts/run-now.ts", "force: true", "Run Now force dispatches");
+  checkIncludes("functions/api/servers/[serverId]/auto-posts/run-now.ts", "force: false", "Subscriber Run Now respects unchanged Discord data");
   checkIncludes("components/onboarding/dashboard.tsx", "Run Auto Post Dispatcher Now", "Run Now button exists");
   checkIncludes("components/onboarding/dashboard.tsx", "Run Now Result", "Run Now result panel exists");
   checkIncludes("components/onboarding/dashboard.tsx", "loadDiscordChannelCache", "Channel cache exists for temporary fetch failures");
