@@ -3,6 +3,8 @@ import { getAppUrl, stripeFormRequest, stripeGetRequest, stripeId, type StripeEv
 import type { Env, SessionUser } from "./types";
 import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_RECEIPT_TEXT } from "../../lib/store-purchase-consent";
 
+// Store Checkout uses the Endive API's filtered payment methods. Subscription billing keeps its own version.
+const STORE_STRIPE_API_VERSION = "2026-11-18.endive";
 const ID = /^[A-Za-z0-9_-]{3,128}$/;
 const REQUEST_KEY = /^[A-Za-z0-9_-]{12,128}$/;
 const STRIPE_PRICE = /^price_[A-Za-z0-9_]{3,122}$/;
@@ -305,8 +307,7 @@ export async function createOrResumeStoreCheckout(
     mode: "payment",
     "line_items[0][price]": publication.stripe_price_id,
     "line_items[0][quantity]": 1,
-    payment_method_collection: "always",
-    "payment_method_types[0]": "card",
+    "allowed_payment_method_types[0]": "card",
     "adaptive_pricing[enabled]": "false",
     client_reference_id: order.id,
     "metadata[dzn_store_order_id]": order.id,
@@ -318,7 +319,7 @@ export async function createOrResumeStoreCheckout(
     success_url: `${appUrl}/store?store=success&order=${encodeURIComponent(order.id)}`,
     cancel_url: `${appUrl}/store?store=cancelled&order=${encodeURIComponent(order.id)}`,
   };
-  const createCheckout = options.createCheckout ?? ((body, key) => stripeFormRequest<CheckoutSession>(env, "/checkout/sessions", body, { idempotencyKey: key }));
+  const createCheckout = options.createCheckout ?? ((body, key) => stripeFormRequest<CheckoutSession>(env, "/checkout/sessions", body, { idempotencyKey: key, apiVersion: STORE_STRIPE_API_VERSION }));
   let session: CheckoutSession;
   try { session = await createCheckout(params, `dzn-store-${order.id}`); }
   catch { return failure(503, "CHECKOUT_RETRY_REQUIRED", "Checkout could not be confirmed. Retry this order; a duplicate payment will not be created."); }
