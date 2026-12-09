@@ -313,6 +313,9 @@
     "wrangler": "4.113.0"
   },
   "overrides": {
+    "miniflare": {
+      "ws": "8.23.1"
+    },
     "sharp": "0.35.5",
     "source-map-js": "1.2.2",
     "undici": "7.30.1",
