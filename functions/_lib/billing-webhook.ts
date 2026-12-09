@@ -33,6 +33,9 @@ async function reconcileBillingWebhookAttempt(env: Env, event: StripeEvent, mayR
   if (!object || typeof object !== "object") throw new Error("Invalid event object");
   const checkout = event.type === "checkout.session.completed";
   const invoice = event.type.startsWith("invoice.");
+  // Stripe delivers completed one-time Store checkouts to subscription webhook
+  // endpoints too. Acknowledge them without touching subscription state.
+  if (checkout && object.mode === "payment") return;
   if (checkout && (object.mode !== "subscription" || !stripeId(object.id))) throw new Error("Invalid checkout");
   if (!checkout && !invoice && object.object !== "subscription") throw new Error("Invalid subscription event");
   const nested = invoice ? nestedInvoiceSubscriptionId(object) : null;

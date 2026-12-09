@@ -60,6 +60,25 @@ async function run() {
     fetches++;
     return Response.json(await provider(String(input).split("/").at(-1)!));
   };
+  const unrelated = await fixture();
+  const beforeUnrelated = state(unrelated);
+  const beforeUnrelatedFetches = fetches;
+  const beforeUnrelatedWrites = unrelated.db.allWrites.length;
+  const storePayment = event("evt_store_payment", "checkout.session.completed", {
+    object: "checkout.session", id: "cs_test_store", mode: "payment",
+    client_reference_id: "store_order_example", payment_status: "paid",
+  });
+  await deliver(unrelated, storePayment, 200);
+  await deliver(unrelated, storePayment, 400, false);
+  await deliver(unrelated, event("evt_invalid_mode", "checkout.session.completed", {
+    object: "checkout.session", id: "cs_test_bad", mode: "unexpected",
+  }), 500);
+  assert.deepEqual(state(unrelated), beforeUnrelated);
+  assert.equal(count(unrelated, "billing_webhook_receipts"), 0);
+  assert.equal(unrelated.db.allWrites.length, beforeUnrelatedWrites);
+  assert.equal(fetches, beforeUnrelatedFetches);
+  console.log("PASS signed one-time checkout is ignored by subscription billing; invalid signatures and malformed subscription events still fail");
+
   const duplicate = await fixture();
   const otherBefore = account(duplicate, "discord-other");
   const linkedBefore = duplicate.db.sqlite.prepare("SELECT * FROM linked_servers ORDER BY id").all();
