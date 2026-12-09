@@ -751,7 +751,7 @@ async function run() {
     { name: "network failure", networkFailure: true },
     { name: "missing subscription", object: { ...safeCheckoutObject, subscription: null }, expectedFetches: 0 },
     { name: "missing customer", object: { ...safeCheckoutObject, customer: null }, expectedFetches: 0 },
-    { name: "one-time checkout", object: { ...safeCheckoutObject, mode: "payment" }, expectedFetches: 0 },
+    { name: "invalid checkout mode", object: { ...safeCheckoutObject, mode: "invalid" }, expectedFetches: 0 },
     { name: "wrong subscription", subscription: { ...safeSubscription, id: "sub_other" } },
     { name: "wrong customer", subscription: { ...safeSubscription, customer: "cus_other" } },
     { name: "missing status", subscription: { ...safeSubscription, status: undefined } },
@@ -761,6 +761,19 @@ async function run() {
     { name: "expanded snapshot still requires retrieval", object: { ...safeCheckoutObject, subscription: safeSubscription }, providerStatus: 503 },
   ];
   try {
+    const oneTimeFixture = await createWebhookFixture();
+    let oneTimeFetches = 0;
+    globalThis.fetch = async () => { oneTimeFetches++; throw new Error("Unexpected provider request"); };
+    const oneTimePayload = JSON.stringify({ id: "evt_one_time", livemode: false, type: "checkout.session.completed",
+      data: { object: { ...safeCheckoutObject, mode: "payment" } } });
+    const oneTimeResponse = await webhookHandler(makeContext(webhookHandler, new Request("https://local.test/api/stripe/webhook", {
+      method: "POST", body: oneTimePayload, headers: { "stripe-signature": await stripeSignatureHeader(oneTimePayload, "whsec_test") },
+    }), { ...oneTimeFixture.env, STRIPE_SECRET_KEY: "sk_test_local", STRIPE_WEBHOOK_SECRET: "whsec_test" }));
+    assert.equal(oneTimeResponse.status, 200, "One-time checkout must be acknowledged by subscription billing");
+    assert.equal(oneTimeFixture.db.allWrites.length, 0, "One-time checkout must not change billing state");
+    assert.equal(oneTimeFetches, 0, "One-time checkout must not trigger a subscription lookup");
+    oneTimeFixture.db.sqlite.close();
+
     for (const item of rejectedCases) {
       const fixture = await createWebhookFixture();
       let fetches = 0;
