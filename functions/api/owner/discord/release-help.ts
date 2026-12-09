@@ -7,7 +7,8 @@ const headers = {
   "content-type": "text/html; charset=utf-8",
   "content-security-policy": "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
+  // Native form POSTs need a non-null Origin for the same-origin CSRF check.
+  "referrer-policy": "same-origin",
 };
 const origin = "https://dayz-network.com";
 const path = "/api/owner/discord/release-help";

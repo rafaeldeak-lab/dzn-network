@@ -129,6 +129,21 @@ async function main() {
   // Exercise the actual route, including real owner authorization, against fake
   // session storage and a Discord transport that cannot make any real request.
   const browserOwner = "123456789012345670";
+  const ownerGet = await onRequest({
+    request: new Request(route, { headers: { cookie: "dzn_session=mock-browser-session" } }),
+    params: {}, data: {}, waitUntil: () => {}, next: async () => new Response(),
+    env: {
+      DZN_DISCORD_HELP_RELEASE_MODE: "guild", DZN_PLATFORM_OWNER_DISCORD_IDS: browserOwner,
+      DZN_DISCORD_INTERACTIONS_APP_ID: DZN_HELP_APP, DZN_DISCORD_INTERACTIONS_PUBLIC_KEY: "a".repeat(64),
+      SESSION_SECRET: "mock-only-session-key",
+      DB: { prepare: () => ({ bind: () => ({ first: async () => ({
+        id: "mock-user", discord_id: browserOwner, username: "mock", avatar: null,
+      }) }) }) } as unknown as Env["DB"],
+    },
+  } as PagesContext);
+  assert.equal(ownerGet.status, 200);
+  // Native form submissions need a real same-origin Origin header for the CSRF guard.
+  assert.equal(ownerGet.headers.get("referrer-policy"), "same-origin");
   const post = (body: string, overrides: Record<string, string> = {}, member = browserOwner) => {
     const request = new Request(route, {
       method: "POST", body, headers: {
@@ -170,6 +185,7 @@ async function main() {
     assert.equal(n, 6);
     assert.ok(requests.every(x => x.endsWith("/oauth2/token") || x.startsWith("GET ")));
     for (const bad of [
+      post("confirm=inspect", { origin: "null" }),
       post("confirm=inspect", { origin: "https://other.example" }),
       post("confirm=inspect", { "content-type": "application/x-www-form-urlencodedevil" }),
       post("confirm=inspect", { "content-length": "999" }),
