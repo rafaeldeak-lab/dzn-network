@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { Check, LoaderCircle, PackageCheck, ReceiptText, RefreshCw, ShieldCheck, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { RewardsCabinet } from "@/components/store/rewards-cabinet";
 import { STORE_DELIVERY_CONSENT_TEXT } from "@/lib/store-purchase-consent";
+import { supporterCardArtworkUrl } from "@/lib/vault";
 
 type CatalogProduct = {
   publication_id: string;
@@ -168,7 +170,9 @@ export function Storefront() {
           <div className="mt-7 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
             {products.map((product) => {
               const remaining = product.stock_mode === "finite" ? Math.max(0, Number(product.stock_limit) - product.reserved_quantity - product.sold_quantity) : null;
+              const artwork = supporterCardArtworkUrl(product.product_key);
               return <article key={product.publication_id} className="flex min-h-80 flex-col border border-cyan-300/20 bg-[#080d1a] p-5 shadow-[0_18px_50px_rgba(0,0,0,0.28)]">
+                {artwork ? <div className="mb-5 overflow-hidden rounded-lg border border-violet-300/20 bg-[#0b0719]"><Image src={artwork} width={1024} height={1536} alt={`${product.name} artwork`} className="mx-auto h-auto max-h-96 w-auto object-contain" /></div> : null}
                 <div className="flex items-start justify-between gap-4"><span className="grid h-11 w-11 place-items-center border border-violet-300/30 bg-violet-300/10 text-violet-100"><ShoppingBag className="h-5 w-5" aria-hidden="true" /></span><span className="text-xs font-black uppercase text-zinc-500">{label(product.product_type)}</span></div>
                 <h3 className="mt-5 text-xl font-black uppercase">{product.name}</h3>
                 <p className="mt-3 flex-1 text-sm font-semibold leading-6 text-zinc-400">{product.description}</p>
