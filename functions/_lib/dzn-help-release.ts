@@ -4,6 +4,8 @@ const API = "https://discord.com/api/v10";
 export const DZN_HELP_APP = "1504270029795885178";
 const DZN_TEST_GUILD = "1504922257481531402";
 const COMMAND_SCOPE = "applications.commands.update";
+const PILOT_ID = "1580344959456903248";
+const GLOBAL_ID = "1582393425624436867";
 export type HelpReleaseMode = "guild" | "global";
 
 type TransportResult = { ok: true; changed: boolean; commandIds?: { guild: string | null; global: string | null } } |
@@ -98,4 +100,47 @@ function isExpected(item: CommandInfo | null, mode: HelpReleaseMode) {
       item.guild_id === undefined && (item.default_member_permissions === null || item.default_member_permissions === undefined) &&
       Array.isArray(item.integration_types) && item.integration_types.length === 1 &&
       item.integration_types[0] === 0 && Array.isArray(item.contexts) && item.contexts.length === 1 && item.contexts[0] === 0));
+}
+
+// One-time cleanup for the exact, previously verified DZN pilot. The public
+// command is checked both before and after; no bulk command endpoint is used.
+export async function removeDznHelpPilot({ appId, clientId, clientSecret, send = fetch }: {
+  appId?: string; clientId?: string; clientSecret?: string; send?: typeof fetch;
+}): Promise<TransportResult> {
+  if (appId !== DZN_HELP_APP || clientId !== appId || !clientSecret?.trim()) {
+    return { ok: false, reason: "CREDENTIAL_MISMATCH" };
+  }
+  try {
+    const grant = await send(API + "/oauth2/token", {
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials", scope: COMMAND_SCOPE }),
+    });
+    if (!grant.ok) return { ok: false, reason: "PROVIDER_UNAVAILABLE" };
+    const token = await grant.json() as { access_token?: string; token_type?: string; scope?: string };
+    if (token?.scope !== COMMAND_SCOPE || token.token_type?.toLowerCase() !== "bearer" ||
+        typeof token.access_token !== "string" || !/^[A-Za-z0-9._-]+$/.test(token.access_token)) {
+      return { ok: false, reason: "CREDENTIAL_MISMATCH" };
+    }
+    const headers = { authorization: `Bearer ${token.access_token}` };
+    const globalRoute = `${API}/applications/${appId}/commands/${GLOBAL_ID}`;
+    const pilotRoute = `${API}/applications/${appId}/guilds/${DZN_TEST_GUILD}/commands/${PILOT_ID}`;
+    const read = (url: string) => send(url, { headers, redirect: "manual", signal: AbortSignal.timeout(5000) });
+    const global = await read(globalRoute);
+    const valid = (item: CommandInfo, mode: HelpReleaseMode, id: string) => item.id === id && isExpected(item, mode);
+    if (!global.ok || !valid(await global.json() as CommandInfo, "global", GLOBAL_ID)) return { ok: false, reason: "NOT_CONFIRMED" };
+    const pilot = await read(pilotRoute);
+    if (pilot.status === 404) return { ok: true, changed: false };
+    if (!pilot.ok || !valid(await pilot.json() as CommandInfo, "guild", PILOT_ID)) return { ok: false, reason: "COMMAND_CONFLICT" };
+    const removed = await send(pilotRoute, { method: "DELETE", headers, redirect: "manual", signal: AbortSignal.timeout(5000) });
+    if (removed.status !== 204) return { ok: false, reason: "NOT_CONFIRMED" };
+    const afterPilot = await read(pilotRoute);
+    const afterGlobal = await read(globalRoute);
+    if (afterPilot.status !== 404 || !afterGlobal.ok || !valid(await afterGlobal.json() as CommandInfo, "global", GLOBAL_ID)) {
+      return { ok: false, reason: "NOT_CONFIRMED" };
+    }
+    return { ok: true, changed: true };
+  } catch {
+    return { ok: false, reason: "NOT_CONFIRMED" };
+  }
 }
