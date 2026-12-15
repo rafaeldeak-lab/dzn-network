@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DZN_HELP_APP, releaseDznHelp, type HelpReleaseMode } from "../functions/_lib/dzn-help-release";
+import { DZN_HELP_APP, releaseDznHelp, removeDznHelpPilot, type HelpReleaseMode } from "../functions/_lib/dzn-help-release";
 import { onRequest } from "../functions/api/owner/discord/release-help";
 import type { Env, PagesContext } from "../functions/_lib/types";
 
@@ -125,6 +125,39 @@ async function main() {
   const bothScopes = fixture("guild", [grant, [200, [expectedGuild]], [200, [publicCommand]]], { inspectOnly: true });
   assert.deepEqual(await bothScopes.execute(), { ok: true, changed: false, commandIds: { guild: CMD, global: CMD } });
 
+  const pilotId = "1580344959456903248", globalId = "1582393425624436867";
+  const pilot = { ...expectedGuild, id: pilotId }, global = { ...publicCommand, id: globalId };
+  const cleanup = (replies: Reply[]) => {
+    const seen: Array<{ url: string; method: string }> = [];
+    const send: typeof fetch = async (input, init) => {
+      assert.equal(init?.redirect, "manual");
+      seen.push({ url: String(input), method: init?.method ?? "GET" });
+      assert.ok(replies.length, "unexpected cleanup request");
+      const [status, value] = replies.shift()!;
+      return status === 204 ? new Response(null, { status }) : Response.json(value, { status });
+    };
+    return { seen, execute: () => removeDznHelpPilot({ appId: DZN_HELP_APP, clientId: DZN_HELP_APP, clientSecret: "mock", send }) };
+  };
+  const clean = cleanup([grant, [200, global], [200, pilot], [204, null], [404, {}], [200, global]]);
+  assert.deepEqual(await clean.execute(), { ok: true, changed: true });
+  assert.deepEqual(clean.seen.map(x => x.method), ["POST", "GET", "GET", "DELETE", "GET", "GET"]);
+  assert.ok(clean.seen[3].url.endsWith(`/guilds/${GUILD}/commands/${pilotId}`));
+  for (const badGlobal of [{ ...global, id: CMD }, { ...global, default_member_permissions: "0" }]) {
+    const invalid = cleanup([grant, [200, badGlobal]]);
+    assert.deepEqual(await invalid.execute(), { ok: false, reason: "NOT_CONFIRMED" });
+    assert.equal(invalid.seen.some(x => x.method === "DELETE"), false);
+  }
+  const badPilot = cleanup([grant, [200, global], [200, { ...pilot, id: CMD }]]);
+  assert.deepEqual(await badPilot.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
+  assert.equal(badPilot.seen.some(x => x.method === "DELETE"), false);
+  const redirected = cleanup([grant, [302, {}]]);
+  assert.deepEqual(await redirected.execute(), { ok: false, reason: "NOT_CONFIRMED" });
+  assert.equal(redirected.seen.some(x => x.method === "DELETE"), false);
+  const already = cleanup([grant, [200, global], [404, {}]]);
+  assert.deepEqual(await already.execute(), { ok: true, changed: false });
+  const unverified = cleanup([grant, [200, global], [200, pilot], [204, null], [404, {}], [404, {}]]);
+  assert.deepEqual(await unverified.execute(), { ok: false, reason: "NOT_CONFIRMED" });
+
   const route = "https://dayz-network.com/api/owner/discord/release-help";
   const invoke = (request: Request, config?: string) => onRequest({
     request, env: { DZN_DISCORD_HELP_RELEASE_MODE: config },
@@ -152,7 +185,7 @@ async function main() {
   assert.equal(ownerGet.status, 200);
   // Native form submissions need a real same-origin Origin header for the CSRF guard.
   assert.equal(ownerGet.headers.get("referrer-policy"), "same-origin");
-  const post = (body: string, overrides: Record<string, string> = {}, member = browserOwner) => {
+  const post = (body: string, overrides: Record<string, string> = {}, member = browserOwner, config = "guild") => {
     const request = new Request(route, {
       method: "POST", body, headers: {
         cookie: "dzn_session=mock-browser-session",
@@ -164,7 +197,7 @@ async function main() {
     return { request, invoke: () => onRequest({
       request, params: {}, data: {}, waitUntil: () => {}, next: async () => new Response(),
       env: {
-        DZN_DISCORD_HELP_RELEASE_MODE: "guild", DZN_PLATFORM_OWNER_DISCORD_IDS: browserOwner,
+        DZN_DISCORD_HELP_RELEASE_MODE: config, DZN_PLATFORM_OWNER_DISCORD_IDS: browserOwner,
         DZN_DISCORD_INTERACTIONS_APP_ID: DZN_HELP_APP, DZN_DISCORD_INTERACTIONS_PUBLIC_KEY: "a".repeat(64),
         DISCORD_CLIENT_ID: DZN_HELP_APP, DISCORD_CLIENT_SECRET: "mock-only-secret",
         SESSION_SECRET: "mock-only-session-key",
@@ -209,6 +242,22 @@ async function main() {
       post("confirm=inspect", {}, "123456789012345671"),
     ]) assert.equal((await bad.invoke()).status, 403);
     assert.equal(requests.length, n);
+    assert.equal((await post("confirm=inspect", {}, browserOwner, "cleanup").invoke()).status, 403);
+    assert.equal((await post("confirm=release-cleanup", { origin: "https://other.example" }, browserOwner, "cleanup").invoke()).status, 403);
+    assert.equal((await post("confirm=release-cleanup", {}, "123456789012345671", "cleanup").invoke()).status, 403);
+    assert.equal(requests.length, n);
+    const sequence: Reply[] = [grant, [200, global], [200, pilot], [204, null], [404, {}], [200, global]];
+    globalThis.fetch = async (input, init) => {
+      assert.match(String(input), /^https:\/\/discord\.com\/api\/v10\//);
+      assert.equal(init?.redirect, "manual");
+      assert.ok(sequence.length);
+      const [status, value] = sequence.shift()!;
+      return status === 204 ? new Response(null, { status }) : Response.json(value, { status });
+    };
+    const removed = await post("confirm=release-cleanup", {}, browserOwner, "cleanup").invoke();
+    assert.equal(removed.status, 200);
+    assert.match(await removed.text(), /test command was removed and the global command remains/);
+    assert.equal(sequence.length, 0);
   } finally {
     globalThis.fetch = actualFetch;
   }
