@@ -61,8 +61,14 @@ async function main() {
     assert.equal("contexts" in registered, mode === "global");
     assert.doesNotMatch(success.seen[2].body, /mock-only/);
     const inspect = fixture(mode, [grant, [200, [expected]], [200, []]], { inspectOnly: true });
-    assert.deepEqual(await inspect.execute(), { ok: true, changed: false });
+    assert.deepEqual(await inspect.execute(), { ok: true, changed: false, commandIds: {
+      guild: mode === "guild" ? CMD : null, global: mode === "global" ? CMD : null,
+    } });
     assert.deepEqual(inspect.seen.map(x => x.method), ["POST", "GET", "GET"]);
+    const duplicate = fixture(mode, [grant, [200, [expected, expected]], [200, []]], { inspectOnly: true });
+    assert.deepEqual(await duplicate.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
+    const malformedId = fixture(mode, [grant, [200, [{ ...expected, id: "<script>" }]], [200, []]], { inspectOnly: true });
+    assert.deepEqual(await malformedId.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
     const inspectConflict = fixture(mode, [grant, [200, []], [200, [{ name: "other", type: 1 }]]], { inspectOnly: true });
     assert.deepEqual(await inspectConflict.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
     assert.deepEqual(inspectConflict.seen.map(x => x.method), ["POST", "GET", "GET"]);
@@ -116,6 +122,8 @@ async function main() {
   const explicitPublic = { ...publicCommand, default_member_permissions: null };
   const nullDefault = fixture("global", [grant, [200, []], [201, explicitPublic], [200, explicitPublic]]);
   assert.deepEqual(await nullDefault.execute(), { ok: true, changed: true });
+  const bothScopes = fixture("guild", [grant, [200, [expectedGuild]], [200, [publicCommand]]], { inspectOnly: true });
+  assert.deepEqual(await bothScopes.execute(), { ok: true, changed: false, commandIds: { guild: CMD, global: CMD } });
 
   const route = "https://dayz-network.com/api/owner/discord/release-help";
   const invoke = (request: Request, config?: string) => onRequest({
@@ -175,11 +183,16 @@ async function main() {
       const url = String(input);
       assert.match(url, /^https:\/\/discord\.com\/api\/v10\//);
       requests.push((init?.method ?? "GET") + " " + url);
-      return url.endsWith("/oauth2/token") ? Response.json(grant[1]) : Response.json([]);
+      return url.endsWith("/oauth2/token") ? Response.json(grant[1]) :
+        Response.json(url.includes("/guilds/" + GUILD + "/commands") ? [expectedGuild] : []);
     };
     const inspected = await inspectWithNoLength.invoke();
     assert.equal(inspected.status, 200);
-    assert.match(await inspected.text(), /Nothing changed/);
+    const inspectionText = await inspected.text();
+    assert.match(inspectionText, /Nothing changed/);
+    assert.match(inspectionText, new RegExp(`Guild command ID: ${CMD}`));
+    assert.match(inspectionText, /Global command ID: none/);
+    assert.doesNotMatch(inspectionText, /mock-only/);
     assert.equal((await post("confirm=inspect", { "content-length": "15" }).invoke()).status, 200);
     const n = requests.length;
     assert.equal(n, 6);
