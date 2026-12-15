@@ -53,7 +53,8 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   // Only fixed outcomes are recorded, never request bodies, account information, or credentials.
   console.info("DZN help registration", { scope: configured, outcome: result.ok ? (result.changed ? "created" : "already_verified") : result.reason });
   if (!result.ok) return page(`Not verified: ${result.reason}. No automatic retry.`, result.reason === "COMMAND_CONFLICT" ? 409 : 502);
-  if (inspectOnly) return page("Discord command lists checked. No conflicting commands found in the checked scopes. Nothing changed.", 200);
+  if (inspectOnly && result.commandIds) return page(`Discord command lists checked. No conflicting commands found in the checked scopes. Nothing changed.
+    <p>Guild command ID: ${result.commandIds.guild ?? "none"}</p><p>Global command ID: ${result.commandIds.global ?? "none"}</p>`, 200);
   return page(result.changed ? "Discord confirmed the new help command." : "Discord confirmed the existing help command.", 200);
 };
 

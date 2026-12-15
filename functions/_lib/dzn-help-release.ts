@@ -6,7 +6,7 @@ const DZN_TEST_GUILD = "1504922257481531402";
 const COMMAND_SCOPE = "applications.commands.update";
 export type HelpReleaseMode = "guild" | "global";
 
-type TransportResult = { ok: true; changed: boolean } |
+type TransportResult = { ok: true; changed: boolean; commandIds?: { guild: string | null; global: string | null } } |
   { ok: false; reason: "CREDENTIAL_MISMATCH" | "PROVIDER_UNAVAILABLE" | "COMMAND_CONFLICT" | "NOT_CONFIRMED" };
 
 type CommandInfo = {
@@ -57,10 +57,12 @@ export async function releaseDznHelp({
       if (!other.ok) return { ok: false, reason: "PROVIDER_UNAVAILABLE" };
       const otherList = await other.json() as CommandInfo[];
       if (!Array.isArray(otherList)) return { ok: false, reason: "NOT_CONFIRMED" };
-      if (list.some((entry) => !isExpected(entry, mode)) || otherList.some((entry) => !isExpected(entry, otherMode))) {
+      if (list.length > 1 || otherList.length > 1 || list.some((entry) => !isExpected(entry, mode)) || otherList.some((entry) => !isExpected(entry, otherMode))) {
         return { ok: false, reason: "COMMAND_CONFLICT" };
       }
-      return { ok: true, changed: false };
+      const guildList = mode === "guild" ? list : otherList;
+      const globalList = mode === "global" ? list : otherList;
+      return { ok: true, changed: false, commandIds: { guild: guildList[0]?.id ?? null, global: globalList[0]?.id ?? null } };
     }
     const matches = list.filter((item) => item?.type === 1 && item.name === command.name);
     if (matches.length === 1 && isExpected(matches[0], mode)) return { ok: true, changed: false };
