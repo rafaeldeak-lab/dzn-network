@@ -1,0 +1,142 @@
+import { createRequire } from "node:module";
+import type {
+  AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
+  AuthorityTaskState, ControllerTaskWriteGuard, StandingAuthority,
+  TrustedAuthorityTaskRecord, TrustedStandingAuthorityRecord,
+} from "./standing-authority";
+
+// node:sqlite is supplied by the host runtime (Node 24), not the candidate.
+// This adapter is a storage component, not a security sandbox: the host must
+// keep its database, process and credentials inaccessible to task code.
+type Statement = { run(...params: string[]): unknown; get(...params: string[]): Record<string, unknown> | undefined; all(...params: string[]): Record<string, unknown>[] };
+type Database = { exec(sql: string): void; prepare(sql: string): Statement; close(): void };
+const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)("node:sqlite") as { DatabaseSync: new (file: string) => Database };
+
+const transitions: Record<AuthorityTaskState, AuthorityTaskState[]> = {
+  proposed: ["authorised", "blocked"], authorised: ["implementing", "blocked"],
+  implementing: ["validating", "blocked"], validating: ["ready-to-release", "blocked"],
+  "ready-to-release": ["blocked"], released: ["reverted"], blocked: ["authorised"], reverted: [],
+};
+
+function denied(code: AuthorityDecision["code"], message: string): AuthorityDecision {
+  return { ok: false, code, message };
+}
+
+/** Host-owned durable records. Not wired to a worker or production release. */
+export function openAuthorityRecordStore(path: string) {
+  const db = new DatabaseSync(path);
+  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS authorities (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS tasks (authority_id TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL,
+      PRIMARY KEY (authority_id, id), FOREIGN KEY (authority_id) REFERENCES authorities(id));
+    CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, at TEXT NOT NULL, authority_id TEXT NOT NULL,
+      task_id TEXT, event TEXT NOT NULL);`);
+
+  function transaction<T>(work: () => T): T {
+    db.exec("BEGIN IMMEDIATE");
+    try { const result = work(); db.exec("COMMIT"); return result; }
+    catch (error) { db.exec("ROLLBACK"); throw error; }
+  }
+  function authority(id: string): StandingAuthority | undefined {
+    const row = db.prepare("SELECT value FROM authorities WHERE id = ?").get(id);
+    return row ? JSON.parse(String(row.value)) as StandingAuthority : undefined;
+  }
+  function task(authorityId: string, taskId: string): AuthorityTask | undefined {
+    const row = db.prepare("SELECT value FROM tasks WHERE authority_id = ? AND id = ?").get(authorityId, taskId);
+    return row ? JSON.parse(String(row.value)) as AuthorityTask : undefined;
+  }
+  function audit(authorityId: string, taskId: string | null, event: string, at: string) {
+    db.prepare("INSERT INTO audit (at, authority_id, task_id, event) VALUES (?, ?, ?, ?)").run(at, authorityId, taskId ?? "", event);
+  }
+  function saveTask(value: AuthorityTask) {
+    db.prepare("UPDATE tasks SET value = ? WHERE authority_id = ? AND id = ?").run(JSON.stringify(value), value.authorityId, value.id);
+  }
+  function record(value: AuthorityTask): TrustedAuthorityTaskRecord {
+    return { source: "authority-controller", recordedAt: value.updatedAt, task: value };
+  }
+  function claim(authorityId: string, taskId: string, runnerId: string, guard: ControllerTaskWriteGuard): TrustedAuthorityTaskRecord | AuthorityDecision {
+    return transaction(() => {
+      const currentAuthority = authority(authorityId), current = task(authorityId, taskId);
+      if (!currentAuthority || !current) return denied("lease_inactive", "Authority or task record is missing.");
+      const decision = guard(currentAuthority, current);
+      if (!decision.ok) return decision;
+      if (!Number.isSafeInteger(currentAuthority.maxConcurrentTasks) || currentAuthority.maxConcurrentTasks < 1
+        || !Number.isSafeInteger(currentAuthority.maxRuntimeMinutes) || currentAuthority.maxRuntimeMinutes < 1) {
+        return denied("resource_limit_exceeded", "Authority has invalid concurrency or runtime limits.");
+      }
+      const now = Date.now(), timestamp = new Date(now).toISOString();
+      if (!runnerId || (current.implementerId && current.implementerId !== runnerId)) return denied("task_locked", "Task belongs to another runner.");
+      if (current.lease) {
+        const expiry = Date.parse(current.lease.expiresAt), deadline = Date.parse(current.lease.runtimeDeadline ?? current.lease.expiresAt);
+        if (!Number.isFinite(expiry) || !Number.isFinite(deadline) || expiry <= now || deadline <= now) return denied("lease_inactive", "Persisted lease is no longer live.");
+        if (current.lease.runnerId !== runnerId) return denied("task_locked", "Task is leased by another runner.");
+      }
+      const others = db.prepare("SELECT value FROM tasks WHERE authority_id = ? AND id <> ?").all(authorityId, taskId);
+      const occupied = others.map((row) => JSON.parse(String(row.value)) as AuthorityTask).filter((other) => {
+        if (!other.lease) return false;
+        const expiry = Date.parse(other.lease.expiresAt), deadline = Date.parse(other.lease.runtimeDeadline ?? other.lease.expiresAt);
+        return !Number.isFinite(expiry) || !Number.isFinite(deadline) || (expiry > now && deadline > now);
+      }).length;
+      if (occupied >= currentAuthority.maxConcurrentTasks) return denied("resource_limit_exceeded", "Authority concurrency limit reached.");
+      const deadline = current.lease?.runtimeDeadline ?? new Date(now + currentAuthority.maxRuntimeMinutes * 60_000).toISOString();
+      const next: AuthorityTask = { ...current, implementerId: current.implementerId || runnerId, updatedAt: timestamp,
+        lease: { runnerId, acquiredAt: current.lease?.acquiredAt ?? timestamp, expiresAt: deadline, runtimeDeadline: deadline } };
+      saveTask(next); audit(authorityId, taskId, "lease_claimed", timestamp); return record(next);
+    });
+  }
+  function transition(authorityId: string, taskId: string, nextState: AuthorityTaskState, runnerId: string, guard: ControllerTaskWriteGuard): TrustedAuthorityTaskRecord | AuthorityDecision {
+    return transaction(() => {
+      const currentAuthority = authority(authorityId), current = task(authorityId, taskId);
+      if (!currentAuthority || !current) return denied("invalid_transition", "Authority or task record is missing.");
+      const decision = guard(currentAuthority, current);
+      if (!decision.ok) return decision;
+      if (nextState === "ready-to-release") return denied("release_denied", "Release evidence and provider integration are not configured.");
+      if (!transitions[current.state]?.includes(nextState)) return denied("invalid_transition", "Task transition is not allowed.");
+      const now = Date.now(), lease = current.lease;
+      if (["implementing", "validating", "ready-to-release"].includes(nextState)) {
+        const expiry = Date.parse(lease?.expiresAt ?? ""), deadline = Date.parse(lease?.runtimeDeadline ?? lease?.expiresAt ?? "");
+        if (!lease || !Number.isFinite(expiry) || !Number.isFinite(deadline) || expiry <= now || deadline <= now) return denied("lease_inactive", "Task needs a live lease.");
+        if (lease.runnerId !== runnerId) return denied("task_locked", "Only the lease holder may continue.");
+      }
+      const action = current.state === "blocked" && nextState === "authorised" ? "retry-branch-failure"
+        : nextState === "implementing" ? "implement-in-branch" : nextState === "validating" ? "validate" : undefined;
+      if (action && !current.requestedActions.includes(action)) return denied("action_denied", "Task did not request this action.");
+      const attempts = current.attempts + (current.state === "blocked" && nextState === "authorised" ? 1 : 0);
+      if (attempts >= currentAuthority.maxAttemptsPerTask) return denied("resource_limit_exceeded", "Retry limit reached.");
+      const next = { ...current, state: nextState, attempts, updatedAt: new Date(now).toISOString() };
+      saveTask(next); audit(authorityId, taskId, `state:${nextState}`, next.updatedAt); return record(next);
+    });
+  }
+
+  const records: AuthorityControllerRecords = {
+    getAuthorityRecord: (id): TrustedStandingAuthorityRecord | undefined => {
+      const value = authority(id); return value ? { source: "authority-controller", recordedAt: value.approvedAt, authority: value } : undefined;
+    },
+    getTaskRecord: (authorityId, taskId) => { const value = task(authorityId, taskId); return value ? record(value) : undefined; },
+    // Provider integration and evidence collection are intentionally fail-closed.
+    getPullRequestTarget: () => undefined,
+    getEvidenceReceipts: () => [],
+    tryClaimTaskLease: claim,
+    tryTransitionTask: transition,
+    tryRecordMergedPullRequest: () => denied("release_denied", "No trusted merge provider is configured."),
+  };
+
+  return {
+    records,
+    // These administrative methods must only be held by the trusted host.
+    initialiseAuthority(value: StandingAuthority) {
+      transaction(() => { db.prepare("INSERT INTO authorities (id, value) VALUES (?, ?)").run(value.id, JSON.stringify(value)); audit(value.id, null, "authority_initialised", new Date().toISOString()); });
+    },
+    initialiseTask(value: AuthorityTask) {
+      transaction(() => { db.prepare("INSERT INTO tasks (authority_id, id, value) VALUES (?, ?, ?)").run(value.authorityId, value.id, JSON.stringify(value)); audit(value.authorityId, value.id, "task_initialised", new Date().toISOString()); });
+    },
+    setAuthorityState(id: string, state: Extract<AuthorityState, "paused" | "revoked">) {
+      if (state !== "paused" && state !== "revoked") throw new Error("Only pause or revoke is allowed");
+      transaction(() => { const current = authority(id); if (!current) throw new Error("Authority not found");
+        if (current.state === "revoked") throw new Error("Revoked authority cannot be resumed");
+        const at = new Date().toISOString(); const next = { ...current, state, ...(state === "revoked" ? { revokedAt: at } : {}) };
+        db.prepare("UPDATE authorities SET value = ? WHERE id = ?").run(JSON.stringify(next), id); audit(id, null, `authority:${state}`, at); });
+    },
+    close() { db.close(); },
+  };
+}

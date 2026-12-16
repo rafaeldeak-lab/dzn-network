@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAuthorityController, type AuthorityTask, type StandingAuthority } from "./autodev/standing-authority";
+import { openAuthorityRecordStore } from "./autodev/authority-record-store";
+
+const now = new Date().toISOString();
+const authority: StandingAuthority = {
+  id: "authority", approvedGoal: "Test bounded UI changes", state: "active",
+  repositoryRemote: "https://github.com/rafaeldeak-lab/dzn-network.git", targetBranch: "main",
+  allowedSystems: ["ui"], excludedSystems: ["billing", "release"],
+  allowedActions: ["investigate", "implement-in-branch", "validate", "prepare-pr", "retry-branch-failure"],
+  policyVersion: "test-v1", maxConcurrentTasks: 1, maxAttemptsPerTask: 3, maxRuntimeMinutes: 5,
+  maxChangedFiles: 5, subscriptionOnly: true, maxExtraMonthlySpendUsd: 0,
+  approvedTasks: ["one", "two"].map((taskId) => ({ taskId, title: "UI task", system: "ui", allowedActions: ["investigate", "implement-in-branch", "validate", "prepare-pr"] })),
+  acceptanceCriteria: [{ id: "test", description: "Checks pass" }], approvedAt: now,
+};
+function makeTask(id: string): AuthorityTask {
+  return { id, authorityId: authority.id, title: "UI task", system: "ui", requestedActions: ["investigate", "implement-in-branch", "validate", "prepare-pr"],
+    state: "proposed", attempts: 0, createdAt: now, updatedAt: now, implementerId: "" };
+}
+
+async function main() {
+  if (process.argv[2] === "claim") {
+    const store = openAuthorityRecordStore(process.argv[3]);
+    const result = createAuthorityController(authority.id, store.records).acquireTaskLease(process.argv[4], process.argv[5]);
+    process.stdout.write(JSON.stringify({ ok: result.ok, code: result.code }));
+    store.close(); return;
+  }
+  const directory = mkdtempSync(join(tmpdir(), "dzn-authority-records-"));
+  const path = join(directory, "test.sqlite");
+  try {
+    let store = openAuthorityRecordStore(path);
+    store.initialiseAuthority(authority);
+    store.initialiseTask(makeTask("one"));
+    store.initialiseTask(makeTask("two"));
+    assert.throws(() => store.initialiseAuthority(authority), "An authority cannot silently overwrite its original grant.");
+    let controller = createAuthorityController(authority.id, store.records);
+    assert.equal(controller.transitionTask("one", "authorised", "first").ok, true);
+    assert.equal(controller.transitionTask("two", "authorised", "second").ok, true);
+    store.close();
+    store = openAuthorityRecordStore(path);
+    assert.equal(store.records.getTaskRecord(authority.id, "one")?.task.state, "authorised", "Task state survives a restart.");
+    store.close();
+
+    function claim(taskId: string, runnerId: string) {
+      return new Promise<{ ok: boolean; code: string }>((resolve, reject) => {
+        const child = spawn(process.execPath, ["--import", "tsx", __filename, "claim", path, taskId, runnerId], { stdio: ["ignore", "pipe", "pipe"] });
+        let stdout = "", stderr = "";
+        child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+        child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+        child.on("error", reject);
+        child.on("close", (code) => { if (code !== 0) reject(new Error(stderr)); else resolve(JSON.parse(stdout)); });
+      });
+    }
+    const results = await Promise.all([claim("one", "first"), claim("two", "second")]);
+    assert.equal(results.filter((result) => result.ok).length, 1, "Competing processes cannot exceed the authority concurrency limit.");
+    assert.equal(results.filter((result) => result.code === "resource_limit_exceeded").length, 1);
+
+    store = openAuthorityRecordStore(path);
+    controller = createAuthorityController(authority.id, store.records);
+    const winner = results[0].ok ? "one" : "two";
+    const runner = results[0].ok ? "first" : "second";
+    assert.equal(controller.transitionTask(winner, "implementing", "impostor").code, "task_locked");
+    assert.equal(controller.transitionTask(winner, "implementing", runner).ok, true);
+    const releaseAttempt = store.records.tryTransitionTask(authority.id, winner, "ready-to-release", runner, () => ({ ok: true, code: "allowed", message: "test" }));
+    assert.equal("code" in releaseAttempt && releaseAttempt.code, "release_denied");
+    assert.throws(() => store.records.tryTransitionTask(authority.id, winner, "blocked", runner, () => { throw new Error("guard failed"); }));
+    assert.equal(store.records.getTaskRecord(authority.id, winner)?.task.state, "implementing", "A failed guard rolls back the transaction.");
+    assert.equal(controller.runCandidateValidation(winner, runner).ok, false, "An unconfigured host cannot validate.");
+    assert.equal(controller.recordTrustedMerge(winner).ok, false, "Missing provider evidence cannot release.");
+    store.setAuthorityState(authority.id, "paused");
+    assert.equal(controller.transitionTask(winner, "blocked", runner).code, "authority_inactive");
+    assert.throws(() => store.setAuthorityState(authority.id, "active" as "paused"), "Runtime callers cannot reactivate a paused grant.");
+    store.setAuthorityState(authority.id, "revoked");
+    assert.throws(() => store.setAuthorityState(authority.id, "paused"), "Revocation cannot be silently undone.");
+    store.close();
+    store = openAuthorityRecordStore(path);
+    assert.equal(store.records.getAuthorityRecord(authority.id)?.authority.state, "revoked");
+    store.close();
+    console.log("Persistent authority records: passed");
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+}
+main().catch((error) => { console.error(error); process.exitCode = 1; });
