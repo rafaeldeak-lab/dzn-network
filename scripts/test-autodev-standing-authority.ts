@@ -86,6 +86,12 @@ assert.equal(transitionFixture({ ...authority, acceptanceCriteria: [{ id: "indep
 assert.equal(transitionFixture({ ...authority, state: "revoked", revokedAt: now }, task()).code, "authority_inactive");
 assert.equal(transitionFixture({ ...authority, maxExtraMonthlySpendUsd: 1 }, task()).code, "resource_limit_exceeded");
 assert.equal(transitionFixture(authority, task({ attempts: 3 })).code, "resource_limit_exceeded");
+for (const invalidLimit of [0, -1, 1.5, NaN, Infinity]) {
+  assert.equal(transitionFixture({ ...authority, maxAttemptsPerTask: invalidLimit }, task()).code, "resource_limit_exceeded", "Invalid retry limits must fail closed.");
+}
+for (const invalidAttempts of [-1, 0.5, NaN, Infinity]) {
+  assert.equal(transitionFixture(authority, task({ attempts: invalidAttempts })).code, "resource_limit_exceeded", "Invalid task attempts must fail closed.");
+}
 
 const validationFixture = makeGitFixture("components/home/Hero.tsx", "export const hero = 'ready';\n");
 const validationRange = inspectGitRange(validationFixture.path, validationFixture.baseSha, validationFixture.headSha);
