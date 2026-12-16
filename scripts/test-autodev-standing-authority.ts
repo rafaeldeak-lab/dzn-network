@@ -505,6 +505,7 @@ runGit(fixture.path, ["remote", "set-url", "origin", scpCredentialRemote]);
 const scpSanitizedRange = inspectGitRange(fixture.path, fixture.baseSha, fixture.headSha);
 assert.equal(scpSanitizedRange.repositoryRemote, "github.com:rafaeldeak-lab/dzn-network.git", "SCP-style remote user credentials must be removed before remote metadata is retained.");
 assert.equal(JSON.stringify(scpSanitizedRange).includes("deploy-secret"), false, "Candidate metadata must never retain SCP-style remote credentials.");
+runGit(fixture.path, ["remote", "set-url", "origin", authority.repositoryRemote]);
 
 const failedEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", [
   ...trustedEvidenceFor(candidateTask, fixture.headSha),
@@ -527,12 +528,20 @@ const unavailableControllerRecord = createAuthorityController(authority.id, {
   tryClaimTaskLease: () => ({ ok: false, code: "lease_inactive", message: "unavailable" }),
   tryTransitionTask: () => ({ ok: false, code: "invalid_transition", message: "unavailable" }),
   tryRecordMergedPullRequest: () => ({ ok: false, code: "release_denied", message: "unavailable" }),
-}).assessLowRiskPullRequest(candidateTask.id, fixture.path, "runner-a");
+}, { repositoryPath: fixture.path, run: () => undefined }).assessLowRiskPullRequest(candidateTask.id, "runner-a");
 assert.equal(unavailableControllerRecord.pullRequestEligible, false, "An unavailable controller record must fail closed.");
 
-const unavailableTargetProvider = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha))
-  .assessLowRiskPullRequest(candidateTask.id, fixture.path, "runner-a");
+const unavailableTargetProvider = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), { validation: { repositoryPath: fixture.path, run: () => undefined } })
+  .assessLowRiskPullRequest(candidateTask.id, "runner-a");
 assert.equal(unavailableTargetProvider.pullRequestEligible, false, "Pull-request eligibility must fail closed when the controller-owned target provider is unavailable.");
+const unavailableRepository = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), { pullRequestTarget: trustedTargetFor(authority, fixture.baseSha) })
+  .assessLowRiskPullRequest(candidateTask.id, "runner-a");
+assert.equal(unavailableRepository.pullRequestEligible, false, "Pull-request eligibility must fail closed without a host-owned repository.");
+const trustedAssessment = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), {
+  pullRequestTarget: trustedTargetFor(authority, fixture.baseSha), validation: { repositoryPath: fixture.path, run: () => undefined },
+});
+const attemptedRedirect = Reflect.apply(trustedAssessment.assessLowRiskPullRequest, trustedAssessment, [candidateTask.id, "runner-a", "untrusted-path"]);
+assert.equal(attemptedRedirect.pullRequestEligible, true, "Extra runner arguments cannot replace the host-owned assessment repository.");
 
 const unreadableBlobFixture = makeGitFixture("components/games/large-controller-note.tsx", `export const note = \"${"a".repeat(1_100_000)}\";\n`);
 const unreadableBlobRange = inspectGitRange(unreadableBlobFixture.path, unreadableBlobFixture.baseSha, unreadableBlobFixture.headSha);
@@ -695,7 +704,8 @@ function makeAuthGuardRemovalFixture() {
 function assessFixture(authorityArg: StandingAuthority, taskArg: AuthorityTask, fixtureArg: { path: string; baseSha: string }, actingRunnerId = "runner-a", evidence = trustedEvidenceFor(taskArg, taskArg.candidate?.headSha ?? "")) {
   return controller(authorityArg, taskArg, evidence, {
     pullRequestTarget: trustedTargetFor(authorityArg, fixtureArg.baseSha),
-  }).assessLowRiskPullRequest(taskArg.id, fixtureArg.path, actingRunnerId);
+    validation: { repositoryPath: fixtureArg.path, run: () => undefined },
+  }).assessLowRiskPullRequest(taskArg.id, actingRunnerId);
 }
 
 function transitionFixture(authorityArg: StandingAuthority, taskArg: AuthorityTask, nextState: AuthorityTaskState = "authorised", runnerId = "runner-a") {
