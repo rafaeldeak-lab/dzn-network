@@ -172,7 +172,7 @@ export type AuthorityController = {
   acquireTaskLease(taskId: string, runnerId: string): AuthorityDecision & { task?: AuthorityTask };
   transitionTask(taskId: string, nextState: AuthorityTaskState, runnerId: string): AuthorityDecision & { task?: AuthorityTask };
   runCandidateValidation(taskId: string, runnerId: string): CandidateValidationRun<unknown>;
-  assessLowRiskPullRequest(taskId: string, repositoryPath: string, actingRunnerId: string): PullRequestAssessment;
+  assessLowRiskPullRequest(taskId: string, actingRunnerId: string): PullRequestAssessment;
   recordTrustedMerge(taskId: string): AuthorityDecision & { task?: AuthorityTask };
 };
 
@@ -205,11 +205,12 @@ export function createAuthorityController(authorityId: string, records: Authorit
     runCandidateValidation: (taskId, runnerId) => hostValidation
       ? runCandidateValidationFromRecords(authorityId, taskId, hostValidation.repositoryPath, runnerId, hostValidation.run, records)
       : deny("action_denied", "No trusted host validator is configured.", { taskId }),
-    assessLowRiskPullRequest: (taskId, repositoryPath, actingRunnerId) => {
+    assessLowRiskPullRequest: (taskId, actingRunnerId) => {
+      if (!hostValidation) return pullRequestDeny("No trusted host repository is configured.", { taskId });
       const authority = resolveControllerAuthority(authorityId, records);
       return isAuthorityDecision(authority)
         ? pullRequestDeny(authority.message, authority.details)
-        : assessLowRiskPullRequestFromRecords(authority, taskId, repositoryPath, actingRunnerId, records);
+        : assessLowRiskPullRequestFromRecords(authority, taskId, hostValidation.repositoryPath, actingRunnerId, records);
     },
     recordTrustedMerge: (taskId) => {
       const authority = resolveControllerAuthority(authorityId, records);
