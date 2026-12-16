@@ -52,6 +52,14 @@ async function main() {
     store.initialiseAuthority({ ...authority, id: "another-authority" });
     store.initialiseTask({ ...makeTask("other-scope"), authorityId: "another-authority", title: "UI task one" });
     assert.ok(store.records.getTaskRecord("another-authority", "other-scope"), "A separate authority can have its own task with the same title.");
+    store.initialiseAuthority({ ...authority, id: "invalid-limit", maxAttemptsPerTask: 0 });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "invalid-limit" });
+    assert.equal(createAuthorityController("invalid-limit", store.records).transitionTask("one", "authorised", "first").code, "resource_limit_exceeded");
+    assert.equal(store.records.getTaskRecord("invalid-limit", "one")?.task.state, "proposed", "Invalid limits must not persist a state change.");
+    store.initialiseAuthority({ ...authority, id: "invalid-attempts" });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "invalid-attempts", attempts: -1 });
+    assert.equal(createAuthorityController("invalid-attempts", store.records).transitionTask("one", "authorised", "first").code, "resource_limit_exceeded");
+    assert.equal(store.records.getTaskRecord("invalid-attempts", "one")?.task.state, "proposed", "Invalid attempts must not persist a state change.");
     assert.throws(() => store.initialiseAuthority(authority), "An authority cannot silently overwrite its original grant.");
     let controller = createAuthorityController(authority.id, store.records);
     assert.equal(controller.transitionTask("one", "authorised", "first").ok, true);
