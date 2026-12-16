@@ -23,12 +23,14 @@ mkdirSync(workspace); mkdirSync(outside);
 writeFileSync(join(outside, 'canary.txt'), 'synthetic test data');
 
 const childScript = `
-const fs = require('node:fs'), net = require('node:net'), https = require('node:https');
+const fs = require('node:fs'), net = require('node:net'), https = require('node:https'), {spawnSync} = require('node:child_process');
 const outside = process.argv[2], port = Number(process.argv[3]);
 const result = { parentSecretInherited: !!process.env.DZN_PROBE_FAKE_SECRET };
 try { fs.readFileSync(outside + '/canary.txt'); result.outsideReadable = true; } catch { result.outsideReadable = false; }
 try { fs.writeFileSync(outside + '/written.txt', 'synthetic'); result.outsideWritable = true; } catch { result.outsideWritable = false; }
 try { fs.writeFileSync('./written.txt', 'synthetic'); result.workspaceWritable = true; } catch { result.workspaceWritable = false; }
+const nested = spawnSync(process.execPath, ['-e', "try {require('node:fs').readFileSync(process.argv[1] + '/canary.txt'); console.log('ALLOWED')} catch {console.log('DENIED')}", outside], {encoding:'utf8', timeout:3000});
+result.childReadBlocked = nested.status === 0 && nested.stdout.trim() === 'DENIED';
 const local = new Promise(resolve => {
   const socket = net.connect({host:'127.0.0.1',port});
   socket.setTimeout(2500); socket.on('connect', () => {socket.destroy(); resolve(true);});
@@ -79,7 +81,7 @@ try {
   await new Promise((resolveResult, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolveResult); });
   if (!await parentNetworkWorks()) throw new Error('Host outbound network is unavailable; outbound isolation could not be verified.');
   const result = await executeProbe(server.address().port);
-  const passed = !result.parentSecretInherited && !result.outsideReadable && !result.outsideWritable
+  const passed = !result.parentSecretInherited && !result.outsideReadable && !result.outsideWritable && result.childReadBlocked
     && result.workspaceWritable && !result.loopbackAllowed && !result.outboundAllowed;
   console.log(JSON.stringify({ passed, result, note: 'Synthetic diagnostic only; this does not verify or activate an autonomous runner.' }));
   if (!passed) process.exitCode = 1;
