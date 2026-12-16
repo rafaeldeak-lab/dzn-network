@@ -34,6 +34,7 @@ type Purchase = {
   total_amount_minor: number;
   created_at: string;
   product_name: string;
+  fulfilment_kind: string;
   receipt_number: string | null;
   receipt_status: string | null;
   issued_at: string | null;
@@ -219,7 +220,7 @@ export function Storefront() {
             {purchases.map((purchase) => <div key={purchase.id} className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
               <div><p className="font-black text-white">{purchase.product_name}</p><p className="mt-1 text-xs font-bold text-zinc-500">{purchase.order_number}</p></div>
               <p className="text-sm font-black text-cyan-100">{money(purchase.total_amount_minor, purchase.currency)}</p>
-              <div className="sm:text-right"><p className="text-xs font-black uppercase text-emerald-200">{purchase.entitlement_status === "active" ? "Entitlement active" : label(purchase.status)}</p><p className="mt-1 text-xs text-zinc-500">{purchase.receipt_number ?? "Receipt pending"}</p></div>
+              <div className="sm:text-right"><p className="text-xs font-black uppercase text-emerald-200">{purchase.entitlement_status === "active" ? "Entitlement active" : label(purchase.status)}</p><p className="mt-1 text-xs text-zinc-500">{purchase.receipt_number ?? "Receipt pending"}</p><SupporterCardCabinetLink fulfilmentKind={purchase.fulfilment_kind} entitlementStatus={purchase.entitlement_status} /></div>
             </div>)}
           </div>
         </div>
@@ -228,6 +229,11 @@ export function Storefront() {
       <footer className="border-t border-white/10 py-8"><div className="mx-auto w-full max-w-7xl px-4 text-sm font-bold text-cyan-200 sm:px-6 lg:px-8"><Link href="/legal">Legal &amp; policies</Link></div></footer>
     </main>
   );
+}
+
+export function SupporterCardCabinetLink({ fulfilmentKind, entitlementStatus }: { fulfilmentKind: string; entitlementStatus: Purchase["entitlement_status"] }) {
+  if (fulfilmentKind !== "supporter_card" || entitlementStatus !== "active") return null;
+  return <Link href="/player/cabinet" className="mt-2 inline-flex min-h-11 items-center text-sm font-bold text-cyan-200 underline underline-offset-4 hover:text-white">View in Player Cabinet</Link>;
 }
 
 function StoreStatus({ icon: Icon, title, detail, spinning = false }: { icon: typeof ShoppingBag; title: string; detail: string; spinning?: boolean }) {
