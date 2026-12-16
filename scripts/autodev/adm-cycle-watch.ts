@@ -1,5 +1,6 @@
 import { fail, loadConfig, makeReport, pass, skip, warn, writeReport, type AutoDevCheck } from "./lib";
 import { classifyRecoverableProductionStatus } from "./risk-classifier";
+import { describeMissingHeartbeat } from "./adm-heartbeat-diagnostic";
 
 const config = loadConfig();
 const baseUrl = (process.env.DZN_APP_URL || config.productionUrl).replace(/\/$/, "");
@@ -134,7 +135,8 @@ async function main() {
       ? result.json.worker.heartbeatAgeSeconds
       : heartbeatAgeSecondsFrom(result.json.worker?.updatedAt ?? result.json.worker?.heartbeat?.created_at ?? null);
     if (heartbeatAgeSeconds === null || result.json.worker?.heartbeatState === "missing") {
-      checks.push(fail("worker heartbeat missing", "No ADM Worker heartbeat row was found.", result.json.worker, "high"));
+      const diagnostic = describeMissingHeartbeat(result.json.warnings);
+      checks.push(fail(diagnostic.title, diagnostic.detail, result.json.worker, "high"));
       fatal = true;
       break;
     } else if (heartbeatAgeSeconds > 15 * 60 || result.json.worker?.heartbeatState === "stale") {
