@@ -171,9 +171,15 @@ export type AuthorityControllerRecords = {
 export type AuthorityController = {
   acquireTaskLease(taskId: string, runnerId: string): AuthorityDecision & { task?: AuthorityTask };
   transitionTask(taskId: string, nextState: AuthorityTaskState, runnerId: string): AuthorityDecision & { task?: AuthorityTask };
-  runCandidateValidation<T>(taskId: string, repositoryPath: string, runnerId: string, validate: (candidate: VerifiedGitRange) => T): CandidateValidationRun<T>;
+  runCandidateValidation(taskId: string, runnerId: string): CandidateValidationRun<unknown>;
   assessLowRiskPullRequest(taskId: string, repositoryPath: string, actingRunnerId: string): PullRequestAssessment;
   recordTrustedMerge(taskId: string): AuthorityDecision & { task?: AuthorityTask };
+};
+
+/** Installed by the trusted host, never by a task runner. */
+export type HostValidation = {
+  repositoryPath: string;
+  run(candidate: VerifiedGitRange): unknown;
 };
 
 /**
@@ -182,7 +188,10 @@ export type AuthorityController = {
  * can supply only task identifiers, requested states, and runner identifiers.
  * Authority policy, task state, and all record adapters remain host-owned.
  */
-export function createAuthorityController(authorityId: string, records: AuthorityControllerRecords): AuthorityController {
+export function createAuthorityController(authorityId: string, records: AuthorityControllerRecords, validation?: HostValidation): AuthorityController {
+  // Copy the binding at bootstrap: later mutation of the host's options object
+  // cannot redirect a running controller to a different repository or callback.
+  const hostValidation = validation ? { repositoryPath: validation.repositoryPath, run: validation.run } : undefined;
   return Object.freeze({
     acquireTaskLease: (taskId, runnerId) => {
       return acquireTaskLeaseFromRecords(authorityId, taskId, runnerId, records);
@@ -193,7 +202,9 @@ export function createAuthorityController(authorityId: string, records: Authorit
       }
       return transitionTaskFromRecords(authorityId, taskId, nextState, runnerId, records);
     },
-    runCandidateValidation: (taskId, repositoryPath, runnerId, validate) => runCandidateValidationFromRecords(authorityId, taskId, repositoryPath, runnerId, validate, records),
+    runCandidateValidation: (taskId, runnerId) => hostValidation
+      ? runCandidateValidationFromRecords(authorityId, taskId, hostValidation.repositoryPath, runnerId, hostValidation.run, records)
+      : deny("action_denied", "No trusted host validator is configured.", { taskId }),
     assessLowRiskPullRequest: (taskId, repositoryPath, actingRunnerId) => {
       const authority = resolveControllerAuthority(authorityId, records);
       return isAuthorityDecision(authority)

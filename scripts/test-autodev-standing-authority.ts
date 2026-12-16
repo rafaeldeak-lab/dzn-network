@@ -17,6 +17,7 @@ import {
   type TrustedEvidenceReceipt,
   type TrustedMergedPullRequestReceipt,
   type TrustedPullRequestTarget,
+  type HostValidation,
 } from "./autodev/standing-authority";
 
 const now = new Date().toISOString();
@@ -89,9 +90,23 @@ assert.equal(transitionFixture(authority, task({ attempts: 3 })).code, "resource
 const validationFixture = makeGitFixture("components/home/Hero.tsx", "export const hero = 'ready';\n");
 const validationRange = inspectGitRange(validationFixture.path, validationFixture.baseSha, validationFixture.headSha);
 const initialTask = task({ candidate: validationRange });
+let validationInvoked = false;
+let attackerInvoked = false;
+const hostValidation: HostValidation = {
+  repositoryPath: validationFixture.path,
+  run: (candidate) => {
+    validationInvoked = true;
+    assert.equal(candidate.headSha, validationRange.headSha);
+    return "validated";
+  },
+};
 const leaseController = controller(authority, initialTask, [], {
   pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),
+  validation: hostValidation,
 });
+// Mutating the bootstrap argument must not replace the installed validator.
+hostValidation.run = () => { attackerInvoked = true; return "replaced"; };
+hostValidation.repositoryPath = "missing-or-untrusted-repository";
 const authorised = leaseController.transitionTask(initialTask.id, "authorised", "runner-a");
 assert.equal(authorised.ok, true);
 assert.deepEqual(Object.keys(leaseController).sort(), ["acquireTaskLease", "assessLowRiskPullRequest", "recordTrustedMerge", "runCandidateValidation", "transitionTask"], "The trusted host exposes lifecycle methods without its record adapter, authority policy, or task snapshots.");
@@ -108,14 +123,11 @@ assert.equal(renewedLease.task?.lease?.expiresAt, leased.task?.lease?.expiresAt,
 const implementing = leaseController.transitionTask(leased.task!.id, "implementing", "runner-a");
 assert.equal(controller(authority, leased.task!, []).transitionTask(leased.task!.id, "implementing", "runner-b").code, "task_locked", "Only the runner that holds the lease can advance the task.");
 assert.equal(leaseController.transitionTask(implementing.task!.id, "validating", "runner-a").code, "action_denied", "Validation state may not be entered without the controller-owned safety gate.");
-let validationInvoked = false;
-const validating = leaseController.runCandidateValidation(implementing.task!.id, validationFixture.path, "runner-a", (candidate) => {
-  validationInvoked = true;
-  assert.equal(candidate.headSha, validationRange.headSha);
-  return "validated";
-});
+assert.equal(controller(authority, implementing.task!, []).runCandidateValidation(implementing.task!.id, "runner-a").code, "action_denied", "Validation must fail closed when the host has not installed a validator.");
+const validating = Reflect.apply(leaseController.runCandidateValidation, leaseController, [implementing.task!.id, "runner-a", "untrusted-path", () => { attackerInvoked = true; }]);
 assert.equal(validating.ok, true);
 assert.equal(validationInvoked, true, "The controlled validator runs only after its candidate preflight passes.");
+assert.equal(attackerInvoked, false, "A runner cannot supply or replace the host validation callback or repository.");
 assert.equal(validating.result, "validated");
 const ready = leaseController.transitionTask(validating.task!.id, "ready-to-release", "runner-a");
 assert.equal(ready.ok, true);
@@ -283,10 +295,11 @@ const unsafeValidation = controller(executableTestAuthority, {
   state: "implementing",
 }, [], {
   pullRequestTarget: trustedTargetFor(executableTestAuthority, executableTestRange.baseSha),
-}).runCandidateValidation(executableTestTask.id, executableTestFixture.path, "runner-a", () => {
-  unsafeValidationInvoked = true;
-  return "unsafe";
-});
+  validation: { repositoryPath: executableTestFixture.path, run: () => {
+    unsafeValidationInvoked = true;
+    return "unsafe";
+  } },
+}).runCandidateValidation(executableTestTask.id, "runner-a");
 assert.equal(unsafeValidation.code, "release_denied", "Unsafe executable tests must be rejected before their validator runs.");
 assert.equal(unsafeValidationInvoked, false, "The controller must not invoke candidate validation after an unsafe-test preflight failure.");
 assert.equal(
@@ -310,10 +323,11 @@ const nestedValidation = controller(executableTestAuthority, {
   state: "implementing",
 }, [], {
   pullRequestTarget: trustedTargetFor(executableTestAuthority, nestedExecutableTestRange.baseSha),
-}).runCandidateValidation(nestedExecutableTestTask.id, nestedExecutableTestFixture.path, "runner-a", () => {
-  nestedValidationInvoked = true;
-  return "nested-unsafe";
-});
+  validation: { repositoryPath: nestedExecutableTestFixture.path, run: () => {
+    nestedValidationInvoked = true;
+    return "nested-unsafe";
+  } },
+}).runCandidateValidation(nestedExecutableTestTask.id, "runner-a");
 assert.equal(nestedValidation.code, "release_denied", "Nested executable test helpers must be rejected before their validator runs.");
 assert.equal(nestedValidationInvoked, false, "The controller must not execute changed nested test helpers under standing authority.");
 assert.equal(
@@ -674,9 +688,9 @@ function controller(
   authorityArg: StandingAuthority,
   taskOrTasks: AuthorityTask | AuthorityTask[],
   evidence: TrustedEvidenceReceipt[],
-  options: { mergeReceipt?: TrustedMergedPullRequestReceipt; pullRequestTarget?: TrustedPullRequestTarget } = {},
+  options: { mergeReceipt?: TrustedMergedPullRequestReceipt; pullRequestTarget?: TrustedPullRequestTarget; validation?: HostValidation } = {},
 ) {
-  return createAuthorityController(authorityArg.id, controllerRecords(authorityArg, taskOrTasks, evidence, options));
+  return createAuthorityController(authorityArg.id, controllerRecords(authorityArg, taskOrTasks, evidence, options), options.validation);
 }
 
 function controllerRecords(
