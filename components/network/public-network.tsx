@@ -2066,8 +2066,8 @@ function EmptyPublicState() {
     <div className="mt-8 glass-surface animated-border rounded-lg p-8 text-center">
       <div className="relative z-10">
         <RadioTower className="mx-auto h-12 w-12 text-violet-200" />
-        <h2 className="mt-5 text-2xl font-black uppercase text-white">No public servers yet</h2>
-        <p className="mt-3 text-zinc-300">No public servers yet. Be the first to join DZN Network.</p>
+        <h2 className="mt-5 text-2xl font-black uppercase text-white">No live public servers yet</h2>
+        <p className="mt-3 text-zinc-300">No live public servers are available right now. Add your server to join DZN Network.</p>
         <Link href="/login?returnTo=/setup" className="mt-6 inline-flex items-center gap-2 rounded-lg bg-violet-500 px-5 py-3 text-xs font-black uppercase text-white">
           Add Your Server
           <ArrowRight className="h-4 w-4" />
