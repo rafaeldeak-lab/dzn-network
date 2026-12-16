@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SupporterCardCabinetLink } from "../components/store/storefront";
 
 import {
   createOrResumeStoreCheckout as createCheckoutWithExplicitConsent,
@@ -25,6 +28,12 @@ const owner: SessionUser = { id: "owner", discord_id: "100000000000000001", user
 const buyer: SessionUser = { id: "buyer", discord_id: "100000000000000002", username: "buyer", avatar: null };
 
 async function run() {
+  const cardLink = (fulfilmentKind: string, entitlementStatus: "active" | "reversed" | null) =>
+    renderToStaticMarkup(createElement(SupporterCardCabinetLink, { fulfilmentKind, entitlementStatus }));
+  assert.match(cardLink("supporter_card", "active"), /href="\/player\/cabinet"[^>]*>View in Player Cabinet<\/a>/);
+  assert.equal(cardLink("supporter_card", "reversed"), "");
+  assert.equal(cardLink("supporter_card", null), "");
+  assert.equal(cardLink("other", "active"), "");
   const migration = readFileSync("migrations/0084_store_commerce_runtime.sql", "utf8");
   assert.doesNotMatch(migration, /DROP TABLE|DELETE FROM|TRUNCATE|ALTER TABLE/i);
   assert.match(migration, /trg_store_commerce_order_stock_guard/);
