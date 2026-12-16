@@ -69,8 +69,8 @@ type PublicServer = {
   nitrado_service_name: string | null;
   guild_name: string | null;
   guild_icon_url: string | null;
-  adm_status: "Connected" | "Discovered" | "Needs Review";
-  stats_sync: "Active" | "Pending" | "Not Started";
+  adm_status: "Connected" | "Discovered" | "Needs Review" | "Historical";
+  stats_sync: "Active" | "Pending" | "Not Started" | "Historical";
   player_slots: number | null;
   max_players: number | null;
   current_players: number | null;
@@ -177,8 +177,8 @@ type PublicServer = {
   top_players?: PublicLeaderboardPlayer[];
   pvp_leaderboard?: PublicLeaderboardPlayer[];
   network_status?: {
-    adm_status: "Connected" | "Discovered" | "Needs Review";
-    stats_sync: "Active" | "Pending" | "Not Started";
+    adm_status: "Connected" | "Discovered" | "Needs Review" | "Historical";
+    stats_sync: "Active" | "Pending" | "Not Started" | "Historical";
     public_listing: "Active" | "Setup pending" | "Historical";
     last_sync_at: string | null;
   };
@@ -859,7 +859,32 @@ function ServerBrowser({
           </section>
         ) : null}
       </section>
+      <HistoricalServerArchive />
     </div>
+  );
+}
+
+function HistoricalServerArchive() {
+  const [servers, setServers] = useState<Array<{ slug: string; name: string }>>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/public/server-archive", { signal: controller.signal, credentials: "same-origin" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((body: { servers?: Array<{ slug: string; name: string }> } | null) => {
+        if (!controller.signal.aborted && Array.isArray(body?.servers)) setServers(body.servers);
+      })
+      .catch(() => { /* An unavailable archive must not hide the live directory. */ });
+    return () => controller.abort();
+  }, []);
+  if (!servers.length) return null;
+  return (
+    <section className="mt-12 rounded-xl border border-white/10 bg-white/[0.03] p-5 sm:p-6" aria-label="Historical servers">
+      <h2 className="text-xl font-black text-white">Historical servers</h2>
+      <p className="mt-2 text-sm text-zinc-400">These servers are no longer live. Their profiles and past records remain part of the network.</p>
+      <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+        {servers.map((server) => <li key={server.slug}><Link href={publicServerProfileHref(server.slug)} className="block rounded-lg border border-white/10 px-4 py-3 text-sm font-bold text-violet-100 hover:border-violet-300/50 hover:text-white">{server.name} <span className="font-normal text-zinc-400">· Legacy / Offline</span></Link></li>)}
+      </ul>
+    </section>
   );
 }
 
@@ -1256,7 +1281,7 @@ function ServerCard({ server, index }: { server: PublicServer; index: number }) 
             </span>
           ) : (
             <>
-              <StatusPill label={server.adm_status === "Discovered" ? "ADM Logs Discovered" : `ADM ${server.adm_status}`} tone={server.adm_status === "Connected" ? "emerald" : server.adm_status === "Discovered" ? "cyan" : "orange"} />
+              <StatusPill label={server.adm_status === "Discovered" ? "ADM Logs Discovered" : `ADM ${server.adm_status}`} tone={server.adm_status === "Historical" ? "zinc" : server.adm_status === "Connected" ? "emerald" : server.adm_status === "Discovered" ? "cyan" : "orange"} />
               <StatusPill label={`Stats Sync ${server.stats_sync}`} tone={server.stats_sync === "Active" ? "emerald" : server.stats_sync === "Pending" ? "orange" : "zinc"} />
             </>
           )}
@@ -1617,7 +1642,7 @@ export function ServerProfile({ server }: { server: PublicServer }) {
                     <MetaChip icon={MapPin} label={publicServerStatusPresentation(server).label} />
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <StatusPill label={server.adm_status === "Connected" ? "ADM Connected" : server.adm_status === "Discovered" ? "ADM Discovered" : "ADM Needs Review"} tone={server.adm_status === "Connected" ? "emerald" : server.adm_status === "Discovered" ? "cyan" : "orange"} />
+                    <StatusPill label={historicalLifecycle ? "ADM History Preserved" : server.adm_status === "Connected" ? "ADM Connected" : server.adm_status === "Discovered" ? "ADM Discovered" : "ADM Needs Review"} tone={historicalLifecycle ? "zinc" : server.adm_status === "Connected" ? "emerald" : server.adm_status === "Discovered" ? "cyan" : "orange"} />
                     <StatusPill label={historicalLifecycle ? "Stats Preserved" : `Stats Sync ${server.stats_sync}`} tone={historicalLifecycle ? "zinc" : server.stats_sync === "Active" ? "emerald" : server.stats_sync === "Pending" ? "orange" : "zinc"} />
                   </div>
                 </>
@@ -2973,7 +2998,7 @@ function NetworkStatusPanel({ server }: { server: PublicServer }) {
   return (
     <GlassPanel title="Network Status" icon={BarChart3}>
       <div className="grid gap-2">
-        <StatusRow label="ADM Status" value={server.adm_status} tone={server.adm_status === "Connected" ? "good" : server.adm_status === "Discovered" ? "warn" : "bad"} />
+        <StatusRow label="ADM Status" value={historicalLifecycle ? "History preserved" : server.adm_status} tone={historicalLifecycle ? "neutral" : server.adm_status === "Connected" ? "good" : server.adm_status === "Discovered" ? "warn" : "bad"} />
         <StatusRow label="Stats Sync" value={historicalLifecycle ? "Preserved" : server.stats_sync} tone={historicalLifecycle ? "neutral" : server.stats_sync === "Active" ? "good" : server.stats_sync === "Pending" ? "warn" : "bad"} />
         <StatusRow label="Total Joins" value={String(server.total_joins)} tone="neutral" />
         <StatusRow label="Unique Players" value={String(server.unique_players)} tone="neutral" />
