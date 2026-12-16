@@ -51,7 +51,9 @@ if (process.platform !== "win32") {
     const task: AuthorityTask = { id: "task", authorityId: name, title: "Test isolated syntax", system: "ui", requestedActions: authority.allowedActions,
       state: "proposed", attempts: 0, createdAt: now, updatedAt: now, implementerId: "", candidate };
     const store = openAuthorityRecordStore(join(root, `${name}.sqlite`));
+    const oldNodeOptions = process.env.NODE_OPTIONS;
     try {
+      process.env.NODE_OPTIONS = "--dzn-invalid-test-option";
       store.initialiseAuthority(authority); store.initialiseTask(task);
       const records = { ...store.records, getPullRequestTarget: () => ({ source: "pull-request-provider" as const, repositoryRemote: authority.repositoryRemote, branch: "main", headSha: baseSha }) };
       const host = createMxcSyntaxValidation({ repositoryPath: repo, codexExecutable: codex!, nodeExecutable: process.execPath });
@@ -59,13 +61,7 @@ if (process.platform !== "win32") {
       assert.equal(controller.transitionTask("task", "authorised", "runner").ok, true);
       assert.equal(controller.acquireTaskLease("task", "runner").ok, true);
       assert.equal(controller.transitionTask("task", "implementing", "runner").ok, true);
-      const oldNodeOptions = process.env.NODE_OPTIONS;
-      try {
-        process.env.NODE_OPTIONS = "--dzn-invalid-test-option";
-        assert.equal(controller.runCandidateValidation("task", "runner").ok, expected, "Real MXC syntax result must reach the controller without being treated as release evidence or inheriting NODE_OPTIONS.");
-      } finally {
-        if (oldNodeOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = oldNodeOptions;
-      }
+      assert.equal(controller.runCandidateValidation("task", "runner").ok, expected, "Real MXC syntax result must reach the controller without being treated as release evidence or inheriting NODE_OPTIONS.");
       assert.equal(controller.transitionTask("task", "ready-to-release", "runner").ok, false, "The prototype must remain unable to release.");
       if (!expected) assert.equal(controller.transitionTask("task", "blocked", "runner").ok, true, "A failed validation must be blockable.");
       assert.equal(host.run({ ...candidate, changedFiles: ["../outside.mjs"] }).ok, false, "Traversal cannot escape the checkout.");
@@ -75,7 +71,10 @@ if (process.platform !== "win32") {
       writeFileSync(join(repo, ".codex", "config.toml"), "# synthetic candidate configuration\n");
       assert.equal(host.run(candidate).ok, false, "A candidate configuration introduced after host setup must be rejected.");
       assert.throws(() => createMxcSyntaxValidation({ repositoryPath: repo, codexExecutable: codex!, nodeExecutable: process.execPath }), /Candidate-controlled/);
-    } finally { store.close(); }
+    } finally {
+      if (oldNodeOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = oldNodeOptions;
+      store.close();
+    }
   }
   try {
     const outsideCanary = join(root, "executed.txt");
