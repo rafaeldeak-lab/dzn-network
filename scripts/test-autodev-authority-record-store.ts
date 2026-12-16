@@ -67,6 +67,8 @@ async function main() {
     const runner = results[0].ok ? "first" : "second";
     assert.equal(controller.transitionTask(winner, "implementing", "impostor").code, "task_locked");
     assert.equal(controller.transitionTask(winner, "implementing", runner).ok, true);
+    assert.equal(controller.transitionTask(winner, "blocked", "impostor").code, "task_locked", "Another runner cannot interrupt a leased task.");
+    assert.equal(store.records.getTaskRecord(authority.id, winner)?.task.state, "implementing");
     const releaseAttempt = store.records.tryTransitionTask(authority.id, winner, "ready-to-release", runner, () => ({ ok: true, code: "allowed", message: "test" }));
     assert.equal("code" in releaseAttempt && releaseAttempt.code, "release_denied");
     assert.throws(() => store.records.tryTransitionTask(authority.id, winner, "blocked", runner, () => { throw new Error("guard failed"); }));

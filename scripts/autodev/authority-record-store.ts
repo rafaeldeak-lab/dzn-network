@@ -93,6 +93,9 @@ export function openAuthorityRecordStore(path: string) {
       if (nextState === "ready-to-release") return denied("release_denied", "Release evidence and provider integration are not configured.");
       if (!transitions[current.state]?.includes(nextState)) return denied("invalid_transition", "Task transition is not allowed.");
       const now = Date.now(), lease = current.lease;
+      // A runner must not interrupt another runner's leased task. The host is
+      // still responsible for authenticating runner identities at its boundary.
+      if (lease && lease.runnerId !== runnerId) return denied("task_locked", "Only the lease holder may change a leased task.");
       if (["implementing", "validating", "ready-to-release"].includes(nextState)) {
         const expiry = Date.parse(lease?.expiresAt ?? ""), deadline = Date.parse(lease?.runtimeDeadline ?? lease?.expiresAt ?? "");
         if (!lease || !Number.isFinite(expiry) || !Number.isFinite(deadline) || expiry <= now || deadline <= now) return denied("lease_inactive", "Task needs a live lease.");
