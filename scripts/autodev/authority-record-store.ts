@@ -65,7 +65,7 @@ export function openAuthorityRecordStore(path: string) {
         return denied("resource_limit_exceeded", "Authority has invalid concurrency or runtime limits.");
       }
       const now = Date.now(), timestamp = new Date(now).toISOString();
-      if (!runnerId || (current.implementerId && current.implementerId !== runnerId)) return denied("task_locked", "Task belongs to another runner.");
+      if (!runnerId.trim() || (current.implementerId && current.implementerId !== runnerId)) return denied("task_locked", "Task needs a valid runner and cannot belong to another runner.");
       if (current.lease) {
         const expiry = Date.parse(current.lease.expiresAt), deadline = Date.parse(current.lease.runtimeDeadline ?? current.lease.expiresAt);
         if (!Number.isFinite(expiry) || !Number.isFinite(deadline) || expiry <= now || deadline <= now) return denied("lease_inactive", "Persisted lease is no longer live.");

@@ -40,6 +40,8 @@ async function main() {
     let controller = createAuthorityController(authority.id, store.records);
     assert.equal(controller.transitionTask("one", "authorised", "first").ok, true);
     assert.equal(controller.transitionTask("two", "authorised", "second").ok, true);
+    assert.equal(controller.acquireTaskLease("one", "  ").code, "task_locked");
+    assert.equal(store.records.getTaskRecord(authority.id, "one")?.task.lease, undefined, "A rejected runner ID must not consume capacity.");
     store.close();
     store = openAuthorityRecordStore(path);
     assert.equal(store.records.getTaskRecord(authority.id, "one")?.task.state, "authorised", "Task state survives a restart.");
