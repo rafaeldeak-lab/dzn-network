@@ -179,8 +179,11 @@ export type AuthorityController = {
 /** Installed by the trusted host, never by a task runner. */
 export type HostValidation = {
   repositoryPath: string;
-  run(candidate: VerifiedGitRange): unknown;
+  run(candidate: VerifiedGitRange): HostValidationResult;
 };
+
+/** A completed synchronous check; this is not a release-evidence receipt. */
+export type HostValidationResult = { ok: boolean; detail: string };
 
 /**
  * Builds the trusted host's controller around its own record adapter. Treat
@@ -386,14 +389,14 @@ function acquireTaskLeaseFromRecords(authorityId: string, taskId: string, runner
   };
 }
 
-function runCandidateValidationFromRecords<T>(
+function runCandidateValidationFromRecords(
   authorityId: string,
   taskId: string,
   repositoryPath: string,
   runnerId: string,
-  validate: (candidate: VerifiedGitRange) => T,
+  validate: (candidate: VerifiedGitRange) => HostValidationResult,
   controllerRecords: AuthorityControllerRecords,
-): CandidateValidationRun<T> {
+): CandidateValidationRun<HostValidationResult> {
   const preflight = preflightCandidateValidation(authorityId, taskId, repositoryPath, runnerId, controllerRecords);
   if (!preflight.ok || !preflight.candidate) return preflight;
 
@@ -401,11 +404,22 @@ function runCandidateValidationFromRecords<T>(
   if (!transition.ok || !transition.task) return transition;
 
   try {
+    const result = validate(preflight.candidate);
+    if (!result || typeof result !== "object" || "then" in result || result.ok !== true
+      || typeof result.detail !== "string" || !result.detail.trim()) {
+      return {
+        ...deny("release_denied", "The host validator did not return a completed passing result.", { taskId }),
+        task: transition.task,
+        candidate: preflight.candidate,
+      };
+    }
+    const postflight = postflightCandidateValidation(authorityId, taskId, repositoryPath, runnerId, preflight.candidate, controllerRecords);
+    if (!postflight.ok) return { ...postflight, task: transition.task, candidate: preflight.candidate };
     return {
       ...allow("Candidate validation ran after controller-owned safety preflight."),
       task: transition.task,
       candidate: preflight.candidate,
-      result: validate(preflight.candidate),
+      result,
     };
   } catch {
     return {
@@ -414,6 +428,44 @@ function runCandidateValidationFromRecords<T>(
       candidate: preflight.candidate,
     };
   }
+}
+
+/** Recheck host-owned state and checkout after the sandbox process returns. */
+function postflightCandidateValidation(
+  authorityId: string,
+  taskId: string,
+  repositoryPath: string,
+  runnerId: string,
+  before: VerifiedGitRange,
+  controllerRecords: AuthorityControllerRecords,
+): AuthorityDecision {
+  const authority = resolveControllerAuthority(authorityId, controllerRecords);
+  if (isAuthorityDecision(authority)) return authority;
+  let record: TrustedAuthorityTaskRecord | undefined;
+  try { record = controllerRecords.getTaskRecord(authorityId, taskId); }
+  catch { return deny("invalid_transition", "The host task record could not be rechecked after validation.", { taskId }); }
+  if (!isTrustedTaskRecord(record, authority, taskId)) return deny("invalid_transition", "The host task record changed during validation.", { taskId });
+  const task = record.task;
+  const authorised = assessTaskAuthority(authority, task);
+  if (!authorised.ok) return authorised;
+  if (task.state !== "validating") return deny("invalid_transition", "The task left validation while the check was running.", { taskId });
+  const lease = assessTaskLease(authority, task, runnerId);
+  if (!lease.ok) return lease;
+  const candidate = verifyCandidateForControlledExecution(authority, task.candidate, repositoryPath, controllerRecords);
+  if (!candidate.ok || !candidate.candidate) return candidate;
+  const after = candidate.candidate;
+  if (before.baseSha !== after.baseSha || before.headSha !== after.headSha || before.repositoryRemote !== after.repositoryRemote
+    || before.diffSha256 !== after.diffSha256 || !sameFiles(before.changedFiles, after.changedFiles)) {
+    return deny("release_denied", "The candidate changed while validation was running.", { taskId });
+  }
+  try {
+    const checkedOutHead = runGit(repositoryPath, ["rev-parse", "--verify", "HEAD^{commit}"]);
+    const worktreeChanges = runGitBuffer(repositoryPath, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+    if (checkedOutHead !== after.headSha || worktreeChanges.length !== 0) {
+      return deny("release_denied", "The candidate checkout changed during validation.", { taskId });
+    }
+  } catch { return deny("release_denied", "The candidate checkout could not be rechecked after validation.", { taskId }); }
+  return allow("Authority, lease, candidate and checkout remain current after validation.");
 }
 
 function preflightCandidateValidation(
