@@ -10,6 +10,7 @@ import { applyLeaderboardsAccess, applyServerLeaderboardAccess } from "../functi
 import { applyHomeStatsAccess, buildPublicBuildEventLeaderboardRows, getRecentActivity } from "../functions/api/public/home-stats";
 import { applyServerReviewsAccess } from "../functions/api/public/server-reviews";
 import { applyPublicServerAccess, publicListingStatus, resolvePublicStatsActive } from "../functions/api/public/servers";
+import { getPublicServerArchive } from "../functions/api/public/server-archive";
 import { isProtectedAppPagePath } from "../functions/_middleware";
 import { stripPublicUrl } from "../lib/public-display-text";
 
@@ -24,6 +25,25 @@ type Sqlite = {
 };
 
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (file: string) => Sqlite };
+
+async function assertHistoricalArchiveVisibility() {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`CREATE TABLE linked_servers (id TEXT PRIMARY KEY, public_slug TEXT, server_name TEXT, status TEXT, lifecycle_status TEXT, listing_visibility TEXT, merged_into_server_id TEXT);
+    INSERT INTO linked_servers VALUES
+      ('legacy', 'pandora-dayz', 'PANDORA DayZ', 'live', 'legacy_offline', 'public', NULL),
+      ('finished', 'retired', 'Retired Server', 'live', 'final_sync_complete', 'public', NULL),
+      ('hidden', 'private', 'Private Server', 'live', 'legacy_offline', 'hidden', NULL),
+      ('archived', 'hidden', 'Archived Server', 'archived', 'legacy_offline', 'public', NULL),
+      ('merged', 'merged', 'Merged Server', 'live', 'legacy_offline', 'public', 'legacy'),
+      ('paused', 'paused', 'Paused Server', 'live', 'token_needs_resave', 'public', NULL),
+      ('live', 'live', 'Live Server', 'live', 'active_live', 'public', NULL);`);
+  const env = { DB: { prepare: (sql: string) => ({ all: async () => ({ results: sqlite.prepare(sql).all() }) }) } } as unknown as Parameters<typeof getPublicServerArchive>[0];
+  try {
+    const servers = await getPublicServerArchive(env);
+    assert.deepEqual(servers.map((server) => server.slug).sort(), ["pandora-dayz", "retired"]);
+    assert.deepEqual(Object.keys(servers[0]).sort(), ["name", "slug"], "Archive must not expose private server or player fields.");
+  } finally { sqlite.close(); }
+}
 
 assert.equal(isProtectedAppPagePath("/servers"), false, "Public server discovery must be reachable before Discord login.");
 assert.equal(isProtectedAppPagePath("/servers/profile"), false, "Public server profiles must retain their redacted preview route.");
@@ -309,6 +329,17 @@ const historicalPreviewServer = applyPublicServerAccess({
 assert.equal(historicalPreviewServer.network_status?.public_listing, "Historical");
 assert.equal(historicalPreviewServer.lifecycle?.owner_action, null);
 assert.equal(historicalPreviewServer.stats_sync_active, false, "Historical server records must not present active sync availability.");
+assert.equal(historicalPreviewServer.stats_sync, "Historical");
+assert.equal(historicalPreviewServer.adm_status, "Historical");
+assert.equal(historicalPreviewServer.network_status?.stats_sync, "Historical");
+assert.equal(historicalPreviewServer.server_status, null);
+assert.equal(historicalPreviewServer.total_kills, baseServer.total_kills, "Historical aggregate stats remain visible.");
+const historicalFullServer = applyPublicServerAccess({ ...baseServer, lifecycle: historicalPreviewServer.lifecycle }, true);
+assert.equal(historicalFullServer.stats_sync, "Historical");
+assert.equal(historicalFullServer.adm_status, "Historical");
+assert.equal(historicalFullServer.is_online, false);
+assert.equal(historicalFullServer.current_players, null);
+assert.equal(historicalFullServer.total_kills, baseServer.total_kills);
 
 const fullServer = applyPublicServerAccess(baseServer, true);
 assert.equal(fullServer.is_locked, false);
@@ -1030,7 +1061,7 @@ assert.equal(bottomCtaBlock.includes("href=\"#features\""), true);
 assert.equal(bottomCtaBlock.includes("/login?returnTo=/setup"), false);
 assert.equal(homepageSource.includes("dzn-preview-locked-panel__button"), false);
 
-assertRecentActivityIgnoresSyncRows()
+Promise.all([assertRecentActivityIgnoresSyncRows(), assertHistoricalArchiveVisibility()])
   .then(() => console.log("Public access gating tests passed."))
   .catch((error: unknown) => {
     console.error(error);

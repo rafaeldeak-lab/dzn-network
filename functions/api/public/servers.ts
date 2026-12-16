@@ -172,8 +172,8 @@ type SafePublicServer = {
   nitrado_service_name: string | null;
   guild_name: string | null;
   guild_icon_url: string | null;
-  adm_status: "Connected" | "Discovered" | "Needs Review";
-  stats_sync: "Active" | "Pending" | "Not Started";
+  adm_status: "Connected" | "Discovered" | "Needs Review" | "Historical";
+  stats_sync: "Active" | "Pending" | "Not Started" | "Historical";
   player_slots: number | null;
   max_players: number | null;
   current_players: number | null;
@@ -270,8 +270,8 @@ type SafePublicServer = {
     score_label: string;
   };
   network_status?: {
-    adm_status: "Connected" | "Discovered" | "Needs Review";
-    stats_sync: "Active" | "Pending" | "Not Started";
+    adm_status: "Connected" | "Discovered" | "Needs Review" | "Historical";
+    stats_sync: "Active" | "Pending" | "Not Started" | "Historical";
     public_listing: "Active" | "Setup pending" | "Historical";
     last_sync_at: string | null;
   };
@@ -1768,6 +1768,23 @@ function publicPlanKey(value: unknown, subscriptionStatus?: unknown): "free" | "
 }
 
 export function applyPublicServerAccess(server: SafePublicServer, viewerLoggedIn: boolean): SafePublicServer {
+  if (server.lifecycle?.historical) {
+    server = {
+      ...server,
+      adm_status: "Historical",
+      stats_sync: "Historical",
+      stats_sync_active: false,
+      is_online: false,
+      current_players: null,
+      server_status: null,
+      network_status: server.network_status ? {
+        ...server.network_status,
+        adm_status: "Historical",
+        stats_sync: "Historical",
+        public_listing: "Historical",
+      } : undefined,
+    };
+  }
   if (viewerLoggedIn) {
     return {
       ...server,
