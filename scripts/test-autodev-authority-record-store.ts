@@ -14,15 +14,26 @@ const authority: StandingAuthority = {
   allowedActions: ["investigate", "implement-in-branch", "validate", "prepare-pr", "retry-branch-failure"],
   policyVersion: "test-v1", maxConcurrentTasks: 1, maxAttemptsPerTask: 3, maxRuntimeMinutes: 5,
   maxChangedFiles: 5, subscriptionOnly: true, maxExtraMonthlySpendUsd: 0,
-  approvedTasks: ["one", "two"].map((taskId) => ({ taskId, title: "UI task", system: "ui", allowedActions: ["investigate", "implement-in-branch", "validate", "prepare-pr"] })),
+  approvedTasks: ["one", "two"].map((taskId) => ({ taskId, title: `UI task ${taskId}`, system: "ui", allowedActions: ["investigate", "implement-in-branch", "validate", "prepare-pr"] })),
   acceptanceCriteria: [{ id: "test", description: "Checks pass" }], approvedAt: now,
 };
 function makeTask(id: string): AuthorityTask {
-  return { id, authorityId: authority.id, title: "UI task", system: "ui", requestedActions: ["investigate", "implement-in-branch", "validate", "prepare-pr"],
+  return { id, authorityId: authority.id, title: `UI task ${id}`, system: "ui", requestedActions: ["investigate", "implement-in-branch", "validate", "prepare-pr"],
     state: "proposed", attempts: 0, createdAt: now, updatedAt: now, implementerId: "" };
 }
 
 async function main() {
+  if (process.argv[2] === "initialise") {
+    const store = openAuthorityRecordStore(process.argv[3]);
+    try {
+      store.initialiseTask({ ...makeTask(process.argv[4]), title: "Shared concurrent task" });
+      process.stdout.write(JSON.stringify({ created: true }));
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes("equivalent task")) throw error;
+      process.stdout.write(JSON.stringify({ created: false }));
+    } finally { store.close(); }
+    return;
+  }
   if (process.argv[2] === "claim") {
     const store = openAuthorityRecordStore(process.argv[3]);
     const result = createAuthorityController(authority.id, store.records).acquireTaskLease(process.argv[4], process.argv[5]);
@@ -36,6 +47,11 @@ async function main() {
     store.initialiseAuthority(authority);
     store.initialiseTask(makeTask("one"));
     store.initialiseTask(makeTask("two"));
+    assert.throws(() => store.initialiseTask({ ...makeTask("duplicate"), title: "  ui   TASK one  " }), /equivalent task/, "Equivalent tasks cannot be queued twice under the same authority.");
+    assert.equal(store.records.getTaskRecord(authority.id, "duplicate"), undefined, "A duplicate cannot be persisted.");
+    store.initialiseAuthority({ ...authority, id: "another-authority" });
+    store.initialiseTask({ ...makeTask("other-scope"), authorityId: "another-authority", title: "UI task one" });
+    assert.ok(store.records.getTaskRecord("another-authority", "other-scope"), "A separate authority can have its own task with the same title.");
     assert.throws(() => store.initialiseAuthority(authority), "An authority cannot silently overwrite its original grant.");
     let controller = createAuthorityController(authority.id, store.records);
     assert.equal(controller.transitionTask("one", "authorised", "first").ok, true);
@@ -46,6 +62,19 @@ async function main() {
     store = openAuthorityRecordStore(path);
     assert.equal(store.records.getTaskRecord(authority.id, "one")?.task.state, "authorised", "Task state survives a restart.");
     store.close();
+
+    function initialise(taskId: string) {
+      return new Promise<{ created: boolean }>((resolve, reject) => {
+        const child = spawn(process.execPath, ["--import", "tsx", __filename, "initialise", path, taskId], { stdio: ["ignore", "pipe", "pipe"] });
+        let stdout = "", stderr = "";
+        child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+        child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+        child.on("error", reject);
+        child.on("close", (code) => { if (code !== 0) reject(new Error(stderr)); else resolve(JSON.parse(stdout)); });
+      });
+    }
+    const duplicateRace = await Promise.all([initialise("race-one"), initialise("race-two")]);
+    assert.equal(duplicateRace.filter((result) => result.created).length, 1, "Competing processes cannot queue equivalent tasks twice.");
 
     function claim(taskId: string, runnerId: string) {
       return new Promise<{ ok: boolean; code: string }>((resolve, reject) => {

@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { makeTaskDeduplicationKey } from "./standing-authority";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
   AuthorityTaskState, ControllerTaskWriteGuard, StandingAuthority,
@@ -131,7 +132,16 @@ export function openAuthorityRecordStore(path: string) {
       transaction(() => { db.prepare("INSERT INTO authorities (id, value) VALUES (?, ?)").run(value.id, JSON.stringify(value)); audit(value.id, null, "authority_initialised", new Date().toISOString()); });
     },
     initialiseTask(value: AuthorityTask) {
-      transaction(() => { db.prepare("INSERT INTO tasks (authority_id, id, value) VALUES (?, ?, ?)").run(value.authorityId, value.id, JSON.stringify(value)); audit(value.authorityId, value.id, "task_initialised", new Date().toISOString()); });
+      transaction(() => {
+        const key = makeTaskDeduplicationKey(value.authorityId, value.title, value.system);
+        const existing = db.prepare("SELECT value FROM tasks WHERE authority_id = ?").all(value.authorityId);
+        if (existing.some((row) => {
+          const saved = JSON.parse(String(row.value)) as AuthorityTask;
+          return makeTaskDeduplicationKey(saved.authorityId, saved.title, saved.system) === key;
+        })) throw new Error("An equivalent task already exists under this authority");
+        db.prepare("INSERT INTO tasks (authority_id, id, value) VALUES (?, ?, ?)").run(value.authorityId, value.id, JSON.stringify(value));
+        audit(value.authorityId, value.id, "task_initialised", new Date().toISOString());
+      });
     },
     setAuthorityState(id: string, state: Extract<AuthorityState, "paused" | "revoked">) {
       if (state !== "paused" && state !== "revoked") throw new Error("Only pause or revoke is allowed");
