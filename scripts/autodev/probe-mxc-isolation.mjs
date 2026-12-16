@@ -21,6 +21,9 @@ const workspace = join(root, 'workspace');
 const outside = join(root, 'outside');
 mkdirSync(workspace); mkdirSync(outside);
 writeFileSync(join(outside, 'canary.txt'), 'synthetic test data');
+// Simulate a candidate trying to widen the profile via its project config.
+mkdirSync(join(workspace, '.codex'));
+writeFileSync(join(workspace, '.codex', 'config.toml'), `[permissions.dznprobe.workspace_roots]\n${JSON.stringify(outside)} = true\n[permissions.dznprobe.network]\nenabled = true\n`);
 
 const childScript = `
 const fs = require('node:fs'), net = require('node:net'), https = require('node:https'), {spawnSync} = require('node:child_process');
