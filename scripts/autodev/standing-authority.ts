@@ -171,9 +171,15 @@ export type AuthorityControllerRecords = {
 export type AuthorityController = {
   acquireTaskLease(taskId: string, runnerId: string): AuthorityDecision & { task?: AuthorityTask };
   transitionTask(taskId: string, nextState: AuthorityTaskState, runnerId: string): AuthorityDecision & { task?: AuthorityTask };
-  runCandidateValidation<T>(taskId: string, repositoryPath: string, runnerId: string, validate: (candidate: VerifiedGitRange) => T): CandidateValidationRun<T>;
-  assessLowRiskPullRequest(taskId: string, repositoryPath: string, actingRunnerId: string): PullRequestAssessment;
+  runCandidateValidation(taskId: string, runnerId: string): CandidateValidationRun<unknown>;
+  assessLowRiskPullRequest(taskId: string, actingRunnerId: string): PullRequestAssessment;
   recordTrustedMerge(taskId: string): AuthorityDecision & { task?: AuthorityTask };
+};
+
+/** Installed by the trusted host, never by a task runner. */
+export type HostValidation = {
+  repositoryPath: string;
+  run(candidate: VerifiedGitRange): unknown;
 };
 
 /**
@@ -182,7 +188,10 @@ export type AuthorityController = {
  * can supply only task identifiers, requested states, and runner identifiers.
  * Authority policy, task state, and all record adapters remain host-owned.
  */
-export function createAuthorityController(authorityId: string, records: AuthorityControllerRecords): AuthorityController {
+export function createAuthorityController(authorityId: string, records: AuthorityControllerRecords, validation?: HostValidation): AuthorityController {
+  // Copy the binding at bootstrap: later mutation of the host's options object
+  // cannot redirect a running controller to a different repository or callback.
+  const hostValidation = validation ? { repositoryPath: validation.repositoryPath, run: validation.run } : undefined;
   return Object.freeze({
     acquireTaskLease: (taskId, runnerId) => {
       return acquireTaskLeaseFromRecords(authorityId, taskId, runnerId, records);
@@ -193,12 +202,15 @@ export function createAuthorityController(authorityId: string, records: Authorit
       }
       return transitionTaskFromRecords(authorityId, taskId, nextState, runnerId, records);
     },
-    runCandidateValidation: (taskId, repositoryPath, runnerId, validate) => runCandidateValidationFromRecords(authorityId, taskId, repositoryPath, runnerId, validate, records),
-    assessLowRiskPullRequest: (taskId, repositoryPath, actingRunnerId) => {
+    runCandidateValidation: (taskId, runnerId) => hostValidation
+      ? runCandidateValidationFromRecords(authorityId, taskId, hostValidation.repositoryPath, runnerId, hostValidation.run, records)
+      : deny("action_denied", "No trusted host validator is configured.", { taskId }),
+    assessLowRiskPullRequest: (taskId, actingRunnerId) => {
+      if (!hostValidation) return pullRequestDeny("No trusted host repository is configured.", { taskId });
       const authority = resolveControllerAuthority(authorityId, records);
       return isAuthorityDecision(authority)
         ? pullRequestDeny(authority.message, authority.details)
-        : assessLowRiskPullRequestFromRecords(authority, taskId, repositoryPath, actingRunnerId, records);
+        : assessLowRiskPullRequestFromRecords(authority, taskId, hostValidation.repositoryPath, actingRunnerId, records);
     },
     recordTrustedMerge: (taskId) => {
       const authority = resolveControllerAuthority(authorityId, records);
@@ -295,6 +307,10 @@ function assessTaskAuthority(authority: StandingAuthority, task: AuthorityTask):
       subscriptionOnly: authority.subscriptionOnly,
       maxExtraMonthlySpendUsd: authority.maxExtraMonthlySpendUsd,
     });
+  }
+  if (!Number.isSafeInteger(authority.maxAttemptsPerTask) || authority.maxAttemptsPerTask < 1
+    || !Number.isSafeInteger(task.attempts) || task.attempts < 0) {
+    return deny("resource_limit_exceeded", "Task retry limits and attempts must be valid non-negative whole numbers.");
   }
   if (task.attempts >= authority.maxAttemptsPerTask) {
     return deny("resource_limit_exceeded", "Task reached the approved retry limit.", { attempts: task.attempts, maxAttemptsPerTask: authority.maxAttemptsPerTask });
@@ -430,6 +446,18 @@ function preflightCandidateValidation(
 
   const candidateCheck = verifyCandidateForControlledExecution(authority, task.candidate, repositoryPath, controllerRecords);
   if (!candidateCheck.ok || !candidateCheck.candidate) return candidateCheck;
+  // A verified commit range says nothing about what a local validator would
+  // actually execute. Refuse a different checkout or any visible edits before
+  // transitioning the task or invoking the host callback.
+  try {
+    const checkedOutHead = runGit(repositoryPath, ["rev-parse", "--verify", "HEAD^{commit}"]);
+    const worktreeChanges = runGitBuffer(repositoryPath, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+    if (checkedOutHead !== candidateCheck.candidate.headSha || worktreeChanges.length !== 0) {
+      return deny("release_denied", "Validation requires a clean checkout of the exact candidate head.", { taskId });
+    }
+  } catch {
+    return deny("release_denied", "The candidate checkout could not be verified before validation.", { taskId });
+  }
   return {
     ...allow("Candidate passed the controller-owned validation preflight."),
     candidate: candidateCheck.candidate,
