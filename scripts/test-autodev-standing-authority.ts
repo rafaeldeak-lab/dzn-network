@@ -124,6 +124,18 @@ const implementing = leaseController.transitionTask(leased.task!.id, "implementi
 assert.equal(controller(authority, leased.task!, []).transitionTask(leased.task!.id, "implementing", "runner-b").code, "task_locked", "Only the runner that holds the lease can advance the task.");
 assert.equal(leaseController.transitionTask(implementing.task!.id, "validating", "runner-a").code, "action_denied", "Validation state may not be entered without the controller-owned safety gate.");
 assert.equal(controller(authority, implementing.task!, []).runCandidateValidation(implementing.task!.id, "runner-a").code, "action_denied", "Validation must fail closed when the host has not installed a validator.");
+writeFileSync(join(validationFixture.path, "components/home/Hero.tsx"), "export const unreviewed = true;\n");
+assert.equal(leaseController.runCandidateValidation(implementing.task!.id, "runner-a").code, "release_denied", "Dirty tracked files must block validation before execution.");
+assert.equal(validationInvoked, false);
+runGit(validationFixture.path, ["checkout", "--", "components/home/Hero.tsx"]);
+writeFileSync(join(validationFixture.path, "unreviewed.txt"), "unreviewed");
+assert.equal(leaseController.runCandidateValidation(implementing.task!.id, "runner-a").code, "release_denied", "Untracked files must block validation before execution.");
+assert.equal(validationInvoked, false);
+rmSync(join(validationFixture.path, "unreviewed.txt"));
+runGit(validationFixture.path, ["checkout", "--quiet", "--detach", validationRange.baseSha]);
+assert.equal(leaseController.runCandidateValidation(implementing.task!.id, "runner-a").code, "release_denied", "A checkout on a different commit must block validation before execution.");
+assert.equal(validationInvoked, false);
+runGit(validationFixture.path, ["checkout", "--quiet", "--detach", validationRange.headSha]);
 const validating = Reflect.apply(leaseController.runCandidateValidation, leaseController, [implementing.task!.id, "runner-a", "untrusted-path", () => { attackerInvoked = true; }]);
 assert.equal(validating.ok, true);
 assert.equal(validationInvoked, true, "The controlled validator runs only after its candidate preflight passes.");

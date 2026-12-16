@@ -441,6 +441,18 @@ function preflightCandidateValidation(
 
   const candidateCheck = verifyCandidateForControlledExecution(authority, task.candidate, repositoryPath, controllerRecords);
   if (!candidateCheck.ok || !candidateCheck.candidate) return candidateCheck;
+  // A verified commit range says nothing about what a local validator would
+  // actually execute. Refuse a different checkout or any visible edits before
+  // transitioning the task or invoking the host callback.
+  try {
+    const checkedOutHead = runGit(repositoryPath, ["rev-parse", "--verify", "HEAD^{commit}"]);
+    const worktreeChanges = runGitBuffer(repositoryPath, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+    if (checkedOutHead !== candidateCheck.candidate.headSha || worktreeChanges.length !== 0) {
+      return deny("release_denied", "Validation requires a clean checkout of the exact candidate head.", { taskId });
+    }
+  } catch {
+    return deny("release_denied", "The candidate checkout could not be verified before validation.", { taskId });
+  }
   return {
     ...allow("Candidate passed the controller-owned validation preflight."),
     candidate: candidateCheck.candidate,
