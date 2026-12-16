@@ -103,7 +103,7 @@ const hostValidation: HostValidation = {
   run: (candidate) => {
     validationInvoked = true;
     assert.equal(candidate.headSha, validationRange.headSha);
-    return "validated";
+    return { ok: true, detail: "validated" };
   },
 };
 const leaseController = controller(authority, initialTask, [], {
@@ -111,7 +111,7 @@ const leaseController = controller(authority, initialTask, [], {
   validation: hostValidation,
 });
 // Mutating the bootstrap argument must not replace the installed validator.
-hostValidation.run = () => { attackerInvoked = true; return "replaced"; };
+hostValidation.run = () => { attackerInvoked = true; return { ok: true, detail: "replaced" }; };
 hostValidation.repositoryPath = "missing-or-untrusted-repository";
 const authorised = leaseController.transitionTask(initialTask.id, "authorised", "runner-a");
 assert.equal(authorised.ok, true);
@@ -146,7 +146,55 @@ const validating = Reflect.apply(leaseController.runCandidateValidation, leaseCo
 assert.equal(validating.ok, true);
 assert.equal(validationInvoked, true, "The controlled validator runs only after its candidate preflight passes.");
 assert.equal(attackerInvoked, false, "A runner cannot supply or replace the host validation callback or repository.");
-assert.equal(validating.result, "validated");
+assert.deepEqual(validating.result, { ok: true, detail: "validated" });
+for (const invalidResult of [{ ok: false, detail: "failed" }, { ok: true, detail: "" }, undefined, Promise.resolve({ ok: true, detail: "late" })]) {
+  const invalidController = controller(authority, implementing.task!, [], {
+    pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),
+    validation: { repositoryPath: validationFixture.path, run: () => invalidResult as ReturnType<HostValidation["run"]> },
+  });
+  assert.equal(invalidController.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "A failed, incomplete or asynchronous validation result must not be reported as passing.");
+}
+let revokedDuringValidation = false;
+const revocationRecords = controllerRecords(authority, implementing.task!, [], { pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha) });
+const revokingController = createAuthorityController(authority.id, {
+  ...revocationRecords,
+  getAuthorityRecord: (id) => {
+    const record = revocationRecords.getAuthorityRecord(id);
+    return revokedDuringValidation && record ? { ...record, authority: { ...record.authority, state: "revoked", revokedAt: new Date().toISOString() } } : record;
+  },
+}, { repositoryPath: validationFixture.path, run: () => { revokedDuringValidation = true; return { ok: true, detail: "completed" }; } });
+assert.equal(revokingController.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "Revocation during validation must invalidate its result.");
+
+let leaseExpiredDuringValidation = false;
+const leaseRecords = controllerRecords(authority, implementing.task!, [], { pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha) });
+const expiringController = createAuthorityController(authority.id, {
+  ...leaseRecords,
+  getTaskRecord: (authorityId, taskId) => {
+    const record = leaseRecords.getTaskRecord(authorityId, taskId);
+    return leaseExpiredDuringValidation && record?.task.lease
+      ? { ...record, task: { ...record.task, lease: { ...record.task.lease, expiresAt: "2000-01-01T00:00:00.000Z" } } }
+      : record;
+  },
+}, { repositoryPath: validationFixture.path, run: () => { leaseExpiredDuringValidation = true; return { ok: true, detail: "completed" }; } });
+assert.equal(expiringController.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "An expired lease must invalidate validation.");
+
+let targetChangedDuringValidation = false;
+const targetRecords = controllerRecords(authority, implementing.task!, [], { pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha) });
+const changingTargetController = createAuthorityController(authority.id, {
+  ...targetRecords,
+  getPullRequestTarget: (id) => targetChangedDuringValidation ? trustedTargetFor(authority, validationRange.headSha) : targetRecords.getPullRequestTarget(id),
+}, { repositoryPath: validationFixture.path, run: () => { targetChangedDuringValidation = true; return { ok: true, detail: "completed" }; } });
+assert.equal(changingTargetController.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "A changed target must invalidate validation.");
+
+const dirtyDuringValidation = controller(authority, implementing.task!, [], {
+  pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),
+  validation: { repositoryPath: validationFixture.path, run: () => {
+    writeFileSync(join(validationFixture.path, "components/home/Hero.tsx"), "export const changedDuringValidation = true;\n");
+    return { ok: true, detail: "completed" };
+  } },
+});
+assert.equal(dirtyDuringValidation.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "A checkout modified during validation cannot produce a passing result.");
+runGit(validationFixture.path, ["checkout", "--", "components/home/Hero.tsx"]);
 const ready = leaseController.transitionTask(validating.task!.id, "ready-to-release", "runner-a");
 assert.equal(ready.ok, true);
 assert.equal(transitionFixture(authority, task(), "released").code, "invalid_transition");
@@ -315,7 +363,7 @@ const unsafeValidation = controller(executableTestAuthority, {
   pullRequestTarget: trustedTargetFor(executableTestAuthority, executableTestRange.baseSha),
   validation: { repositoryPath: executableTestFixture.path, run: () => {
     unsafeValidationInvoked = true;
-    return "unsafe";
+    return { ok: true, detail: "unsafe" };
   } },
 }).runCandidateValidation(executableTestTask.id, "runner-a");
 assert.equal(unsafeValidation.code, "release_denied", "Unsafe executable tests must be rejected before their validator runs.");
@@ -343,7 +391,7 @@ const nestedValidation = controller(executableTestAuthority, {
   pullRequestTarget: trustedTargetFor(executableTestAuthority, nestedExecutableTestRange.baseSha),
   validation: { repositoryPath: nestedExecutableTestFixture.path, run: () => {
     nestedValidationInvoked = true;
-    return "nested-unsafe";
+    return { ok: true, detail: "nested-unsafe" };
   } },
 }).runCandidateValidation(nestedExecutableTestTask.id, "runner-a");
 assert.equal(nestedValidation.code, "release_denied", "Nested executable test helpers must be rejected before their validator runs.");
@@ -528,17 +576,17 @@ const unavailableControllerRecord = createAuthorityController(authority.id, {
   tryClaimTaskLease: () => ({ ok: false, code: "lease_inactive", message: "unavailable" }),
   tryTransitionTask: () => ({ ok: false, code: "invalid_transition", message: "unavailable" }),
   tryRecordMergedPullRequest: () => ({ ok: false, code: "release_denied", message: "unavailable" }),
-}, { repositoryPath: fixture.path, run: () => undefined }).assessLowRiskPullRequest(candidateTask.id, "runner-a");
+}, { repositoryPath: fixture.path, run: () => ({ ok: true, detail: "unused" }) }).assessLowRiskPullRequest(candidateTask.id, "runner-a");
 assert.equal(unavailableControllerRecord.pullRequestEligible, false, "An unavailable controller record must fail closed.");
 
-const unavailableTargetProvider = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), { validation: { repositoryPath: fixture.path, run: () => undefined } })
+const unavailableTargetProvider = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), { validation: { repositoryPath: fixture.path, run: () => ({ ok: true, detail: "unused" }) } })
   .assessLowRiskPullRequest(candidateTask.id, "runner-a");
 assert.equal(unavailableTargetProvider.pullRequestEligible, false, "Pull-request eligibility must fail closed when the controller-owned target provider is unavailable.");
 const unavailableRepository = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), { pullRequestTarget: trustedTargetFor(authority, fixture.baseSha) })
   .assessLowRiskPullRequest(candidateTask.id, "runner-a");
 assert.equal(unavailableRepository.pullRequestEligible, false, "Pull-request eligibility must fail closed without a host-owned repository.");
 const trustedAssessment = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), {
-  pullRequestTarget: trustedTargetFor(authority, fixture.baseSha), validation: { repositoryPath: fixture.path, run: () => undefined },
+  pullRequestTarget: trustedTargetFor(authority, fixture.baseSha), validation: { repositoryPath: fixture.path, run: () => ({ ok: true, detail: "unused" }) },
 });
 const attemptedRedirect = Reflect.apply(trustedAssessment.assessLowRiskPullRequest, trustedAssessment, [candidateTask.id, "runner-a", "untrusted-path"]);
 assert.equal(attemptedRedirect.pullRequestEligible, true, "Extra runner arguments cannot replace the host-owned assessment repository.");
@@ -704,7 +752,7 @@ function makeAuthGuardRemovalFixture() {
 function assessFixture(authorityArg: StandingAuthority, taskArg: AuthorityTask, fixtureArg: { path: string; baseSha: string }, actingRunnerId = "runner-a", evidence = trustedEvidenceFor(taskArg, taskArg.candidate?.headSha ?? "")) {
   return controller(authorityArg, taskArg, evidence, {
     pullRequestTarget: trustedTargetFor(authorityArg, fixtureArg.baseSha),
-    validation: { repositoryPath: fixtureArg.path, run: () => undefined },
+    validation: { repositoryPath: fixtureArg.path, run: () => ({ ok: true, detail: "unused" }) },
   }).assessLowRiskPullRequest(taskArg.id, actingRunnerId);
 }
 
