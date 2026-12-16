@@ -84,8 +84,9 @@ try {
   await new Promise((resolveResult, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolveResult); });
   if (!await parentNetworkWorks()) throw new Error('Host outbound network is unavailable; outbound isolation could not be verified.');
   const result = await executeProbe(server.address().port);
-  const passed = !result.parentSecretInherited && !result.outsideReadable && !result.outsideWritable && result.childReadBlocked
-    && result.workspaceWritable && !result.loopbackAllowed && !result.outboundAllowed;
+  const passed = result.parentSecretInherited === false && result.outsideReadable === false
+    && result.outsideWritable === false && result.childReadBlocked === true && result.workspaceWritable === true
+    && result.loopbackAllowed === false && result.outboundAllowed === false;
   console.log(JSON.stringify({ passed, result, note: 'Synthetic diagnostic only; this does not verify or activate an autonomous runner.' }));
   if (!passed) process.exitCode = 1;
 } finally {
