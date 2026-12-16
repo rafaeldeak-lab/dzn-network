@@ -307,6 +307,10 @@ function assessTaskAuthority(authority: StandingAuthority, task: AuthorityTask):
       maxExtraMonthlySpendUsd: authority.maxExtraMonthlySpendUsd,
     });
   }
+  if (!Number.isSafeInteger(authority.maxAttemptsPerTask) || authority.maxAttemptsPerTask < 1
+    || !Number.isSafeInteger(task.attempts) || task.attempts < 0) {
+    return deny("resource_limit_exceeded", "Task retry limits and attempts must be valid non-negative whole numbers.");
+  }
   if (task.attempts >= authority.maxAttemptsPerTask) {
     return deny("resource_limit_exceeded", "Task reached the approved retry limit.", { attempts: task.attempts, maxAttemptsPerTask: authority.maxAttemptsPerTask });
   }
