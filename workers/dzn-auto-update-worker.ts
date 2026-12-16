@@ -117,7 +117,7 @@ export async function fetch(request: Request, env: Env): Promise<Response> {
   }
 
   if (request.method === "POST" && url.pathname === "/run-now") {
-    if (!isHealthAuthorized(request, env)) {
+    if (typeof env.SYNC_WORKER_HEALTH_TOKEN !== "string" || !env.SYNC_WORKER_HEALTH_TOKEN.trim() || !isHealthAuthorized(request, env)) {
       return json({ ok: false, error: "Unauthorized" }, 401);
     }
     return json(await runAutoUpdateTick(env, {
