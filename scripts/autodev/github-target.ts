@@ -105,6 +105,8 @@ export function createGitHubTargetReader(options: {
           || (author.type !== "User" && author.type !== "Bot")
           || (review.state !== "APPROVED" && review.state !== "CHANGES_REQUESTED" && review.state !== "COMMENTED" && review.state !== "DISMISSED")
           || typeof review.commit_id !== "string" || !SHA.test(review.commit_id) || !Number.isFinite(at)) return undefined;
+        // A comment does not withdraw an approval or resolve a request for changes.
+        if (review.state === "COMMENTED") continue;
         const id = author.id as number, reviewId = review.id as number, previous = latest.get(id);
         if (!previous || at > previous.at || (at === previous.at && reviewId > previous.id)) {
           latest.set(id, { state: review.state, head: review.commit_id, type: author.type, at, id: reviewId });

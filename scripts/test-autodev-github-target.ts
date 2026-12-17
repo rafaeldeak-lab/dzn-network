@@ -78,6 +78,10 @@ async function test() {
   assert.equal(await reader(reviewFetch([newerDismissal, approved])).readIndependentHumanReview(12, head, 9), undefined, "An older approval cannot replace a later dismissal.");
   const changesRequested = { ...approved, id: 12, state: "CHANGES_REQUESTED", user: { id: 3, type: "User" } };
   assert.equal(await reader(reviewFetch([approved, changesRequested])).readIndependentHumanReview(12, head, 9), undefined);
+  const laterComment = { ...changesRequested, id: 13, state: "COMMENTED", submitted_at: "2026-12-17T08:02:00Z" };
+  assert.equal(await reader(reviewFetch([approved, changesRequested, laterComment])).readIndependentHumanReview(12, head, 9), undefined, "A comment must not clear a request for changes.");
+  const approvingComment = { ...approved, id: 14, state: "COMMENTED", submitted_at: "2026-12-17T08:02:00Z" };
+  assert.deepEqual(await reader(reviewFetch([approved, approvingComment])).readIndependentHumanReview(12, head, 9), { reviewerId: 2, headSha: head }, "A later comment must not discard an approval.");
   assert.equal(await reader(reviewFetch([approved], '<https://api.github.com/next>; rel="next"')).readIndependentHumanReview(12, head, 9), undefined);
   assert.equal(await reader(reviewFetch(Array(100).fill(approved))).readIndependentHumanReview(12, head, 9), undefined);
   let branchReads = 0;
