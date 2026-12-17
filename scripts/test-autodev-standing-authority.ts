@@ -564,6 +564,19 @@ assert.equal(failedEvidence.pullRequestEligible, false, "A current-head failed v
 const untrustedEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha).map((item) => ({ ...item, source: "untrusted-runner" as "authority-controller" })));
 assert.equal(untrustedEvidence.pullRequestEligible, false, "Self-reported evidence must not satisfy controller-owned release evidence requirements.");
 
+const staleBaseEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha)
+  .map((item) => ({ ...item, candidateBase: "0".repeat(40) })));
+assert.equal(staleBaseEvidence.pullRequestEligible, false, "Evidence for the same head against a different base must not be reused.");
+const staleDiffEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha)
+  .map((item) => ({ ...item, candidateDiffSha256: "0".repeat(64) })));
+assert.equal(staleDiffEvidence.pullRequestEligible, false, "Evidence must match the independently verified diff, not just the head.");
+const staleReview = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha)
+  .map((item) => item.kind === "independent-review" ? { ...item, candidateBase: "0".repeat(40) } : item));
+assert.equal(staleReview.pullRequestEligible, false, "Current tests and preview cannot make a stale independent review valid.");
+const legacyEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha)
+  .map((item) => ({ ...item, candidateBase: undefined, candidateDiffSha256: undefined }) as unknown as TrustedEvidenceReceipt));
+assert.equal(legacyEvidence.pullRequestEligible, false, "Old receipts without the full candidate binding must fail closed.");
+
 const unavailableControllerRecord = createAuthorityController(authority.id, {
   getAuthorityRecord: (authorityId) => authorityId === authority.id
     ? { source: "authority-controller", recordedAt: now, authority: copyAuthority(authority) }
@@ -787,7 +800,7 @@ function controllerRecords(
     getPullRequestTarget: (authorityId) => authorityId === authorityArg.id && options.pullRequestTarget
       ? { ...options.pullRequestTarget }
       : undefined,
-    getEvidenceReceipts: (authorityId, taskId, candidateHeadSha) => authorityId === authorityArg.id && tasks.get(taskId)?.candidate?.headSha === candidateHeadSha
+    getEvidenceReceipts: (authorityId, taskId, candidate) => authorityId === authorityArg.id && tasks.get(taskId)?.candidate?.headSha === candidate.headSha
       ? evidence
       : [],
     tryClaimTaskLease: (authorityId, taskId, runnerId, guard) => {
@@ -976,11 +989,13 @@ function trustedEvidenceFor(taskArg: AuthorityTask, candidateHead: string, indep
   ];
 }
 
-function trustedEvidenceReceipt(taskArg: AuthorityTask, evidence: Omit<TrustedEvidenceReceipt, "authorityId" | "taskId" | "recordedAt" | "source">): TrustedEvidenceReceipt {
+function trustedEvidenceReceipt(taskArg: AuthorityTask, evidence: Omit<TrustedEvidenceReceipt, "authorityId" | "taskId" | "candidateBase" | "candidateDiffSha256" | "recordedAt" | "source">): TrustedEvidenceReceipt {
   return {
     ...evidence,
     authorityId: authority.id,
     taskId: taskArg.id,
+    candidateBase: taskArg.candidate?.baseSha ?? "",
+    candidateDiffSha256: taskArg.candidate?.diffSha256 ?? "",
     recordedAt: now,
     source: "authority-controller",
   };
