@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createMxcSyntaxValidation } from "./autodev/mxc-syntax-validation";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, inspectGitRange, type AuthorityTask, type StandingAuthority } from "./autodev/standing-authority";
@@ -18,12 +17,15 @@ if (process.platform !== "win32") {
   mkdirSync(parentPath, { recursive: true });
   const parent = realpathSync(parentPath);
   const root = mkdtempSync(join(parent, "fixture-"));
-  const codex = execFileSync("where.exe", ["codex.exe"], { encoding: "utf8" }).split(/\r?\n/).find(Boolean);
-  if (!codex) throw new Error("Codex executable is unavailable");
-  const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
-  // Fixture pins are calculated only for this synthetic test; production pins
-  // must come from separately verified host configuration.
-  const pins = { expectedCodexSha256: hash(codex), expectedNodeSha256: hash(process.execPath) };
+  // These values must be provisioned independently by the host, not discovered
+  // or trusted from the checkout whose code this test is exercising.
+  const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
+  const expectedCodexSha256 = process.env.DZN_TEST_CODEX_SHA256;
+  const expectedNodeSha256 = process.env.DZN_TEST_NODE_SHA256;
+  if (!codex || !isAbsolute(codex) || !expectedCodexSha256 || !expectedNodeSha256) {
+    throw new Error("Native integration needs a host-provisioned absolute Codex path and trusted Codex/Node digests");
+  }
+  const pins = { expectedCodexSha256: expectedCodexSha256.toLowerCase(), expectedNodeSha256: expectedNodeSha256.toLowerCase() };
   function git(path: string, ...args: string[]) {
     return execFileSync("git", args, { cwd: path, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL", GIT_TERMINAL_PROMPT: "0" } }).trim();
   }

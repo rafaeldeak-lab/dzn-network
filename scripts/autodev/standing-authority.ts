@@ -453,7 +453,7 @@ function postflightCandidateValidation(
   if (task.state !== "validating") return deny("invalid_transition", "The task left validation while the check was running.", { taskId });
   const lease = assessTaskLease(authority, task, runnerId);
   if (!lease.ok) return lease;
-  const candidate = verifyCandidateForControlledExecution(authority, task.candidate, repositoryPath, controllerRecords);
+  const candidate = verifyCandidateForControlledExecution(authority, task, task.candidate, repositoryPath, controllerRecords);
   if (!candidate.ok || !candidate.candidate) return candidate;
   const after = candidate.candidate;
   if (before.baseSha !== after.baseSha || before.headSha !== after.headSha || before.repositoryRemote !== after.repositoryRemote
@@ -498,7 +498,7 @@ function preflightCandidateValidation(
   const leaseDecision = assessTaskLease(authority, task, runnerId);
   if (!leaseDecision.ok) return leaseDecision;
 
-  const candidateCheck = verifyCandidateForControlledExecution(authority, task.candidate, repositoryPath, controllerRecords);
+  const candidateCheck = verifyCandidateForControlledExecution(authority, task, task.candidate, repositoryPath, controllerRecords);
   if (!candidateCheck.ok || !candidateCheck.candidate) return candidateCheck;
   // A verified commit range says nothing about what a local validator would
   // actually execute. Refuse a different checkout or any visible edits before
@@ -560,7 +560,7 @@ function assessLowRiskPullRequestFromRecords(authority: StandingAuthority, taskI
   if (!candidate || !candidate.headSha || !candidate.baseSha) return pullRequestDeny("Pull-request candidate must include immutable base and head commits.");
   if (candidate.baseSha === candidate.headSha) return pullRequestDeny("Pull-request candidate base and head commits must differ.");
 
-  const candidateCheck = verifyCandidateForControlledExecution(authority, candidate, repositoryPath, controllerRecords);
+  const candidateCheck = verifyCandidateForControlledExecution(authority, task, candidate, repositoryPath, controllerRecords);
   if (!candidateCheck.ok || !candidateCheck.candidate) return pullRequestDeny(candidateCheck.message, candidateCheck.details);
   const verifiedRange = candidateCheck.candidate;
   const independentlyClassified = verifiedRange.changedFiles.flatMap((file) => classifyChangedPath(repositoryPath, verifiedRange.baseSha, verifiedRange.headSha, file));
@@ -593,6 +593,7 @@ function assessLowRiskPullRequestFromRecords(authority: StandingAuthority, taskI
 
 function verifyCandidateForControlledExecution(
   authority: StandingAuthority,
+  task: AuthorityTask,
   candidate: ReleaseCandidate | undefined,
   repositoryPath: string,
   controllerRecords: AuthorityControllerRecords,
@@ -673,9 +674,9 @@ function verifyCandidateForControlledExecution(
   if (classifications.some((item) => item.risk !== "low" || item.system === "unknown")) {
     return deny("release_denied", "Candidate validation is limited to low-risk classified files.", { classifications });
   }
-  const outOfScope = classifications.filter((item) => !authority.allowedSystems.includes(item.system) || authority.excludedSystems.includes(item.system));
+  const outOfScope = classifications.filter((item) => item.system !== task.system || !authority.allowedSystems.includes(item.system) || authority.excludedSystems.includes(item.system));
   if (outOfScope.length) {
-    return deny("release_denied", "Candidate validation includes files outside the standing-authority scope.", { outOfScope });
+    return deny("release_denied", "Candidate validation includes files outside the approved task or standing-authority scope.", { outOfScope });
   }
   return {
     ...allow("Candidate passed the controller-owned execution safety gate."),
@@ -764,8 +765,9 @@ function runGitBuffer(repositoryPath: string, args: string[]) {
 }
 
 function gitCommandArgs(repositoryPath: string, args: string[]) {
-  // Candidate verification must inspect the real object graph, never a local replacement view.
-  return ["--no-replace-objects", "-C", repositoryPath, ...args];
+  // Ignore replacement objects and repository-configured filesystem monitor hooks.
+  // Host-owned Git metadata and a sanitized environment are still required.
+  return ["--no-replace-objects", "-c", "core.fsmonitor=false", "-C", repositoryPath, ...args];
 }
 
 function listChangedPaths(repositoryPath: string, baseSha: string, headSha: string) {
@@ -996,13 +998,11 @@ function isTrustedEvidenceReceipt(receipt: TrustedEvidenceReceipt | undefined, a
 }
 
 function resolveLeaseRuntimeDeadline(authority: StandingAuthority, lease: NonNullable<AuthorityTask["lease"]>) {
-  if (lease.runtimeDeadline) {
-    const deadline = new Date(lease.runtimeDeadline);
-    return Number.isFinite(deadline.getTime()) ? deadline : undefined;
-  }
-  const acquiredAt = new Date(lease.acquiredAt);
-  if (!Number.isFinite(acquiredAt.getTime())) return undefined;
-  return new Date(acquiredAt.getTime() + authority.maxRuntimeMinutes * 60_000);
+  const acquiredAt = Date.parse(lease.acquiredAt);
+  const maximum = acquiredAt + authority.maxRuntimeMinutes * 60_000;
+  const recorded = lease.runtimeDeadline ? Date.parse(lease.runtimeDeadline) : maximum;
+  if (!Number.isFinite(acquiredAt) || !Number.isFinite(maximum) || !Number.isFinite(recorded)) return undefined;
+  return new Date(Math.min(maximum, recorded));
 }
 
 
