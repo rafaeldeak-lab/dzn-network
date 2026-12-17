@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -142,8 +142,19 @@ runGit(validationFixture.path, ["checkout", "--quiet", "--detach", validationRan
 assert.equal(leaseController.runCandidateValidation(implementing.task!.id, "runner-a").code, "release_denied", "A checkout on a different commit must block validation before execution.");
 assert.equal(validationInvoked, false);
 runGit(validationFixture.path, ["checkout", "--quiet", "--detach", validationRange.headSha]);
+// A repository-local fsmonitor hook must not execute on the host during status checks.
+const monitorHook = join(validationFixture.path, ".git", "monitor-test.sh");
+const monitorCanary = join(validationFixture.path, ".git", "monitor-executed");
+writeFileSync(monitorHook, `#!/bin/sh\necho called > '${monitorCanary.replace(/\\/g, "/")}'\nexit 0\n`);
+chmodSync(monitorHook, 0o755);
+runGit(validationFixture.path, ["config", "core.fsmonitor", monitorHook.replace(/\\/g, "/")]);
+runGit(validationFixture.path, ["status", "--porcelain"]);
+assert.equal(existsSync(monitorCanary), true, "The synthetic Git hook must be capable of executing without the controller guard.");
+rmSync(monitorCanary);
 const validating = Reflect.apply(leaseController.runCandidateValidation, leaseController, [implementing.task!.id, "runner-a", "untrusted-path", () => { attackerInvoked = true; }]);
 assert.equal(validating.ok, true);
+assert.equal(existsSync(monitorCanary), false, "Controller Git checks must suppress repository-configured fsmonitor hooks.");
+runGit(validationFixture.path, ["config", "--unset", "core.fsmonitor"]);
 assert.equal(validationInvoked, true, "The controlled validator runs only after its candidate preflight passes.");
 assert.equal(attackerInvoked, false, "A runner cannot supply or replace the host validation callback or repository.");
 assert.deepEqual(validating.result, { ok: true, detail: "validated" });

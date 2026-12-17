@@ -765,8 +765,9 @@ function runGitBuffer(repositoryPath: string, args: string[]) {
 }
 
 function gitCommandArgs(repositoryPath: string, args: string[]) {
-  // Candidate verification must inspect the real object graph, never a local replacement view.
-  return ["--no-replace-objects", "-C", repositoryPath, ...args];
+  // Ignore replacement objects and repository-configured filesystem monitor hooks.
+  // Host-owned Git metadata and a sanitized environment are still required.
+  return ["--no-replace-objects", "-c", "core.fsmonitor=false", "-C", repositoryPath, ...args];
 }
 
 function listChangedPaths(repositoryPath: string, baseSha: string, headSha: string) {
