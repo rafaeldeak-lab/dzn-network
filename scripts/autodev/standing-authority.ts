@@ -56,6 +56,8 @@ export type CandidateEvidence = {
 export type TrustedEvidenceReceipt = CandidateEvidence & {
   authorityId: string;
   taskId: string;
+  candidateBase: string;
+  candidateDiffSha256: string;
   recordedAt: string;
   source: "authority-controller";
 };
@@ -146,7 +148,7 @@ export type AuthorityControllerRecords = {
    * provider adapter. Runners never supply a target SHA to the controller.
    */
   getPullRequestTarget(authorityId: string): TrustedPullRequestTarget | undefined;
-  getEvidenceReceipts(authorityId: string, taskId: string, candidateHeadSha: string): TrustedEvidenceReceipt[];
+  getEvidenceReceipts(authorityId: string, taskId: string, candidate: VerifiedGitRange): TrustedEvidenceReceipt[];
   /**
    * Atomically reads the current controller-owned authority and task, checks
    * live authority capacity, invokes the controller write guard, and persists
@@ -566,8 +568,8 @@ function assessLowRiskPullRequestFromRecords(authority: StandingAuthority, taskI
   const requiredCriterionIds = new Set(requiredCriteria.map((criterion) => criterion.id));
   let trustedEvidence: TrustedEvidenceReceipt[];
   try {
-    trustedEvidence = controllerRecords.getEvidenceReceipts(authority.id, task.id, candidate.headSha)
-      .filter((item) => isTrustedEvidenceReceipt(item, authority, task, candidate.headSha));
+    trustedEvidence = controllerRecords.getEvidenceReceipts(authority.id, task.id, verifiedRange)
+      .filter((item) => isTrustedEvidenceReceipt(item, authority, task, verifiedRange));
   } catch {
     return pullRequestDeny("The controller-owned acceptance evidence could not be read for pull-request preparation.", { taskId: task.id });
   }
@@ -982,12 +984,14 @@ function isAuthorityDecision(value: unknown): value is AuthorityDecision {
     && typeof value.code === "string";
 }
 
-function isTrustedEvidenceReceipt(receipt: TrustedEvidenceReceipt | undefined, authority: StandingAuthority, task: AuthorityTask, candidateHeadSha: string) {
+function isTrustedEvidenceReceipt(receipt: TrustedEvidenceReceipt | undefined, authority: StandingAuthority, task: AuthorityTask, candidate: VerifiedGitRange) {
   if (!receipt) return false;
   return receipt.source === "authority-controller"
     && receipt.authorityId === authority.id
     && receipt.taskId === task.id
-    && receipt.candidateHead === candidateHeadSha
+    && receipt.candidateHead === candidate.headSha
+    && receipt.candidateBase === candidate.baseSha
+    && receipt.candidateDiffSha256 === candidate.diffSha256
     && isValidTimestamp(receipt.recordedAt);
 }
 
