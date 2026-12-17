@@ -461,6 +461,9 @@ const outOfScope = assessFixture(authority, {
   candidate: outOfScopeRange,
 }, outOfScopeFixture);
 assert.equal(outOfScope.pullRequestEligible, false, "Every verified file must be within the authority scope.");
+const broadAuthority = { ...authority, allowedSystems: [...authority.allowedSystems, "events" as const] };
+const taskScopedAssessment = assessFixture(broadAuthority, { ...candidateTask, candidate: outOfScopeRange }, outOfScopeFixture);
+assert.equal(taskScopedAssessment.pullRequestEligible, false, "A UI task cannot prepare an events candidate even when its broader authority permits events.");
 
 const eventsAuthority: StandingAuthority = {
   ...authority,

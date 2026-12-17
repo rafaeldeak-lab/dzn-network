@@ -79,7 +79,14 @@ export function openAuthorityRecordStore(path: string) {
         return !Number.isFinite(expiry) || !Number.isFinite(deadline) || (expiry > now && deadline > now);
       }).length;
       if (occupied >= currentAuthority.maxConcurrentTasks) return denied("resource_limit_exceeded", "Authority concurrency limit reached.");
-      const deadline = current.lease?.runtimeDeadline ?? new Date(now + currentAuthority.maxRuntimeMinutes * 60_000).toISOString();
+      const acquiredAt = current.lease ? Date.parse(current.lease.acquiredAt) : now;
+      const maximumDeadline = acquiredAt + currentAuthority.maxRuntimeMinutes * 60_000;
+      const recordedDeadline = current.lease?.runtimeDeadline ? Date.parse(current.lease.runtimeDeadline) : maximumDeadline;
+      if (!Number.isFinite(acquiredAt) || !Number.isFinite(maximumDeadline) || !Number.isFinite(recordedDeadline)
+        || acquiredAt > now || Math.min(maximumDeadline, recordedDeadline) <= now) {
+        return denied("lease_inactive", "Lease runtime budget has expired or is invalid.");
+      }
+      const deadline = new Date(Math.min(maximumDeadline, recordedDeadline)).toISOString();
       const next: AuthorityTask = { ...current, implementerId: current.implementerId || runnerId, updatedAt: timestamp,
         lease: { runnerId, acquiredAt: current.lease?.acquiredAt ?? timestamp, expiresAt: deadline, runtimeDeadline: deadline } };
       saveTask(next); audit(authorityId, taskId, "lease_claimed", timestamp); return record(next);
@@ -98,8 +105,11 @@ export function openAuthorityRecordStore(path: string) {
       // still responsible for authenticating runner identities at its boundary.
       if (lease && lease.runnerId !== runnerId) return denied("task_locked", "Only the lease holder may change a leased task.");
       if (["implementing", "validating", "ready-to-release"].includes(nextState)) {
-        const expiry = Date.parse(lease?.expiresAt ?? ""), deadline = Date.parse(lease?.runtimeDeadline ?? lease?.expiresAt ?? "");
-        if (!lease || !Number.isFinite(expiry) || !Number.isFinite(deadline) || expiry <= now || deadline <= now) return denied("lease_inactive", "Task needs a live lease.");
+        const expiry = Date.parse(lease?.expiresAt ?? ""), acquired = Date.parse(lease?.acquiredAt ?? "");
+        const maximum = acquired + currentAuthority.maxRuntimeMinutes * 60_000;
+        const deadline = lease?.runtimeDeadline ? Date.parse(lease.runtimeDeadline) : maximum;
+        if (!lease || !Number.isFinite(expiry) || !Number.isFinite(acquired) || !Number.isFinite(maximum) || !Number.isFinite(deadline)
+          || acquired > now || expiry <= now || Math.min(maximum, deadline) <= now) return denied("lease_inactive", "Task needs a live lease within its original runtime budget.");
         if (lease.runnerId !== runnerId) return denied("task_locked", "Only the lease holder may continue.");
       }
       const action = current.state === "blocked" && nextState === "authorised" ? "retry-branch-failure"

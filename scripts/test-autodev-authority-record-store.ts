@@ -47,6 +47,14 @@ async function main() {
     store.initialiseAuthority(authority);
     store.initialiseTask(makeTask("one"));
     store.initialiseTask(makeTask("two"));
+    store.initialiseAuthority({ ...authority, id: "legacy" });
+    const acquiredAt = new Date(Date.now() - 4 * 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    store.initialiseTask({ ...makeTask("one"), authorityId: "legacy", state: "authorised", implementerId: "first", lease: { runnerId: "first", acquiredAt, expiresAt } });
+    const renewed = createAuthorityController("legacy", store.records).acquireTaskLease("one", "first");
+    assert.equal(renewed.ok, true);
+    assert.equal(renewed.task?.lease?.runtimeDeadline, new Date(Date.parse(acquiredAt) + 5 * 60_000).toISOString(), "Legacy renewal must use the original acquisition time.");
+
     assert.throws(() => store.initialiseTask({ ...makeTask("duplicate"), title: "  ui   TASK one  " }), /equivalent task/, "Equivalent tasks cannot be queued twice under the same authority.");
     assert.equal(store.records.getTaskRecord(authority.id, "duplicate"), undefined, "A duplicate cannot be persisted.");
     store.initialiseAuthority({ ...authority, id: "another-authority" });
