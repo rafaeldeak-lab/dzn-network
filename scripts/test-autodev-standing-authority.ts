@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -158,6 +158,23 @@ runGit(validationFixture.path, ["config", "--unset", "core.fsmonitor"]);
 assert.equal(validationInvoked, true, "The controlled validator runs only after its candidate preflight passes.");
 assert.equal(attackerInvoked, false, "A runner cannot supply or replace the host validation callback or repository.");
 assert.deepEqual(validating.result, { ok: true, detail: "validated" });
+const committedFile = join(validationFixture.path, "components/home/Hero.tsx");
+const originalBytes = readFileSync(committedFile);
+const gitBlob = execFileSync("git", ["-C", validationFixture.path, "show", `${validationRange.headSha}:components/home/Hero.tsx`]);
+let receivedCommittedBytes = false;
+const raceController = controller(authority, implementing.task!, [], {
+  pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),
+  validation: { repositoryPath: validationFixture.path, run: (_candidate, files) => {
+    writeFileSync(committedFile, "temporary replacement");
+    try {
+      receivedCommittedBytes = files.length === 1 && files[0].path === "components/home/Hero.tsx"
+        && Buffer.from(files[0].contentBase64, "base64").equals(gitBlob);
+    } finally { writeFileSync(committedFile, originalBytes); }
+    return { ok: receivedCommittedBytes, detail: "committed bytes checked" };
+  } },
+});
+assert.equal(raceController.runCandidateValidation(implementing.task!.id, "runner-a").ok, true);
+assert.equal(receivedCommittedBytes, true, "Validation must receive committed bytes even if the checkout changes temporarily.");
 for (const invalidResult of [{ ok: false, detail: "failed" }, { ok: true, detail: "" }, undefined, Promise.resolve({ ok: true, detail: "late" })]) {
   const invalidController = controller(authority, implementing.task!, [], {
     pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),

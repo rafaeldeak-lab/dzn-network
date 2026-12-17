@@ -181,8 +181,11 @@ export type AuthorityController = {
 /** Installed by the trusted host, never by a task runner. */
 export type HostValidation = {
   repositoryPath: string;
-  run(candidate: VerifiedGitRange): HostValidationResult;
+  run(candidate: VerifiedGitRange, files: readonly CommittedValidationFile[]): HostValidationResult;
 };
+
+/** Immutable bytes captured by the host from the verified candidate commit. */
+export type CommittedValidationFile = Readonly<{ path: string; contentBase64: string }>;
 
 /** A completed synchronous check; this is not a release-evidence receipt. */
 export type HostValidationResult = { ok: boolean; detail: string };
@@ -396,17 +399,32 @@ function runCandidateValidationFromRecords(
   taskId: string,
   repositoryPath: string,
   runnerId: string,
-  validate: (candidate: VerifiedGitRange) => HostValidationResult,
+  validate: HostValidation["run"],
   controllerRecords: AuthorityControllerRecords,
 ): CandidateValidationRun<HostValidationResult> {
   const preflight = preflightCandidateValidation(authorityId, taskId, repositoryPath, runnerId, controllerRecords);
   if (!preflight.ok || !preflight.candidate) return preflight;
+  if (preflight.candidate.changedFiles.length > 8) return deny("resource_limit_exceeded", "Committed validation is limited to eight files.", { taskId });
+
+  let files: readonly CommittedValidationFile[];
+  try {
+    files = Object.freeze(preflight.candidate.changedFiles.map((file) => {
+      const entry = readGitTreeEntry(repositoryPath, preflight.candidate!.headSha, file);
+      if (!entry || entry.objectType !== "blob" || !isRegularFileMode(entry.mode)) throw new Error("Missing candidate blob");
+      const bytes = execFileSync("git", gitCommandArgs(repositoryPath, ["show", `${preflight.candidate!.headSha}:${file}`]), {
+        encoding: "buffer", maxBuffer: 2_000_000, timeout: 5_000, stdio: ["ignore", "pipe", "pipe"],
+      });
+      return Object.freeze({ path: file, contentBase64: bytes.toString("base64") });
+    }));
+  } catch {
+    return deny("release_denied", "The verified candidate blobs could not be captured for validation.", { taskId });
+  }
 
   const transition = transitionTaskFromRecords(authorityId, taskId, "validating", runnerId, controllerRecords);
   if (!transition.ok || !transition.task) return transition;
 
   try {
-    const result = validate(preflight.candidate);
+    const result = validate(preflight.candidate, files);
     if (!result || typeof result !== "object" || "then" in result || result.ok !== true
       || typeof result.detail !== "string" || !result.detail.trim()) {
       return {
