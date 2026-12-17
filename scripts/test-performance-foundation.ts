@@ -1777,6 +1777,7 @@ function assertWorkflowBoundaries() {
   if (existsSync(".github/workflows/dzn-performance-ci.yml")) {
     const ci = source(".github/workflows/dzn-performance-ci.yml");
     assertIncludes(ci, "pull_request");
+    assert.match(ci, /^  merge_group:\s*\r?\n    types:\s*\[checks_requested\]/m, "required CI must run for merge-queue candidates");
     assertIncludes(ci, "workflow_dispatch");
     assertIncludes(ci, "node-version: \"24\"");
     assertIncludes(ci, "npm run test:creator-event-governance");
