@@ -21,22 +21,29 @@ export function createGitHubTargetReader(options: {
   repository: string;
   targetBranch: string;
   token: string;
+  /** Provisioned by the host after independently verifying human identities. */
+  approvedHumanReviewerIds?: readonly number[];
   fetchImpl?: typeof fetch;
 }) {
   const { owner, repository, targetBranch, token } = options;
+  const reviewers = options.approvedHumanReviewerIds ?? [];
   if (!NAME.test(owner) || !NAME.test(repository) || !BRANCH.test(targetBranch)
     || targetBranch.startsWith("/") || targetBranch.endsWith("/") || !token.trim()
-    || /[\r\n]/.test(token)) throw new Error("Invalid host configuration.");
+    || /[\r\n]/.test(token) || reviewers.length > 50
+    || reviewers.some((id) => !Number.isSafeInteger(id) || id < 1)) throw new Error("Invalid host configuration.");
+  const approvedHumanReviewerIds = new Set(reviewers);
   const request = options.fetchImpl ?? fetch;
   const apiRoot = `https://api.github.com/repos/${owner}/${repository}`;
   const expectedRepo = `${owner}/${repository}`.toLowerCase();
 
-  async function get(path: string): Promise<JsonObject> {
+  async function get(path: string): Promise<unknown> {
     const response = await request(`${apiRoot}${path}`, {
       method: "GET", redirect: "error", signal: AbortSignal.timeout(10_000),
       headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2022-11-28" },
     });
-    if (!response.ok || !response.body) throw new Error("Provider request failed.");
+    if (!response.ok || !response.body || /(?:^|,)\s*<[^>]+>\s*;[^,]*\brel\s*=\s*"?next"?/i.test(response.headers.get("link") ?? "")) {
+      throw new Error("Provider request failed or is incomplete.");
+    }
     const declaredLength = Number(response.headers.get("content-length") ?? 0);
     if (!Number.isFinite(declaredLength) || declaredLength > MAX_RESPONSE_BYTES) throw new Error("Provider response is too large.");
     const reader = response.body.getReader();
@@ -54,27 +61,63 @@ export function createGitHubTargetReader(options: {
     const bytes = new Uint8Array(length);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    return object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   }
 
-  async function read(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedPullRequestTarget | undefined> {
+  async function readCandidate(pullRequestNumber: number, expectedHeadSha: string): Promise<{ target: TrustedPullRequestTarget; authorId: number } | undefined> {
     if (!Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1 || !SHA.test(expectedHeadSha)) return undefined;
     try {
-      const pull = await get(`/pulls/${pullRequestNumber}`);
+      const pull = object(await get(`/pulls/${pullRequestNumber}`));
       const base = object(pull.base), head = object(pull.head);
       const baseRepo = object(base.repo), headRepo = object(head.repo);
+      const author = object(pull.user);
       if (pull.number !== pullRequestNumber || pull.state !== "open" || pull.draft !== false || pull.merged !== false
         || base.ref !== targetBranch || typeof base.sha !== "string" || !SHA.test(base.sha)
         || head.sha !== expectedHeadSha || typeof baseRepo.full_name !== "string" || baseRepo.full_name.toLowerCase() !== expectedRepo
-        || typeof headRepo.full_name !== "string" || headRepo.full_name.toLowerCase() !== expectedRepo) return undefined;
-      const branch = await get(`/branches/${encodeURIComponent(targetBranch)}`);
+        || typeof headRepo.full_name !== "string" || headRepo.full_name.toLowerCase() !== expectedRepo
+        || !Number.isSafeInteger(author.id) || (author.id as number) < 1) return undefined;
+      const branch = object(await get(`/branches/${encodeURIComponent(targetBranch)}`));
       const commit = object(branch.commit);
       if (branch.name !== targetBranch || commit.sha !== base.sha) return undefined;
-      return { source: "pull-request-provider", repositoryRemote: `https://github.com/${owner}/${repository}.git`, branch: targetBranch, headSha: base.sha };
+      return { target: { source: "pull-request-provider", repositoryRemote: `https://github.com/${owner}/${repository}.git`, branch: targetBranch, headSha: base.sha }, authorId: author.id as number };
     } catch {
       // Do not surface upstream responses or errors: they may contain credentials.
       return undefined;
     }
   }
-  return Object.freeze({ read });
+  async function read(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedPullRequestTarget | undefined> {
+    return (await readCandidate(pullRequestNumber, expectedHeadSha))?.target;
+  }
+
+  /** Read-only observation; approvals and branch state may change immediately after reading. */
+  async function readIndependentHumanReview(pullRequestNumber: number, expectedHeadSha: string, implementerGithubId: number): Promise<{ reviewerId: number; headSha: string } | undefined> {
+    if (!Number.isSafeInteger(implementerGithubId) || implementerGithubId < 1) return undefined;
+    try {
+      const before = await readCandidate(pullRequestNumber, expectedHeadSha);
+      if (!before) return undefined;
+      const reviews = await get(`/pulls/${pullRequestNumber}/reviews?per_page=100`);
+      if (!Array.isArray(reviews) || reviews.length >= 100) return undefined;
+      const latest = new Map<number, { state: string; head: string; type: string; at: number; id: number }>();
+      for (const value of reviews) {
+        const review = object(value), author = object(review.user);
+        const at = typeof review.submitted_at === "string" ? Date.parse(review.submitted_at) : NaN;
+        if (!Number.isSafeInteger(author.id) || (author.id as number) < 1 || !Number.isSafeInteger(review.id) || (review.id as number) < 1
+          || (author.type !== "User" && author.type !== "Bot")
+          || (review.state !== "APPROVED" && review.state !== "CHANGES_REQUESTED" && review.state !== "COMMENTED" && review.state !== "DISMISSED")
+          || typeof review.commit_id !== "string" || !SHA.test(review.commit_id) || !Number.isFinite(at)) return undefined;
+        const id = author.id as number, reviewId = review.id as number, previous = latest.get(id);
+        if (!previous || at > previous.at || (at === previous.at && reviewId > previous.id)) {
+          latest.set(id, { state: review.state, head: review.commit_id, type: author.type, at, id: reviewId });
+        }
+      }
+      if ([...latest.values()].some((review) => review.state === "CHANGES_REQUESTED")) return undefined;
+      const approval = [...latest].find(([id, review]) => approvedHumanReviewerIds.has(id) && id !== implementerGithubId && id !== before.authorId
+        && review.type === "User" && review.state === "APPROVED" && review.head === expectedHeadSha);
+      if (!approval) return undefined;
+      const after = await readCandidate(pullRequestNumber, expectedHeadSha);
+      if (!after || after.authorId !== before.authorId || after.target.headSha !== before.target.headSha) return undefined;
+      return { reviewerId: approval[0], headSha: expectedHeadSha };
+    } catch { return undefined; }
+  }
+  return Object.freeze({ read, readIndependentHumanReview });
 }

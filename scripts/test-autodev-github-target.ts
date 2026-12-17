@@ -6,7 +6,7 @@ const repo = "rafaeldeak-lab/dzn-network";
 const credential = "test-only-not-a-real-token";
 
 function pull() {
-  return { number: 12, state: "open", draft: false, merged: false,
+  return { number: 12, state: "open", draft: false, merged: false, user: { id: 1 },
     base: { ref: "main", sha: base, repo: { full_name: repo } },
     head: { sha: head, repo: { full_name: repo } } };
 }
@@ -23,7 +23,7 @@ async function test() {
     return Response.json(url.endsWith("/pulls/12") ? pull() : { name: "main", commit: { sha: base } });
   };
   function reader(fetchImpl: typeof fetch) {
-    return createGitHubTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", token: credential, fetchImpl });
+    return createGitHubTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", token: credential, approvedHumanReviewerIds: [1, 2, 9], fetchImpl });
   }
   const expected = { source: "pull-request-provider", repositoryRemote: `https://github.com/${repo}.git`, branch: "main", headSha: base };
   assert.deepEqual(await reader(okFetch).read(12, head), expected);
@@ -50,6 +50,44 @@ async function test() {
   assert.equal(await reader(async () => new Response("private upstream detail", { status: 403 })).read(12, head), undefined);
   assert.equal(await reader(async () => { throw new Error(credential); }).read(12, head), undefined, "Errors must not escape with credentials.");
   assert.equal(await reader(async () => new Response("x".repeat(131_073))).read(12, head), undefined);
+
+  const approved = { id: 10, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T08:00:00Z", user: { id: 2, type: "User" } };
+  function reviewFetch(reviews: unknown, link?: string): typeof fetch {
+    return async (input) => {
+      const url = String(input);
+      if (url.includes("/reviews?")) return Response.json(reviews, { headers: link ? { link } : {} });
+      return Response.json(url.endsWith("/pulls/12") ? pull() : { name: "main", commit: { sha: base } });
+    };
+  }
+  assert.deepEqual(await reader(reviewFetch([approved])).readIndependentHumanReview(12, head, 9), { reviewerId: 2, headSha: head });
+  const noKnownHumans = createGitHubTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", token: credential, fetchImpl: reviewFetch([approved]) });
+  assert.equal(await noKnownHumans.readIndependentHumanReview(12, head, 9), undefined, "A GitHub User type alone does not prove a reviewer is human.");
+  const provisioned = [1];
+  const boundReader = createGitHubTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", token: credential, approvedHumanReviewerIds: provisioned, fetchImpl: reviewFetch([approved]) });
+  provisioned.push(2);
+  assert.equal(await boundReader.readIndependentHumanReview(12, head, 9), undefined, "Later mutation must not expand the host reviewer allowlist.");
+  for (const review of [
+    { ...approved, user: { id: 1, type: "User" } },
+    { ...approved, user: { id: 9, type: "User" } },
+    { ...approved, user: { id: 2, type: "Bot" } },
+    { ...approved, commit_id: "c".repeat(40) },
+    { ...approved, state: "DISMISSED" },
+    { ...approved, submitted_at: null },
+  ]) assert.equal(await reader(reviewFetch([review])).readIndependentHumanReview(12, head, 9), undefined);
+  const newerDismissal = { ...approved, id: 11, state: "DISMISSED", submitted_at: "2026-12-17T08:01:00Z" };
+  assert.equal(await reader(reviewFetch([newerDismissal, approved])).readIndependentHumanReview(12, head, 9), undefined, "An older approval cannot replace a later dismissal.");
+  const changesRequested = { ...approved, id: 12, state: "CHANGES_REQUESTED", user: { id: 3, type: "User" } };
+  assert.equal(await reader(reviewFetch([approved, changesRequested])).readIndependentHumanReview(12, head, 9), undefined);
+  assert.equal(await reader(reviewFetch([approved], '<https://api.github.com/next>; rel="next"')).readIndependentHumanReview(12, head, 9), undefined);
+  assert.equal(await reader(reviewFetch(Array(100).fill(approved))).readIndependentHumanReview(12, head, 9), undefined);
+  let branchReads = 0;
+  const movingBase: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.includes("/reviews?")) return Response.json([approved]);
+    if (url.endsWith("/pulls/12")) return Response.json(pull());
+    return Response.json({ name: "main", commit: { sha: ++branchReads === 1 ? base : "c".repeat(40) } });
+  };
+  assert.equal(await reader(movingBase).readIndependentHumanReview(12, head, 9), undefined, "A target that moved while reading reviews must fail closed.");
   assert.throws(() => createGitHubTargetReader({ owner: "evil/../x", repository: "repo", targetBranch: "main", token: credential }));
   assert.throws(() => createGitHubTargetReader({ owner: "owner", repository: "repo", targetBranch: "../main", token: credential }));
   assert.throws(() => createGitHubTargetReader({ owner: "owner", repository: "repo", targetBranch: "main", token: "x\r\ny" }));
