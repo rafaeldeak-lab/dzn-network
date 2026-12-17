@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HostValidation, HostValidationResult, VerifiedGitRange } from "./standing-authority";
 
@@ -8,17 +9,56 @@ export function createMxcSyntaxValidation(options: {
   repositoryPath: string;
   codexExecutable: string;
   nodeExecutable: string;
+  expectedCodexSha256: string;
+  expectedNodeSha256: string;
 }): HostValidation {
   if (process.platform !== "win32") throw new Error("MXC validation requires native Windows.");
   if (![options.repositoryPath, options.codexExecutable, options.nodeExecutable].every(isAbsolute)) {
     throw new Error("The trusted host must supply absolute paths.");
   }
   const repositoryPath = realpathSync(options.repositoryPath);
-  const codexExecutable = realpathSync(options.codexExecutable);
-  const nodeExecutable = realpathSync(options.nodeExecutable);
+  const codexInput = options.codexExecutable, nodeInput = options.nodeExecutable;
+  const codexExecutable = realpathSync(codexInput);
+  const nodeExecutable = realpathSync(nodeInput);
+  const expectedCodexSha256 = options.expectedCodexSha256;
+  const expectedNodeSha256 = options.expectedNodeSha256;
   if (!lstatSync(repositoryPath).isDirectory() || !lstatSync(codexExecutable).isFile() || !lstatSync(nodeExecutable).isFile()) {
     throw new Error("Trusted host paths are unavailable.");
   }
+  function withinRepository(path: string) {
+    const part = relative(repositoryPath, path);
+    return part === "" || (part !== ".." && !part.startsWith(`..${sep}`) && !isAbsolute(part));
+  }
+  if (withinRepository(codexExecutable) || withinRepository(nodeExecutable)
+    || !/^[a-f0-9]{64}$/.test(expectedCodexSha256) || !/^[a-f0-9]{64}$/.test(expectedNodeSha256)) {
+    throw new Error("Executable paths and host-owned SHA-256 pins must be valid and outside the checkout.");
+  }
+  function digest(path: string) {
+    const handle = openSync(path, "r");
+    try {
+      const before = fstatSync(handle);
+      if (!before.isFile() || before.size < 1 || before.size > 512 * 1024 * 1024) throw new Error("Invalid executable.");
+      const hash = createHash("sha256"), buffer = Buffer.allocUnsafe(1024 * 1024);
+      let total = 0, count = 0;
+      while ((count = readSync(handle, buffer, 0, buffer.length, null)) > 0) {
+        total += count;
+        if (total > before.size) throw new Error("Executable changed.");
+        hash.update(buffer.subarray(0, count));
+      }
+      const after = fstatSync(handle);
+      if (total !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) throw new Error("Executable changed.");
+      return hash.digest("hex");
+    } finally { closeSync(handle); }
+  }
+  function binariesMatch() {
+    try {
+      return realpathSync(codexInput) === codexExecutable && realpathSync(nodeInput) === nodeExecutable
+        && digest(codexExecutable) === expectedCodexSha256 && digest(nodeExecutable) === expectedNodeSha256;
+    } catch { return false; }
+  }
+  // A digest pin detects changes; it does not prove provenance, immutable paths,
+  // account isolation, or protection against replacement between check and use.
+  if (!binariesMatch()) throw new Error("Host executable verification failed.");
   // A task must not configure the host's sandbox profile. This prototype also
   // requires a separately controlled checkout and is not suitable for release.
   if (existsSync(join(repositoryPath, ".codex", "config.toml"))) {
@@ -39,6 +79,7 @@ export function createMxcSyntaxValidation(options: {
     }
     const deadline = Date.now() + 30_000;
     for (const file of candidate.changedFiles) {
+      if (!binariesMatch()) return { ok: false, detail: "Host executable verification failed." };
       if (!/\.(?:cjs|mjs|js)$/i.test(file) || isAbsolute(file)) {
         return { ok: false, detail: "Only JavaScript files are supported by this limited validator." };
       }

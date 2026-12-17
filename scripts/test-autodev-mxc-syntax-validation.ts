@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { createMxcSyntaxValidation } from "./autodev/mxc-syntax-validation";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, inspectGitRange, type AuthorityTask, type StandingAuthority } from "./autodev/standing-authority";
 
 if (process.platform !== "win32") {
-  assert.throws(() => createMxcSyntaxValidation({ repositoryPath: "/tmp", codexExecutable: "/tmp/codex", nodeExecutable: "/tmp/node" }), /native Windows/);
+  assert.throws(() => createMxcSyntaxValidation({ repositoryPath: "/tmp", codexExecutable: "/tmp/codex", nodeExecutable: "/tmp/node", expectedCodexSha256: "", expectedNodeSha256: "" }), /native Windows/);
   console.log("MXC syntax validation: unsupported platform fails closed");
 } else if (process.env.DZN_RUN_MXC_INTEGRATION !== "1") {
   console.log("MXC syntax validation: native integration is opt-in");
@@ -19,6 +20,10 @@ if (process.platform !== "win32") {
   const root = mkdtempSync(join(parent, "fixture-"));
   const codex = execFileSync("where.exe", ["codex.exe"], { encoding: "utf8" }).split(/\r?\n/).find(Boolean);
   if (!codex) throw new Error("Codex executable is unavailable");
+  const hash = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
+  // Fixture pins are calculated only for this synthetic test; production pins
+  // must come from separately verified host configuration.
+  const pins = { expectedCodexSha256: hash(codex), expectedNodeSha256: hash(process.execPath) };
   function git(path: string, ...args: string[]) {
     return execFileSync("git", args, { cwd: path, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL", GIT_TERMINAL_PROMPT: "0" } }).trim();
   }
@@ -56,7 +61,11 @@ if (process.platform !== "win32") {
       process.env.NODE_OPTIONS = "--dzn-invalid-test-option";
       store.initialiseAuthority(authority); store.initialiseTask(task);
       const records = { ...store.records, getPullRequestTarget: () => ({ source: "pull-request-provider" as const, repositoryRemote: authority.repositoryRemote, branch: "main", headSha: baseSha }) };
-      const host = createMxcSyntaxValidation({ repositoryPath: repo, codexExecutable: codex!, nodeExecutable: process.execPath });
+      const options = { repositoryPath: repo, codexExecutable: codex!, nodeExecutable: process.execPath, ...pins };
+      assert.throws(() => createMxcSyntaxValidation({ ...options, expectedCodexSha256: "0".repeat(64) }), /verification failed/);
+      assert.throws(() => createMxcSyntaxValidation({ ...options, expectedNodeSha256: "0".repeat(64) }), /verification failed/);
+      assert.throws(() => createMxcSyntaxValidation({ ...options, nodeExecutable: join(repo, file) }), /outside the checkout/);
+      const host = createMxcSyntaxValidation(options);
       const controller = createAuthorityController(name, records, host);
       assert.equal(controller.transitionTask("task", "authorised", "runner").ok, true);
       assert.equal(controller.acquireTaskLease("task", "runner").ok, true);
@@ -67,10 +76,15 @@ if (process.platform !== "win32") {
       assert.equal(host.run({ ...candidate, changedFiles: ["../outside.mjs"] }).ok, false, "Traversal cannot escape the checkout.");
       assert.equal(host.run({ ...candidate, changedFiles: ["unsupported.ts"] }).ok, false, "Unsupported formats fail closed.");
       assert.equal(host.run({ ...candidate, changedFiles: Array(9).fill(file) }).ok, false, "The host enforces its own file limit.");
+      const copiedNode = join(root, `${name}-node.exe`);
+      copyFileSync(process.execPath, copiedNode);
+      const pinnedCopyHost = createMxcSyntaxValidation({ ...options, nodeExecutable: copiedNode });
+      appendFileSync(copiedNode, "fixture tampering");
+      assert.match(pinnedCopyHost.run(candidate).detail, /executable verification failed/i, "Tampering after setup must be rejected before launching a validator.");
       mkdirSync(join(repo, ".codex"));
       writeFileSync(join(repo, ".codex", "config.toml"), "# synthetic candidate configuration\n");
       assert.equal(host.run(candidate).ok, false, "A candidate configuration introduced after host setup must be rejected.");
-      assert.throws(() => createMxcSyntaxValidation({ repositoryPath: repo, codexExecutable: codex!, nodeExecutable: process.execPath }), /Candidate-controlled/);
+      assert.throws(() => createMxcSyntaxValidation(options), /Candidate-controlled/);
     } finally {
       if (oldNodeOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = oldNodeOptions;
       store.close();
