@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { HostValidation, HostValidationResult, VerifiedGitRange } from "./standing-authority";
+import { isAbsolute, join, relative, sep } from "node:path";
+import type { CommittedValidationFile, HostValidation, HostValidationResult, VerifiedGitRange } from "./standing-authority";
 
 /** Host-only, opt-in syntax check. It is not an AI runner or release evidence. */
 export function createMxcSyntaxValidation(options: {
@@ -70,30 +70,30 @@ export function createMxcSyntaxValidation(options: {
   const environment: NodeJS.ProcessEnv = { NODE_ENV: "test", PATH: `${join(systemRoot, "System32")};${systemRoot}` };
   for (const key of allowed) if (process.env[key]) environment[key] = process.env[key];
 
-  function run(candidate: VerifiedGitRange): HostValidationResult {
+  function run(candidate: VerifiedGitRange, files: readonly CommittedValidationFile[]): HostValidationResult {
     if (existsSync(join(repositoryPath, ".codex", "config.toml"))) {
       return { ok: false, detail: "Candidate-controlled Codex configuration is not supported." };
     }
-    if (!candidate.changedFiles.length || candidate.changedFiles.length > 8) {
+    if (!candidate.changedFiles.length || candidate.changedFiles.length > 8 || !Array.isArray(files)
+      || files.length !== candidate.changedFiles.length || new Set(candidate.changedFiles).size !== candidate.changedFiles.length) {
       return { ok: false, detail: "Syntax validation supports one to eight files." };
     }
     const deadline = Date.now() + 30_000;
-    for (const file of candidate.changedFiles) {
+    for (const [index, file] of candidate.changedFiles.entries()) {
       if (!binariesMatch()) return { ok: false, detail: "Host executable verification failed." };
-      if (!/\.(?:cjs|mjs|js)$/i.test(file) || isAbsolute(file)) {
-        return { ok: false, detail: "Only JavaScript files are supported by this limited validator." };
+      // The file extension determines stdin parsing. A .js file needs package
+      // type resolution, so it fails closed until that is securely implemented.
+      if (!/\.(?:cjs|mjs)$/i.test(file) || isAbsolute(file) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(file)) {
+        return { ok: false, detail: "Only contained .cjs and .mjs files are supported by this limited validator." };
       }
-      let target: string;
-      try {
-        target = resolve(repositoryPath, file);
-        const within = relative(repositoryPath, target);
-        if (!within || within === ".." || within.startsWith(`..${sep}`) || isAbsolute(within)) throw new Error("Outside checkout");
-        const entry = lstatSync(target);
-        if (!entry.isFile() || entry.isSymbolicLink() || entry.size > 2_000_000) throw new Error("Invalid candidate file");
-        const actual = relative(repositoryPath, realpathSync(target));
-        if (!actual || actual === ".." || actual.startsWith(`..${sep}`) || isAbsolute(actual)) throw new Error("Outside checkout");
-      } catch {
-        return { ok: false, detail: "A candidate file was unavailable or outside the checkout." };
+      const captured = files[index];
+      if (!captured || captured.path !== file || typeof captured.contentBase64 !== "string"
+        || captured.contentBase64.length > 2_666_668 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(captured.contentBase64)) {
+        return { ok: false, detail: "The captured candidate blob is invalid or does not match the file list." };
+      }
+      const content = Buffer.from(captured.contentBase64, "base64");
+      if (content.length > 2_000_000 || content.toString("base64") !== captured.contentBase64) {
+        return { ok: false, detail: "The captured candidate blob is invalid or too large." };
       }
       const remaining = deadline - Date.now();
       if (remaining <= 0) return { ok: false, detail: "The validation time limit was reached." };
@@ -103,11 +103,11 @@ export function createMxcSyntaxValidation(options: {
         "-c", "permissions.dznvalidation.filesystem={\":root\"=\"deny\",\":minimal\"=\"read\",\":tmpdir\"=\"deny\",\":slash_tmp\"=\"deny\"}",
         "-c", "permissions.dznvalidation.network.enabled=false",
         "sandbox", "--include-managed-config", "--permission-profile", "dznvalidation", "--",
-        nodeExecutable, "--check", target,
+        nodeExecutable, "--check", `--input-type=${file.toLowerCase().endsWith(".mjs") ? "module" : "commonjs"}`,
       ];
       const result = spawnSync(codexExecutable, args, {
         cwd: repositoryPath, env: environment, encoding: "utf8", windowsHide: true,
-        timeout: Math.min(remaining, 15_000), maxBuffer: 32_768, stdio: ["ignore", "pipe", "pipe"],
+        timeout: Math.min(remaining, 15_000), maxBuffer: 32_768, input: content, stdio: ["pipe", "pipe", "pipe"],
       });
       if (result.error || result.signal || result.status !== 0) {
         return { ok: false, detail: "The isolated JavaScript syntax check failed or could not run." };

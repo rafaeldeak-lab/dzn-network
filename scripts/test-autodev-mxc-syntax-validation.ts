@@ -29,14 +29,14 @@ if (process.platform !== "win32") {
   function git(path: string, ...args: string[]) {
     return execFileSync("git", args, { cwd: path, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "NUL", GIT_TERMINAL_PROMPT: "0" } }).trim();
   }
-  function exercise(name: string, content: string, expected: boolean) {
+  function exercise(name: string, content: string, expected: boolean, extension = "mjs") {
     const repo = join(root, name);
     mkdirSync(join(repo, "components", "home"), { recursive: true });
     git(repo, "init", "--quiet");
     git(repo, "config", "user.email", "dzn-tests@example.invalid");
     git(repo, "config", "user.name", "DZN Tests");
     git(repo, "remote", "add", "origin", "https://github.com/rafaeldeak-lab/dzn-network.git");
-    const file = "components/home/syntax-test.mjs";
+    const file = `components/home/syntax-test.${extension}`;
     writeFileSync(join(repo, file), "export const before = true;\n");
     git(repo, "add", "."); git(repo, "commit", "--quiet", "-m", "baseline");
     const baseSha = git(repo, "rev-parse", "HEAD");
@@ -68,24 +68,33 @@ if (process.platform !== "win32") {
       assert.throws(() => createMxcSyntaxValidation({ ...options, expectedNodeSha256: "0".repeat(64) }), /verification failed/);
       assert.throws(() => createMxcSyntaxValidation({ ...options, nodeExecutable: join(repo, file) }), /outside the checkout/);
       const host = createMxcSyntaxValidation(options);
+      const captured = [{ path: file, contentBase64: Buffer.from(content).toString("base64") }];
       const controller = createAuthorityController(name, records, host);
       assert.equal(controller.transitionTask("task", "authorised", "runner").ok, true);
       assert.equal(controller.acquireTaskLease("task", "runner").ok, true);
       assert.equal(controller.transitionTask("task", "implementing", "runner").ok, true);
       assert.equal(controller.runCandidateValidation("task", "runner").ok, expected, "Real MXC syntax result must reach the controller without being treated as release evidence or inheriting NODE_OPTIONS.");
+      // Replace the mutable checkout with the opposite syntax result. The
+      // validator must still check the captured committed content.
+      writeFileSync(join(repo, file), expected ? "export const broken = ;\n" : "export const safe = true;\n");
+      assert.equal(host.run(candidate, captured).ok, expected, "Validation must not read substituted checkout bytes.");
+      git(repo, "checkout", "--", file);
+      assert.equal(host.run({ ...candidate, changedFiles: ["ambiguous.js"] }, [{ path: "ambiguous.js", contentBase64: "" }]).ok, false, "Ambiguous JavaScript module mode must fail closed.");
+      assert.equal(host.run(candidate, [{ path: file, contentBase64: "not valid base64" }]).ok, false, "Malformed captured bytes must fail closed.");
+      assert.equal(host.run(candidate, [{ path: "another.mjs", contentBase64: captured[0].contentBase64 }]).ok, false, "Captured bytes must match the candidate path.");
       assert.equal(controller.transitionTask("task", "ready-to-release", "runner").ok, false, "The prototype must remain unable to release.");
       if (!expected) assert.equal(controller.transitionTask("task", "blocked", "runner").ok, true, "A failed validation must be blockable.");
-      assert.equal(host.run({ ...candidate, changedFiles: ["../outside.mjs"] }).ok, false, "Traversal cannot escape the checkout.");
-      assert.equal(host.run({ ...candidate, changedFiles: ["unsupported.ts"] }).ok, false, "Unsupported formats fail closed.");
-      assert.equal(host.run({ ...candidate, changedFiles: Array(9).fill(file) }).ok, false, "The host enforces its own file limit.");
+      assert.equal(host.run({ ...candidate, changedFiles: ["../outside.mjs"] }, captured).ok, false, "Traversal cannot escape the checkout.");
+      assert.equal(host.run({ ...candidate, changedFiles: ["unsupported.ts"] }, captured).ok, false, "Unsupported formats fail closed.");
+      assert.equal(host.run({ ...candidate, changedFiles: Array(9).fill(file) }, captured).ok, false, "The host enforces its own file limit.");
       const copiedNode = join(root, `${name}-node.exe`);
       copyFileSync(process.execPath, copiedNode);
       const pinnedCopyHost = createMxcSyntaxValidation({ ...options, nodeExecutable: copiedNode });
       appendFileSync(copiedNode, "fixture tampering");
-      assert.match(pinnedCopyHost.run(candidate).detail, /executable verification failed/i, "Tampering after setup must be rejected before launching a validator.");
+      assert.match(pinnedCopyHost.run(candidate, captured).detail, /executable verification failed/i, "Tampering after setup must be rejected before launching a validator.");
       mkdirSync(join(repo, ".codex"));
       writeFileSync(join(repo, ".codex", "config.toml"), "# synthetic candidate configuration\n");
-      assert.equal(host.run(candidate).ok, false, "A candidate configuration introduced after host setup must be rejected.");
+      assert.equal(host.run(candidate, captured).ok, false, "A candidate configuration introduced after host setup must be rejected.");
       assert.throws(() => createMxcSyntaxValidation(options), /Candidate-controlled/);
     } finally {
       if (oldNodeOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = oldNodeOptions;
@@ -97,6 +106,7 @@ if (process.platform !== "win32") {
     exercise("valid", `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(outsideCanary)}, 'must not execute');\nexport const ready = true;\n`, true);
     assert.equal(existsSync(outsideCanary), false, "Syntax checking must not execute candidate code.");
     exercise("invalid", "export const invalid = ;\n", false);
+    exercise("commonjs", "module.exports = { ready: true };\n", true, "cjs");
     console.log("MXC syntax validation: controller integration passed");
   } finally {
     const actual = realpathSync(root);
