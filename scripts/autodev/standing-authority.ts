@@ -139,6 +139,9 @@ export type TrustedMergedAuthorityTaskRecord = TrustedAuthorityTaskRecord & {
  */
 export type ControllerTaskWriteGuard = (currentAuthority: StandingAuthority, currentTask: AuthorityTask) => AuthorityDecision;
 
+/** Runs inside the host's transaction before a task is marked released. */
+export type ControllerMergeWriteGuard = (currentAuthority: StandingAuthority, currentTask: AuthorityTask, receipt: TrustedMergedPullRequestReceipt) => AuthorityDecision;
+
 export type AuthorityControllerRecords = {
   /** Returns the current authority policy held by the trusted host. */
   getAuthorityRecord(authorityId: string): TrustedStandingAuthorityRecord | undefined;
@@ -164,10 +167,13 @@ export type AuthorityControllerRecords = {
    */
   tryTransitionTask(authorityId: string, taskId: string, nextState: AuthorityTaskState, runnerId: string, guard: ControllerTaskWriteGuard): TrustedAuthorityTaskRecord | AuthorityDecision;
   /**
-   * Atomically reads the current controller-owned ready task, verifies the
-   * provider's completed merge, and persists the released task record.
+   * Atomically reads the current controller-owned authority and ready task,
+   * invokes the guard with the provider observation, and only then persists a
+   * released task. A denied observation must still be preserved separately in
+   * the host audit trail: denying a state change must not erase a real merge.
+   * This operation records a completed merge; it must not initiate a merge.
    */
-  tryRecordMergedPullRequest(authorityId: string, taskId: string): TrustedMergedAuthorityTaskRecord | AuthorityDecision;
+  tryRecordMergedPullRequest(authorityId: string, taskId: string, guard: ControllerMergeWriteGuard): TrustedMergedAuthorityTaskRecord | AuthorityDecision;
 };
 
 export type AuthorityController = {
@@ -705,7 +711,17 @@ function verifyCandidateForControlledExecution(
 function recordTrustedMergeFromRecords(authority: StandingAuthority, taskId: string, controllerRecords: AuthorityControllerRecords): AuthorityDecision & { task?: AuthorityTask } {
   let mergeRecord: TrustedMergedAuthorityTaskRecord | AuthorityDecision;
   try {
-    mergeRecord = controllerRecords.tryRecordMergedPullRequest(authority.id, taskId);
+    mergeRecord = controllerRecords.tryRecordMergedPullRequest(authority.id, taskId, (currentAuthority, currentTask, receipt) => {
+      if (currentAuthority.id !== authority.id || currentTask.id !== taskId || currentTask.authorityId !== authority.id) {
+        return deny("release_denied", "The atomic merge record does not match the requested task.", { taskId });
+      }
+      const decision = assessTaskAuthority(currentAuthority, currentTask);
+      if (!decision.ok) return decision;
+      if (currentTask.state !== "ready-to-release") {
+        return deny("invalid_transition", "Only a ready task may be recorded as released.", { taskId });
+      }
+      return assessMergeReceipt(currentAuthority, currentTask, receipt);
+    });
   } catch {
     return deny("release_denied", "The controller-owned merged-pull-request record could not be read.", { taskId });
   }
@@ -723,6 +739,18 @@ function recordTrustedMergeFromRecords(authority: StandingAuthority, taskId: str
   if (task.state !== "released" || task.lease) {
     return deny("release_denied", "The controller-owned merge record did not persist a released task.", { state: task.state, taskId });
   }
+  const receiptDecision = assessMergeReceipt(authority, task, receipt);
+  if (!receiptDecision.ok) return receiptDecision;
+  if (task.updatedAt !== receipt.mergedAt) {
+    return deny("release_denied", "The released task does not match the provider merge time.", { taskId });
+  }
+  return {
+    ...allow("Trusted provider merge receipt recorded."),
+    task,
+  };
+}
+
+function assessMergeReceipt(authority: StandingAuthority, task: AuthorityTask, receipt: TrustedMergedPullRequestReceipt): AuthorityDecision {
   if (!task.candidate || !isCommitSha(task.candidate.headSha)) {
     return deny("release_denied", "A released task must retain its immutable candidate and provider merge receipt.");
   }
@@ -733,17 +761,13 @@ function recordTrustedMergeFromRecords(authority: StandingAuthority, taskId: str
     || !isCommitSha(receipt.mergeCommitSha)
     || !Number.isSafeInteger(receipt.pullRequestNumber)
     || receipt.pullRequestNumber < 1
-    || !isValidTimestamp(receipt.mergedAt)
-    || task.updatedAt !== receipt.mergedAt) {
+    || !isValidTimestamp(receipt.mergedAt)) {
     return deny("release_denied", "Release requires a valid provider-sourced merged-pull-request receipt.", {
       targetBranch: authority.targetBranch,
       pullRequestNumber: receipt.pullRequestNumber,
     });
   }
-  return {
-    ...allow("Trusted provider merge receipt recorded."),
-    task,
-  };
+  return allow("Provider merge receipt matches the task and target.");
 }
 
 export function assessPostMergeHealth(authority: StandingAuthority, task: AuthorityTask, result: "pass" | "fail", detail: string): PullRequestAssessment {

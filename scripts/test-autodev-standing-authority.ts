@@ -317,6 +317,9 @@ const invalidMergeReceipt = {
   source: "untrusted-source" as "pull-request-provider",
 };
 assert.equal(controller(authority, candidateTask, [], { mergeReceipt: invalidMergeReceipt }).recordTrustedMerge(candidateTask.id).code, "release_denied");
+const rejectedReceiptRecords = controllerRecords(authority, candidateTask, [], { mergeReceipt: invalidMergeReceipt });
+assert.equal(createAuthorityController(authority.id, rejectedReceiptRecords).recordTrustedMerge(candidateTask.id).code, "release_denied");
+assert.equal(rejectedReceiptRecords.getTaskRecord(authority.id, candidateTask.id)?.task.state, "ready-to-release", "A rejected receipt must not mark a task as released.");
 const validMergeReceipt = {
   repositoryRemote: authority.repositoryRemote,
   branch: authority.targetBranch,
@@ -326,6 +329,15 @@ const validMergeReceipt = {
   mergedAt: now,
   source: "pull-request-provider",
 } as const;
+const pausedMergeRecords = controllerRecords({ ...authority, state: "paused" }, candidateTask, [], { mergeReceipt: validMergeReceipt });
+const pausedDuringMerge = createAuthorityController(authority.id, {
+  ...pausedMergeRecords,
+  // The initial read can race with a pause; the transaction must use the
+  // current controller-owned authority rather than this stale snapshot.
+  getAuthorityRecord: () => ({ source: "authority-controller", recordedAt: now, authority: copyAuthority(authority) }),
+});
+assert.equal(pausedDuringMerge.recordTrustedMerge(candidateTask.id).code, "authority_inactive");
+assert.equal(pausedMergeRecords.getTaskRecord(authority.id, candidateTask.id)?.task.state, "ready-to-release", "An authority paused inside the write transaction must prevent the released transition.");
 const mergeController = controller(authority, candidateTask, [], { mergeReceipt: validMergeReceipt });
 const released = mergeController.recordTrustedMerge(candidateTask.id);
 assert.equal(released.ok, true);
@@ -897,7 +909,7 @@ function controllerRecords(
       tasks.set(taskId, copyTask(result.task));
       return { source: "authority-controller" as const, recordedAt: result.task.updatedAt, task: copyTask(result.task) };
     },
-    tryRecordMergedPullRequest: (authorityId, taskId) => {
+    tryRecordMergedPullRequest: (authorityId, taskId, guard) => {
       const current = tasks.get(taskId);
       const receipt = options.mergeReceipt;
       if (authorityId !== authorityArg.id || !current || !receipt) {
@@ -906,6 +918,8 @@ function controllerRecords(
       if (current.state !== "ready-to-release") {
         return { ok: false, code: "invalid_transition", message: "Only the persisted ready task may be released." };
       }
+      const guardDecision = guard(copyAuthority(authorityArg), copyTask(current), { ...receipt });
+      if (!guardDecision.ok) return guardDecision;
       if (receipt.source !== "pull-request-provider"
         || receipt.repositoryRemote !== authorityArg.repositoryRemote
         || receipt.branch !== authorityArg.targetBranch
