@@ -329,6 +329,18 @@ const validMergeReceipt = {
   mergedAt: now,
   source: "pull-request-provider",
 } as const;
+for (const badReceipt of [
+  { ...validMergeReceipt, branch: "unexpected-branch" },
+  { ...validMergeReceipt, repositoryRemote: "https://github.com/other/repository" },
+  { ...validMergeReceipt, candidateHeadSha: fixture.baseSha },
+  { ...validMergeReceipt, mergeCommitSha: "not-a-commit" },
+  { ...validMergeReceipt, pullRequestNumber: 0 },
+  { ...validMergeReceipt, mergedAt: "not-a-date" },
+]) {
+  const guardedRecords = controllerRecords(authority, candidateTask, [], { mergeReceipt: badReceipt });
+  assert.equal(createAuthorityController(authority.id, guardedRecords).recordTrustedMerge(candidateTask.id).code, "release_denied");
+  assert.equal(guardedRecords.getTaskRecord(authority.id, candidateTask.id)?.task.state, "ready-to-release", "The guard must reject a mismatched provider receipt before persistence.");
+}
 const pausedMergeRecords = controllerRecords({ ...authority, state: "paused" }, candidateTask, [], { mergeReceipt: validMergeReceipt });
 const pausedDuringMerge = createAuthorityController(authority.id, {
   ...pausedMergeRecords,
@@ -915,21 +927,10 @@ function controllerRecords(
       if (authorityId !== authorityArg.id || !current || !receipt) {
         return { ok: false, code: "release_denied", message: "No controller-owned provider merge receipt is available." };
       }
-      if (current.state !== "ready-to-release") {
-        return { ok: false, code: "invalid_transition", message: "Only the persisted ready task may be released." };
-      }
       const guardDecision = guard(copyAuthority(authorityArg), copyTask(current), { ...receipt });
       if (!guardDecision.ok) return guardDecision;
-      if (receipt.source !== "pull-request-provider"
-        || receipt.repositoryRemote !== authorityArg.repositoryRemote
-        || receipt.branch !== authorityArg.targetBranch
-        || receipt.candidateHeadSha !== current.candidate?.headSha
-        || !/^[0-9a-f]{7,64}$/i.test(receipt.mergeCommitSha)
-        || !Number.isSafeInteger(receipt.pullRequestNumber)
-        || receipt.pullRequestNumber < 1
-        || !Number.isFinite(new Date(receipt.mergedAt).getTime())) {
-        return { ok: false, code: "release_denied", message: "Provider merge receipt does not match the controller-owned task." };
-      }
+      // The fake deliberately relies on the guard for these checks, so tests
+      // fail if the controller stops checking current authority or receipt.
       const released = {
         ...copyTask(current),
         state: "released" as const,
