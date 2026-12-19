@@ -1,0 +1,95 @@
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
+
+type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
+const SHA256 = /^[a-f0-9]{64}$/;
+
+/**
+ * Host-only execution adapter. Host-provisioned paths and arguments must not
+ * come from a worker. This does not establish ACLs, immutable executable
+ * provenance, a zero-spend gate, candidate capture, review or release safety.
+ * It must not be enabled for production until those boundaries are proven.
+ */
+export function createWindowsWatchdogLauncher(options: {
+  watchdog: PinnedExecutable;
+  sandbox: PinnedExecutable;
+  worker: PinnedExecutable;
+  workspaceParent: string;
+  workspace: string;
+  workerArgs: readonly string[];
+}) {
+  if (process.platform !== "win32") throw new Error("Native Windows is required.");
+  const paths = [options.workspaceParent, options.workspace, options.watchdog.path, options.sandbox.path, options.worker.path];
+  if (!paths.every((path) => typeof path === "string" && isAbsolute(path))
+    || !Array.isArray(options.workerArgs) || options.workerArgs.length > 32
+    || options.workerArgs.some((arg) => typeof arg !== "string" || arg.length > 4096 || arg.includes("\0"))
+    || ![options.watchdog, options.sandbox, options.worker].every((item) => SHA256.test(item.sha256))) throw new Error("Invalid host configuration.");
+  const profile = process.env.USERPROFILE;
+  if (!profile || !isAbsolute(profile)) throw new Error("Windows user profile is unavailable.");
+  const worktreesPath = join(profile, ".codex", "worktrees");
+  const worktrees = realpathSync(worktreesPath), parent = realpathSync(options.workspaceParent), workspace = realpathSync(options.workspace);
+  const parentPart = relative(worktrees, parent);
+  if (parentPart === ".." || parentPart.startsWith(`..${sep}`) || isAbsolute(parentPart)) {
+    throw new Error("The workspace parent must be within the host worktrees directory.");
+  }
+  const part = relative(parent, workspace);
+  if (!part || part === ".." || part.startsWith(`..${sep}`) || isAbsolute(part) || !statSync(workspace).isDirectory()) {
+    throw new Error("The workspace must be inside the host-provisioned parent.");
+  }
+  const executables = [options.watchdog, options.sandbox, options.worker].map((item) => ({ ...item, resolved: realpathSync(item.path) }));
+  for (const item of executables) {
+    const inside = relative(workspace, item.resolved);
+    if (inside === "" || (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))) {
+      throw new Error("Host executables must remain outside the workspace.");
+    }
+  }
+  const systemRoot = process.env.SystemRoot || process.env.SYSTEMROOT;
+  if (!systemRoot || !isAbsolute(systemRoot)) throw new Error("Windows system root is unavailable.");
+  const allowed = ["SystemRoot", "SYSTEMROOT", "WINDIR", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA"];
+  const environment: NodeJS.ProcessEnv = { NODE_ENV: "production", PATH: `${join(systemRoot, "System32")};${systemRoot}` };
+  for (const key of allowed) if (process.env[key]) environment[key] = process.env[key];
+  const args = [...options.workerArgs];
+
+  function verify() {
+    try {
+      if (realpathSync(worktreesPath) !== worktrees || realpathSync(options.workspace) !== workspace || realpathSync(options.workspaceParent) !== parent
+        || existsSync(join(workspace, ".codex", "config.toml"))) return false;
+      return executables.every((item) => {
+        if (realpathSync(item.path) !== item.resolved || !lstatSync(item.resolved).isFile()) return false;
+        const before = statSync(item.resolved);
+        if (before.size < 1 || before.size > 512 * 1024 * 1024) return false;
+        const bytes = readFileSync(item.resolved), after = statSync(item.resolved);
+        return before.size === after.size && before.mtimeMs === after.mtimeMs && bytes.length === before.size
+          && createHash("sha256").update(bytes).digest("hex") === item.sha256;
+      });
+    } catch { return false; }
+  }
+
+  return Object.freeze({
+    start(deadlineMs: number) {
+      if (!Number.isSafeInteger(deadlineMs) || deadlineMs <= Date.now() || deadlineMs - Date.now() > 300_000 || !verify()) {
+        throw new Error("Worker launch was not authorized by the host configuration.");
+      }
+      const [watchdog, sandbox, worker] = executables;
+      const sandboxArgs = ["-c", 'windows.sandbox="mxc"', "-c", 'permissions.dznworker.extends=":workspace"',
+        "-c", 'permissions.dznworker.filesystem={":root"="deny",":minimal"="read",":tmpdir"="deny",":slash_tmp"="deny"}',
+        "-c", "permissions.dznworker.network.enabled=false", "sandbox", "--include-managed-config", "--permission-profile", "dznworker",
+        "--", worker.resolved, ...args];
+      const child = spawn(watchdog.resolved, [String(deadlineMs), workspace, sandbox.resolved, ...sandboxArgs],
+        { cwd: workspace, env: environment, stdio: ["pipe", "ignore", "ignore"], windowsHide: true, shell: false });
+      child.on("error", () => { /* The close result below denies unconfirmed cleanup. */ });
+      child.stdin?.on("error", () => { /* Pipe failure is reflected in the close result. */ });
+      const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+        child.once("close", (code, signal) => resolve({ code, signal }));
+      });
+      const privateControl = child.stdin ?? undefined;
+      return { child, privateControl, async stopTree() {
+        if (child.stdin && !child.stdin.destroyed) child.stdin.end();
+        const result = await closed;
+        if (result.signal || result.code === null || ![0, 1, 2, 3].includes(result.code)) throw new Error("Worker cleanup was not confirmed.");
+      } };
+    },
+  });
+}

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ChildProcess } from "node:child_process";
 import { performance } from "node:perf_hooks";
+import type { Writable } from "node:stream";
 import type { AuthorityController } from "./standing-authority";
 
 type HostController = Pick<AuthorityController, "acquireTaskLease" | "transitionTask" | "runCandidateValidation">;
@@ -13,7 +14,9 @@ type HostController = Pick<AuthorityController, "acquireTaskLease" | "transition
  * they are proven.
  */
 type HostLauncher = {
-  start(): { child: ChildProcess; stopTree(): Promise<void> };
+  // privateControl, when present, must terminate at a trusted supervisor and
+  // must never be inherited by or otherwise exposed to the sandboxed worker.
+  start(deadlineMs: number): { child: ChildProcess; privateControl?: Writable; stopTree(): Promise<void> };
 };
 
 type SessionResult = Readonly<{
@@ -94,15 +97,16 @@ export async function runBoundRunnerSession(options: {
   }
 
   let worker: ReturnType<HostLauncher["start"]>;
-  try { worker = launcher.start(); }
+  try { worker = launcher.start(Math.min(expiresAt, deadline, hostDeadline)); }
   catch { blockTask(); return result("launch", "worker_unavailable"); }
   if (!worker || typeof worker !== "object") { blockTask(); return result("launch", "worker_invalid"); }
-  const { child, stopTree } = worker;
+  const { child, stopTree, privateControl } = worker;
   if (child instanceof ChildProcess) child.on("error", () => { /* observed below or rejected as invalid */ });
   const descriptors = child instanceof ChildProcess ? Array.from(child.stdio) : [];
   if (!(child instanceof ChildProcess) || !Number.isSafeInteger(child.pid) || !child.pid || child.pid < 1
     || typeof stopTree !== "function" || descriptors.length !== 3 || child.connected
-    || child.stdin !== null || child.stdout !== null || child.stderr !== null) {
+    || (child.stdin === null ? privateControl !== undefined : child.stdin !== privateControl)
+    || child.stdout !== null || child.stderr !== null) {
     let cleaned = false;
     try {
       if (typeof stopTree === "function") cleaned = (await bounded(Promise.resolve().then(() => stopTree.call(worker)), 5_000)).completed;
