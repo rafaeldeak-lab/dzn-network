@@ -17,8 +17,10 @@ const hostDeath = process.argv.includes('--host-death');
 const paused = process.argv.includes('--paused');
 const deadlineMode = process.argv.includes('--deadline');
 const lateControl = process.argv.includes('--late-control');
+const earlyHostControl = process.argv.includes('--early-host-control');
 if (deadlineMode && (paused || hostDeath)) throw new Error('Select a single failure mode.');
 if (lateControl && !deadlineMode) throw new Error('The late control requires a deadline test.');
+if (earlyHostControl && (!deadlineMode || lateControl)) throw new Error('The early-host control requires a separate deadline test.');
 const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
 if (sandbox && !hostPinned(codex, process.env.DZN_TEST_CODEX_SHA256)) throw new Error('Host-pinned Codex executable required.');
 const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-job-probes');
@@ -41,7 +43,8 @@ async function run(crash) {
     const controller=fileURLToPath(new URL('./job-probe-controller.mjs', import.meta.url));
     const runEnv = {...env,...(paused?{DZN_JOB_PROBE_PAUSE_BEFORE_RESUME:'1'}:{}),...(lateControl?{DZN_JOB_PROBE_TEST_LATE:'1'}:{})};
     const startedAt=process.hrtime.bigint();
-    child = (hostDeath || deadlineMode) ? spawn(process.execPath,[controller,JSON.stringify(args),probe,deadlineMode?'block':'normal'],{cwd:root,env:runEnv,stdio:'ignore',windowsHide:true})
+    const controllerMode=earlyHostControl?'exit-early':deadlineMode?'block':'normal';
+    child = (hostDeath || deadlineMode) ? spawn(process.execPath,[controller,JSON.stringify(args),probe,controllerMode],{cwd:root,env:runEnv,stdio:'ignore',windowsHide:true})
       : spawn(probe,args,{cwd:root,env:runEnv,stdio:['pipe','ignore','ignore'],windowsHide:true});
     child.on('error',()=>{});
     const deadline=Date.now()+5000;
@@ -60,9 +63,10 @@ async function run(crash) {
     if(deadlineMode) {
       const pid=Number(readFileSync(marker,'utf8'));
       if(!Number.isSafeInteger(pid) || pid<1 || !processAlive(pid)) throw new Error('The synthetic descendant was not observable.');
-      // A separate observer opens one synchronization handle and waits on it;
-      // PID polling alone cannot establish when that specific process exited.
-      observer=spawn(probe,['--observe',String(pid)],{cwd:root,env,stdio:['ignore','pipe','ignore'],windowsHide:true});
+      // Wait on stable host and worker handles together, giving host exit
+      // priority. Pipe EOF must not masquerade as deadline enforcement.
+      if(!Number.isSafeInteger(child.pid) || child.pid<1) throw new Error('Invalid synthetic host identity.');
+      observer=spawn(probe,['--observe-pair',String(pid),String(child.pid)],{cwd:root,env,stdio:['ignore','pipe','ignore'],windowsHide:true});
       let output=''; observer.stdout.on('data',chunk => { output+=String(chunk); });
       const observed=new Promise(resolve => {
         observer.on('error',() => resolve({code:null,endedAt:process.hrtime.bigint()}));
@@ -73,7 +77,7 @@ async function run(crash) {
       if(processAlive(pid)) throw new Error('The synthetic descendant survived the deadline.');
       const result=await observed;
       const elapsedMs=Number(result.endedAt-startedAt)/1e6;
-      if(result.code!==0 || !/^READY\r?\nEXIT:\d+\r?\n$/.test(output) || elapsedMs>8750) {
+      if(result.code!==0 || !/^READY\r?\nEXIT:\d+:1\r?\n$/.test(output) || elapsedMs>8750) {
         throw new Error('The synthetic descendant did not exit within the deadline and timing tolerance.');
       }
       child.kill();

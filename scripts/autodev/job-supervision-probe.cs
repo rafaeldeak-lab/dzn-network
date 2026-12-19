@@ -31,6 +31,7 @@ internal static class JobProbe {
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForMultipleObjects(uint count, IntPtr[] handles, bool waitAll, uint milliseconds);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     static string Quote(string value) {
         StringBuilder result = new StringBuilder("\""); int slashes = 0;
@@ -43,6 +44,22 @@ internal static class JobProbe {
         result.Append('\\', slashes * 2); result.Append('"'); return result.ToString();
     }
     static int Main(string[] args) {
+        // Observe both handles together. The host is first so a host that has
+        // already exited cannot be mistaken for an independent timeout.
+        if (args.Length == 3 && args[0] == "--observe-pair") {
+            uint pid, hostPid;
+            if (!uint.TryParse(args[1], out pid) || pid == 0 || !uint.TryParse(args[2], out hostPid) || hostPid == 0 || pid == hostPid) return 20;
+            IntPtr host = OpenProcess(0x00100000, false, hostPid); if (host == IntPtr.Zero) return 21;
+            IntPtr target = OpenProcess(0x00100000, false, pid);
+            if (target == IntPtr.Zero) { CloseHandle(host); return 21; }
+            try {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Console.WriteLine("READY"); Console.Out.Flush();
+                uint waited = WaitForMultipleObjects(2, new IntPtr[] { host, target }, false, 12000);
+                Console.WriteLine("EXIT:" + clock.ElapsedMilliseconds + ":" + waited); Console.Out.Flush();
+                return waited == 1 ? 0 : 22;
+            } finally { CloseHandle(target); CloseHandle(host); }
+        }
         // Synthetic observer holds one process handle while measuring exit;
         // it never signals, modifies, or opens the target with write access.
         if (args.Length == 2 && args[0] == "--observe") {

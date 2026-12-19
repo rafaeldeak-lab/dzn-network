@@ -113,6 +113,13 @@ async function main() {
     stopSignal: active, maxRuntimeMs: 5_000 })).code, "usage_not_authorized");
   assert.equal(stalledWorker.stops(), 1); assert.equal(stalled.calls.some((call) => call.op === "validate"), false);
 
+  const blockedGate = controller(), blockedWorker = launcher("setTimeout(() => process.exit(0), 10000)");
+  let blockedCalls = 0;
+  assert.equal((await runBoundRunnerSession({ controller: blockedGate.host, taskId: "approved-task", launcher: blockedWorker.host,
+    authorizeUsage: async () => { if (++blockedCalls === 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_100); return true; },
+    stopSignal: active, maxRuntimeMs: 5_000 })).code, "usage_not_authorized", "A synchronously blocked usage check cannot outrun its timeout.");
+  assert.equal(blockedWorker.stops(), 1); assert.equal(blockedGate.calls.some((call) => call.op === "validate"), false);
+
   const beforeValidation = controller(), quickWorker = launcher("process.exit(0)");
   let finalGateCalls = 0;
   assert.equal((await runBoundRunnerSession({ controller: beforeValidation.host, taskId: "approved-task", launcher: quickWorker.host,

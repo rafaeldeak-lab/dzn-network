@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ChildProcess } from "node:child_process";
+import { performance } from "node:perf_hooks";
 import type { AuthorityController } from "./standing-authority";
 
 type HostController = Pick<AuthorityController, "acquireTaskLease" | "transitionTask" | "runCandidateValidation">;
@@ -27,9 +28,13 @@ function result(stage: SessionResult["stage"], code: string, ok = false): Sessio
 
 async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<{ completed: true; value: T } | { completed: false }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = performance.now() + milliseconds;
   try {
     return await Promise.race([
-      operation.then((value) => ({ completed: true as const, value })),
+      // Timers cannot run while the event loop is blocked. Recheck against a
+      // monotonic clock when the operation actually settles so an overdue
+      // result cannot win the race merely because its timer was delayed.
+      operation.then((value) => performance.now() < deadline ? { completed: true as const, value } : { completed: false as const }),
       new Promise<{ completed: false }>((resolve) => { timer = setTimeout(() => resolve({ completed: false }), milliseconds); }),
     ]);
   } finally { if (timer) clearTimeout(timer); }
