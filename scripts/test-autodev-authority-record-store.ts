@@ -206,8 +206,10 @@ async function main() {
     assert.equal(observations.length, 1, "A merge observation survives a host restart.");
     assert.equal(observations[0].merge_commit_sha, mergeCommit);
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "An unconfigured observer fails closed.");
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", "test-only-token" as unknown as number)).ok, false);
     const auditEvents = store.listAuditEvents(authority.id, "one");
-    assert.ok(auditEvents.some((entry) => entry.event === "merge_observation_unverified"), "Unverified attempts must be audited.");
+    assert.ok(auditEvents.some((entry) => entry.event === "merge_observation_unverified:12"), "Unverified attempts must include the safe PR identifier.");
+    assert.ok(auditEvents.some((entry) => entry.event === "merge_observation_unverified"), "Invalid identifiers must be recorded without echoing untrusted input.");
     assert.equal(auditEvents.filter((entry) => String(entry.event).startsWith("merge_observation_recorded:")).length, 1, "Only the first insertion is logged as a new observation.");
     assert.equal(auditEvents.filter((entry) => String(entry.event).startsWith("merge_observation_duplicate:")).length, 2, "Retries must be distinguished from new observations.");
     for (const conflict of conflicts) {

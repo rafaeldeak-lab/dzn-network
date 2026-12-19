@@ -153,6 +153,8 @@ export function openAuthorityRecordStore(path: string, options?: {
     // These administrative methods must only be held by the trusted host.
     async observeMergedPullRequest(authorityId: string, taskId: string, pullRequestNumber: number): Promise<AuthorityDecision> {
       const snapshotAuthority = authority(authorityId), snapshotTask = task(authorityId, taskId);
+      const unverifiedEvent = Number.isSafeInteger(pullRequestNumber) && pullRequestNumber > 0
+        ? `merge_observation_unverified:${pullRequestNumber}` : "merge_observation_unverified";
       const head = snapshotTask?.candidate?.headSha;
       const base = snapshotTask?.candidate?.baseSha;
       if (!observeMerge || !snapshotAuthority || snapshotAuthority.id !== authorityId
@@ -160,7 +162,7 @@ export function openAuthorityRecordStore(path: string, options?: {
         || snapshotTask.candidate?.repositoryRemote !== snapshotAuthority.repositoryRemote
         || !head || !/^[a-f0-9]{40}$/.test(head) || !base || !/^[a-f0-9]{40}$/.test(base) || base === head
         || !Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1) {
-        transaction(() => audit(authorityId, taskId, "merge_observation_unverified", new Date().toISOString()));
+        transaction(() => audit(authorityId, taskId, unverifiedEvent, new Date().toISOString()));
         return denied("release_denied", "A host-configured observer and current candidate are required.");
       }
       let observed: TrustedMergedPullRequestReceipt | undefined;
@@ -175,7 +177,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       return transaction(() => {
         const at = new Date().toISOString();
         if (!valid || !observed) {
-          audit(authorityId, taskId, "merge_observation_unverified", at);
+          audit(authorityId, taskId, unverifiedEvent, at);
           return denied("release_denied", "The provider did not return a verifiable merge observation.");
         }
         // Preserve the observed fact even if authority was paused or the task
