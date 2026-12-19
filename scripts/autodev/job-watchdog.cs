@@ -79,7 +79,23 @@ internal static class JobWatchdog {
                 // leave this event to OS cleanup so it cannot signal a disposed handle.
                 ManualResetEvent hostGone = new ManualResetEvent(false);
                 AutoResetEvent permit = new AutoResetEvent(false);
-                Thread watcher = new Thread(() => { try { using (var input = Console.OpenStandardInput()) { int value; while ((value = input.ReadByte()) != -1) { if (value != 1) break; permit.Set(); } } } catch { } finally { hostGone.Set(); } });
+                long permittedUntil = 0;
+                Thread watcher = new Thread(() => {
+                    try { using (var input = Console.OpenStandardInput()) {
+                        int value; StringBuilder message = new StringBuilder();
+                        while ((value = input.ReadByte()) != -1) {
+                            if (value == 10) {
+                                long expiry, now = NowMs();
+                                if (message.Length == 0 || !long.TryParse(message.ToString(), out expiry)
+                                    || expiry <= now || expiry - now > 2500) break;
+                                Interlocked.Exchange(ref permittedUntil, expiry); permit.Set(); message.Length = 0;
+                            } else {
+                                if (value < 48 || value > 57 || message.Length >= 16) break;
+                                message.Append((char)value);
+                            }
+                        }
+                    } } catch { } finally { hostGone.Set(); }
+                });
                 watcher.IsBackground = true; watcher.Start();
                 if (hostGone.WaitOne(0) || deadline <= NowMs()) return 10;
                 if (!CreateProcess(args[3], command, IntPtr.Zero, IntPtr.Zero, false, 0x08080004, IntPtr.Zero, args[2], ref startup, out info)) return 10;
@@ -90,7 +106,8 @@ internal static class JobWatchdog {
                 long initialRemaining = Math.Min(initialExpiry, deadline) - NowMs();
                 if (initialRemaining <= 0 || initialRemaining > 2500) return 10;
                 uint initialWait = WaitForMultipleObjects(2, new IntPtr[] { hostGone.SafeWaitHandle.DangerousGetHandle(), permit.SafeWaitHandle.DangerousGetHandle() }, false, (uint)initialRemaining);
-                if (initialWait != 1 || hostGone.WaitOne(0) || initialExpiry <= NowMs() || deadline <= NowMs()) return 10;
+                if (initialWait != 1 || hostGone.WaitOne(0) || Interlocked.Read(ref permittedUntil) != initialExpiry
+                    || initialExpiry <= NowMs() || deadline <= NowMs()) return 10;
                 if (ResumeThread(info.Thread) == 0xffffffff) return 10;
                 long remaining = deadline - NowMs();
                 long firstPermitRemaining = initialExpiry - NowMs();
@@ -108,7 +125,11 @@ internal static class JobWatchdog {
                         if (monotonic.ElapsedMilliseconds >= runtimeDeadline) { outcome = 3; break; }
                         if (monotonic.ElapsedMilliseconds >= permitDeadline) { outcome = 4; break; }
                         if (waited == 1) { uint code; outcome = GetExitCodeProcess(info.Process, out code) && code == 0 ? 0 : 1; break; }
-                        if (waited == 2) { permitDeadline = monotonic.ElapsedMilliseconds + 2500; continue; }
+                        if (waited == 2) {
+                            long permitRemaining = Interlocked.Read(ref permittedUntil) - NowMs();
+                            if (permitRemaining <= 0 || permitRemaining > 2500) { outcome = 4; break; }
+                            permitDeadline = monotonic.ElapsedMilliseconds + permitRemaining; continue;
+                        }
                         if (waited != 0x102) break;
                     }
                 }

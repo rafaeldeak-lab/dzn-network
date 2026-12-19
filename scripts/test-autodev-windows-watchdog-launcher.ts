@@ -114,7 +114,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
     });
     const timeout = setTimeout(() => child.kill(), 4_000);
     try {
-      if (mode !== "missing") child.stdin?.write(Buffer.from([mode === "invalid" ? 0 : 1]));
+      if (mode !== "missing") child.stdin?.write(mode === "invalid" ? "invalid\n" : `${expiry}\n`, "ascii");
       assert.equal(await closed, 10, `The ${mode} initial permit must be rejected.`);
       assert.equal(existsSync(marker), false, `The worker must not start with a ${mode} initial permit.`);
     } finally {
@@ -123,8 +123,35 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       if (existsSync(marker)) unlinkSync(marker); rmdirSync(actual);
     }
   }
+  async function rejectStaleRenewal() {
+    const workspace = mkdtempSync(join(parent, "dzn-watchdog-stale-renewal-"));
+    const initial = realpathSync(workspace), started = join(workspace, "started.txt"), marker = join(workspace, "unsafe-survival.txt");
+    const expiry = Date.now() + 2_000;
+    const child = spawn(watchdog!, [String(Date.now() + 8_000), String(expiry), workspace, process.execPath,
+      "-e", "const f=require('node:fs');f.writeFileSync('started.txt','started');setTimeout(()=>f.writeFileSync('unsafe-survival.txt','unsafe'),2000)"],
+    { cwd: workspace, stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+    child.stdin?.on("error", () => {});
+    const closed = new Promise<number | null>((resolve, reject) => { child.once("error", reject); child.once("close", resolve); });
+    const timeout = setTimeout(() => child.kill(), 4_000);
+    try {
+      child.stdin?.write(`${expiry}\n`, "ascii");
+      const startDeadline = Date.now() + 1_500;
+      while (!existsSync(started) && Date.now() < startDeadline) await delay(20);
+      assert.equal(existsSync(started), true, "The worker must have started under the first permit.");
+      child.stdin?.write(`${Date.now() - 1}\n`, "ascii");
+      assert.equal(await closed, 2, "An expired renewal must disconnect the supervisor.");
+      await delay(2_100);
+      assert.equal(existsSync(marker), false, "A stale renewal must not keep the worker alive.");
+    } finally {
+      clearTimeout(timeout); child.stdin?.destroy();
+      const actual = realpathSync(workspace); if (actual !== initial || dirname(actual) !== parent) throw new Error("Unexpected fixture directory.");
+      for (const name of ["started.txt", "unsafe-survival.txt"]) if (existsSync(join(actual, name))) unlinkSync(join(actual, name));
+      rmdirSync(actual);
+    }
+  }
   void (async () => {
     await rejectInitialPermit("missing"); await rejectInitialPermit("invalid"); await rejectInitialPermit("expired");
+    await rejectStaleRenewal();
     await exercise("process.exit(0)", { expected: "success" });
     await exercise("setTimeout(()=>process.exit(0),4000)", { expected: "success" });
     await exercise("process.exit(7)", { expected: "worker" });

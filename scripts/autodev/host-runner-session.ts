@@ -16,7 +16,7 @@ type HostController = Pick<AuthorityController, "acquireTaskLease" | "transition
 type HostLauncher = {
   // privateControl, when present, must terminate at a trusted supervisor and
   // must never be inherited by or otherwise exposed to the sandboxed worker.
-  start(deadlineMs: number, usageCheckedAt: number): { child: ChildProcess; privateControl?: Writable; refreshUsage?(): boolean; stopTree(): Promise<void> };
+  start(deadlineMs: number, usageCheckedAt: number): { child: ChildProcess; privateControl?: Writable; refreshUsage?(usageCheckedAt: number): boolean; stopTree(): Promise<void> };
 };
 
 type SessionResult = Readonly<{
@@ -143,7 +143,7 @@ export async function runBoundRunnerSession(options: {
         if (!monitoring) return;
         if (!check.completed || check.value !== true) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         try {
-          if (refreshUsage && !refreshUsage.call(worker)) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
+          if (refreshUsage && !refreshUsage.call(worker, performance.now())) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         } catch { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         usagePending = undefined;
         if (monitoring) refresh();

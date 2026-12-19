@@ -91,12 +91,17 @@ export function createWindowsWatchdogLauncher(options: {
         child.once("close", (code, signal) => resolve({ code, signal }));
       });
       const privateControl = child.stdin ?? undefined;
-      function refreshUsage() {
-        return !!child.stdin && !child.stdin.destroyed && child.stdin.writable && child.stdin.write(Buffer.from([1]));
+      function sendPermit(expiry: number) {
+        return !!child.stdin && !child.stdin.destroyed && child.stdin.writable && child.stdin.write(`${expiry}\n`, "ascii");
+      }
+      function refreshUsage(checkedAt: number) {
+        if (!Number.isFinite(checkedAt) || checkedAt > performance.now() || performance.now() - checkedAt >= 1_000) return false;
+        const expiry = Math.floor(Date.now() + 2_500 - (performance.now() - checkedAt));
+        return expiry > Date.now() && sendPermit(expiry);
       }
       // The session has checked the host usage gate before calling start.
       // Later permits are sent only after successful refreshes.
-      if (!refreshUsage()) child.stdin?.destroy();
+      if (!sendPermit(initialExpiry)) child.stdin?.destroy();
       return { child, privateControl, refreshUsage, async stopTree() {
         if (child.stdin && !child.stdin.destroyed) child.stdin.end();
         const result = await closed;
