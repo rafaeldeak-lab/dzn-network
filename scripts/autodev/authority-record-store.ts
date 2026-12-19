@@ -36,10 +36,14 @@ export function openAuthorityRecordStore(path: string, options?: {
       PRIMARY KEY (authority_id, id), FOREIGN KEY (authority_id) REFERENCES authorities(id));
     CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, at TEXT NOT NULL, authority_id TEXT NOT NULL,
       task_id TEXT, event TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS merge_observations (authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
+    CREATE TABLE IF NOT EXISTS merge_observations (id INTEGER PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       pull_request_number INTEGER NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
       repository_remote TEXT NOT NULL, target_branch TEXT NOT NULL, merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
-      UNIQUE (authority_id, task_id, repository_remote, target_branch, pull_request_number, candidate_head_sha, merge_commit_sha));`);
+      UNIQUE (authority_id, task_id, repository_remote, target_branch, pull_request_number, candidate_head_sha, merge_commit_sha));
+    CREATE TABLE IF NOT EXISTS merge_observation_conflicts (observation_id INTEGER NOT NULL,
+      conflicting_merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
+      FOREIGN KEY (observation_id) REFERENCES merge_observations(id),
+      UNIQUE (observation_id, conflicting_merged_at));`);
 
   function transaction<T>(work: () => T): T {
     db.exec("BEGIN IMMEDIATE");
@@ -175,18 +179,46 @@ export function openAuthorityRecordStore(path: string, options?: {
         // Preserve the observed fact even if authority was paused or the task
         // changed while the provider request was in flight. This journal does
         // not authorise or perform a release.
-        db.prepare(`INSERT OR IGNORE INTO merge_observations (authority_id, task_id, pull_request_number,
+        const key = [authorityId, taskId, observed.repositoryRemote, observed.branch, String(pullRequestNumber), observed.candidateHeadSha, observed.mergeCommitSha];
+        const findObservation = db.prepare(`SELECT id, merged_at FROM merge_observations WHERE authority_id = ? AND task_id = ?
+          AND repository_remote = ? AND target_branch = ? AND pull_request_number = ? AND candidate_head_sha = ? AND merge_commit_sha = ?`);
+        const existing = findObservation.get(...key);
+        if (existing) {
+          const id = String(existing.id);
+          if (!/^\d+$/.test(id)) throw new Error("Invalid observation identifier.");
+          if (existing.merged_at !== observed.mergedAt) {
+            db.prepare("INSERT OR IGNORE INTO merge_observation_conflicts (observation_id, conflicting_merged_at, observed_at) VALUES (?, ?, ?)")
+              .run(id, observed.mergedAt, at);
+            audit(authorityId, taskId, `merge_observation_conflict:${id}`, at);
+            return denied("release_denied", "The provider returned a conflicting merge timestamp; the observation was preserved for investigation.");
+          }
+          if (db.prepare("SELECT observation_id FROM merge_observation_conflicts WHERE observation_id = ? LIMIT 1").get(id)) {
+            audit(authorityId, taskId, `merge_observation_conflict_unresolved:${id}`, at);
+            return denied("release_denied", "A conflicting merge observation requires investigation.");
+          }
+          audit(authorityId, taskId, `merge_observation_duplicate:${id}`, at);
+          return { ok: true, code: "allowed", message: "The provider merge observation was already recorded; release remains unapproved." };
+        }
+        db.prepare(`INSERT INTO merge_observations (authority_id, task_id, pull_request_number,
           candidate_head_sha, merge_commit_sha, repository_remote, target_branch, merged_at, observed_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(authorityId, taskId, String(pullRequestNumber), observed.candidateHeadSha, observed.mergeCommitSha,
             observed.repositoryRemote, observed.branch, observed.mergedAt, at);
-        audit(authorityId, taskId, "merge_observation_recorded", at);
+        const inserted = findObservation.get(...key);
+        const id = String(inserted?.id);
+        if (!/^\d+$/.test(id)) throw new Error("The merge observation could not be identified.");
+        audit(authorityId, taskId, `merge_observation_recorded:${id}`, at);
         return { ok: true, code: "allowed", message: "The host recorded a provider merge observation; release remains unapproved." };
       });
     },
     listMergeObservations(authorityId: string, taskId: string) {
-      return db.prepare(`SELECT pull_request_number, candidate_head_sha, merge_commit_sha, repository_remote,
+      return db.prepare(`SELECT id, pull_request_number, candidate_head_sha, merge_commit_sha, repository_remote,
         target_branch, merged_at, observed_at FROM merge_observations WHERE authority_id = ? AND task_id = ? ORDER BY rowid`)
+        .all(authorityId, taskId);
+    },
+    listMergeObservationConflicts(authorityId: string, taskId: string) {
+      return db.prepare(`SELECT c.observation_id, c.conflicting_merged_at, c.observed_at FROM merge_observation_conflicts c
+        JOIN merge_observations o ON o.id = c.observation_id WHERE o.authority_id = ? AND o.task_id = ? ORDER BY c.rowid`)
         .all(authorityId, taskId);
     },
     listAuditEvents(authorityId: string, taskId: string) {

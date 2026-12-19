@@ -163,6 +163,16 @@ async function main() {
     assert.equal(store.listMergeObservations(authority.id, "one").length, 1, "Concurrent provider observations are idempotent.");
     store.close();
     store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => ({
+      source: "pull-request-provider", repositoryRemote: authority.repositoryRemote, branch: "main",
+      candidateHeadSha: head, mergeCommitSha: mergeCommit, pullRequestNumber: 12, mergedAt: "2026-12-17T08:01:00Z",
+    }) } });
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A conflicting timestamp must be denied.");
+    assert.equal(store.listMergeObservationConflicts(authority.id, "one").length, 1, "Conflicting facts must be preserved.");
+    store.close();
+    store = openAuthorityRecordStore(auditPath, { mergeObserver: provider });
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A later matching response must not hide an unresolved conflict.");
+    store.close();
+    store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => ({
       source: "pull-request-provider", repositoryRemote: authority.repositoryRemote, branch: "other-branch",
       candidateHeadSha: head, mergeCommitSha: mergeCommit, pullRequestNumber: 12, mergedAt: "2026-12-17T08:00:00Z",
     }) } });
@@ -181,7 +191,10 @@ async function main() {
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "An unconfigured observer fails closed.");
     const auditEvents = store.listAuditEvents(authority.id, "one");
     assert.ok(auditEvents.some((entry) => entry.event === "merge_observation_unverified"), "Unverified attempts must be audited.");
-    assert.ok(auditEvents.some((entry) => entry.event === "merge_observation_recorded"));
+    assert.equal(auditEvents.filter((entry) => String(entry.event).startsWith("merge_observation_recorded:")).length, 1, "Only the first insertion is logged as a new observation.");
+    assert.equal(auditEvents.filter((entry) => String(entry.event).startsWith("merge_observation_duplicate:")).length, 2, "Retries must be distinguished from new observations.");
+    assert.ok(auditEvents.some((entry) => String(entry.event).startsWith("merge_observation_conflict:")));
+    assert.ok(auditEvents.some((entry) => String(entry.event).startsWith("merge_observation_conflict_unresolved:")));
     assert.equal(JSON.stringify({ auditEvents, observations }).includes("test-only-token"), false, "Audit data must not contain provider credentials.");
     store.close();
     console.log("Persistent authority records: passed");
