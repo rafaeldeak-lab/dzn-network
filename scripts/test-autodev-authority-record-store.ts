@@ -165,7 +165,7 @@ async function main() {
     let conflictingTime = "2026-12-17T08:01:00Z";
     store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => ({
       source: "pull-request-provider", repositoryRemote: authority.repositoryRemote, branch: "main",
-      candidateHeadSha: head, mergeCommitSha: mergeCommit, pullRequestNumber: 12, mergedAt: conflictingTime,
+      candidateBaseSha: base, candidateHeadSha: head, mergeCommitSha: mergeCommit, pullRequestNumber: 12, mergedAt: conflictingTime,
     }) } });
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A conflicting timestamp must be denied.");
     conflictingTime = "2026-12-17T08:02:00Z";
@@ -179,9 +179,17 @@ async function main() {
     store.close();
     store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => ({
       source: "pull-request-provider", repositoryRemote: authority.repositoryRemote, branch: "other-branch",
-      candidateHeadSha: head, mergeCommitSha: mergeCommit, pullRequestNumber: 12, mergedAt: "2026-12-17T08:00:00Z",
+      candidateBaseSha: base, candidateHeadSha: head, mergeCommitSha: mergeCommit, pullRequestNumber: 12, mergedAt: "2026-12-17T08:00:00Z",
     }) } });
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A mismatched provider observation must be rejected.");
+    assert.equal(store.listMergeObservations(authority.id, "one").length, 1);
+    store.close();
+    store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => ({
+      source: "pull-request-provider", repositoryRemote: authority.repositoryRemote, branch: "main",
+      candidateBaseSha: "e".repeat(40), candidateHeadSha: head, mergeCommitSha: mergeCommit,
+      pullRequestNumber: 12, mergedAt: "2026-12-17T08:00:00Z",
+    }) } });
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "An observation of a different base must be rejected.");
     assert.equal(store.listMergeObservations(authority.id, "one").length, 1);
     store.close();
     store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => { throw new Error("test-only-token"); } } });

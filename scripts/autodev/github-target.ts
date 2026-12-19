@@ -96,8 +96,9 @@ export function createGitHubTargetReader(options: {
    * Only the host may choose the expected PR and candidate, call this reader,
    * and forward its result to an independently protected audit/record adapter.
    */
-  async function readMergedPullRequest(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedMergedPullRequestReceipt | undefined> {
-    if (!Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1 || !SHA.test(expectedHeadSha)) return undefined;
+  async function readMergedPullRequest(pullRequestNumber: number, expectedHeadSha: string, expectedBaseSha: string): Promise<TrustedMergedPullRequestReceipt | undefined> {
+    if (!Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1 || !SHA.test(expectedHeadSha)
+      || !SHA.test(expectedBaseSha) || expectedBaseSha === expectedHeadSha) return undefined;
     try {
       const pull = object(await get(`/pulls/${pullRequestNumber}`));
       const base = object(pull.base), head = object(pull.head);
@@ -111,16 +112,14 @@ export function createGitHubTargetReader(options: {
         || !Number.isFinite(Date.parse(pull.merged_at))
         || new Date(pull.merged_at).toISOString().replace(".000Z", "Z") !== pull.merged_at) return undefined;
       // The branch referenced by a merged PR can subsequently move. Bind the
-      // observation to the immutable merge commit, not only the current head.
-      // Squash/rebase merges without this ancestry proof deliberately fail closed.
-      if (pull.merge_commit_sha !== expectedHeadSha) {
-        const commit = object(await get(`/git/commits/${pull.merge_commit_sha}`));
-        if (commit.sha !== pull.merge_commit_sha || !Array.isArray(commit.parents) || commit.parents.length !== 2) return undefined;
-        const firstParent = object(commit.parents[0]), secondParent = object(commit.parents[1]);
-        if (typeof firstParent.sha !== "string" || !SHA.test(firstParent.sha) || secondParent.sha !== expectedHeadSha) return undefined;
-      }
+      // observation to both approved commits in immutable merge ancestry.
+      // Squash/rebase and multi-commit fast-forward merges fail closed here.
+      const commit = object(await get(`/git/commits/${pull.merge_commit_sha}`));
+      const direct = pull.merge_commit_sha === expectedHeadSha;
+      if (commit.sha !== pull.merge_commit_sha || !Array.isArray(commit.parents) || commit.parents.length !== (direct ? 1 : 2)) return undefined;
+      if (object(commit.parents[0]).sha !== expectedBaseSha || (!direct && object(commit.parents[1]).sha !== expectedHeadSha)) return undefined;
       return Object.freeze({ source: "pull-request-provider", repositoryRemote: `https://github.com/${owner}/${repository}.git`,
-        branch: targetBranch, candidateHeadSha: expectedHeadSha, mergeCommitSha: pull.merge_commit_sha,
+        branch: targetBranch, candidateBaseSha: expectedBaseSha, candidateHeadSha: expectedHeadSha, mergeCommitSha: pull.merge_commit_sha,
         pullRequestNumber, mergedAt: pull.merged_at });
     } catch {
       return undefined;

@@ -26,7 +26,7 @@ function denied(code: AuthorityDecision["code"], message: string): AuthorityDeci
 /** Host-owned durable records. Not wired to a worker or production release. */
 export function openAuthorityRecordStore(path: string, options?: {
   /** Host-provisioned read-only observer; never accept this object from a runner. */
-  mergeObserver?: { readMergedPullRequest(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedMergedPullRequestReceipt | undefined> };
+  mergeObserver?: { readMergedPullRequest(pullRequestNumber: number, expectedHeadSha: string, expectedBaseSha: string): Promise<TrustedMergedPullRequestReceipt | undefined> };
 }) {
   const observeMerge = options?.mergeObserver?.readMergedPullRequest.bind(options.mergeObserver);
   const db = new DatabaseSync(path);
@@ -37,9 +37,9 @@ export function openAuthorityRecordStore(path: string, options?: {
     CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, at TEXT NOT NULL, authority_id TEXT NOT NULL,
       task_id TEXT, event TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS merge_observations (id INTEGER PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
-      pull_request_number INTEGER NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
+      pull_request_number INTEGER NOT NULL, candidate_base_sha TEXT NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
       repository_remote TEXT NOT NULL, target_branch TEXT NOT NULL, merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
-      UNIQUE (authority_id, task_id, repository_remote, target_branch, pull_request_number, candidate_head_sha, merge_commit_sha));
+      UNIQUE (authority_id, task_id, repository_remote, target_branch, pull_request_number, candidate_base_sha, candidate_head_sha, merge_commit_sha));
     CREATE TABLE IF NOT EXISTS merge_observation_conflicts (id INTEGER PRIMARY KEY, observation_id INTEGER NOT NULL,
       conflicting_merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
       FOREIGN KEY (observation_id) REFERENCES merge_observations(id),
@@ -153,20 +153,21 @@ export function openAuthorityRecordStore(path: string, options?: {
     async observeMergedPullRequest(authorityId: string, taskId: string, pullRequestNumber: number): Promise<AuthorityDecision> {
       const snapshotAuthority = authority(authorityId), snapshotTask = task(authorityId, taskId);
       const head = snapshotTask?.candidate?.headSha;
+      const base = snapshotTask?.candidate?.baseSha;
       if (!observeMerge || !snapshotAuthority || snapshotAuthority.id !== authorityId
         || !snapshotTask || snapshotTask.id !== taskId || snapshotTask.authorityId !== authorityId
         || snapshotTask.candidate?.repositoryRemote !== snapshotAuthority.repositoryRemote
-        || !head || !/^[a-f0-9]{40}$/.test(head)
+        || !head || !/^[a-f0-9]{40}$/.test(head) || !base || !/^[a-f0-9]{40}$/.test(base) || base === head
         || !Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1) {
         transaction(() => audit(authorityId, taskId, "merge_observation_unverified", new Date().toISOString()));
         return denied("release_denied", "A host-configured observer and current candidate are required.");
       }
       let observed: TrustedMergedPullRequestReceipt | undefined;
-      try { observed = await observeMerge(pullRequestNumber, head); } catch { observed = undefined; }
+      try { observed = await observeMerge(pullRequestNumber, head, base); } catch { observed = undefined; }
       const mergedTime = observed?.mergedAt;
       const valid = observed?.source === "pull-request-provider"
         && observed.repositoryRemote === snapshotAuthority.repositoryRemote && observed.branch === snapshotAuthority.targetBranch
-        && observed.candidateHeadSha === head && observed.pullRequestNumber === pullRequestNumber
+        && observed.candidateBaseSha === base && observed.candidateHeadSha === head && observed.pullRequestNumber === pullRequestNumber
         && typeof observed.mergeCommitSha === "string" && /^[a-f0-9]{40}$/.test(observed.mergeCommitSha)
         && typeof mergedTime === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(mergedTime)
         && Number.isFinite(Date.parse(mergedTime)) && new Date(mergedTime).toISOString().replace(".000Z", "Z") === mergedTime;
@@ -179,9 +180,9 @@ export function openAuthorityRecordStore(path: string, options?: {
         // Preserve the observed fact even if authority was paused or the task
         // changed while the provider request was in flight. This journal does
         // not authorise or perform a release.
-        const key = [authorityId, taskId, observed.repositoryRemote, observed.branch, String(pullRequestNumber), observed.candidateHeadSha, observed.mergeCommitSha];
+        const key = [authorityId, taskId, observed.repositoryRemote, observed.branch, String(pullRequestNumber), observed.candidateBaseSha, observed.candidateHeadSha, observed.mergeCommitSha];
         const findObservation = db.prepare(`SELECT id, merged_at FROM merge_observations WHERE authority_id = ? AND task_id = ?
-          AND repository_remote = ? AND target_branch = ? AND pull_request_number = ? AND candidate_head_sha = ? AND merge_commit_sha = ?`);
+          AND repository_remote = ? AND target_branch = ? AND pull_request_number = ? AND candidate_base_sha = ? AND candidate_head_sha = ? AND merge_commit_sha = ?`);
         const existing = findObservation.get(...key);
         if (existing) {
           const id = String(existing.id);
@@ -208,9 +209,9 @@ export function openAuthorityRecordStore(path: string, options?: {
           return { ok: true, code: "allowed", message: "The provider merge observation was already recorded; release remains unapproved." };
         }
         db.prepare(`INSERT INTO merge_observations (authority_id, task_id, pull_request_number,
-          candidate_head_sha, merge_commit_sha, repository_remote, target_branch, merged_at, observed_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(authorityId, taskId, String(pullRequestNumber), observed.candidateHeadSha, observed.mergeCommitSha,
+          candidate_base_sha, candidate_head_sha, merge_commit_sha, repository_remote, target_branch, merged_at, observed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(authorityId, taskId, String(pullRequestNumber), observed.candidateBaseSha, observed.candidateHeadSha, observed.mergeCommitSha,
             observed.repositoryRemote, observed.branch, observed.mergedAt, at);
         const inserted = findObservation.get(...key);
         const id = String(inserted?.id);
@@ -220,7 +221,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       });
     },
     listMergeObservations(authorityId: string, taskId: string) {
-      return db.prepare(`SELECT id, pull_request_number, candidate_head_sha, merge_commit_sha, repository_remote,
+      return db.prepare(`SELECT id, pull_request_number, candidate_base_sha, candidate_head_sha, merge_commit_sha, repository_remote,
         target_branch, merged_at, observed_at FROM merge_observations WHERE authority_id = ? AND task_id = ? ORDER BY rowid`)
         .all(authorityId, taskId);
     },

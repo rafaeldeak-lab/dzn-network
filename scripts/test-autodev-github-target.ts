@@ -63,13 +63,15 @@ async function test() {
     assert.equal((init?.headers as Record<string, string>).Authorization, `Bearer ${credential}`);
     return Response.json(url.endsWith("/pulls/12") ? merged : { sha: mergeSha, parents: [{ sha: base }, { sha: head }] });
   };
-  const receipt = await reader(mergedFetch).readMergedPullRequest(12, head);
+  const receipt = await reader(mergedFetch).readMergedPullRequest(12, head, base);
   assert.deepEqual(receipt, { source: "pull-request-provider", repositoryRemote: `https://github.com/${repo}.git`,
-    branch: "main", candidateHeadSha: head, mergeCommitSha: mergeSha, pullRequestNumber: 12, mergedAt });
+    branch: "main", candidateBaseSha: base, candidateHeadSha: head, mergeCommitSha: mergeSha, pullRequestNumber: 12, mergedAt });
   assert.equal(Object.isFrozen(receipt), true);
   assert.equal(mergeRequests, 2);
-  assert.equal(await reader(mergedFetch).readMergedPullRequest(0, head), undefined);
-  assert.equal(await reader(mergedFetch).readMergedPullRequest(12, "HEAD"), undefined);
+  assert.equal(await reader(mergedFetch).readMergedPullRequest(0, head, base), undefined);
+  assert.equal(await reader(mergedFetch).readMergedPullRequest(12, "HEAD", base), undefined);
+  assert.equal(await reader(mergedFetch).readMergedPullRequest(12, head, "HEAD"), undefined);
+  assert.equal(await reader(mergedFetch).readMergedPullRequest(12, head, head), undefined);
   assert.equal(mergeRequests, 2, "Invalid identifiers must not trigger a provider request.");
   for (const value of [
     { ...merged, number: 13 }, { ...merged, state: "open" }, { ...merged, merged: false },
@@ -81,25 +83,30 @@ async function test() {
     { ...merged, head: { ...merged.head, repo: { full_name: "attacker/fork" } } },
     { ...merged, head: { ...merged.head, repo: null } },
   ]) {
-    assert.equal(await reader(async () => Response.json(value)).readMergedPullRequest(12, head), undefined,
+    assert.equal(await reader(async () => Response.json(value)).readMergedPullRequest(12, head, base), undefined,
       "A missing, stale or mismatched merge observation must fail closed.");
   }
-  assert.equal(await reader(async () => new Response("private upstream detail", { status: 403 })).readMergedPullRequest(12, head), undefined);
-  assert.equal(await reader(async () => { throw new Error(credential); }).readMergedPullRequest(12, head), undefined,
+  assert.equal(await reader(async () => new Response("private upstream detail", { status: 403 })).readMergedPullRequest(12, head, base), undefined);
+  assert.equal(await reader(async () => { throw new Error(credential); }).readMergedPullRequest(12, head, base), undefined,
     "Provider errors must not disclose credentials.");
-  assert.equal(await reader(async () => new Response("x".repeat(131_073))).readMergedPullRequest(12, head), undefined);
-  assert.equal(await reader(async () => Response.json(merged, { headers: { link: '<https://api.github.com/next>; rel="next"' } })).readMergedPullRequest(12, head), undefined);
+  assert.equal(await reader(async () => new Response("x".repeat(131_073))).readMergedPullRequest(12, head, base), undefined);
+  assert.equal(await reader(async () => Response.json(merged, { headers: { link: '<https://api.github.com/next>; rel="next"' } })).readMergedPullRequest(12, head, base), undefined);
   for (const commit of [
     { sha: mergeSha, parents: [{ sha: base }, { sha: "d".repeat(40) }] },
+    { sha: mergeSha, parents: [{ sha: "d".repeat(40) }, { sha: head }] },
     { sha: mergeSha, parents: [{ sha: base }] },
     { sha: "d".repeat(40), parents: [{ sha: base }, { sha: head }] },
     { sha: mergeSha, parents: [null, { sha: head }] },
   ]) {
-    assert.equal(await reader(async (input) => Response.json(String(input).endsWith("/pulls/12") ? merged : commit)).readMergedPullRequest(12, head), undefined,
+    assert.equal(await reader(async (input) => Response.json(String(input).endsWith("/pulls/12") ? merged : commit)).readMergedPullRequest(12, head, base), undefined,
       "A moved branch or unproven merge ancestry must not produce a receipt.");
   }
   const directMerge = { ...merged, merge_commit_sha: head };
-  assert.equal((await reader(async () => Response.json(directMerge)).readMergedPullRequest(12, head))?.mergeCommitSha, head);
+  assert.equal((await reader(async (input) => Response.json(String(input).endsWith("/pulls/12")
+    ? directMerge : { sha: head, parents: [{ sha: base }] })).readMergedPullRequest(12, head, base))?.mergeCommitSha, head);
+  assert.equal(await reader(async (input) => Response.json(String(input).endsWith("/pulls/12")
+    ? directMerge : { sha: head, parents: [{ sha: "d".repeat(40) }] })).readMergedPullRequest(12, head, base), undefined,
+  "A direct merge must descend immediately from the approved base.");
 
   const approved = { id: 10, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T08:00:00Z", user: { id: 2, type: "User" } };
   function reviewFetch(reviews: unknown, link?: string): typeof fetch {
