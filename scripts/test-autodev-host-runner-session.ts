@@ -145,6 +145,17 @@ async function main() {
   assert.equal(raceCalls, 2, "An in-flight rejected refresh must not be bypassed by a new successful check.");
   assert.equal(race.calls.some((call) => call.op === "validate"), false);
 
+  const finishedDuringRefresh = controller(), shortWorker = launcher("setTimeout(() => process.exit(0), 1200)");
+  let lateChecks = 0, latePermits = 0;
+  const observableLauncher = { start() {
+    return { ...shortWorker.host.start(), refreshUsage() { latePermits++; return true; } };
+  } };
+  const completed = await runBoundRunnerSession({ controller: finishedDuringRefresh.host, taskId: "approved-task", launcher: observableLauncher,
+    authorizeUsage: () => ++lateChecks === 2 ? new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 500)) : Promise.resolve(true),
+    stopSignal: active, maxRuntimeMs: 5_000 });
+  assert.equal(completed.ok, true);
+  assert.equal(latePermits, 0, "An in-flight refresh must not renew a worker after monitoring has stopped.");
+
   const delayed = controller(), delayedWorker = launcher("setTimeout(() => process.exit(0), 10000)");
   const slowLauncher = { start() {
     const end = Date.now() + 40;

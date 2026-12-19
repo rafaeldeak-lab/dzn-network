@@ -140,6 +140,7 @@ export async function runBoundRunnerSession(options: {
         if (!monitoring) return;
         usagePending = bounded(Promise.resolve().then(authorizeUsage), 1_000).catch(() => ({ completed: false as const }));
         const check = await usagePending;
+        if (!monitoring) return;
         if (!check.completed || check.value !== true) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         try {
           if (refreshUsage && !refreshUsage.call(worker)) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
