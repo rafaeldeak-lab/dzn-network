@@ -19,10 +19,12 @@ const deadlineMode = process.argv.includes('--deadline');
 const lateControl = process.argv.includes('--late-control');
 const earlyHostControl = process.argv.includes('--early-host-control');
 const earlyWorkerControl = process.argv.includes('--early-worker-control');
+const delayObserverControl = process.argv.includes('--delay-observer-control');
 if (deadlineMode && (paused || hostDeath)) throw new Error('Select a single failure mode.');
 if (lateControl && !deadlineMode) throw new Error('The late control requires a deadline test.');
 if (earlyHostControl && (!deadlineMode || lateControl)) throw new Error('The early-host control requires a separate deadline test.');
 if (earlyWorkerControl && (!deadlineMode || lateControl || earlyHostControl)) throw new Error('The early-worker control requires a separate deadline test.');
+if (delayObserverControl && !earlyWorkerControl) throw new Error('The delayed observer control requires the early-worker control.');
 const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
 if (sandbox && !hostPinned(codex, process.env.DZN_TEST_CODEX_SHA256)) throw new Error('Host-pinned Codex executable required.');
 const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-job-probes');
@@ -44,7 +46,6 @@ async function run(crash) {
       : [process.execPath,root,worker];
     const controller=fileURLToPath(new URL('./job-probe-controller.mjs', import.meta.url));
     const runEnv = {...env,...(paused?{DZN_JOB_PROBE_PAUSE_BEFORE_RESUME:'1'}:{}),...(lateControl?{DZN_JOB_PROBE_TEST_LATE:'1'}:{})};
-    const startedAt=process.hrtime.bigint();
     const controllerMode=earlyHostControl?'exit-early':deadlineMode?'block':'normal';
     child = (hostDeath || deadlineMode) ? spawn(process.execPath,[controller,JSON.stringify(args),probe,controllerMode],{cwd:root,env:runEnv,stdio:'ignore',windowsHide:true})
       : spawn(probe,args,{cwd:root,env:runEnv,stdio:['pipe','ignore','ignore'],windowsHide:true});
@@ -71,18 +72,22 @@ async function run(crash) {
       observer=spawn(probe,['--observe-pair',String(pid),String(child.pid)],{cwd:root,env,stdio:['ignore','pipe','ignore'],windowsHide:true});
       let output=''; observer.stdout.on('data',chunk => { output+=String(chunk); });
       const observed=new Promise(resolve => {
-        observer.on('error',() => resolve({code:null,endedAt:process.hrtime.bigint()}));
-        observer.on('close',code => resolve({code,endedAt:process.hrtime.bigint()}));
+        observer.on('error',() => resolve({code:null}));
+        observer.on('close',code => resolve({code}));
       });
+      // This negative control delays JS callbacks beyond the nominal timeout.
+      // Native process timestamps must still expose an early worker exit.
+      if (delayObserverControl) { const until=Date.now()+9000; while(Date.now()<until) {} }
       await delay(10500);
       const survived=existsSync(join(root,'survived.txt'));
       if(processAlive(pid)) throw new Error('The synthetic descendant survived the deadline.');
       const result=await observed;
-      const elapsedMs=Number(result.endedAt-startedAt)/1e6;
+      const match=/^READY\r?\nEXIT:(\d+):1:(\d+):(\d+)\r?\n$/.exec(output);
+      const elapsedMs=match ? Number(BigInt(match[3])-BigInt(match[2]))/10000 : NaN;
       // An unrelated early worker exit must not masquerade as an enforced
       // eight-second timeout, even when the host remains alive throughout.
-      if(result.code!==0 || !/^READY\r?\nEXIT:\d+:1\r?\n$/.test(output) || elapsedMs<7000 || elapsedMs>8750) {
-        throw new Error('The synthetic descendant did not exit within the deadline and timing tolerance.');
+      if(result.code!==0 || !match || elapsedMs<7000 || elapsedMs>8750) {
+        throw new Error(`The synthetic descendant did not exit within the deadline and timing tolerance (observer=${result.code}, elapsed=${elapsedMs}, output=${JSON.stringify(output)}).`);
       }
       child.kill();
       return survived;

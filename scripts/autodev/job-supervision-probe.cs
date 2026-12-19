@@ -32,6 +32,7 @@ internal static class JobProbe {
     [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForMultipleObjects(uint count, IntPtr[] handles, bool waitAll, uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     static string Quote(string value) {
         StringBuilder result = new StringBuilder("\""); int slashes = 0;
@@ -49,14 +50,18 @@ internal static class JobProbe {
         if (args.Length == 3 && args[0] == "--observe-pair") {
             uint pid, hostPid;
             if (!uint.TryParse(args[1], out pid) || pid == 0 || !uint.TryParse(args[2], out hostPid) || hostPid == 0 || pid == hostPid) return 20;
-            IntPtr host = OpenProcess(0x00100000, false, hostPid); if (host == IntPtr.Zero) return 21;
-            IntPtr target = OpenProcess(0x00100000, false, pid);
+            IntPtr host = OpenProcess(0x00101000, false, hostPid); if (host == IntPtr.Zero) return 21;
+            IntPtr target = OpenProcess(0x00101000, false, pid);
             if (target == IntPtr.Zero) { CloseHandle(host); return 21; }
             try {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 Console.WriteLine("READY"); Console.Out.Flush();
                 uint waited = WaitForMultipleObjects(2, new IntPtr[] { host, target }, false, 12000);
-                Console.WriteLine("EXIT:" + clock.ElapsedMilliseconds + ":" + waited); Console.Out.Flush();
+                long hostCreated, hostExit, hostKernel, hostUser, workerCreated, workerExit, workerKernel, workerUser;
+                if (waited != 1 || !GetProcessTimes(host, out hostCreated, out hostExit, out hostKernel, out hostUser)
+                    || !GetProcessTimes(target, out workerCreated, out workerExit, out workerKernel, out workerUser)
+                    || hostCreated <= 0 || workerExit <= hostCreated) return 23;
+                Console.WriteLine("EXIT:" + clock.ElapsedMilliseconds + ":" + waited + ":" + hostCreated + ":" + workerExit); Console.Out.Flush();
                 return waited == 1 ? 0 : 22;
             } finally { CloseHandle(target); CloseHandle(host); }
         }
