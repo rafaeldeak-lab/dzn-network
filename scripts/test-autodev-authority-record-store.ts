@@ -157,8 +157,9 @@ async function main() {
     assert.equal(store.records.getTaskRecord(authority.id, "one")?.task.state, "ready-to-release", "An observation never marks a task released.");
     assert.equal(createAuthorityController(authority.id, store.records).recordTrustedMerge("one").ok, false, "An audit observation is not release authority.");
     delayed = false;
-    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, true);
-    assert.equal(store.listMergeObservations(authority.id, "one").length, 1, "Repeated provider observations are idempotent.");
+    const repeats = await Promise.all([store.observeMergedPullRequest(authority.id, "one", 12), store.observeMergedPullRequest(authority.id, "one", 12)]);
+    assert.ok(repeats.every((result) => result.ok));
+    assert.equal(store.listMergeObservations(authority.id, "one").length, 1, "Concurrent provider observations are idempotent.");
     store.close();
     store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => ({
       source: "pull-request-provider", repositoryRemote: authority.repositoryRemote, branch: "other-branch",
@@ -166,6 +167,11 @@ async function main() {
     }) } });
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A mismatched provider observation must be rejected.");
     assert.equal(store.listMergeObservations(authority.id, "one").length, 1);
+    store.close();
+    store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => { throw new Error("test-only-token"); } } });
+    const failedObservation = await store.observeMergedPullRequest(authority.id, "one", 12);
+    assert.equal(failedObservation.ok, false);
+    assert.equal(JSON.stringify(failedObservation).includes("test-only-token"), false, "Provider errors must not expose credentials.");
     store.close();
     store = openAuthorityRecordStore(auditPath);
     const observations = store.listMergeObservations(authority.id, "one");
