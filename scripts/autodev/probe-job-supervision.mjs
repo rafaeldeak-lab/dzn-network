@@ -1,0 +1,59 @@
+// Synthetic local feasibility test. Never used to run DZN production work.
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+if (process.platform !== 'win32' || !process.env.USERPROFILE) throw new Error('Native Windows profile required.');
+function hostPinned(path, pin) {
+  return path && isAbsolute(path) && pin && /^[a-f0-9]{64}$/.test(pin)
+    && createHash('sha256').update(readFileSync(path)).digest('hex') === pin;
+}
+const probe = process.env.DZN_TEST_JOB_PROBE_EXECUTABLE;
+if (!hostPinned(probe, process.env.DZN_TEST_JOB_PROBE_SHA256)) throw new Error('Host-pinned synthetic job probe required.');
+const sandbox = process.argv.includes('--sandbox');
+const hostDeath = process.argv.includes('--host-death');
+const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
+if (sandbox && !hostPinned(codex, process.env.DZN_TEST_CODEX_SHA256)) throw new Error('Host-pinned Codex executable required.');
+const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-job-probes');
+mkdirSync(parentPath, { recursive: true });
+const parent = realpathSync(parentPath);
+const allowed = ['SystemRoot','SYSTEMROOT','WINDIR','PATH','PATHEXT','TEMP','TMP','USERPROFILE','HOMEDRIVE','HOMEPATH','LOCALAPPDATA'];
+const env = Object.fromEntries(allowed.filter(k => process.env[k]).map(k => [k,process.env[k]]));
+const nested = `const fs=require('node:fs');fs.writeFileSync('ready.txt','synthetic');setTimeout(()=>fs.writeFileSync('survived.txt','synthetic'),3000);`;
+const source = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(nested)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),7000);`;
+async function run(crash) {
+  const root = mkdtempSync(join(parent,'dzn-job-probe-'));
+  const worker = join(root,'worker.cjs'); writeFileSync(worker,source);
+  let child;
+  try {
+    const args=sandbox ? [codex,root,'-c','windows.sandbox="mxc"','-c','permissions.dznprobe.extends=":workspace"',
+      '-c','permissions.dznprobe.filesystem={":root"="deny",":minimal"="read",":tmpdir"="deny",":slash_tmp"="deny"}',
+      '-c','permissions.dznprobe.network.enabled=false','sandbox','--include-managed-config','--permission-profile','dznprobe','--',process.execPath,worker]
+      : [process.execPath,root,worker];
+    const controller=fileURLToPath(new URL('./job-probe-controller.mjs', import.meta.url));
+    child = hostDeath ? spawn(process.execPath,[controller,JSON.stringify(args),probe],{cwd:root,env,stdio:'ignore',windowsHide:true})
+      : spawn(probe,args,{cwd:root,env,stdio:['pipe','ignore','ignore'],windowsHide:true});
+    child.on('error',()=>{});
+    const deadline=Date.now()+5000;
+    while(!existsSync(join(root,'ready.txt')) && Date.now()<deadline && child.exitCode===null && child.signalCode===null) await delay(25);
+    if(!existsSync(join(root,'ready.txt'))) throw new Error('Job-contained synthetic descendant failed to start.');
+    if(crash) child.kill();
+    await delay(3700);
+    const survived=existsSync(join(root,'survived.txt'));
+    if(!crash) child.kill();
+    await delay(500);
+    return survived;
+  } finally {
+    if(child && child.exitCode===null && child.signalCode===null) child.kill();
+    await delay(500);
+    const actual=realpathSync(root);
+    if(dirname(actual)!==parent || actual!==root) throw new Error('Unexpected diagnostic directory.');
+    for(const name of ['ready.txt','survived.txt','worker.cjs']) if(existsSync(join(actual,name))) unlinkSync(join(actual,name));
+    rmdirSync(actual);
+  }
+}
+const control=await run(false), afterCrash=await run(true);
+console.log(JSON.stringify({sandbox, hostDeath, controlDescendantRan:control, descendantRanAfterCrash:afterCrash, note:'Synthetic Job Object feasibility probe only; no production runner was tested.'}));
+if(!control || afterCrash) process.exitCode=1;
