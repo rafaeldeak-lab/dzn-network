@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAuthorityController, type AuthorityTask, type StandingAuthority } from "./autodev/standing-authority";
+import { createAuthorityController, type AuthorityTask, type StandingAuthority, type TrustedMergedPullRequestReceipt } from "./autodev/standing-authority";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createGitHubTargetReader } from "./autodev/github-target";
 
@@ -194,6 +194,13 @@ async function main() {
       pullRequestNumber: 12, mergedAt: "2026-12-17T08:00:00Z",
     }) } });
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "An observation of a different base must be rejected.");
+    assert.equal(store.listMergeObservations(authority.id, "one").length, 1);
+    store.close();
+    const contentOnly = { kind: "squash-content-match-only", pullRequestNumber: 12, candidateBaseSha: base,
+      candidateHeadSha: head, mergeCommitSha: mergeCommit, treeSha: "d".repeat(40) };
+    store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => contentOnly as unknown as TrustedMergedPullRequestReceipt } });
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false,
+      "A content-only squash comparison must never be accepted as a merge receipt.");
     assert.equal(store.listMergeObservations(authority.id, "one").length, 1);
     store.close();
     store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => { throw new Error("test-only-token"); } } });

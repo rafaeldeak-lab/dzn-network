@@ -83,8 +83,14 @@ async function test() {
     { ...merged, head: { ...merged.head, repo: { full_name: "attacker/fork" } } },
     { ...merged, head: { ...merged.head, repo: null } },
   ]) {
-    assert.equal(await reader(async () => Response.json(value)).readMergedPullRequest(12, head, base), undefined,
+    let requests = 0;
+    const malformedPullFetch: typeof fetch = async (input) => {
+      requests++;
+      return Response.json(String(input).endsWith("/pulls/12") ? value : { sha: mergeSha, parents: [{ sha: base }, { sha: head }] });
+    };
+    assert.equal(await reader(malformedPullFetch).readMergedPullRequest(12, head, base), undefined,
       "A missing, stale or mismatched merge observation must fail closed.");
+    assert.equal(requests, 1, "Invalid pull request data must be rejected before the commit lookup.");
   }
   assert.equal(await reader(async () => new Response("private upstream detail", { status: 403 })).readMergedPullRequest(12, head, base), undefined);
   assert.equal(await reader(async () => { throw new Error(credential); }).readMergedPullRequest(12, head, base), undefined,
@@ -107,6 +113,38 @@ async function test() {
   assert.equal(await reader(async (input) => Response.json(String(input).endsWith("/pulls/12")
     ? directMerge : { sha: head, parents: [{ sha: "d".repeat(40) }] })).readMergedPullRequest(12, head, base), undefined,
   "A direct merge must descend immediately from the approved base.");
+
+  const tree = "d".repeat(40);
+  const squashCommit = { sha: mergeSha, parents: [{ sha: base }], tree: { sha: tree } };
+  const candidateCommit = { sha: head, parents: [{ sha: base }], tree: { sha: tree } };
+  function squashFetch(pullData: unknown, mergeData: unknown, candidateData: unknown): typeof fetch {
+    return async (input, init) => {
+      assert.equal(init?.method, "GET");
+      const url = String(input);
+      if (url.endsWith("/pulls/12")) return Response.json(pullData);
+      if (url.endsWith(`/git/commits/${mergeSha}`)) return Response.json(mergeData);
+      if (url.endsWith(`/git/commits/${head}`)) return Response.json(candidateData);
+      throw new Error("Unexpected path");
+    };
+  }
+  const squash = await reader(squashFetch(merged, squashCommit, candidateCommit)).inspectSquashContent(12, head, base);
+  assert.deepEqual(squash, { kind: "squash-content-match-only", pullRequestNumber: 12, candidateBaseSha: base,
+    candidateHeadSha: head, mergeCommitSha: mergeSha, treeSha: tree });
+  assert.equal(Object.isFrozen(squash), true);
+  assert.equal("source" in squash!, false, "A content comparison must not masquerade as a trusted merge receipt.");
+  for (const [pullData, mergeData, candidateData] of [
+    [{ ...merged, merged: false }, squashCommit, candidateCommit],
+    [merged, { ...squashCommit, parents: [{ sha: "e".repeat(40) }] }, candidateCommit],
+    [merged, squashCommit, { ...candidateCommit, parents: [{ sha: "e".repeat(40) }] }],
+    [merged, squashCommit, { ...candidateCommit, parents: [{ sha: base }, { sha: head }] }],
+    [merged, squashCommit, { ...candidateCommit, tree: { sha: "e".repeat(40) } }],
+    [merged, { ...squashCommit, tree: null }, candidateCommit],
+    [merged, squashCommit, { ...candidateCommit, sha: "e".repeat(40) }],
+    [merged, { ...squashCommit, parents: [{ sha: base }, { sha: head }] }, candidateCommit],
+  ]) assert.equal(await reader(squashFetch(pullData, mergeData, candidateData)).inspectSquashContent(12, head, base), undefined,
+    "The content-only comparison must reject an unmerged, changed-base or changed-tree result.");
+  assert.equal(await reader(async () => { throw new Error(credential); }).inspectSquashContent(12, head, base), undefined,
+    "Provider failures must not expose credentials.");
 
   const approved = { id: 10, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T08:00:00Z", user: { id: 2, type: "User" } };
   function reviewFetch(reviews: unknown, link?: string): typeof fetch {
