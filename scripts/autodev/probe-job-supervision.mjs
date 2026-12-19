@@ -18,9 +18,11 @@ const paused = process.argv.includes('--paused');
 const deadlineMode = process.argv.includes('--deadline');
 const lateControl = process.argv.includes('--late-control');
 const earlyHostControl = process.argv.includes('--early-host-control');
+const earlyWorkerControl = process.argv.includes('--early-worker-control');
 if (deadlineMode && (paused || hostDeath)) throw new Error('Select a single failure mode.');
 if (lateControl && !deadlineMode) throw new Error('The late control requires a deadline test.');
 if (earlyHostControl && (!deadlineMode || lateControl)) throw new Error('The early-host control requires a separate deadline test.');
+if (earlyWorkerControl && (!deadlineMode || lateControl || earlyHostControl)) throw new Error('The early-worker control requires a separate deadline test.');
 const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
 if (sandbox && !hostPinned(codex, process.env.DZN_TEST_CODEX_SHA256)) throw new Error('Host-pinned Codex executable required.');
 const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-job-probes');
@@ -28,7 +30,7 @@ mkdirSync(parentPath, { recursive: true });
 const parent = realpathSync(parentPath);
 const allowed = ['SystemRoot','SYSTEMROOT','WINDIR','PATH','PATHEXT','TEMP','TMP','USERPROFILE','HOMEDRIVE','HOMEPATH','LOCALAPPDATA'];
 const env = Object.fromEntries(allowed.filter(k => process.env[k]).map(k => [k,process.env[k]]));
-const nested = `const fs=require('node:fs');fs.writeFileSync('ready.txt',String(process.pid));setTimeout(()=>fs.writeFileSync('survived.txt','synthetic'),${deadlineMode ? 10000 : 3000});`;
+const nested = `const fs=require('node:fs');fs.writeFileSync('ready.txt',String(process.pid));${earlyWorkerControl ? 'setTimeout(()=>process.exit(0),2000);' : `setTimeout(()=>fs.writeFileSync('survived.txt','synthetic'),${deadlineMode ? 10000 : 3000});`}`;
 const source = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(nested)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),${deadlineMode ? 12000 : 7000});`;
 function processAlive(pid) { try { process.kill(pid,0); return true; } catch (error) { if(error?.code==='ESRCH') return false; throw error; } }
 async function run(crash) {
@@ -77,7 +79,9 @@ async function run(crash) {
       if(processAlive(pid)) throw new Error('The synthetic descendant survived the deadline.');
       const result=await observed;
       const elapsedMs=Number(result.endedAt-startedAt)/1e6;
-      if(result.code!==0 || !/^READY\r?\nEXIT:\d+:1\r?\n$/.test(output) || elapsedMs>8750) {
+      // An unrelated early worker exit must not masquerade as an enforced
+      // eight-second timeout, even when the host remains alive throughout.
+      if(result.code!==0 || !/^READY\r?\nEXIT:\d+:1\r?\n$/.test(output) || elapsedMs<7000 || elapsedMs>8750) {
         throw new Error('The synthetic descendant did not exit within the deadline and timing tolerance.');
       }
       child.kill();
