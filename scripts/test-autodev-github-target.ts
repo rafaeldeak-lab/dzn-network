@@ -83,6 +83,8 @@ async function test() {
     { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, require_last_push_approval: false } },
     { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, bypass_pull_request_allowances: { users: [{ id: 7 }], teams: [], apps: [] } } },
     { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, bypass_pull_request_allowances: { users: [], teams: [] } } },
+    { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, bypass_pull_request_allowances: null } },
+    { ...requiredPolicy, required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true } },
   ]) assert.equal(await protectionReader(policy).inspectBranchProtection(requiredChecks), undefined, "Missing or bypassable protections must fail closed.");
   assert.equal(await reader(async () => new Response("forbidden", { status: 403 })).inspectBranchProtection(requiredChecks), undefined);
   assert.equal(await reader(async () => { throw new Error(credential); }).inspectBranchProtection(requiredChecks), undefined);
