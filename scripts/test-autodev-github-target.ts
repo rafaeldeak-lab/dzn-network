@@ -51,6 +51,49 @@ async function test() {
   assert.equal(await reader(async () => { throw new Error(credential); }).read(12, head), undefined, "Errors must not escape with credentials.");
   assert.equal(await reader(async () => new Response("x".repeat(131_073))).read(12, head), undefined);
 
+  const requiredChecks = [{ context: "Local performance foundation checks", appId: 15368 }];
+  const requiredPolicy = { enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
+    required_conversation_resolution: { enabled: true },
+    required_status_checks: { strict: true, checks: [{ context: requiredChecks[0].context, app_id: 15368 }] },
+    required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true,
+      bypass_pull_request_allowances: { users: [], teams: [], apps: [] } } };
+  const protectionReader = (policy: unknown) => reader(async (input, init) => {
+    assert.equal(String(input), `https://api.github.com/repos/${repo}/branches/main/protection`);
+    assert.equal(init?.method, "GET");
+    return Response.json(policy);
+  });
+  const observedProtection = await protectionReader(requiredPolicy).inspectBranchProtection(requiredChecks);
+  assert.deepEqual(observedProtection, { kind: "branch-protection-observation", branch: "main", requiredChecks, minimumApprovals: 1 });
+  assert.equal(Object.isFrozen(observedProtection), true);
+  assert.equal(Object.isFrozen(observedProtection?.requiredChecks), true);
+  assert.equal(Object.isFrozen(observedProtection?.requiredChecks[0]), true);
+  assert.equal("source" in observedProtection!, false, "A policy snapshot must not masquerade as a merge receipt.");
+  for (const policy of [
+    { ...requiredPolicy, enforce_admins: { enabled: false } },
+    { ...requiredPolicy, allow_force_pushes: { enabled: true } },
+    { ...requiredPolicy, allow_deletions: { enabled: true } },
+    { ...requiredPolicy, required_conversation_resolution: { enabled: false } },
+    { ...requiredPolicy, required_conversation_resolution: null },
+    { ...requiredPolicy, required_status_checks: { ...requiredPolicy.required_status_checks, strict: false } },
+    { ...requiredPolicy, required_status_checks: { strict: true, checks: [{ context: requiredChecks[0].context, app_id: 99 }] } },
+    { ...requiredPolicy, required_status_checks: { strict: true, checks: [] } },
+    { ...requiredPolicy, required_pull_request_reviews: null },
+    { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, required_approving_review_count: 0 } },
+    { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, dismiss_stale_reviews: false } },
+    { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, require_last_push_approval: false } },
+    { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, bypass_pull_request_allowances: { users: [{ id: 7 }], teams: [], apps: [] } } },
+    { ...requiredPolicy, required_pull_request_reviews: { ...requiredPolicy.required_pull_request_reviews, bypass_pull_request_allowances: { users: [], teams: [] } } },
+  ]) assert.equal(await protectionReader(policy).inspectBranchProtection(requiredChecks), undefined, "Missing or bypassable protections must fail closed.");
+  assert.equal(await reader(async () => new Response("forbidden", { status: 403 })).inspectBranchProtection(requiredChecks), undefined);
+  assert.equal(await reader(async () => { throw new Error(credential); }).inspectBranchProtection(requiredChecks), undefined);
+  assert.equal(await protectionReader(requiredPolicy).inspectBranchProtection([]), undefined);
+  assert.equal(await protectionReader(requiredPolicy).inspectBranchProtection([{ context: "checks", appId: 0 }]), undefined);
+  assert.equal(await protectionReader(requiredPolicy).inspectBranchProtection([requiredChecks[0], requiredChecks[0]]), undefined);
+  const mutableChecks = [{ ...requiredChecks[0] }];
+  const pendingPolicy = protectionReader(requiredPolicy).inspectBranchProtection(mutableChecks);
+  mutableChecks[0].appId = 99;
+  assert.equal((await pendingPolicy)?.requiredChecks[0].appId, 15368, "Later changes cannot expand the host's check selection.");
+
   const mergedAt = "2026-12-17T08:00:00Z", mergeSha = "c".repeat(40);
   const merged = { ...pull(), state: "closed", merged: true, merged_at: mergedAt, merge_commit_sha: mergeSha };
   let mergeRequests = 0;

@@ -10,6 +10,13 @@ export type SquashContentObservation = Readonly<{
   mergeCommitSha: string;
   treeSha: string;
 }>;
+/** A point-in-time policy observation; it cannot authorize a merge. */
+export type BranchProtectionObservation = Readonly<{
+  kind: "branch-protection-observation";
+  branch: string;
+  requiredChecks: readonly Readonly<{ context: string; appId: number }>[];
+  minimumApprovals: number;
+}>;
 const SHA = /^[0-9a-f]{40}$/;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$/;
 const BRANCH = /^(?!.*(?:\.\.|\/\/|@\{|\.lock(?:\/|$)))[A-Za-z0-9_./-]{1,128}$/;
@@ -97,6 +104,46 @@ export function createGitHubTargetReader(options: {
   }
   async function read(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedPullRequestTarget | undefined> {
     return (await readCandidate(pullRequestNumber, expectedHeadSha))?.target;
+  }
+
+  /**
+   * Observe strict checks and review protections through GitHub. This is only
+   * a snapshot: the host must keep credentials away from worker code, prove
+   * the merge actor cannot modify or bypass the policy, and enforce the same
+   * conditions at merge time. This method does not produce release evidence.
+   */
+  async function inspectBranchProtection(requiredChecks: readonly Readonly<{ context: string; appId: number }>[]): Promise<BranchProtectionObservation | undefined> {
+    if (!Array.isArray(requiredChecks) || requiredChecks.length < 1 || requiredChecks.length > 20
+      || requiredChecks.some((check) => !check || typeof check.context !== "string" || !check.context.trim()
+        || check.context.length > 150 || /[\r\n]/.test(check.context)
+        || !Number.isSafeInteger(check.appId) || check.appId < 1)
+      || new Set(requiredChecks.map((check) => check.context)).size !== requiredChecks.length) return undefined;
+    // Clone before the first await; task code cannot alter the host's request.
+    const expected = requiredChecks.map(({ context, appId }) => Object.freeze({ context, appId }));
+    try {
+      const protection = object(await get(`/branches/${encodeURIComponent(targetBranch)}/protection`));
+      const statuses = object(protection.required_status_checks), reviews = object(protection.required_pull_request_reviews);
+      const admins = object(protection.enforce_admins), forcePush = object(protection.allow_force_pushes);
+      const deletions = object(protection.allow_deletions), conversations = object(protection.required_conversation_resolution);
+      if (admins.enabled !== true || forcePush.enabled !== false || deletions.enabled !== false || conversations.enabled !== true
+        || statuses.strict !== true || !Array.isArray(statuses.checks)
+        || !Number.isSafeInteger(reviews.required_approving_review_count) || (reviews.required_approving_review_count as number) < 1
+        || reviews.dismiss_stale_reviews !== true || reviews.require_last_push_approval !== true) return undefined;
+      const allowances = reviews.bypass_pull_request_allowances;
+      if (allowances !== null && allowances !== undefined) {
+        const allowed = object(allowances);
+        for (const key of ["users", "teams", "apps"]) {
+          if (!Array.isArray(allowed[key]) || (allowed[key] as unknown[]).length !== 0) return undefined;
+        }
+      }
+      const checks = statuses.checks.map(object);
+      if (!expected.every((expectedCheck) => checks.some((check) => check.context === expectedCheck.context && check.app_id === expectedCheck.appId))) return undefined;
+      return Object.freeze({ kind: "branch-protection-observation", branch: targetBranch,
+        requiredChecks: Object.freeze(expected), minimumApprovals: reviews.required_approving_review_count as number });
+    } catch {
+      // A missing policy, insufficient permission, or malformed response denies observation.
+      return undefined;
+    }
   }
 
   /**
@@ -200,5 +247,5 @@ export function createGitHubTargetReader(options: {
       return { reviewerId: approval[0], headSha: expectedHeadSha };
     } catch { return undefined; }
   }
-  return Object.freeze({ read, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview });
+  return Object.freeze({ read, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection });
 }
