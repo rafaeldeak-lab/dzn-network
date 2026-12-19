@@ -88,6 +88,7 @@ export type TrustedPullRequestTarget = {
 export type TrustedMergedPullRequestReceipt = {
   repositoryRemote: string;
   branch: string;
+  candidateBaseSha: string;
   candidateHeadSha: string;
   mergeCommitSha: string;
   pullRequestNumber: number;
@@ -757,6 +758,7 @@ function assessMergeReceipt(authority: StandingAuthority, task: AuthorityTask, r
   if (receipt.source !== "pull-request-provider"
     || normalizeRepositoryRemote(receipt.repositoryRemote) !== authority.repositoryRemote
     || receipt.branch !== authority.targetBranch
+    || receipt.candidateBaseSha !== task.candidate.baseSha
     || receipt.candidateHeadSha !== task.candidate.headSha
     || !isCommitSha(receipt.mergeCommitSha)
     || !Number.isSafeInteger(receipt.pullRequestNumber)

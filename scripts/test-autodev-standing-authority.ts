@@ -310,6 +310,7 @@ assert.equal(transitionFixture(authority, candidateTask, "released").code, "inva
 const invalidMergeReceipt = {
   repositoryRemote: authority.repositoryRemote,
   branch: authority.targetBranch,
+  candidateBaseSha: fixture.baseSha,
   candidateHeadSha: fixture.headSha,
   mergeCommitSha: fixture.headSha,
   pullRequestNumber: 330,
@@ -323,6 +324,7 @@ assert.equal(rejectedReceiptRecords.getTaskRecord(authority.id, candidateTask.id
 const validMergeReceipt = {
   repositoryRemote: authority.repositoryRemote,
   branch: authority.targetBranch,
+  candidateBaseSha: fixture.baseSha,
   candidateHeadSha: fixture.headSha,
   mergeCommitSha: fixture.headSha,
   pullRequestNumber: 330,
@@ -332,6 +334,7 @@ const validMergeReceipt = {
 for (const badReceipt of [
   { ...validMergeReceipt, branch: "unexpected-branch" },
   { ...validMergeReceipt, repositoryRemote: "https://github.com/other/repository" },
+  { ...validMergeReceipt, candidateBaseSha: "e".repeat(40) },
   { ...validMergeReceipt, candidateHeadSha: fixture.baseSha },
   { ...validMergeReceipt, mergeCommitSha: "not-a-commit" },
   { ...validMergeReceipt, pullRequestNumber: 0 },
