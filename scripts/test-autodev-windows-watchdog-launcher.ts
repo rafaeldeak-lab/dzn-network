@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { createServer } from "node:net";
@@ -100,7 +101,30 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
   const descendant = `const fs=require('node:fs');fs.writeFileSync('descendant.pid',String(process.pid));setTimeout(()=>fs.writeFileSync('descendant-survived.txt','synthetic'),3000);`;
   const parentScript = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),500);`;
   const runningParentScript = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),10000);`;
+  async function rejectInitialPermit(mode: "missing" | "invalid" | "expired") {
+    const workspace = mkdtempSync(join(parent, "dzn-watchdog-initial-permit-"));
+    const initial = realpathSync(workspace), marker = join(workspace, "unsafe-start.txt");
+    const expiry = Date.now() + (mode === "expired" ? -1 : 700);
+    const child = spawn(watchdog!, [String(Date.now() + 8_000), String(expiry), workspace, process.execPath,
+      "-e", "require('node:fs').writeFileSync('unsafe-start.txt','unsafe')"],
+    { cwd: workspace, stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+    child.stdin?.on("error", () => {});
+    const closed = new Promise<number | null>((resolve, reject) => {
+      child.once("error", reject); child.once("close", resolve);
+    });
+    const timeout = setTimeout(() => child.kill(), 4_000);
+    try {
+      if (mode !== "missing") child.stdin?.write(Buffer.from([mode === "invalid" ? 0 : 1]));
+      assert.equal(await closed, 10, `The ${mode} initial permit must be rejected.`);
+      assert.equal(existsSync(marker), false, `The worker must not start with a ${mode} initial permit.`);
+    } finally {
+      clearTimeout(timeout); child.stdin?.destroy();
+      const actual = realpathSync(workspace); if (actual !== initial || dirname(actual) !== parent) throw new Error("Unexpected fixture directory.");
+      if (existsSync(marker)) unlinkSync(marker); rmdirSync(actual);
+    }
+  }
   void (async () => {
+    await rejectInitialPermit("missing"); await rejectInitialPermit("invalid"); await rejectInitialPermit("expired");
     await exercise("process.exit(0)", { expected: "success" });
     await exercise("setTimeout(()=>process.exit(0),4000)", { expected: "success" });
     await exercise("process.exit(7)", { expected: "worker" });

@@ -54,9 +54,10 @@ internal static class JobWatchdog {
     // Codes 0-4 mean cleanup was confirmed: 0 success, 1 worker failure,
     // 2 host disconnect, 3 deadline, 4 expired usage permit.
     static int Main(string[] args) {
-        long deadline;
-        if (args.Length < 3 || !long.TryParse(args[0], out deadline) || deadline <= NowMs()
-            || deadline - NowMs() > 300000 || !System.IO.Path.IsPathRooted(args[1]) || !System.IO.Path.IsPathRooted(args[2])) return 10;
+        long deadline, initialExpiry;
+        if (args.Length < 4 || !long.TryParse(args[0], out deadline) || !long.TryParse(args[1], out initialExpiry)
+            || deadline <= NowMs() || deadline - NowMs() > 300000 || initialExpiry <= NowMs()
+            || initialExpiry - NowMs() > 2500 || !System.IO.Path.IsPathRooted(args[2]) || !System.IO.Path.IsPathRooted(args[3])) return 10;
         IntPtr job = IntPtr.Zero, attributes = IntPtr.Zero, jobList = IntPtr.Zero;
         ProcessInfo info = new ProcessInfo(); bool attributesReady = false, created = false, cleaned = false;
         int outcome = 10;
@@ -71,8 +72,8 @@ internal static class JobWatchdog {
             attributesReady = true; jobList = Marshal.AllocHGlobal(IntPtr.Size); Marshal.WriteIntPtr(jobList, job);
             if (!UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x0002000d), jobList, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) return 10;
             StartupEx startup = new StartupEx(); startup.Startup.Size = Marshal.SizeOf(typeof(StartupEx)); startup.Attributes = attributes;
-            StringBuilder command = new StringBuilder(Quote(args[2]));
-            for (int i = 3; i < args.Length; i++) command.Append(" ").Append(Quote(args[i]));
+            StringBuilder command = new StringBuilder(Quote(args[3]));
+            for (int i = 4; i < args.Length; i++) command.Append(" ").Append(Quote(args[i]));
             {
                 // The background reader may observe EOF during process exit;
                 // leave this event to OS cleanup so it cannot signal a disposed handle.
@@ -81,15 +82,22 @@ internal static class JobWatchdog {
                 Thread watcher = new Thread(() => { try { using (var input = Console.OpenStandardInput()) { int value; while ((value = input.ReadByte()) != -1) { if (value != 1) break; permit.Set(); } } } catch { } finally { hostGone.Set(); } });
                 watcher.IsBackground = true; watcher.Start();
                 if (hostGone.WaitOne(0) || deadline <= NowMs()) return 10;
-                if (!CreateProcess(args[2], command, IntPtr.Zero, IntPtr.Zero, false, 0x08080004, IntPtr.Zero, args[1], ref startup, out info)) return 10;
+                if (!CreateProcess(args[3], command, IntPtr.Zero, IntPtr.Zero, false, 0x08080004, IntPtr.Zero, args[2], ref startup, out info)) return 10;
                 created = true;
                 bool inJob; if (!IsProcessInJob(info.Process, job, out inJob) || !inJob || hostGone.WaitOne(0) || deadline <= NowMs()) return 10;
+                // The initial host authorization must arrive while the worker
+                // is still suspended and must not outlive its original check.
+                long initialRemaining = Math.Min(initialExpiry, deadline) - NowMs();
+                if (initialRemaining <= 0 || initialRemaining > 2500) return 10;
+                uint initialWait = WaitForMultipleObjects(2, new IntPtr[] { hostGone.SafeWaitHandle.DangerousGetHandle(), permit.SafeWaitHandle.DangerousGetHandle() }, false, (uint)initialRemaining);
+                if (initialWait != 1 || hostGone.WaitOne(0) || initialExpiry <= NowMs() || deadline <= NowMs()) return 10;
                 if (ResumeThread(info.Thread) == 0xffffffff) return 10;
                 long remaining = deadline - NowMs();
-                if (remaining <= 0 || remaining > 300000) outcome = 3;
+                long firstPermitRemaining = initialExpiry - NowMs();
+                if (remaining <= 0 || remaining > 300000 || firstPermitRemaining <= 0 || firstPermitRemaining > 2500) outcome = 3;
                 else {
                     var monotonic = System.Diagnostics.Stopwatch.StartNew();
-                    long permitDeadline = 2500, runtimeDeadline = remaining;
+                    long permitDeadline = firstPermitRemaining, runtimeDeadline = remaining;
                     while (true) {
                         long runtimeLeft = runtimeDeadline - monotonic.ElapsedMilliseconds;
                         long permitLeft = permitDeadline - monotonic.ElapsedMilliseconds;

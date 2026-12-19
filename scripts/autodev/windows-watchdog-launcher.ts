@@ -80,7 +80,10 @@ export function createWindowsWatchdogLauncher(options: {
         "-c", 'permissions.dznworker.filesystem={":root"="deny",":minimal"="read",":tmpdir"="deny",":slash_tmp"="deny"}',
         "-c", "permissions.dznworker.network.enabled=false", "sandbox", "--include-managed-config", "--permission-profile", "dznworker",
         "--", worker.resolved, ...args];
-      const child = spawn(watchdog.resolved, [String(deadlineMs), workspace, sandbox.resolved, ...sandboxArgs],
+      // Preserve the original check's remaining lifetime across process startup.
+      const initialExpiry = Math.floor(Date.now() + 2_500 - (performance.now() - usageCheckedAt));
+      if (initialExpiry <= Date.now()) throw new Error("Worker launch authorization expired.");
+      const child = spawn(watchdog.resolved, [String(deadlineMs), String(initialExpiry), workspace, sandbox.resolved, ...sandboxArgs],
         { cwd: workspace, env: environment, stdio: ["pipe", "ignore", "ignore"], windowsHide: true, shell: false });
       child.on("error", () => { /* The close result below denies unconfirmed cleanup. */ });
       child.stdin?.on("error", () => { /* Pipe failure is reflected in the close result. */ });
