@@ -196,16 +196,17 @@ async function test() {
     return async (input) => {
       const url = String(input);
       if (url.includes("/reviews?")) return Response.json(reviews, { headers: link ? { link } : {} });
+      if (url.endsWith("/branches/main/protection")) return Response.json(requiredPolicy);
       return Response.json(url.endsWith("/pulls/12") ? pull() : { name: "main", commit: { sha: base } });
     };
   }
-  assert.deepEqual(await reader(reviewFetch([approved])).readIndependentHumanReview(12, head, 9), { reviewerId: 2, headSha: head });
+  assert.deepEqual(await reader(reviewFetch([approved])).readIndependentHumanReview(12, head, 9, requiredChecks), { reviewerId: 2, headSha: head });
   const noKnownHumans = createGitHubTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", token: credential, fetchImpl: reviewFetch([approved]) });
-  assert.equal(await noKnownHumans.readIndependentHumanReview(12, head, 9), undefined, "A GitHub User type alone does not prove a reviewer is human.");
+  assert.equal(await noKnownHumans.readIndependentHumanReview(12, head, 9, requiredChecks), undefined, "A GitHub User type alone does not prove a reviewer is human.");
   const provisioned = [1];
   const boundReader = createGitHubTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", token: credential, approvedHumanReviewerIds: provisioned, fetchImpl: reviewFetch([approved]) });
   provisioned.push(2);
-  assert.equal(await boundReader.readIndependentHumanReview(12, head, 9), undefined, "Later mutation must not expand the host reviewer allowlist.");
+  assert.equal(await boundReader.readIndependentHumanReview(12, head, 9, requiredChecks), undefined, "Later mutation must not expand the host reviewer allowlist.");
   for (const review of [
     { ...approved, user: { id: 1, type: "User" } },
     { ...approved, user: { id: 9, type: "User" } },
@@ -213,25 +214,40 @@ async function test() {
     { ...approved, commit_id: "c".repeat(40) },
     { ...approved, state: "DISMISSED" },
     { ...approved, submitted_at: null },
-  ]) assert.equal(await reader(reviewFetch([review])).readIndependentHumanReview(12, head, 9), undefined);
+  ]) assert.equal(await reader(reviewFetch([review])).readIndependentHumanReview(12, head, 9, requiredChecks), undefined);
   const newerDismissal = { ...approved, id: 11, state: "DISMISSED", submitted_at: "2026-12-17T08:01:00Z" };
-  assert.equal(await reader(reviewFetch([newerDismissal, approved])).readIndependentHumanReview(12, head, 9), undefined, "An older approval cannot replace a later dismissal.");
+  assert.equal(await reader(reviewFetch([newerDismissal, approved])).readIndependentHumanReview(12, head, 9, requiredChecks), undefined, "An older approval cannot replace a later dismissal.");
   const changesRequested = { ...approved, id: 12, state: "CHANGES_REQUESTED", user: { id: 3, type: "User" } };
-  assert.equal(await reader(reviewFetch([approved, changesRequested])).readIndependentHumanReview(12, head, 9), undefined);
+  assert.equal(await reader(reviewFetch([approved, changesRequested])).readIndependentHumanReview(12, head, 9, requiredChecks), undefined);
   const laterComment = { ...changesRequested, id: 13, state: "COMMENTED", submitted_at: "2026-12-17T08:02:00Z" };
-  assert.equal(await reader(reviewFetch([approved, changesRequested, laterComment])).readIndependentHumanReview(12, head, 9), undefined, "A comment must not clear a request for changes.");
+  assert.equal(await reader(reviewFetch([approved, changesRequested, laterComment])).readIndependentHumanReview(12, head, 9, requiredChecks), undefined, "A comment must not clear a request for changes.");
   const approvingComment = { ...approved, id: 14, state: "COMMENTED", submitted_at: "2026-12-17T08:02:00Z" };
-  assert.deepEqual(await reader(reviewFetch([approved, approvingComment])).readIndependentHumanReview(12, head, 9), { reviewerId: 2, headSha: head }, "A later comment must not discard an approval.");
-  assert.equal(await reader(reviewFetch([approved], '<https://api.github.com/next>; rel="next"')).readIndependentHumanReview(12, head, 9), undefined);
-  assert.equal(await reader(reviewFetch(Array(100).fill(approved))).readIndependentHumanReview(12, head, 9), undefined);
+  assert.deepEqual(await reader(reviewFetch([approved, approvingComment])).readIndependentHumanReview(12, head, 9, requiredChecks), { reviewerId: 2, headSha: head }, "A later comment must not discard an approval.");
+  assert.equal(await reader(reviewFetch([approved], '<https://api.github.com/next>; rel="next"')).readIndependentHumanReview(12, head, 9, requiredChecks), undefined);
+  assert.equal(await reader(reviewFetch(Array(100).fill(approved))).readIndependentHumanReview(12, head, 9, requiredChecks), undefined);
   let branchReads = 0;
   const movingBase: typeof fetch = async (input) => {
     const url = String(input);
     if (url.includes("/reviews?")) return Response.json([approved]);
+    if (url.endsWith("/branches/main/protection")) return Response.json(requiredPolicy);
     if (url.endsWith("/pulls/12")) return Response.json(pull());
     return Response.json({ name: "main", commit: { sha: ++branchReads === 1 ? base : "c".repeat(40) } });
   };
-  assert.equal(await reader(movingBase).readIndependentHumanReview(12, head, 9), undefined, "A target that moved while reading reviews must fail closed.");
+  assert.equal(await reader(movingBase).readIndependentHumanReview(12, head, 9, requiredChecks), undefined, "A target that moved while reading reviews must fail closed.");
+  let protectionReads = 0;
+  const weakeningPolicy: typeof fetch = async (input) => {
+    const url = String(input);
+    if (url.endsWith("/branches/main/protection")) {
+      return Response.json(++protectionReads === 1 ? requiredPolicy : { ...requiredPolicy, enforce_admins: { enabled: false } });
+    }
+    if (url.includes("/reviews?")) return Response.json([approved]);
+    return Response.json(url.endsWith("/pulls/12") ? pull() : { name: "main", commit: { sha: base } });
+  };
+  assert.equal(await reader(weakeningPolicy).readIndependentHumanReview(12, head, 9, requiredChecks), undefined,
+    "A policy weakened while the review is being read must fail closed.");
+  assert.equal(protectionReads, 2);
+  assert.equal(await reader(reviewFetch([approved])).readIndependentHumanReview(12, head, 9, []), undefined,
+    "Human review observation requires an explicit trusted check identity.");
   assert.throws(() => createGitHubTargetReader({ owner: "evil/../x", repository: "repo", targetBranch: "main", token: credential }));
   assert.throws(() => createGitHubTargetReader({ owner: "owner", repository: "repo", targetBranch: "../main", token: credential }));
   assert.throws(() => createGitHubTargetReader({ owner: "owner", repository: "repo", targetBranch: "main", token: "x\r\ny" }));

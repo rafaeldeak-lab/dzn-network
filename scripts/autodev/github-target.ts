@@ -215,9 +215,12 @@ export function createGitHubTargetReader(options: {
   }
 
   /** Read-only observation; approvals and branch state may change immediately after reading. */
-  async function readIndependentHumanReview(pullRequestNumber: number, expectedHeadSha: string, implementerGithubId: number): Promise<{ reviewerId: number; headSha: string } | undefined> {
+  async function readIndependentHumanReview(pullRequestNumber: number, expectedHeadSha: string, implementerGithubId: number,
+    requiredChecks: readonly Readonly<{ context: string; appId: number }>[]): Promise<{ reviewerId: number; headSha: string } | undefined> {
     if (!Number.isSafeInteger(implementerGithubId) || implementerGithubId < 1) return undefined;
     try {
+      const beforePolicy = await inspectBranchProtection(requiredChecks);
+      if (!beforePolicy) return undefined;
       const before = await readCandidate(pullRequestNumber, expectedHeadSha);
       if (!before) return undefined;
       const reviews = await get(`/pulls/${pullRequestNumber}/reviews?per_page=100`);
@@ -243,6 +246,8 @@ export function createGitHubTargetReader(options: {
       if (!approval) return undefined;
       const after = await readCandidate(pullRequestNumber, expectedHeadSha);
       if (!after || after.authorId !== before.authorId || after.target.headSha !== before.target.headSha) return undefined;
+      const afterPolicy = await inspectBranchProtection(beforePolicy.requiredChecks);
+      if (!afterPolicy || afterPolicy.minimumApprovals !== beforePolicy.minimumApprovals) return undefined;
       return { reviewerId: approval[0], headSha: expectedHeadSha };
     } catch { return undefined; }
   }
