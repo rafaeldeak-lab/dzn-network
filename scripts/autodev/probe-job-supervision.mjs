@@ -20,11 +20,13 @@ const lateControl = process.argv.includes('--late-control');
 const earlyHostControl = process.argv.includes('--early-host-control');
 const earlyWorkerControl = process.argv.includes('--early-worker-control');
 const delayObserverControl = process.argv.includes('--delay-observer-control');
+const clockJumpControl = process.argv.includes('--clock-jump-control');
 if (deadlineMode && (paused || hostDeath)) throw new Error('Select a single failure mode.');
 if (lateControl && !deadlineMode) throw new Error('The late control requires a deadline test.');
 if (earlyHostControl && (!deadlineMode || lateControl)) throw new Error('The early-host control requires a separate deadline test.');
 if (earlyWorkerControl && (!deadlineMode || lateControl || earlyHostControl)) throw new Error('The early-worker control requires a separate deadline test.');
 if (delayObserverControl && !earlyWorkerControl) throw new Error('The delayed observer control requires the early-worker control.');
+if (clockJumpControl && (!deadlineMode || lateControl || earlyHostControl || earlyWorkerControl)) throw new Error('The clock-jump control requires a separate deadline test.');
 const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
 if (sandbox && !hostPinned(codex, process.env.DZN_TEST_CODEX_SHA256)) throw new Error('Host-pinned Codex executable required.');
 const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-job-probes');
@@ -69,7 +71,10 @@ async function run(crash) {
       // Wait on stable host and worker handles together, giving host exit
       // priority. Pipe EOF must not masquerade as deadline enforcement.
       if(!Number.isSafeInteger(child.pid) || child.pid<1) throw new Error('Invalid synthetic host identity.');
-      observer=spawn(probe,['--observe-pair',String(pid),String(child.pid)],{cwd:root,env,stdio:['ignore','pipe','ignore'],windowsHide:true});
+      let anchor=readFileSync(join(root,'clock-anchor.txt'),'utf8');
+      if (!/^\d+:\d+$/.test(anchor)) throw new Error('Invalid synthetic clock anchor.');
+      if (clockJumpControl) { const [tick,utc]=anchor.split(':'); anchor=`${tick}:${BigInt(utc)+30000000n}`; }
+      observer=spawn(probe,['--observe-pair',String(pid),String(child.pid),anchor],{cwd:root,env,stdio:['ignore','pipe','ignore'],windowsHide:true});
       let output=''; observer.stdout.on('data',chunk => { output+=String(chunk); });
       const observed=new Promise(resolve => {
         observer.on('error',() => resolve({code:null}));
@@ -83,7 +88,7 @@ async function run(crash) {
       if(processAlive(pid)) throw new Error('The synthetic descendant survived the deadline.');
       const result=await observed;
       const match=/^READY\r?\nEXIT:(\d+):1:(\d+):(\d+)\r?\n$/.exec(output);
-      const elapsedMs=match ? Number(BigInt(match[3])-BigInt(match[2]))/10000 : NaN;
+      const elapsedMs=match ? Number(match[2]) : NaN;
       // An unrelated early worker exit must not masquerade as an enforced
       // eight-second timeout, even when the host remains alive throughout.
       if(result.code!==0 || !match || elapsedMs<7000 || elapsedMs>8750) {
@@ -107,7 +112,7 @@ async function run(crash) {
     await delay(500);
     const actual=realpathSync(root);
     if(dirname(actual)!==parent || actual!==root) throw new Error('Unexpected diagnostic directory.');
-    for(const name of ['ready.txt','survived.txt','suspended.pid','worker.cjs']) if(existsSync(join(actual,name))) unlinkSync(join(actual,name));
+    for(const name of ['ready.txt','survived.txt','suspended.pid','clock-anchor.txt','worker.cjs']) if(existsSync(join(actual,name))) unlinkSync(join(actual,name));
     rmdirSync(actual);
   }
 }

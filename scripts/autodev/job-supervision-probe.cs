@@ -47,9 +47,12 @@ internal static class JobProbe {
     static int Main(string[] args) {
         // Observe both handles together. The host is first so a host that has
         // already exited cannot be mistaken for an independent timeout.
-        if (args.Length == 3 && args[0] == "--observe-pair") {
+        if (args.Length == 4 && args[0] == "--observe-pair") {
             uint pid, hostPid;
             if (!uint.TryParse(args[1], out pid) || pid == 0 || !uint.TryParse(args[2], out hostPid) || hostPid == 0 || pid == hostPid) return 20;
+            string[] anchor = args[3].Split(':'); long startTick, startUtc;
+            if (anchor.Length != 2 || !long.TryParse(anchor[0], out startTick) || !long.TryParse(anchor[1], out startUtc)
+                || startTick <= 0 || startUtc <= 0) return 20;
             IntPtr host = OpenProcess(0x00101000, false, hostPid); if (host == IntPtr.Zero) return 21;
             IntPtr target = OpenProcess(0x00101000, false, pid);
             if (target == IntPtr.Zero) { CloseHandle(host); return 21; }
@@ -61,7 +64,13 @@ internal static class JobProbe {
                 if (waited != 1 || !GetProcessTimes(host, out hostCreated, out hostExit, out hostKernel, out hostUser)
                     || !GetProcessTimes(target, out workerCreated, out workerExit, out workerKernel, out workerUser)
                     || hostCreated <= 0 || workerExit <= hostCreated) return 23;
-                Console.WriteLine("EXIT:" + clock.ElapsedMilliseconds + ":" + waited + ":" + hostCreated + ":" + workerExit); Console.Out.Flush();
+                long nowTick = System.Diagnostics.Stopwatch.GetTimestamp();
+                long monotonicMs = (long)((nowTick - startTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+                long exitMs = (DateTime.FromFileTimeUtc(workerExit).Ticks - startUtc) / 10000;
+                // Fail closed when the wall-clock process timestamp disagrees
+                // with monotonic elapsed time, including a delayed observer.
+                if (monotonicMs < 0 || exitMs < 0 || Math.Abs(monotonicMs - exitMs) > 300) return 24;
+                Console.WriteLine("EXIT:" + clock.ElapsedMilliseconds + ":" + waited + ":" + exitMs + ":" + monotonicMs); Console.Out.Flush();
                 return waited == 1 ? 0 : 22;
             } finally { CloseHandle(target); CloseHandle(host); }
         }
@@ -105,6 +114,8 @@ internal static class JobProbe {
             Thread watcher = new Thread(() => { try { using (var input = Console.OpenStandardInput()) { while (input.ReadByte() != -1) {} } } finally { hostGone.Set(); } });
             watcher.IsBackground = true; watcher.Start();
             if (hostGone.WaitOne(0)) return 19;
+            System.IO.File.WriteAllText(System.IO.Path.Combine(args[1], "clock-anchor.txt"),
+                System.Diagnostics.Stopwatch.GetTimestamp().ToString() + ":" + DateTime.UtcNow.Ticks.ToString());
             if (!CreateProcess(args[0], command, IntPtr.Zero, IntPtr.Zero, false, 0x08080004, IntPtr.Zero, args[1], ref startup, out info)) return 16;
             created = true;
             bool inJob;
