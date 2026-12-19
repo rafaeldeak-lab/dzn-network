@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAuthorityController, type AuthorityTask, type StandingAuthority } from "./autodev/standing-authority";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
+import { createGitHubTargetReader } from "./autodev/github-target";
 
 const now = new Date().toISOString();
 const authority: StandingAuthority = {
@@ -128,6 +129,53 @@ async function main() {
     store.close();
     store = openAuthorityRecordStore(path);
     assert.equal(store.records.getAuthorityRecord(authority.id)?.authority.state, "revoked");
+    store.close();
+
+    const auditPath = join(directory, "merge-audit.sqlite");
+    const head = "b".repeat(40), base = "a".repeat(40), mergeCommit = "c".repeat(40);
+    let finishRead: (() => void) | undefined;
+    let delayed = true, calls = 0;
+    const provider = createGitHubTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", token: "test-only-token",
+      fetchImpl: async () => {
+        calls++;
+        const reply = Response.json({ number: 12, state: "closed", merged: true, merged_at: "2026-12-17T08:00:00Z", merge_commit_sha: mergeCommit,
+          base: { ref: "main", repo: { full_name: "rafaeldeak-lab/dzn-network" } },
+          head: { sha: head, repo: { full_name: "rafaeldeak-lab/dzn-network" } } });
+        return delayed ? await new Promise<Response>((resolve) => { finishRead = () => resolve(reply); }) : reply;
+      } });
+    store = openAuthorityRecordStore(auditPath, { mergeObserver: provider });
+    store.initialiseAuthority(authority);
+    store.initialiseTask({ ...makeTask("one"), state: "ready-to-release", candidate: { baseSha: base, headSha: head,
+      repositoryRemote: authority.repositoryRemote, changedFiles: ["components/home/test.mjs"], diffSha256: "d".repeat(64) } });
+    const pendingObservation = store.observeMergedPullRequest(authority.id, "one", 12);
+    assert.equal(calls, 1);
+    store.setAuthorityState(authority.id, "paused");
+    assert.ok(finishRead);
+    finishRead();
+    assert.equal((await pendingObservation).ok, true, "A real merge observation is retained even when authority is paused in flight.");
+    assert.equal(store.listMergeObservations(authority.id, "one").length, 1);
+    assert.equal(store.records.getTaskRecord(authority.id, "one")?.task.state, "ready-to-release", "An observation never marks a task released.");
+    assert.equal(createAuthorityController(authority.id, store.records).recordTrustedMerge("one").ok, false, "An audit observation is not release authority.");
+    delayed = false;
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, true);
+    assert.equal(store.listMergeObservations(authority.id, "one").length, 1, "Repeated provider observations are idempotent.");
+    store.close();
+    store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => ({
+      source: "pull-request-provider", repositoryRemote: authority.repositoryRemote, branch: "other-branch",
+      candidateHeadSha: head, mergeCommitSha: mergeCommit, pullRequestNumber: 12, mergedAt: "2026-12-17T08:00:00Z",
+    }) } });
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A mismatched provider observation must be rejected.");
+    assert.equal(store.listMergeObservations(authority.id, "one").length, 1);
+    store.close();
+    store = openAuthorityRecordStore(auditPath);
+    const observations = store.listMergeObservations(authority.id, "one");
+    assert.equal(observations.length, 1, "A merge observation survives a host restart.");
+    assert.equal(observations[0].merge_commit_sha, mergeCommit);
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "An unconfigured observer fails closed.");
+    const auditEvents = store.listAuditEvents(authority.id, "one");
+    assert.ok(auditEvents.some((entry) => entry.event === "merge_observation_unverified"), "Unverified attempts must be audited.");
+    assert.ok(auditEvents.some((entry) => entry.event === "merge_observation_recorded"));
+    assert.equal(JSON.stringify({ auditEvents, observations }).includes("test-only-token"), false, "Audit data must not contain provider credentials.");
     store.close();
     console.log("Persistent authority records: passed");
   } finally { rmSync(directory, { recursive: true, force: true }); }

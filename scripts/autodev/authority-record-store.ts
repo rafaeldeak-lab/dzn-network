@@ -3,7 +3,7 @@ import { makeTaskDeduplicationKey } from "./standing-authority";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
   AuthorityTaskState, ControllerTaskWriteGuard, StandingAuthority,
-  TrustedAuthorityTaskRecord, TrustedStandingAuthorityRecord,
+  TrustedAuthorityTaskRecord, TrustedStandingAuthorityRecord, TrustedMergedPullRequestReceipt,
 } from "./standing-authority";
 
 // node:sqlite is supplied by the host runtime (Node 24), not the candidate.
@@ -24,14 +24,22 @@ function denied(code: AuthorityDecision["code"], message: string): AuthorityDeci
 }
 
 /** Host-owned durable records. Not wired to a worker or production release. */
-export function openAuthorityRecordStore(path: string) {
+export function openAuthorityRecordStore(path: string, options?: {
+  /** Host-provisioned read-only observer; never accept this object from a runner. */
+  mergeObserver?: { readMergedPullRequest(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedMergedPullRequestReceipt | undefined> };
+}) {
+  const observeMerge = options?.mergeObserver?.readMergedPullRequest.bind(options.mergeObserver);
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
     CREATE TABLE IF NOT EXISTS authorities (id TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS tasks (authority_id TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL,
       PRIMARY KEY (authority_id, id), FOREIGN KEY (authority_id) REFERENCES authorities(id));
     CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, at TEXT NOT NULL, authority_id TEXT NOT NULL,
-      task_id TEXT, event TEXT NOT NULL);`);
+      task_id TEXT, event TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS merge_observations (authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
+      pull_request_number INTEGER NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
+      repository_remote TEXT NOT NULL, target_branch TEXT NOT NULL, merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
+      UNIQUE (authority_id, task_id, pull_request_number, merge_commit_sha));`);
 
   function transaction<T>(work: () => T): T {
     db.exec("BEGIN IMMEDIATE");
@@ -138,6 +146,53 @@ export function openAuthorityRecordStore(path: string) {
   return {
     records,
     // These administrative methods must only be held by the trusted host.
+    async observeMergedPullRequest(authorityId: string, taskId: string, pullRequestNumber: number): Promise<AuthorityDecision> {
+      const snapshotAuthority = authority(authorityId), snapshotTask = task(authorityId, taskId);
+      const head = snapshotTask?.candidate?.headSha;
+      if (!observeMerge || !snapshotAuthority || snapshotAuthority.id !== authorityId
+        || !snapshotTask || snapshotTask.id !== taskId || snapshotTask.authorityId !== authorityId
+        || snapshotTask.candidate?.repositoryRemote !== snapshotAuthority.repositoryRemote
+        || !head || !/^[a-f0-9]{40}$/.test(head)
+        || !Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1) {
+        transaction(() => audit(authorityId, taskId, "merge_observation_unverified", new Date().toISOString()));
+        return denied("release_denied", "A host-configured observer and current candidate are required.");
+      }
+      let observed: TrustedMergedPullRequestReceipt | undefined;
+      try { observed = await observeMerge(pullRequestNumber, head); } catch { observed = undefined; }
+      const mergedTime = observed?.mergedAt;
+      const valid = observed?.source === "pull-request-provider"
+        && observed.repositoryRemote === snapshotAuthority.repositoryRemote && observed.branch === snapshotAuthority.targetBranch
+        && observed.candidateHeadSha === head && observed.pullRequestNumber === pullRequestNumber
+        && typeof observed.mergeCommitSha === "string" && /^[a-f0-9]{40}$/.test(observed.mergeCommitSha)
+        && typeof mergedTime === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(mergedTime)
+        && Number.isFinite(Date.parse(mergedTime)) && new Date(mergedTime).toISOString().replace(".000Z", "Z") === mergedTime;
+      return transaction(() => {
+        const at = new Date().toISOString();
+        if (!valid || !observed) {
+          audit(authorityId, taskId, "merge_observation_unverified", at);
+          return denied("release_denied", "The provider did not return a verifiable merge observation.");
+        }
+        // Preserve the observed fact even if authority was paused or the task
+        // changed while the provider request was in flight. This journal does
+        // not authorise or perform a release.
+        db.prepare(`INSERT OR IGNORE INTO merge_observations (authority_id, task_id, pull_request_number,
+          candidate_head_sha, merge_commit_sha, repository_remote, target_branch, merged_at, observed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(authorityId, taskId, String(pullRequestNumber), observed.candidateHeadSha, observed.mergeCommitSha,
+            observed.repositoryRemote, observed.branch, observed.mergedAt, at);
+        audit(authorityId, taskId, "merge_observation_recorded", at);
+        return { ok: true, code: "allowed", message: "The host recorded a provider merge observation; release remains unapproved." };
+      });
+    },
+    listMergeObservations(authorityId: string, taskId: string) {
+      return db.prepare(`SELECT pull_request_number, candidate_head_sha, merge_commit_sha, repository_remote,
+        target_branch, merged_at, observed_at FROM merge_observations WHERE authority_id = ? AND task_id = ? ORDER BY rowid`)
+        .all(authorityId, taskId);
+    },
+    listAuditEvents(authorityId: string, taskId: string) {
+      return db.prepare("SELECT seq, at, event FROM audit WHERE authority_id = ? AND task_id = ? ORDER BY seq")
+        .all(authorityId, taskId);
+    },
     initialiseAuthority(value: StandingAuthority) {
       transaction(() => { db.prepare("INSERT INTO authorities (id, value) VALUES (?, ?)").run(value.id, JSON.stringify(value)); audit(value.id, null, "authority_initialised", new Date().toISOString()); });
     },
