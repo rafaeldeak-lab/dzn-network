@@ -99,6 +99,35 @@ async function main() {
     authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 100 })).stage, "worker");
   assert.equal(slow.stops(), 1); assert.equal(timed.calls.some((call) => call.op === "validate"), false);
 
+  const spending = controller(), spendWorker = launcher("setTimeout(() => process.exit(0), 10000)");
+  let usageCalls = 0;
+  assert.equal((await runBoundRunnerSession({ controller: spending.host, taskId: "approved-task", launcher: spendWorker.host,
+    authorizeUsage: async () => ++usageCalls === 1, stopSignal: active, maxRuntimeMs: 5_000 })).code, "usage_not_authorized");
+  assert.equal(usageCalls, 2, "A revoked usage gate must stop a running worker.");
+  assert.equal(spendWorker.stops(), 1); assert.equal(spending.calls.some((call) => call.op === "validate"), false);
+
+  const stalled = controller(), stalledWorker = launcher("setTimeout(() => process.exit(0), 10000)");
+  let stalledCalls = 0;
+  assert.equal((await runBoundRunnerSession({ controller: stalled.host, taskId: "approved-task", launcher: stalledWorker.host,
+    authorizeUsage: () => ++stalledCalls === 1 ? Promise.resolve(true) : new Promise<boolean>(() => {}),
+    stopSignal: active, maxRuntimeMs: 5_000 })).code, "usage_not_authorized");
+  assert.equal(stalledWorker.stops(), 1); assert.equal(stalled.calls.some((call) => call.op === "validate"), false);
+
+  const beforeValidation = controller(), quickWorker = launcher("process.exit(0)");
+  let finalGateCalls = 0;
+  assert.equal((await runBoundRunnerSession({ controller: beforeValidation.host, taskId: "approved-task", launcher: quickWorker.host,
+    authorizeUsage: async () => ++finalGateCalls === 1, stopSignal: active, maxRuntimeMs: 3_000 })).code, "usage_not_authorized");
+  assert.equal(finalGateCalls, 2); assert.equal(beforeValidation.calls.some((call) => call.op === "validate"), false);
+
+  const race = controller(), raceWorker = launcher("setTimeout(() => process.exit(0), 1200)");
+  let raceCalls = 0;
+  assert.equal((await runBoundRunnerSession({ controller: race.host, taskId: "approved-task", launcher: raceWorker.host,
+    authorizeUsage: () => ++raceCalls === 1 ? Promise.resolve(true)
+      : raceCalls === 2 ? new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)) : Promise.resolve(true),
+    stopSignal: active, maxRuntimeMs: 5_000 })).code, "usage_not_authorized");
+  assert.equal(raceCalls, 2, "An in-flight rejected refresh must not be bypassed by a new successful check.");
+  assert.equal(race.calls.some((call) => call.op === "validate"), false);
+
   const delayed = controller(), delayedWorker = launcher("setTimeout(() => process.exit(0), 10000)");
   const slowLauncher = { start() {
     const end = Date.now() + 40;

@@ -39,8 +39,9 @@ async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<
  * Bind one host-selected task and host-generated runner ID to one launched
  * worker. The worker receives no controller handle and cannot choose either
  * identifier. A host-provisioned usage gate is mandatory; no production
- * implementation of the zero-extra-spend gate is supplied here. The host must
- * also abort the signal on revocation or loss of spending assurance. This does
+ * implementation of the zero-extra-spend gate is supplied here. Periodic
+ * checks cannot prevent spending between checks. The host must also abort the
+ * signal on revocation or loss of spending assurance. This does
  * not implement scheduling, process isolation, candidate capture or release.
  */
 export async function runBoundRunnerSession(options: {
@@ -115,10 +116,31 @@ export async function runBoundRunnerSession(options: {
     stopSignal.addEventListener("abort", onStop, { once: true });
     if (stopSignal.aborted) onStop();
   });
+  // A host-supplied check is periodically refreshed while the child is running.
+  // Failure, rejection, and a stalled check all deny further work. This bounds
+  // stale assurance; it cannot guarantee zero spend between checks.
+  let monitoring = true;
+  let usageTimer: ReturnType<typeof setTimeout> | undefined;
+  let usagePending: Promise<{ completed: true; value: boolean } | { completed: false }> | undefined;
+  const usageLost = new Promise<{ kind: "usage_lost" }>((resolve) => {
+    const refresh = () => {
+      usageTimer = setTimeout(async () => {
+        if (!monitoring) return;
+        usagePending = bounded(Promise.resolve().then(authorizeUsage), 1_000).catch(() => ({ completed: false as const }));
+        const check = await usagePending;
+        if (!check.completed || check.value !== true) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
+        usagePending = undefined;
+        if (monitoring) refresh();
+      }, 1_000);
+    };
+    refresh();
+  });
   const timeLeft = Math.min(expiresAt, deadline, hostDeadline) - Date.now();
   const finished = timeLeft > 0
-    ? await bounded(Promise.race([exit, stoppedSignal]), timeLeft)
+    ? await bounded(Promise.race([exit, stoppedSignal, usageLost]), timeLeft)
     : { completed: false as const };
+  monitoring = false;
+  if (usageTimer) clearTimeout(usageTimer);
   if (onStop) stopSignal.removeEventListener("abort", onStop);
   // Stop the whole tree even after a clean parent exit; validation must not
   // race a surviving descendant. Failure to prove cleanup denies validation.
@@ -129,9 +151,28 @@ export async function runBoundRunnerSession(options: {
   if (stopSignal.aborted || (finished.completed && finished.value.kind === "cancelled")) {
     blockTask(); return result("worker", "session_cancelled");
   }
+  if (finished.completed && finished.value.kind === "usage_lost") {
+    blockTask(); return result("usage", "usage_not_authorized");
+  }
   if (!finished.completed || finished.value.kind !== "exit" || finished.value.code !== 0 || finished.value.signal) {
     blockTask(); return result("worker", "worker_failed_or_timed_out");
   }
+
+  // The worker may exit just as a refresh is pending. Recheck after cleanup
+  // so a stale or failed gate cannot admit the candidate to validation.
+  try {
+    if (usagePending) {
+      const pending = await usagePending;
+      if (!pending.completed || pending.value !== true) {
+        blockTask(); return result("usage", "usage_not_authorized");
+      }
+    }
+    const check = await bounded(Promise.resolve().then(authorizeUsage), 1_000);
+    if (!check.completed || check.value !== true || stopSignal.aborted
+      || Math.min(expiresAt, deadline, hostDeadline) <= Date.now()) {
+      blockTask(); return result("usage", "usage_not_authorized");
+    }
+  } catch { blockTask(); return result("usage", "usage_not_authorized"); }
 
   try {
     const validation = controller.runCandidateValidation(taskId, runnerId);
