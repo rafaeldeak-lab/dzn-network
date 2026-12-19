@@ -1,10 +1,11 @@
-import type { TrustedPullRequestTarget } from "./standing-authority";
+import type { TrustedMergedPullRequestReceipt, TrustedPullRequestTarget } from "./standing-authority";
 
 type JsonObject = Record<string, unknown>;
 const SHA = /^[0-9a-f]{40}$/;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$/;
 const BRANCH = /^(?!.*(?:\.\.|\/\/|@\{|\.lock(?:\/|$)))[A-Za-z0-9_./-]{1,128}$/;
 const MAX_RESPONSE_BYTES = 131_072;
+const GITHUB_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 function object(value: unknown): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid provider response.");
@@ -89,6 +90,34 @@ export function createGitHubTargetReader(options: {
     return (await readCandidate(pullRequestNumber, expectedHeadSha))?.target;
   }
 
+  /**
+   * Observe an already completed merge through GitHub. This does not issue a
+   * merge, approve one, establish its safety, or prove current branch health.
+   * Only the host may choose the expected PR and candidate, call this reader,
+   * and forward its result to an independently protected audit/record adapter.
+   */
+  async function readMergedPullRequest(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedMergedPullRequestReceipt | undefined> {
+    if (!Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1 || !SHA.test(expectedHeadSha)) return undefined;
+    try {
+      const pull = object(await get(`/pulls/${pullRequestNumber}`));
+      const base = object(pull.base), head = object(pull.head);
+      const baseRepo = object(base.repo), headRepo = object(head.repo);
+      if (pull.number !== pullRequestNumber || pull.state !== "closed" || pull.merged !== true
+        || base.ref !== targetBranch || head.sha !== expectedHeadSha
+        || typeof baseRepo.full_name !== "string" || baseRepo.full_name.toLowerCase() !== expectedRepo
+        || typeof headRepo.full_name !== "string" || headRepo.full_name.toLowerCase() !== expectedRepo
+        || typeof pull.merge_commit_sha !== "string" || !SHA.test(pull.merge_commit_sha)
+        || typeof pull.merged_at !== "string" || !GITHUB_TIMESTAMP.test(pull.merged_at)
+        || !Number.isFinite(Date.parse(pull.merged_at))
+        || new Date(pull.merged_at).toISOString().replace(".000Z", "Z") !== pull.merged_at) return undefined;
+      return Object.freeze({ source: "pull-request-provider", repositoryRemote: `https://github.com/${owner}/${repository}.git`,
+        branch: targetBranch, candidateHeadSha: expectedHeadSha, mergeCommitSha: pull.merge_commit_sha,
+        pullRequestNumber, mergedAt: pull.merged_at });
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Read-only observation; approvals and branch state may change immediately after reading. */
   async function readIndependentHumanReview(pullRequestNumber: number, expectedHeadSha: string, implementerGithubId: number): Promise<{ reviewerId: number; headSha: string } | undefined> {
     if (!Number.isSafeInteger(implementerGithubId) || implementerGithubId < 1) return undefined;
@@ -121,5 +150,5 @@ export function createGitHubTargetReader(options: {
       return { reviewerId: approval[0], headSha: expectedHeadSha };
     } catch { return undefined; }
   }
-  return Object.freeze({ read, readIndependentHumanReview });
+  return Object.freeze({ read, readMergedPullRequest, readIndependentHumanReview });
 }

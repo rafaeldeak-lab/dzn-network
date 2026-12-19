@@ -51,6 +51,44 @@ async function test() {
   assert.equal(await reader(async () => { throw new Error(credential); }).read(12, head), undefined, "Errors must not escape with credentials.");
   assert.equal(await reader(async () => new Response("x".repeat(131_073))).read(12, head), undefined);
 
+  const mergedAt = "2026-12-17T08:00:00Z", mergeSha = "c".repeat(40);
+  const merged = { ...pull(), state: "closed", merged: true, merged_at: mergedAt, merge_commit_sha: mergeSha };
+  let mergeRequests = 0;
+  const mergedFetch: typeof fetch = async (input, init) => {
+    mergeRequests++;
+    assert.equal(String(input), `https://api.github.com/repos/${repo}/pulls/12`);
+    assert.equal(init?.method, "GET", "Observing a merge must never issue a merge request.");
+    assert.equal(init?.redirect, "error");
+    assert.equal((init?.headers as Record<string, string>).Authorization, `Bearer ${credential}`);
+    return Response.json(merged);
+  };
+  const receipt = await reader(mergedFetch).readMergedPullRequest(12, head);
+  assert.deepEqual(receipt, { source: "pull-request-provider", repositoryRemote: `https://github.com/${repo}.git`,
+    branch: "main", candidateHeadSha: head, mergeCommitSha: mergeSha, pullRequestNumber: 12, mergedAt });
+  assert.equal(Object.isFrozen(receipt), true);
+  assert.equal(mergeRequests, 1);
+  assert.equal(await reader(mergedFetch).readMergedPullRequest(0, head), undefined);
+  assert.equal(await reader(mergedFetch).readMergedPullRequest(12, "HEAD"), undefined);
+  assert.equal(mergeRequests, 1, "Invalid identifiers must not trigger a provider request.");
+  for (const value of [
+    { ...merged, number: 13 }, { ...merged, state: "open" }, { ...merged, merged: false },
+    { ...merged, merged_at: null }, { ...merged, merged_at: "2026-02-31T08:00:00Z" },
+    { ...merged, merged_at: "2026-12-17T08:00:00+00:00" }, { ...merged, merge_commit_sha: "HEAD" },
+    { ...merged, base: { ...merged.base, ref: "other" } },
+    { ...merged, base: { ...merged.base, repo: { full_name: "attacker/fork" } } },
+    { ...merged, head: { ...merged.head, sha: base } },
+    { ...merged, head: { ...merged.head, repo: { full_name: "attacker/fork" } } },
+    { ...merged, head: { ...merged.head, repo: null } },
+  ]) {
+    assert.equal(await reader(async () => Response.json(value)).readMergedPullRequest(12, head), undefined,
+      "A missing, stale or mismatched merge observation must fail closed.");
+  }
+  assert.equal(await reader(async () => new Response("private upstream detail", { status: 403 })).readMergedPullRequest(12, head), undefined);
+  assert.equal(await reader(async () => { throw new Error(credential); }).readMergedPullRequest(12, head), undefined,
+    "Provider errors must not disclose credentials.");
+  assert.equal(await reader(async () => new Response("x".repeat(131_073))).readMergedPullRequest(12, head), undefined);
+  assert.equal(await reader(async () => Response.json(merged, { headers: { link: '<https://api.github.com/next>; rel="next"' } })).readMergedPullRequest(12, head), undefined);
+
   const approved = { id: 10, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T08:00:00Z", user: { id: 2, type: "User" } };
   function reviewFetch(reviews: unknown, link?: string): typeof fetch {
     return async (input) => {
