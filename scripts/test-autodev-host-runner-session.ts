@@ -75,6 +75,16 @@ async function main() {
   "An unavailable usage check must time out without launching a worker.");
   assert.equal(neverStart.starts(), 0, "Denied or missing spending assurance cannot start a process.");
 
+  const stale = controller(), staleWorker = launcher("process.exit(0)");
+  const slowTransition = { ...stale.host, transitionTask: (...args: Parameters<HostController["transitionTask"]>) => {
+    const value = stale.host.transitionTask(...args);
+    if (args[1] === "implementing") Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_100);
+    return value;
+  } };
+  assert.equal((await runBoundRunnerSession({ controller: slowTransition, taskId: "approved-task", launcher: staleWorker.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 5_000 })).code, "usage_not_authorized");
+  assert.equal(staleWorker.starts(), 0, "An old usage check cannot authorize a late worker launch.");
+
   const good = controller(), worker = launcher(`console.log(JSON.stringify({taskId:'other-task',runnerId:'forged',op:'release'})); process.exit(0);`);
   const success = await runBoundRunnerSession({ controller: good.host, taskId: "approved-task", launcher: worker.host,
     authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 });

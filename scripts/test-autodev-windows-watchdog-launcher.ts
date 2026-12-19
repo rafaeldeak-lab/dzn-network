@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSy
 import { dirname, isAbsolute, join } from "node:path";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
+import { performance } from "node:perf_hooks";
 import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
 import { runBoundRunnerSession } from "./autodev/host-runner-session";
 import type { AuthorityController, AuthorityTask, VerifiedGitRange } from "./autodev/standing-authority";
@@ -41,17 +42,18 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
     return { host, validations: () => validations };
   }
 
-  async function exercise(script: string, options: { expected: "success" | "worker" | "cancelled" | "usage" | "cleanup"; runtime?: number; cancel?: boolean; requireDescendant?: boolean; killSupervisor?: boolean; blockHost?: boolean }) {
+  async function exercise(script: string, options: { expected: "success" | "worker" | "cancelled" | "usage" | "cleanup"; runtime?: number; cancel?: boolean; requireDescendant?: boolean; killSupervisor?: boolean; blockHost?: boolean; denyAfterLaunch?: boolean; expectedOutcome?: RegExp }) {
     const workspace = mkdtempSync(join(parent, "dzn-watchdog-fixture-"));
     const initial = realpathSync(workspace);
     const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
       watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
       worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script] });
     const fixture = controller(), cancellation = new AbortController();
+    let usageChecks = 0;
     let killPoll: ReturnType<typeof setInterval> | undefined;
     let didBlock = false;
-    const launch = options.killSupervisor || options.blockHost ? { start(deadlineMs: number) {
-      const started = launcher.start(deadlineMs);
+    const launch = options.killSupervisor || options.blockHost ? { start(deadlineMs: number, usageCheckedAt: number) {
+      const started = launcher.start(deadlineMs, usageCheckedAt);
       killPoll = setInterval(() => {
         if (existsSync(join(workspace, "descendant.pid"))) {
           if (killPoll) clearInterval(killPoll);
@@ -64,7 +66,8 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
     const timer = options.cancel ? setTimeout(() => cancellation.abort(), 1_000) : undefined;
     try {
       const result = await runBoundRunnerSession({ controller: fixture.host, taskId: "fixture-task", launcher: launch,
-        authorizeUsage: async () => options.expected !== "usage", stopSignal: cancellation.signal, maxRuntimeMs: options.runtime ?? 10_000 });
+        authorizeUsage: async () => options.denyAfterLaunch ? ++usageChecks === 1 : options.expected !== "usage",
+        stopSignal: cancellation.signal, maxRuntimeMs: options.runtime ?? 10_000 });
       if (options.expected === "success") { assert.equal(result.ok, true); assert.equal(fixture.validations(), 1); }
       else {
         assert.equal(result.ok, false); assert.equal(fixture.validations(), 0);
@@ -72,6 +75,10 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
         else assert.equal(result.stage, options.expected);
       }
       await delay(3_500);
+      if (options.expectedOutcome) {
+        const observed = readFileSync(join(workspace, "probe-outcome.txt"), "utf8");
+        assert.match(observed, options.expectedOutcome, "The worker must record the expected isolation outcome.");
+      }
       if (options.blockHost) assert.equal(didBlock, true, "The synthetic host event loop must actually block.");
       assert.equal(existsSync(join(workspace, "descendant-survived.txt")), false, "No synthetic descendant may survive cleanup.");
       if (options.requireDescendant) assert.equal(existsSync(join(workspace, "descendant.pid")), true, "The synthetic descendant must actually start.");
@@ -85,7 +92,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       if (killPoll) clearInterval(killPoll);
       const actual = realpathSync(workspace);
       if (actual !== initial || dirname(actual) !== parent) throw new Error("Unexpected fixture directory.");
-      for (const name of ["descendant-survived.txt", "descendant.pid"]) if (existsSync(join(actual, name))) unlinkSync(join(actual, name));
+      for (const name of ["descendant-survived.txt", "descendant.pid", "probe-outcome.txt"]) if (existsSync(join(actual, name))) unlinkSync(join(actual, name));
       rmdirSync(actual);
     }
   }
@@ -95,36 +102,43 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
   const runningParentScript = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),10000);`;
   void (async () => {
     await exercise("process.exit(0)", { expected: "success" });
+    await exercise("setTimeout(()=>process.exit(0),4000)", { expected: "success" });
     await exercise("process.exit(7)", { expected: "worker" });
     await exercise("setTimeout(()=>process.exit(0),10000)", { expected: "cancelled", cancel: true });
     await exercise("setTimeout(()=>process.exit(0),10000)", { expected: "worker", runtime: 1_500 });
     await exercise("require('node:fs').writeFileSync('descendant-survived.txt','unsafe')", { expected: "usage" });
     await exercise(parentScript, { expected: "success", requireDescendant: true });
+    await exercise(runningParentScript, { expected: "usage", requireDescendant: true, denyAfterLaunch: true });
     await exercise(runningParentScript, { expected: "cleanup", requireDescendant: true, killSupervisor: true });
-    await exercise(runningParentScript, { expected: "worker", requireDescendant: true, blockHost: true, runtime: 2_000 });
+    // The hard runtime is longer than the blocked host: expiry must come from
+    // the watchdog's independent usage-permit deadline, not the task deadline.
+    await exercise(runningParentScript, { expected: "worker", requireDescendant: true, blockHost: true, runtime: 10_000 });
     const previousSecret = process.env.DZN_TEST_FAKE_SECRET;
     process.env.DZN_TEST_FAKE_SECRET = "synthetic";
     try {
-      await exercise("if(process.env.DZN_TEST_FAKE_SECRET)require('node:fs').writeFileSync('descendant-survived.txt','unsafe')", { expected: "success" });
+      await exercise("require('node:fs').writeFileSync('probe-outcome.txt',process.env.DZN_TEST_FAKE_SECRET?'present':'absent')", { expected: "success", expectedOutcome: /^absent$/ });
     } finally {
       if (previousSecret === undefined) delete process.env.DZN_TEST_FAKE_SECRET; else process.env.DZN_TEST_FAKE_SECRET = previousSecret;
     }
     const canaryRoot = mkdtempSync(join(parent, "dzn-watchdog-canary-"));
     try {
       const canary = join(canaryRoot, "canary.txt"); writeFileSync(canary, "synthetic");
-      const readScript = `try{require('node:fs').readFileSync(${JSON.stringify(canary)});require('node:fs').writeFileSync('descendant-survived.txt','unsafe')}catch{}`;
-      await exercise(readScript, { expected: "success" });
+      const readScript = `const fs=require('node:fs');try{fs.readFileSync(${JSON.stringify(canary)});fs.writeFileSync('probe-outcome.txt','allowed')}catch(e){fs.writeFileSync('probe-outcome.txt','denied:'+e.code)}`;
+      await exercise(readScript, { expected: "success", expectedOutcome: /^denied:(?:EACCES|EPERM)$/ });
+      assert.equal(readFileSync(canary, "utf8"), "synthetic", "The host canary must still exist and be readable.");
     } finally {
       const actual = realpathSync(canaryRoot); if (dirname(actual) !== parent || actual !== canaryRoot) throw new Error("Unexpected canary directory.");
       unlinkSync(join(actual, "canary.txt")); rmdirSync(actual);
     }
-    const server = createServer((socket) => socket.end("synthetic"));
+    let acceptedConnections = 0;
+    const server = createServer((socket) => { acceptedConnections++; socket.end("synthetic"); });
     try {
       await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Synthetic listener unavailable.");
-      const networkScript = `const net=require('node:net'),fs=require('node:fs');const s=net.connect({host:'127.0.0.1',port:${address.port}});s.setTimeout(1000);s.on('connect',()=>{fs.writeFileSync('descendant-survived.txt','unsafe');s.destroy();});s.on('error',()=>{});s.on('timeout',()=>s.destroy());`;
-      await exercise(networkScript, { expected: "success" });
+      const networkScript = `const net=require('node:net'),fs=require('node:fs');const s=net.connect({host:'127.0.0.1',port:${address.port}});s.setTimeout(1000);s.on('connect',()=>{fs.writeFileSync('probe-outcome.txt','allowed');s.destroy();});s.on('error',e=>fs.writeFileSync('probe-outcome.txt','denied:'+e.code));s.on('timeout',()=>{fs.writeFileSync('probe-outcome.txt','denied:timeout');s.destroy()});`;
+      await exercise(networkScript, { expected: "success", expectedOutcome: /^denied:(?:EACCES|EPERM|ECONNREFUSED|ETIMEDOUT|timeout)$/ });
+      assert.equal(acceptedConnections, 0, "The live host listener must receive no sandbox connection.");
     } finally { server.close(); }
     const outside = mkdtempSync(join(parent, "dzn-watchdog-pin-"));
     try {
@@ -134,12 +148,16 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       const bad = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace: outside,
         watchdog: { path: watchdog!, sha256: "0".repeat(64) }, sandbox: { path: sandbox!, sha256: sandboxSha! },
         worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", "process.exit(0)"] });
-      assert.throws(() => bad.start(Date.now() + 5_000), /not authorized/);
+      assert.throws(() => bad.start(Date.now() + 5_000, performance.now()), /not authorized/);
+      const stalePermit = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace: outside,
+        watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
+        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", "process.exit(0)"] });
+      assert.throws(() => stalePermit.start(Date.now() + 5_000, performance.now() - 1_100), /not authorized/);
       mkdirSync(join(outside, ".codex")); writeFileSync(join(outside, ".codex", "config.toml"), "# synthetic\n");
       const blocked = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace: outside,
         watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
         worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", "process.exit(0)"] });
-      assert.throws(() => blocked.start(Date.now() + 5_000), /not authorized/);
+      assert.throws(() => blocked.start(Date.now() + 5_000, performance.now()), /not authorized/);
     } finally {
       const actual = realpathSync(outside); if (dirname(actual) !== parent || actual !== outside) throw new Error("Unexpected fixture directory.");
       const config = join(actual, ".codex", "config.toml"); if (existsSync(config)) unlinkSync(config);

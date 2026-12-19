@@ -16,7 +16,7 @@ type HostController = Pick<AuthorityController, "acquireTaskLease" | "transition
 type HostLauncher = {
   // privateControl, when present, must terminate at a trusted supervisor and
   // must never be inherited by or otherwise exposed to the sandboxed worker.
-  start(deadlineMs: number): { child: ChildProcess; privateControl?: Writable; stopTree(): Promise<void> };
+  start(deadlineMs: number, usageCheckedAt: number): { child: ChildProcess; privateControl?: Writable; refreshUsage?(): boolean; stopTree(): Promise<void> };
 };
 
 type SessionResult = Readonly<{
@@ -65,9 +65,11 @@ export async function runBoundRunnerSession(options: {
     || !launcher || typeof launcher.start !== "function" || !(stopSignal instanceof AbortSignal) || !Number.isSafeInteger(maxRuntimeMs)
     || maxRuntimeMs < 1 || maxRuntimeMs > 300_000) return result("usage", "host_configuration_missing");
   if (stopSignal.aborted) return result("usage", "session_cancelled");
+  let usageCheckedAt: number;
   try {
     const gate = await bounded(Promise.resolve().then(authorizeUsage), 5_000);
     if (!gate.completed || gate.value !== true) return result("usage", "usage_not_authorized");
+    usageCheckedAt = performance.now();
   } catch { return result("usage", "usage_not_authorized"); }
   if (stopSignal.aborted) return result("usage", "session_cancelled");
 
@@ -92,20 +94,21 @@ export async function runBoundRunnerSession(options: {
   if (!transition.ok || transition.task?.id !== taskId || transition.task.state !== "implementing"
     || transition.task.lease?.runnerId !== runnerId) return result("transition", "transition_denied");
   if (stopSignal.aborted) { blockTask(); return result("worker", "session_cancelled"); }
+  if (performance.now() - usageCheckedAt >= 1_000) { blockTask(); return result("usage", "usage_not_authorized"); }
   if (Math.min(expiresAt, deadline, hostDeadline) <= Date.now()) {
     blockTask(); return result("lease", "lease_expired");
   }
 
   let worker: ReturnType<HostLauncher["start"]>;
-  try { worker = launcher.start(Math.min(expiresAt, deadline, hostDeadline)); }
+  try { worker = launcher.start(Math.min(expiresAt, deadline, hostDeadline), usageCheckedAt); }
   catch { blockTask(); return result("launch", "worker_unavailable"); }
   if (!worker || typeof worker !== "object") { blockTask(); return result("launch", "worker_invalid"); }
-  const { child, stopTree, privateControl } = worker;
+  const { child, stopTree, privateControl, refreshUsage } = worker;
   if (child instanceof ChildProcess) child.on("error", () => { /* observed below or rejected as invalid */ });
   const descriptors = child instanceof ChildProcess ? Array.from(child.stdio) : [];
   if (!(child instanceof ChildProcess) || !Number.isSafeInteger(child.pid) || !child.pid || child.pid < 1
     || typeof stopTree !== "function" || descriptors.length !== 3 || child.connected
-    || (child.stdin === null ? privateControl !== undefined : child.stdin !== privateControl)
+    || (child.stdin === null ? privateControl !== undefined : child.stdin !== privateControl || typeof refreshUsage !== "function")
     || child.stdout !== null || child.stderr !== null) {
     let cleaned = false;
     try {
@@ -138,6 +141,9 @@ export async function runBoundRunnerSession(options: {
         usagePending = bounded(Promise.resolve().then(authorizeUsage), 1_000).catch(() => ({ completed: false as const }));
         const check = await usagePending;
         if (!check.completed || check.value !== true) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
+        try {
+          if (refreshUsage && !refreshUsage.call(worker)) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
+        } catch { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         usagePending = undefined;
         if (monitoring) refresh();
       }, 1_000);

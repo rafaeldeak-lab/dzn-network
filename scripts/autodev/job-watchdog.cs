@@ -51,8 +51,8 @@ internal static class JobWatchdog {
         result.Append('\\', slashes * 2); result.Append('"'); return result.ToString();
     }
     static long NowMs() { return (DateTime.UtcNow.Ticks - 621355968000000000L) / 10000; }
-    // Codes 0-3 mean cleanup was confirmed: 0 success, 1 worker failure,
-    // 2 host disconnect, 3 deadline. All other codes deny cleanup evidence.
+    // Codes 0-4 mean cleanup was confirmed: 0 success, 1 worker failure,
+    // 2 host disconnect, 3 deadline, 4 expired usage permit.
     static int Main(string[] args) {
         long deadline;
         if (args.Length < 3 || !long.TryParse(args[0], out deadline) || deadline <= NowMs()
@@ -77,7 +77,8 @@ internal static class JobWatchdog {
                 // The background reader may observe EOF during process exit;
                 // leave this event to OS cleanup so it cannot signal a disposed handle.
                 ManualResetEvent hostGone = new ManualResetEvent(false);
-                Thread watcher = new Thread(() => { try { using (var input = Console.OpenStandardInput()) { while (input.ReadByte() != -1) {} } } catch { } finally { hostGone.Set(); } });
+                AutoResetEvent permit = new AutoResetEvent(false);
+                Thread watcher = new Thread(() => { try { using (var input = Console.OpenStandardInput()) { int value; while ((value = input.ReadByte()) != -1) { if (value != 1) break; permit.Set(); } } } catch { } finally { hostGone.Set(); } });
                 watcher.IsBackground = true; watcher.Start();
                 if (hostGone.WaitOne(0) || deadline <= NowMs()) return 10;
                 if (!CreateProcess(args[2], command, IntPtr.Zero, IntPtr.Zero, false, 0x08080004, IntPtr.Zero, args[1], ref startup, out info)) return 10;
@@ -87,10 +88,21 @@ internal static class JobWatchdog {
                 long remaining = deadline - NowMs();
                 if (remaining <= 0 || remaining > 300000) outcome = 3;
                 else {
-                    uint waited = WaitForMultipleObjects(2, new IntPtr[] { hostGone.SafeWaitHandle.DangerousGetHandle(), info.Process }, false, (uint)remaining);
-                    if (waited == 0) outcome = 2;
-                    else if (waited == 1) { uint code; outcome = GetExitCodeProcess(info.Process, out code) && code == 0 ? 0 : 1; }
-                    else if (waited == 0x102) outcome = 3;
+                    var monotonic = System.Diagnostics.Stopwatch.StartNew();
+                    long permitDeadline = 2500, runtimeDeadline = remaining;
+                    while (true) {
+                        long runtimeLeft = runtimeDeadline - monotonic.ElapsedMilliseconds;
+                        long permitLeft = permitDeadline - monotonic.ElapsedMilliseconds;
+                        if (runtimeLeft <= 0) { outcome = 3; break; }
+                        if (permitLeft <= 0) { outcome = 4; break; }
+                        uint waited = WaitForMultipleObjects(3, new IntPtr[] { hostGone.SafeWaitHandle.DangerousGetHandle(), info.Process, permit.SafeWaitHandle.DangerousGetHandle() }, false, (uint)Math.Min(runtimeLeft, permitLeft));
+                        if (waited == 0) { outcome = 2; break; }
+                        if (monotonic.ElapsedMilliseconds >= runtimeDeadline) { outcome = 3; break; }
+                        if (monotonic.ElapsedMilliseconds >= permitDeadline) { outcome = 4; break; }
+                        if (waited == 1) { uint code; outcome = GetExitCodeProcess(info.Process, out code) && code == 0 ? 0 : 1; break; }
+                        if (waited == 2) { permitDeadline = monotonic.ElapsedMilliseconds + 2500; continue; }
+                        if (waited != 0x102) break;
+                    }
                 }
                 if (!TerminateJobObject(job, 1)) return 10;
                 var clock = System.Diagnostics.Stopwatch.StartNew();

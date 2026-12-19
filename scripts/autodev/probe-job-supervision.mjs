@@ -89,9 +89,10 @@ async function run(crash) {
       const result=await observed;
       const match=/^READY\r?\nEXIT:(\d+):1:(\d+):(\d+)\r?\n$/.exec(output);
       const elapsedMs=match ? Number(match[2]) : NaN;
+      const monotonicMs=match ? Number(match[3]) : NaN;
       // An unrelated early worker exit must not masquerade as an enforced
       // eight-second timeout, even when the host remains alive throughout.
-      if(result.code!==0 || !match || elapsedMs<7000 || elapsedMs>8750) {
+      if(result.code!==0 || !match || elapsedMs<7000 || elapsedMs>8750 || monotonicMs<7000 || monotonicMs>8750) {
         throw new Error(`The synthetic descendant did not exit within the deadline and timing tolerance (observer=${result.code}, elapsed=${elapsedMs}, output=${JSON.stringify(output)}).`);
       }
       child.kill();

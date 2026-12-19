@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
+import { performance } from "node:perf_hooks";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -68,8 +69,10 @@ export function createWindowsWatchdogLauncher(options: {
   }
 
   return Object.freeze({
-    start(deadlineMs: number) {
-      if (!Number.isSafeInteger(deadlineMs) || deadlineMs <= Date.now() || deadlineMs - Date.now() > 300_000 || !verify()) {
+    start(deadlineMs: number, usageCheckedAt: number) {
+      if (!Number.isSafeInteger(deadlineMs) || deadlineMs <= Date.now() || deadlineMs - Date.now() > 300_000
+        || !Number.isFinite(usageCheckedAt) || usageCheckedAt > performance.now() || performance.now() - usageCheckedAt >= 1_000
+        || !verify() || performance.now() - usageCheckedAt >= 1_000) {
         throw new Error("Worker launch was not authorized by the host configuration.");
       }
       const [watchdog, sandbox, worker] = executables;
@@ -85,10 +88,16 @@ export function createWindowsWatchdogLauncher(options: {
         child.once("close", (code, signal) => resolve({ code, signal }));
       });
       const privateControl = child.stdin ?? undefined;
-      return { child, privateControl, async stopTree() {
+      function refreshUsage() {
+        return !!child.stdin && !child.stdin.destroyed && child.stdin.writable && child.stdin.write(Buffer.from([1]));
+      }
+      // The session has checked the host usage gate before calling start.
+      // Later permits are sent only after successful refreshes.
+      if (!refreshUsage()) child.stdin?.destroy();
+      return { child, privateControl, refreshUsage, async stopTree() {
         if (child.stdin && !child.stdin.destroyed) child.stdin.end();
         const result = await closed;
-        if (result.signal || result.code === null || ![0, 1, 2, 3].includes(result.code)) throw new Error("Worker cleanup was not confirmed.");
+        if (result.signal || result.code === null || ![0, 1, 2, 3, 4].includes(result.code)) throw new Error("Worker cleanup was not confirmed.");
       } };
     },
   });
