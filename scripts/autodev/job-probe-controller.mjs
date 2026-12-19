@@ -5,3 +5,9 @@ const helper = process.argv[3];
 const child = spawn(helper, args, { stdio: ['pipe','ignore','ignore'], windowsHide: true });
 child.on('error', () => process.exit(2));
 child.on('exit', code => process.exit(code ?? 2));
+if (process.argv[4] === 'block') {
+  // Synthetic test: the separate supervisor must enforce its deadline even
+  // while this host's event loop cannot process timers or callbacks.
+  const end = Date.now() + 12000;
+  while (Date.now() < end) { /* intentionally blocked fixture */ }
+}

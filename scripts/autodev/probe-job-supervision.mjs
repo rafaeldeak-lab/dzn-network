@@ -15,6 +15,8 @@ if (!hostPinned(probe, process.env.DZN_TEST_JOB_PROBE_SHA256)) throw new Error('
 const sandbox = process.argv.includes('--sandbox');
 const hostDeath = process.argv.includes('--host-death');
 const paused = process.argv.includes('--paused');
+const deadlineMode = process.argv.includes('--deadline');
+if (deadlineMode && (paused || hostDeath)) throw new Error('Select a single failure mode.');
 const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
 if (sandbox && !hostPinned(codex, process.env.DZN_TEST_CODEX_SHA256)) throw new Error('Host-pinned Codex executable required.');
 const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-job-probes');
@@ -22,8 +24,8 @@ mkdirSync(parentPath, { recursive: true });
 const parent = realpathSync(parentPath);
 const allowed = ['SystemRoot','SYSTEMROOT','WINDIR','PATH','PATHEXT','TEMP','TMP','USERPROFILE','HOMEDRIVE','HOMEPATH','LOCALAPPDATA'];
 const env = Object.fromEntries(allowed.filter(k => process.env[k]).map(k => [k,process.env[k]]));
-const nested = `const fs=require('node:fs');fs.writeFileSync('ready.txt','synthetic');setTimeout(()=>fs.writeFileSync('survived.txt','synthetic'),3000);`;
-const source = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(nested)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),7000);`;
+const nested = `const fs=require('node:fs');fs.writeFileSync('ready.txt','synthetic');setTimeout(()=>fs.writeFileSync('survived.txt','synthetic'),${deadlineMode ? 10000 : 3000});`;
+const source = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(nested)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),${deadlineMode ? 12000 : 7000});`;
 async function run(crash) {
   const root = mkdtempSync(join(parent,'dzn-job-probe-'));
   const worker = join(root,'worker.cjs'); writeFileSync(worker,source);
@@ -35,7 +37,7 @@ async function run(crash) {
       : [process.execPath,root,worker];
     const controller=fileURLToPath(new URL('./job-probe-controller.mjs', import.meta.url));
     const runEnv = paused ? {...env,DZN_JOB_PROBE_PAUSE_BEFORE_RESUME:'1'} : env;
-    child = hostDeath ? spawn(process.execPath,[controller,JSON.stringify(args),probe],{cwd:root,env:runEnv,stdio:'ignore',windowsHide:true})
+    child = (hostDeath || deadlineMode) ? spawn(process.execPath,[controller,JSON.stringify(args),probe,deadlineMode?'block':'normal'],{cwd:root,env:runEnv,stdio:'ignore',windowsHide:true})
       : spawn(probe,args,{cwd:root,env:runEnv,stdio:['pipe','ignore','ignore'],windowsHide:true});
     child.on('error',()=>{});
     const deadline=Date.now()+5000;
@@ -52,6 +54,12 @@ async function run(crash) {
       while(alive() && Date.now()<exitDeadline) await delay(50);
       return alive();
     }
+    if(deadlineMode) {
+      await delay(10500);
+      const survived=existsSync(join(root,'survived.txt'));
+      child.kill();
+      return survived;
+    }
     if(crash) child.kill();
     await delay(3700);
     const survived=existsSync(join(root,'survived.txt'));
@@ -67,7 +75,11 @@ async function run(crash) {
     rmdirSync(actual);
   }
 }
-if (paused) {
+if (deadlineMode) {
+  const afterDeadline=await run(false);
+  console.log(JSON.stringify({sandbox, descendantRanAfterDeadline:afterDeadline, note:'Synthetic blocked-host deadline probe only; no production runner was tested.'}));
+  if(afterDeadline) process.exitCode=1;
+} else if (paused) {
   const suspendedSurvived=await run(true);
   console.log(JSON.stringify({sandbox, hostDeath, suspendedSurvived, note:'Synthetic before-resume crash probe only; no production runner was tested.'}));
   if(suspendedSurvived) process.exitCode=1;
