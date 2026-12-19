@@ -1,0 +1,154 @@
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { runBoundRunnerSession } from "./autodev/host-runner-session";
+import { openAuthorityRecordStore } from "./autodev/authority-record-store";
+import { createAuthorityController, type AuthorityController, type AuthorityTask, type StandingAuthority, type VerifiedGitRange } from "./autodev/standing-authority";
+
+type HostController = Pick<AuthorityController, "acquireTaskLease" | "transitionTask" | "runCandidateValidation">;
+const candidate: VerifiedGitRange = { baseSha: "a".repeat(40), headSha: "b".repeat(40),
+  repositoryRemote: "https://github.com/rafaeldeak-lab/dzn-network.git", changedFiles: ["components/home/a.mjs"], diffSha256: "c".repeat(64) };
+
+function controller() {
+  const calls: { op: string; taskId: string; runnerId: string }[] = [];
+  let task: AuthorityTask = { id: "approved-task", authorityId: "authority", title: "Test", system: "ui",
+    requestedActions: ["implement-in-branch", "validate"], state: "authorised", attempts: 0,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), implementerId: "", candidate };
+  const host: HostController = {
+    acquireTaskLease(taskId, runnerId) {
+      calls.push({ op: "lease", taskId, runnerId });
+      const at = new Date().toISOString(), end = new Date(Date.now() + 30_000).toISOString();
+      task = { ...task, implementerId: runnerId, lease: { runnerId, acquiredAt: at, expiresAt: end, runtimeDeadline: end } };
+      return { ok: true, code: "allowed", message: "test", task };
+    },
+    transitionTask(taskId, nextState, runnerId) {
+      calls.push({ op: nextState, taskId, runnerId });
+      task = { ...task, state: nextState };
+      return { ok: true, code: "allowed", message: "test", task };
+    },
+    runCandidateValidation(taskId, runnerId) {
+      calls.push({ op: "validate", taskId, runnerId });
+      task = { ...task, state: "validating" };
+      return { ok: true, code: "allowed", message: "test", task, candidate, result: { ok: true, detail: "test" } };
+    },
+  };
+  return { host, calls };
+}
+
+function launcher(script: string, options?: { pipes?: boolean; cleanupFails?: boolean }) {
+  let starts = 0, stops = 0;
+  const host = {
+    start() {
+      starts++;
+      // This is a local fixture, not proof of an isolated production launcher.
+      const env: NodeJS.ProcessEnv = { NODE_ENV: "test" };
+      for (const key of ["SystemRoot", "SYSTEMROOT", "WINDIR", "PATH", "PATHEXT"]) if (process.env[key]) env[key] = process.env[key];
+      const child = spawn(process.execPath, ["-e", script], { env, stdio: options?.pipes ? "pipe" : "ignore", windowsHide: true });
+      async function stopTree() {
+        stops++;
+        if (options?.cleanupFails) throw new Error("fixture cleanup failure");
+        if (child.exitCode === null && child.signalCode === null) {
+          const closed = once(child, "close");
+          child.kill();
+          await closed;
+        }
+      }
+      return { child: child as ChildProcess, stopTree };
+    },
+  };
+  return { host, starts: () => starts, stops: () => stops };
+}
+
+async function main() {
+  const active = new AbortController().signal;
+  const noGate = controller(), neverStart = launcher("process.exit(0)");
+  assert.equal((await runBoundRunnerSession({ controller: noGate.host, taskId: "approved-task", launcher: neverStart.host, stopSignal: active, maxRuntimeMs: 3_000 })).stage, "usage");
+  assert.equal(noGate.calls.length, 0); assert.equal(neverStart.starts(), 0);
+  assert.equal((await runBoundRunnerSession({ controller: noGate.host, taskId: "approved-task", launcher: neverStart.host,
+    authorizeUsage: async () => false, stopSignal: active, maxRuntimeMs: 3_000 })).code, "usage_not_authorized");
+  assert.equal((await runBoundRunnerSession({ controller: noGate.host, taskId: "approved-task", launcher: neverStart.host,
+    authorizeUsage: async () => true, maxRuntimeMs: 3_000 })).code, "host_configuration_missing");
+  assert.equal((await runBoundRunnerSession({ controller: noGate.host, taskId: "approved-task", launcher: neverStart.host,
+    authorizeUsage: async () => { throw new Error("private provider details"); }, stopSignal: active, maxRuntimeMs: 3_000 })).code, "usage_not_authorized");
+  assert.equal((await runBoundRunnerSession({ controller: noGate.host, taskId: "approved-task", launcher: neverStart.host,
+    authorizeUsage: () => new Promise<boolean>(() => {}), stopSignal: active, maxRuntimeMs: 3_000 })).code, "usage_not_authorized",
+  "An unavailable usage check must time out without launching a worker.");
+  assert.equal(neverStart.starts(), 0, "Denied or missing spending assurance cannot start a process.");
+
+  const good = controller(), worker = launcher(`console.log(JSON.stringify({taskId:'other-task',runnerId:'forged',op:'release'})); process.exit(0);`);
+  const success = await runBoundRunnerSession({ controller: good.host, taskId: "approved-task", launcher: worker.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 });
+  assert.deepEqual(success, { ok: true, stage: "validation", code: "validation_passed" });
+  assert.deepEqual(good.calls.map((call) => call.op), ["lease", "implementing", "validate"]);
+  assert.ok(good.calls.every((call) => call.taskId === "approved-task"));
+  assert.match(good.calls[0].runnerId, /^host-[0-9a-f-]{36}$/);
+  assert.ok(good.calls.every((call) => call.runnerId === good.calls[0].runnerId), "Worker output cannot select another identity or task.");
+  assert.equal(worker.stops(), 1, "Cleanup precedes validation even after successful exit.");
+  const next = controller(), nextWorker = launcher("process.exit(0)");
+  assert.equal((await runBoundRunnerSession({ controller: next.host, taskId: "approved-task", launcher: nextWorker.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).ok, true);
+  assert.notEqual(next.calls[0].runnerId, good.calls[0].runnerId, "Each host-launched worker receives a distinct runner identity.");
+
+  const failed = controller(), broken = launcher("process.exit(1)");
+  assert.equal((await runBoundRunnerSession({ controller: failed.host, taskId: "approved-task", launcher: broken.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).stage, "worker");
+  assert.deepEqual(failed.calls.map((call) => call.op), ["lease", "implementing", "blocked"]);
+
+  const timed = controller(), slow = launcher("setTimeout(() => process.exit(0), 10000)");
+  assert.equal((await runBoundRunnerSession({ controller: timed.host, taskId: "approved-task", launcher: slow.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 100 })).stage, "worker");
+  assert.equal(slow.stops(), 1); assert.equal(timed.calls.some((call) => call.op === "validate"), false);
+
+  const delayed = controller(), delayedWorker = launcher("setTimeout(() => process.exit(0), 10000)");
+  const slowLauncher = { start() {
+    const end = Date.now() + 40;
+    while (Date.now() < end) { /* simulate a slow trusted launcher */ }
+    return delayedWorker.host.start();
+  } };
+  assert.equal((await runBoundRunnerSession({ controller: delayed.host, taskId: "approved-task", launcher: slowLauncher,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 20 })).stage, "worker");
+  assert.equal(delayedWorker.stops(), 1);
+  assert.equal(delayed.calls.some((call) => call.op === "validate"), false, "A late launcher must not extend the worker budget.");
+
+  const cancelled = controller(), cancelledWorker = launcher("setTimeout(() => process.exit(0), 10000)");
+  const stop = new AbortController();
+  const cancelTimer = setTimeout(() => stop.abort(), 100);
+  try {
+    assert.equal((await runBoundRunnerSession({ controller: cancelled.host, taskId: "approved-task", launcher: cancelledWorker.host,
+      authorizeUsage: async () => true, stopSignal: stop.signal, maxRuntimeMs: 3_000 })).code, "session_cancelled");
+  } finally { clearTimeout(cancelTimer); }
+  assert.equal(cancelledWorker.stops(), 1); assert.equal(cancelled.calls.some((call) => call.op === "validate"), false);
+
+  const unsafe = controller(), piped = launcher("setTimeout(() => process.exit(0), 10000)", { pipes: true });
+  assert.equal((await runBoundRunnerSession({ controller: unsafe.host, taskId: "approved-task", launcher: piped.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).code, "worker_invalid");
+  assert.equal(unsafe.calls.some((call) => call.op === "validate"), false);
+
+  const uncertain = controller(), badCleanup = launcher("process.exit(0)", { cleanupFails: true });
+  assert.equal((await runBoundRunnerSession({ controller: uncertain.host, taskId: "approved-task", launcher: badCleanup.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).code, "cleanup_unconfirmed");
+  assert.equal(uncertain.calls.some((call) => call.op === "validate"), false);
+
+  const store = openAuthorityRecordStore(":memory:");
+  const at = new Date().toISOString();
+  const authority: StandingAuthority = { id: "real-authority", approvedGoal: "Test bounded work", state: "active",
+    repositoryRemote: candidate.repositoryRemote, targetBranch: "main", allowedSystems: ["ui"], excludedSystems: [],
+    allowedActions: ["implement-in-branch", "validate"], policyVersion: "fixture", maxConcurrentTasks: 1,
+    maxAttemptsPerTask: 2, maxRuntimeMinutes: 1, maxChangedFiles: 2, subscriptionOnly: true, maxExtraMonthlySpendUsd: 0,
+    approvedTasks: [{ taskId: "real-task", title: "Fixture", system: "ui", allowedActions: ["implement-in-branch", "validate"] }],
+    acceptanceCriteria: [{ id: "test", description: "Checks pass" }], approvedAt: at };
+  try {
+    store.initialiseAuthority(authority);
+    store.initialiseTask({ id: "real-task", authorityId: authority.id, title: "Fixture", system: "ui",
+      requestedActions: ["implement-in-branch", "validate"], state: "authorised", attempts: 0,
+      createdAt: at, updatedAt: at, implementerId: "" });
+    const realWorker = launcher("process.exit(0)");
+    const observed = await runBoundRunnerSession({ controller: createAuthorityController(authority.id, store.records),
+      taskId: "real-task", launcher: realWorker.host, authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 });
+    assert.equal(observed.code, "validation_denied", "The real controller cannot claim validation without a host validator.");
+    assert.equal(store.records.getTaskRecord(authority.id, "real-task")?.task.state, "blocked");
+  } finally { store.close(); }
+  console.log("Host-bound runner session: passed");
+}
+
+void main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
