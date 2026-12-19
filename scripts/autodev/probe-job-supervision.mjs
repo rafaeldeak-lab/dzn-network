@@ -14,6 +14,7 @@ const probe = process.env.DZN_TEST_JOB_PROBE_EXECUTABLE;
 if (!hostPinned(probe, process.env.DZN_TEST_JOB_PROBE_SHA256)) throw new Error('Host-pinned synthetic job probe required.');
 const sandbox = process.argv.includes('--sandbox');
 const hostDeath = process.argv.includes('--host-death');
+const paused = process.argv.includes('--paused');
 const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
 if (sandbox && !hostPinned(codex, process.env.DZN_TEST_CODEX_SHA256)) throw new Error('Host-pinned Codex executable required.');
 const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-job-probes');
@@ -33,12 +34,24 @@ async function run(crash) {
       '-c','permissions.dznprobe.network.enabled=false','sandbox','--include-managed-config','--permission-profile','dznprobe','--',process.execPath,worker]
       : [process.execPath,root,worker];
     const controller=fileURLToPath(new URL('./job-probe-controller.mjs', import.meta.url));
-    child = hostDeath ? spawn(process.execPath,[controller,JSON.stringify(args),probe],{cwd:root,env,stdio:'ignore',windowsHide:true})
-      : spawn(probe,args,{cwd:root,env,stdio:['pipe','ignore','ignore'],windowsHide:true});
+    const runEnv = paused ? {...env,DZN_JOB_PROBE_PAUSE_BEFORE_RESUME:'1'} : env;
+    child = hostDeath ? spawn(process.execPath,[controller,JSON.stringify(args),probe],{cwd:root,env:runEnv,stdio:'ignore',windowsHide:true})
+      : spawn(probe,args,{cwd:root,env:runEnv,stdio:['pipe','ignore','ignore'],windowsHide:true});
     child.on('error',()=>{});
     const deadline=Date.now()+5000;
-    while(!existsSync(join(root,'ready.txt')) && Date.now()<deadline && child.exitCode===null && child.signalCode===null) await delay(25);
-    if(!existsSync(join(root,'ready.txt'))) throw new Error('Job-contained synthetic descendant failed to start.');
+    const marker=join(root,paused?'suspended.pid':'ready.txt');
+    while(!existsSync(marker) && Date.now()<deadline && child.exitCode===null && child.signalCode===null) await delay(25);
+    if(!existsSync(marker)) throw new Error('Job-contained synthetic process failed to start.');
+    if(paused) {
+      const pid=Number(readFileSync(marker,'utf8'));
+      if(!Number.isSafeInteger(pid) || pid<1) throw new Error('Invalid synthetic process identity.');
+      function alive() { try { process.kill(pid,0); return true; } catch (error) { if(error?.code==='ESRCH') return false; throw error; } }
+      if(!alive()) throw new Error('The suspended synthetic process was not observable.');
+      child.kill();
+      const exitDeadline=Date.now()+4000;
+      while(alive() && Date.now()<exitDeadline) await delay(50);
+      return alive();
+    }
     if(crash) child.kill();
     await delay(3700);
     const survived=existsSync(join(root,'survived.txt'));
@@ -50,10 +63,16 @@ async function run(crash) {
     await delay(500);
     const actual=realpathSync(root);
     if(dirname(actual)!==parent || actual!==root) throw new Error('Unexpected diagnostic directory.');
-    for(const name of ['ready.txt','survived.txt','worker.cjs']) if(existsSync(join(actual,name))) unlinkSync(join(actual,name));
+    for(const name of ['ready.txt','survived.txt','suspended.pid','worker.cjs']) if(existsSync(join(actual,name))) unlinkSync(join(actual,name));
     rmdirSync(actual);
   }
 }
-const control=await run(false), afterCrash=await run(true);
-console.log(JSON.stringify({sandbox, hostDeath, controlDescendantRan:control, descendantRanAfterCrash:afterCrash, note:'Synthetic Job Object feasibility probe only; no production runner was tested.'}));
-if(!control || afterCrash) process.exitCode=1;
+if (paused) {
+  const suspendedSurvived=await run(true);
+  console.log(JSON.stringify({sandbox, hostDeath, suspendedSurvived, note:'Synthetic before-resume crash probe only; no production runner was tested.'}));
+  if(suspendedSurvived) process.exitCode=1;
+} else {
+  const control=await run(false), afterCrash=await run(true);
+  console.log(JSON.stringify({sandbox, hostDeath, controlDescendantRan:control, descendantRanAfterCrash:afterCrash, note:'Synthetic Job Object feasibility probe only; no production runner was tested.'}));
+  if(!control || afterCrash) process.exitCode=1;
+}

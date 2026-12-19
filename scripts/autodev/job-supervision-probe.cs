@@ -18,11 +18,15 @@ internal static class JobProbe {
         public uint X,Y,XSize,YSize,XChars,YChars,Fill,Flags; public ushort Show,Reserved2;
         public IntPtr ReservedPtr, StdIn, StdOut, StdErr;
     }
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct StartupEx { public Startup Startup; public IntPtr Attributes; }
     [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr Process, Thread; public uint ProcessId, ThreadId; }
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr attr, string name);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref Limits info, uint size);
-    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool CreateProcess(string app, StringBuilder command, IntPtr p, IntPtr t, bool inherit, uint flags, IntPtr env, string cwd, ref Startup startup, out ProcessInfo info);
-    [DllImport("kernel32.dll", SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr returned);
+    [DllImport("kernel32.dll")] static extern void DeleteProcThreadAttributeList(IntPtr list);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool CreateProcess(string app, StringBuilder command, IntPtr p, IntPtr t, bool inherit, uint flags, IntPtr env, string cwd, ref StartupEx startup, out ProcessInfo info);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
     [DllImport("kernel32.dll", SetLastError=true)] static extern uint ResumeThread(IntPtr thread);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
@@ -38,30 +42,53 @@ internal static class JobProbe {
     }
     static int Main(string[] args) {
         if (args.Length < 3) return 10;
-        IntPtr job = IntPtr.Zero; ProcessInfo info = new ProcessInfo(); bool assigned = false;
+        IntPtr job = IntPtr.Zero, attributes = IntPtr.Zero, jobList = IntPtr.Zero;
+        ProcessInfo info = new ProcessInfo(); bool created = false, attributesReady = false;
         try {
             job = CreateJobObject(IntPtr.Zero, null); if (job == IntPtr.Zero) return 11;
             Limits limits = new Limits(); limits.Basic.Flags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
             if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(Limits)))) return 12;
-            Startup startup = new Startup(); startup.Size = Marshal.SizeOf(typeof(Startup));
+            // Supply the Job Object at process creation, rather than creating
+            // an unassigned suspended process and attaching it afterwards.
+            IntPtr size = IntPtr.Zero;
+            InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+            if (size == IntPtr.Zero || size.ToInt64() > 1048576) return 13;
+            attributes = Marshal.AllocHGlobal(size);
+            if (!InitializeProcThreadAttributeList(attributes, 1, 0, ref size)) return 14;
+            attributesReady = true;
+            jobList = Marshal.AllocHGlobal(IntPtr.Size); Marshal.WriteIntPtr(jobList, job);
+            if (!UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x0002000d), jobList, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero)) return 15;
+            StartupEx startup = new StartupEx(); startup.Startup.Size = Marshal.SizeOf(typeof(StartupEx)); startup.Attributes = attributes;
             StringBuilder command = new StringBuilder(Quote(args[0]));
             for (int i = 2; i < args.Length; i++) command.Append(" ").Append(Quote(args[i]));
-            if (!CreateProcess(args[0], command, IntPtr.Zero, IntPtr.Zero, false, 0x08000004, IntPtr.Zero, args[1], ref startup, out info)) return 13;
-            if (!AssignProcessToJobObject(job, info.Process)) return 14;
-            assigned = true;
-            if (ResumeThread(info.Thread) == 0xffffffff) return 15;
             // The host keeps this private pipe open. It is never inherited by
             // the suspended worker. EOF therefore also closes the job after a
             // host crash, without relying on the host's event loop.
             ManualResetEvent hostGone = new ManualResetEvent(false);
             Thread watcher = new Thread(() => { try { using (var input = Console.OpenStandardInput()) { while (input.ReadByte() != -1) {} } } finally { hostGone.Set(); } });
             watcher.IsBackground = true; watcher.Start();
+            if (hostGone.WaitOne(0)) return 19;
+            if (!CreateProcess(args[0], command, IntPtr.Zero, IntPtr.Zero, false, 0x08080004, IntPtr.Zero, args[1], ref startup, out info)) return 16;
+            created = true;
+            bool inJob;
+            if (!IsProcessInJob(info.Process, job, out inJob) || !inJob) return 17;
+            // Opt-in fixture only: allow the test to stop the host or this
+            // supervisor while the already-assigned process is suspended.
+            if (Environment.GetEnvironmentVariable("DZN_JOB_PROBE_PAUSE_BEFORE_RESUME") == "1") {
+                System.IO.File.WriteAllText(System.IO.Path.Combine(args[1], "suspended.pid"), info.ProcessId.ToString());
+                hostGone.WaitOne(8000);
+            }
+            if (hostGone.WaitOne(0)) return 19;
+            if (ResumeThread(info.Thread) == 0xffffffff) return 18;
             hostGone.WaitOne(8000); // synthetic maximum; never an agent run
             return 0;
         } finally {
-            if (!assigned && info.Process != IntPtr.Zero) TerminateProcess(info.Process, 1);
+            if (created && info.Process != IntPtr.Zero) TerminateProcess(info.Process, 1);
             if (info.Thread != IntPtr.Zero) CloseHandle(info.Thread);
             if (info.Process != IntPtr.Zero) CloseHandle(info.Process);
+            if (attributesReady) DeleteProcThreadAttributeList(attributes);
+            if (attributes != IntPtr.Zero) Marshal.FreeHGlobal(attributes);
+            if (jobList != IntPtr.Zero) Marshal.FreeHGlobal(jobList);
             if (job != IntPtr.Zero) CloseHandle(job);
         }
     }
