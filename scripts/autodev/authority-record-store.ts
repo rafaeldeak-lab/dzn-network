@@ -39,11 +39,12 @@ export function openAuthorityRecordStore(path: string, options?: {
     CREATE TABLE IF NOT EXISTS merge_observations (id INTEGER PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       pull_request_number INTEGER NOT NULL, candidate_base_sha TEXT NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
       repository_remote TEXT NOT NULL, target_branch TEXT NOT NULL, merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
-      UNIQUE (authority_id, task_id, repository_remote, target_branch, pull_request_number, candidate_base_sha, candidate_head_sha, merge_commit_sha));
+      UNIQUE (authority_id, task_id, repository_remote, target_branch, pull_request_number));
     CREATE TABLE IF NOT EXISTS merge_observation_conflicts (id INTEGER PRIMARY KEY, observation_id INTEGER NOT NULL,
-      conflicting_merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
+      conflicting_candidate_base_sha TEXT NOT NULL, conflicting_candidate_head_sha TEXT NOT NULL,
+      conflicting_merge_commit_sha TEXT NOT NULL, conflicting_merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
       FOREIGN KEY (observation_id) REFERENCES merge_observations(id),
-      UNIQUE (observation_id, conflicting_merged_at));`);
+      UNIQUE (observation_id, conflicting_candidate_base_sha, conflicting_candidate_head_sha, conflicting_merge_commit_sha, conflicting_merged_at));`);
 
   function transaction<T>(work: () => T): T {
     db.exec("BEGIN IMMEDIATE");
@@ -180,26 +181,30 @@ export function openAuthorityRecordStore(path: string, options?: {
         // Preserve the observed fact even if authority was paused or the task
         // changed while the provider request was in flight. This journal does
         // not authorise or perform a release.
-        const key = [authorityId, taskId, observed.repositoryRemote, observed.branch, String(pullRequestNumber), observed.candidateBaseSha, observed.candidateHeadSha, observed.mergeCommitSha];
-        const findObservation = db.prepare(`SELECT id, merged_at FROM merge_observations WHERE authority_id = ? AND task_id = ?
-          AND repository_remote = ? AND target_branch = ? AND pull_request_number = ? AND candidate_base_sha = ? AND candidate_head_sha = ? AND merge_commit_sha = ?`);
+        const key = [authorityId, taskId, observed.repositoryRemote, observed.branch, String(pullRequestNumber)];
+        const findObservation = db.prepare(`SELECT id, candidate_base_sha, candidate_head_sha, merge_commit_sha, merged_at FROM merge_observations
+          WHERE authority_id = ? AND task_id = ? AND repository_remote = ? AND target_branch = ? AND pull_request_number = ?`);
         const existing = findObservation.get(...key);
         if (existing) {
           const id = String(existing.id);
           if (!/^\d+$/.test(id)) throw new Error("Invalid observation identifier.");
-          if (existing.merged_at !== observed.mergedAt) {
-            const findConflict = db.prepare("SELECT id FROM merge_observation_conflicts WHERE observation_id = ? AND conflicting_merged_at = ?");
-            let conflict = findConflict.get(id, observed.mergedAt);
+          if (existing.candidate_base_sha !== observed.candidateBaseSha || existing.candidate_head_sha !== observed.candidateHeadSha
+            || existing.merge_commit_sha !== observed.mergeCommitSha || existing.merged_at !== observed.mergedAt) {
+            const conflictKey = [id, observed.candidateBaseSha, observed.candidateHeadSha, observed.mergeCommitSha, observed.mergedAt];
+            const findConflict = db.prepare(`SELECT id FROM merge_observation_conflicts WHERE observation_id = ? AND conflicting_candidate_base_sha = ?
+              AND conflicting_candidate_head_sha = ? AND conflicting_merge_commit_sha = ? AND conflicting_merged_at = ?`);
+            let conflict = findConflict.get(...conflictKey);
             const duplicate = Boolean(conflict);
             if (!conflict) {
-              db.prepare("INSERT INTO merge_observation_conflicts (observation_id, conflicting_merged_at, observed_at) VALUES (?, ?, ?)")
-                .run(id, observed.mergedAt, at);
-              conflict = findConflict.get(id, observed.mergedAt);
+              db.prepare(`INSERT INTO merge_observation_conflicts (observation_id, conflicting_candidate_base_sha, conflicting_candidate_head_sha,
+                conflicting_merge_commit_sha, conflicting_merged_at, observed_at) VALUES (?, ?, ?, ?, ?, ?)`)
+                .run(...conflictKey, at);
+              conflict = findConflict.get(...conflictKey);
             }
             const conflictId = String(conflict?.id);
             if (!/^\d+$/.test(conflictId)) throw new Error("The merge observation conflict could not be identified.");
             audit(authorityId, taskId, `merge_observation_conflict_${duplicate ? "duplicate" : "recorded"}:${id}:${conflictId}`, at);
-            return denied("release_denied", "The provider returned a conflicting merge timestamp; the observation was preserved for investigation.");
+            return denied("release_denied", "The provider returned conflicting merge details; the observation was preserved for investigation.");
           }
           if (db.prepare("SELECT observation_id FROM merge_observation_conflicts WHERE observation_id = ? LIMIT 1").get(id)) {
             audit(authorityId, taskId, `merge_observation_conflict_unresolved:${id}`, at);
@@ -226,7 +231,8 @@ export function openAuthorityRecordStore(path: string, options?: {
         .all(authorityId, taskId);
     },
     listMergeObservationConflicts(authorityId: string, taskId: string) {
-      return db.prepare(`SELECT c.id, c.observation_id, c.conflicting_merged_at, c.observed_at FROM merge_observation_conflicts c
+      return db.prepare(`SELECT c.id, c.observation_id, c.conflicting_candidate_base_sha, c.conflicting_candidate_head_sha,
+        c.conflicting_merge_commit_sha, c.conflicting_merged_at, c.observed_at FROM merge_observation_conflicts c
         JOIN merge_observations o ON o.id = c.observation_id WHERE o.authority_id = ? AND o.task_id = ? ORDER BY c.rowid`)
         .all(authorityId, taskId);
     },

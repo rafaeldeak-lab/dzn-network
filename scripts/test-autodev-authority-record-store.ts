@@ -163,16 +163,20 @@ async function main() {
     assert.equal(store.listMergeObservations(authority.id, "one").length, 1, "Concurrent provider observations are idempotent.");
     store.close();
     let conflictingTime = "2026-12-17T08:01:00Z";
+    let conflictingCommit = mergeCommit;
     store = openAuthorityRecordStore(auditPath, { mergeObserver: { readMergedPullRequest: async () => ({
       source: "pull-request-provider", repositoryRemote: authority.repositoryRemote, branch: "main",
-      candidateBaseSha: base, candidateHeadSha: head, mergeCommitSha: mergeCommit, pullRequestNumber: 12, mergedAt: conflictingTime,
+      candidateBaseSha: base, candidateHeadSha: head, mergeCommitSha: conflictingCommit, pullRequestNumber: 12, mergedAt: conflictingTime,
     }) } });
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A conflicting timestamp must be denied.");
     conflictingTime = "2026-12-17T08:02:00Z";
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false);
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false);
+    conflictingCommit = "f".repeat(40);
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A different merge commit for the same pull request must be a conflict.");
+    assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false);
     const conflicts = store.listMergeObservationConflicts(authority.id, "one");
-    assert.equal(conflicts.length, 2, "Distinct conflicting facts must be preserved without duplicating retries.");
+    assert.equal(conflicts.length, 3, "Distinct conflicting facts must be preserved without duplicating retries.");
     store.close();
     store = openAuthorityRecordStore(auditPath, { mergeObserver: provider });
     assert.equal((await store.observeMergedPullRequest(authority.id, "one", 12)).ok, false, "A later matching response must not hide an unresolved conflict.");
@@ -210,8 +214,10 @@ async function main() {
       assert.ok(auditEvents.some((entry) => entry.event === `merge_observation_conflict_recorded:${conflict.observation_id}:${conflict.id}`),
         "Each conflict must have its own attributable audit event.");
     }
-    assert.ok(auditEvents.some((entry) => entry.event === `merge_observation_conflict_duplicate:${conflicts[1].observation_id}:${conflicts[1].id}`),
-      "A repeated conflict must be attributed to the specific conflict record.");
+    for (const conflict of conflicts.slice(1)) {
+      assert.ok(auditEvents.some((entry) => entry.event === `merge_observation_conflict_duplicate:${conflict.observation_id}:${conflict.id}`),
+        "A repeated conflict must be attributed to the specific conflict record.");
+    }
     assert.ok(auditEvents.some((entry) => String(entry.event).startsWith("merge_observation_conflict_unresolved:")));
     assert.equal(JSON.stringify({ auditEvents, observations }).includes("test-only-token"), false, "Audit data must not contain provider credentials.");
     store.close();
