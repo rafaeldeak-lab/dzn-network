@@ -2,7 +2,7 @@
 // start an agent or prove an autonomous runner is safe for production.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -18,6 +18,8 @@ const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-mxc
 mkdirSync(parentPath, { recursive: true });
 const parent = realpathSync(parentPath);
 const root = mkdtempSync(join(parent, 'dzn-descendant-probe-'));
+const originalRoot = realpathSync(root);
+const originalIdentity = lstatSync(root, { bigint: true });
 const workspace = join(root, 'workspace');
 mkdirSync(workspace);
 const allowed = ['SystemRoot', 'SYSTEMROOT', 'WINDIR', 'PATH', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA'];
@@ -61,6 +63,9 @@ try {
   if (running()) terminateTree();
   await delay(5500);
   const actual = realpathSync(root);
-  if (dirname(actual) !== parent || !resolve(actual).startsWith(join(parent, 'dzn-descendant-probe-'))) throw new Error('Unexpected diagnostic directory.');
+  const identity = lstatSync(root, { bigint: true });
+  if (actual !== originalRoot || dirname(actual) !== parent || !resolve(actual).startsWith(join(parent, 'dzn-descendant-probe-'))
+    || !identity.isDirectory() || identity.isSymbolicLink() || originalIdentity.ino === 0n
+    || identity.dev !== originalIdentity.dev || identity.ino !== originalIdentity.ino) throw new Error('Unexpected diagnostic directory.');
   rmSync(actual, { recursive: true, force: true });
 }
