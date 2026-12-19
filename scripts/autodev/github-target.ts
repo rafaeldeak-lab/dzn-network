@@ -110,6 +110,15 @@ export function createGitHubTargetReader(options: {
         || typeof pull.merged_at !== "string" || !GITHUB_TIMESTAMP.test(pull.merged_at)
         || !Number.isFinite(Date.parse(pull.merged_at))
         || new Date(pull.merged_at).toISOString().replace(".000Z", "Z") !== pull.merged_at) return undefined;
+      // The branch referenced by a merged PR can subsequently move. Bind the
+      // observation to the immutable merge commit, not only the current head.
+      // Squash/rebase merges without this ancestry proof deliberately fail closed.
+      if (pull.merge_commit_sha !== expectedHeadSha) {
+        const commit = object(await get(`/git/commits/${pull.merge_commit_sha}`));
+        if (commit.sha !== pull.merge_commit_sha || !Array.isArray(commit.parents) || commit.parents.length !== 2) return undefined;
+        const firstParent = object(commit.parents[0]), secondParent = object(commit.parents[1]);
+        if (typeof firstParent.sha !== "string" || !SHA.test(firstParent.sha) || secondParent.sha !== expectedHeadSha) return undefined;
+      }
       return Object.freeze({ source: "pull-request-provider", repositoryRemote: `https://github.com/${owner}/${repository}.git`,
         branch: targetBranch, candidateHeadSha: expectedHeadSha, mergeCommitSha: pull.merge_commit_sha,
         pullRequestNumber, mergedAt: pull.merged_at });

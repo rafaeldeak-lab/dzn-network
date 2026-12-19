@@ -56,20 +56,21 @@ async function test() {
   let mergeRequests = 0;
   const mergedFetch: typeof fetch = async (input, init) => {
     mergeRequests++;
-    assert.equal(String(input), `https://api.github.com/repos/${repo}/pulls/12`);
+    const url = String(input);
+    assert.ok([`https://api.github.com/repos/${repo}/pulls/12`, `https://api.github.com/repos/${repo}/git/commits/${mergeSha}`].includes(url));
     assert.equal(init?.method, "GET", "Observing a merge must never issue a merge request.");
     assert.equal(init?.redirect, "error");
     assert.equal((init?.headers as Record<string, string>).Authorization, `Bearer ${credential}`);
-    return Response.json(merged);
+    return Response.json(url.endsWith("/pulls/12") ? merged : { sha: mergeSha, parents: [{ sha: base }, { sha: head }] });
   };
   const receipt = await reader(mergedFetch).readMergedPullRequest(12, head);
   assert.deepEqual(receipt, { source: "pull-request-provider", repositoryRemote: `https://github.com/${repo}.git`,
     branch: "main", candidateHeadSha: head, mergeCommitSha: mergeSha, pullRequestNumber: 12, mergedAt });
   assert.equal(Object.isFrozen(receipt), true);
-  assert.equal(mergeRequests, 1);
+  assert.equal(mergeRequests, 2);
   assert.equal(await reader(mergedFetch).readMergedPullRequest(0, head), undefined);
   assert.equal(await reader(mergedFetch).readMergedPullRequest(12, "HEAD"), undefined);
-  assert.equal(mergeRequests, 1, "Invalid identifiers must not trigger a provider request.");
+  assert.equal(mergeRequests, 2, "Invalid identifiers must not trigger a provider request.");
   for (const value of [
     { ...merged, number: 13 }, { ...merged, state: "open" }, { ...merged, merged: false },
     { ...merged, merged_at: null }, { ...merged, merged_at: "2026-02-31T08:00:00Z" },
@@ -88,6 +89,17 @@ async function test() {
     "Provider errors must not disclose credentials.");
   assert.equal(await reader(async () => new Response("x".repeat(131_073))).readMergedPullRequest(12, head), undefined);
   assert.equal(await reader(async () => Response.json(merged, { headers: { link: '<https://api.github.com/next>; rel="next"' } })).readMergedPullRequest(12, head), undefined);
+  for (const commit of [
+    { sha: mergeSha, parents: [{ sha: base }, { sha: "d".repeat(40) }] },
+    { sha: mergeSha, parents: [{ sha: base }] },
+    { sha: "d".repeat(40), parents: [{ sha: base }, { sha: head }] },
+    { sha: mergeSha, parents: [null, { sha: head }] },
+  ]) {
+    assert.equal(await reader(async (input) => Response.json(String(input).endsWith("/pulls/12") ? merged : commit)).readMergedPullRequest(12, head), undefined,
+      "A moved branch or unproven merge ancestry must not produce a receipt.");
+  }
+  const directMerge = { ...merged, merge_commit_sha: head };
+  assert.equal((await reader(async () => Response.json(directMerge)).readMergedPullRequest(12, head))?.mergeCommitSha, head);
 
   const approved = { id: 10, state: "APPROVED", commit_id: head, submitted_at: "2026-12-17T08:00:00Z", user: { id: 2, type: "User" } };
   function reviewFetch(reviews: unknown, link?: string): typeof fetch {

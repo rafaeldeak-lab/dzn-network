@@ -136,8 +136,9 @@ async function main() {
     let finishRead: (() => void) | undefined;
     let delayed = true, calls = 0;
     const provider = createGitHubTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", token: "test-only-token",
-      fetchImpl: async () => {
+      fetchImpl: async (input) => {
         calls++;
+        if (String(input).endsWith(`/git/commits/${mergeCommit}`)) return Response.json({ sha: mergeCommit, parents: [{ sha: base }, { sha: head }] });
         const reply = Response.json({ number: 12, state: "closed", merged: true, merged_at: "2026-12-17T08:00:00Z", merge_commit_sha: mergeCommit,
           base: { ref: "main", repo: { full_name: "rafaeldeak-lab/dzn-network" } },
           head: { sha: head, repo: { full_name: "rafaeldeak-lab/dzn-network" } } });

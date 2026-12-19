@@ -39,7 +39,7 @@ export function openAuthorityRecordStore(path: string, options?: {
     CREATE TABLE IF NOT EXISTS merge_observations (authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       pull_request_number INTEGER NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
       repository_remote TEXT NOT NULL, target_branch TEXT NOT NULL, merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
-      UNIQUE (authority_id, task_id, pull_request_number, merge_commit_sha));`);
+      UNIQUE (authority_id, task_id, repository_remote, target_branch, pull_request_number, candidate_head_sha, merge_commit_sha));`);
 
   function transaction<T>(work: () => T): T {
     db.exec("BEGIN IMMEDIATE");
