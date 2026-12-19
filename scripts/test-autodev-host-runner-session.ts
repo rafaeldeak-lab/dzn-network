@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { performance } from "node:perf_hooks";
 import { runBoundRunnerSession } from "./autodev/host-runner-session";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, type AuthorityController, type AuthorityTask, type StandingAuthority, type VerifiedGitRange } from "./autodev/standing-authority";
@@ -74,6 +75,13 @@ async function main() {
     authorizeUsage: () => new Promise<boolean>(() => {}), stopSignal: active, maxRuntimeMs: 3_000 })).code, "usage_not_authorized",
   "An unavailable usage check must time out without launching a worker.");
   assert.equal(neverStart.starts(), 0, "Denied or missing spending assurance cannot start a process.");
+
+  const slowUsage = controller(), slowUsageWorker = launcher("process.exit(0)");
+  assert.equal((await runBoundRunnerSession({ controller: slowUsage.host, taskId: "approved-task", launcher: slowUsageWorker.host,
+    authorizeUsage: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 1_100)),
+    stopSignal: active, maxRuntimeMs: 5_000 })).code, "usage_not_authorized");
+  assert.equal(slowUsage.calls.length, 0, "A delayed provider result cannot acquire a task lease.");
+  assert.equal(slowUsageWorker.starts(), 0, "A stale provider result cannot launch a worker.");
 
   const stale = controller(), staleWorker = launcher("process.exit(0)");
   const slowTransition = { ...stale.host, transitionTask: (...args: Parameters<HostController["transitionTask"]>) => {
@@ -155,6 +163,21 @@ async function main() {
     stopSignal: active, maxRuntimeMs: 5_000 });
   assert.equal(completed.ok, true);
   assert.equal(latePermits, 0, "An in-flight refresh must not renew a worker after monitoring has stopped.");
+
+  const dated = controller(), datedWorker = launcher("setTimeout(() => process.exit(0), 1800)");
+  let datedCalls = 0, providerStartedAt = 0, permitCheckedAt = 0;
+  const datedLauncher = { start() {
+    return { ...datedWorker.host.start(), refreshUsage(checkedAt: number) { permitCheckedAt = checkedAt; return true; } };
+  } };
+  const datedResult = await runBoundRunnerSession({ controller: dated.host, taskId: "approved-task", launcher: datedLauncher,
+    authorizeUsage: () => {
+      if (++datedCalls !== 2) return Promise.resolve(true);
+      providerStartedAt = performance.now();
+      return new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 150));
+    }, stopSignal: active, maxRuntimeMs: 5_000 });
+  assert.equal(datedResult.ok, true);
+  assert.ok(permitCheckedAt > 0 && permitCheckedAt <= providerStartedAt,
+    "A renewed permit must be dated no later than the start of its provider check.");
 
   const delayed = controller(), delayedWorker = launcher("setTimeout(() => process.exit(0), 10000)");
   const slowLauncher = { start() {

@@ -67,9 +67,11 @@ export async function runBoundRunnerSession(options: {
   if (stopSignal.aborted) return result("usage", "session_cancelled");
   let usageCheckedAt: number;
   try {
-    const gate = await bounded(Promise.resolve().then(authorizeUsage), 5_000);
-    if (!gate.completed || gate.value !== true) return result("usage", "usage_not_authorized");
+    // The provider may have sampled its state as soon as the check began.
+    // Count the time spent waiting for it against the authorization lifetime.
     usageCheckedAt = performance.now();
+    const gate = await bounded(Promise.resolve().then(authorizeUsage), 5_000);
+    if (!gate.completed || gate.value !== true || performance.now() - usageCheckedAt >= 1_000) return result("usage", "usage_not_authorized");
   } catch { return result("usage", "usage_not_authorized"); }
   if (stopSignal.aborted) return result("usage", "session_cancelled");
 
@@ -138,12 +140,13 @@ export async function runBoundRunnerSession(options: {
     const refresh = () => {
       usageTimer = setTimeout(async () => {
         if (!monitoring) return;
+        const checkedAt = performance.now();
         usagePending = bounded(Promise.resolve().then(authorizeUsage), 1_000).catch(() => ({ completed: false as const }));
         const check = await usagePending;
         if (!monitoring) return;
         if (!check.completed || check.value !== true) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         try {
-          if (refreshUsage && !refreshUsage.call(worker, performance.now())) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
+          if (refreshUsage && !refreshUsage.call(worker, checkedAt)) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         } catch { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         usagePending = undefined;
         if (monitoring) refresh();
