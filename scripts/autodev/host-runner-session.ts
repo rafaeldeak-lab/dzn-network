@@ -99,7 +99,7 @@ export async function runBoundRunnerSession(options: {
     || child.stdin !== null || child.stdout !== null || child.stderr !== null) {
     let cleaned = false;
     try {
-      if (typeof stopTree === "function") cleaned = (await bounded(Promise.resolve().then(() => stopTree()), 5_000)).completed;
+      if (typeof stopTree === "function") cleaned = (await bounded(Promise.resolve().then(() => stopTree.call(worker)), 5_000)).completed;
       else if (child instanceof ChildProcess) child.kill();
     } catch { /* cleanup was not confirmed */ }
     blockTask(); return cleaned ? result("launch", "worker_invalid") : result("cleanup", "cleanup_unconfirmed");
@@ -123,7 +123,7 @@ export async function runBoundRunnerSession(options: {
   // Stop the whole tree even after a clean parent exit; validation must not
   // race a surviving descendant. Failure to prove cleanup denies validation.
   try {
-    const stopped = await bounded(Promise.resolve().then(() => stopTree()), 5_000);
+    const stopped = await bounded(Promise.resolve().then(() => stopTree.call(worker)), 5_000);
     if (!stopped.completed) { blockTask(); return result("cleanup", "cleanup_unconfirmed"); }
   } catch { blockTask(); return result("cleanup", "cleanup_unconfirmed"); }
   if (stopSignal.aborted || (finished.completed && finished.value.kind === "cancelled")) {

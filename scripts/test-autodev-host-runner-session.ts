@@ -44,16 +44,16 @@ function launcher(script: string, options?: { pipes?: boolean; cleanupFails?: bo
       const env: NodeJS.ProcessEnv = { NODE_ENV: "test" };
       for (const key of ["SystemRoot", "SYSTEMROOT", "WINDIR", "PATH", "PATHEXT"]) if (process.env[key]) env[key] = process.env[key];
       const child = spawn(process.execPath, ["-e", script], { env, stdio: options?.pipes ? "pipe" : "ignore", windowsHide: true });
-      async function stopTree() {
+      return { child: child as ChildProcess, async stopTree() {
         stops++;
         if (options?.cleanupFails) throw new Error("fixture cleanup failure");
-        if (child.exitCode === null && child.signalCode === null) {
-          const closed = once(child, "close");
-          child.kill();
+        // Exercise launchers whose cleanup method relies on its owning object.
+        if (this.child.exitCode === null && this.child.signalCode === null) {
+          const closed = once(this.child, "close");
+          this.child.kill();
           await closed;
         }
-      }
-      return { child: child as ChildProcess, stopTree };
+      } };
     },
   };
   return { host, starts: () => starts, stops: () => stops };
