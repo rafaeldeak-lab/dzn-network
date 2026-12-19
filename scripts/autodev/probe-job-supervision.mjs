@@ -24,8 +24,9 @@ mkdirSync(parentPath, { recursive: true });
 const parent = realpathSync(parentPath);
 const allowed = ['SystemRoot','SYSTEMROOT','WINDIR','PATH','PATHEXT','TEMP','TMP','USERPROFILE','HOMEDRIVE','HOMEPATH','LOCALAPPDATA'];
 const env = Object.fromEntries(allowed.filter(k => process.env[k]).map(k => [k,process.env[k]]));
-const nested = `const fs=require('node:fs');fs.writeFileSync('ready.txt','synthetic');setTimeout(()=>fs.writeFileSync('survived.txt','synthetic'),${deadlineMode ? 10000 : 3000});`;
+const nested = `const fs=require('node:fs');fs.writeFileSync('ready.txt',String(process.pid));setTimeout(()=>fs.writeFileSync('survived.txt','synthetic'),${deadlineMode ? 10000 : 3000});`;
 const source = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(nested)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),${deadlineMode ? 12000 : 7000});`;
+function processAlive(pid) { try { process.kill(pid,0); return true; } catch (error) { if(error?.code==='ESRCH') return false; throw error; } }
 async function run(crash) {
   const root = mkdtempSync(join(parent,'dzn-job-probe-'));
   const worker = join(root,'worker.cjs'); writeFileSync(worker,source);
@@ -47,22 +48,27 @@ async function run(crash) {
     if(paused) {
       const pid=Number(readFileSync(marker,'utf8'));
       if(!Number.isSafeInteger(pid) || pid<1) throw new Error('Invalid synthetic process identity.');
-      function alive() { try { process.kill(pid,0); return true; } catch (error) { if(error?.code==='ESRCH') return false; throw error; } }
-      if(!alive()) throw new Error('The suspended synthetic process was not observable.');
+      if(!processAlive(pid)) throw new Error('The suspended synthetic process was not observable.');
       child.kill();
       const exitDeadline=Date.now()+4000;
-      while(alive() && Date.now()<exitDeadline) await delay(50);
-      return alive();
+      while(processAlive(pid) && Date.now()<exitDeadline) await delay(50);
+      return processAlive(pid);
     }
     if(deadlineMode) {
+      const pid=Number(readFileSync(marker,'utf8'));
+      if(!Number.isSafeInteger(pid) || pid<1 || !processAlive(pid)) throw new Error('The synthetic descendant was not observable.');
       await delay(10500);
       const survived=existsSync(join(root,'survived.txt'));
+      if(processAlive(pid)) throw new Error('The synthetic descendant survived the deadline.');
       child.kill();
       return survived;
     }
+    const pid=Number(readFileSync(marker,'utf8'));
+    if(!Number.isSafeInteger(pid) || pid<1 || !processAlive(pid)) throw new Error('The synthetic descendant was not observable.');
     if(crash) child.kill();
     await delay(3700);
     const survived=existsSync(join(root,'survived.txt'));
+    if(crash && processAlive(pid)) throw new Error('The synthetic descendant survived the crash.');
     if(!crash) child.kill();
     await delay(500);
     return survived;
