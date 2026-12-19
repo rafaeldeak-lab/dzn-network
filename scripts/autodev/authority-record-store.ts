@@ -40,7 +40,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       pull_request_number INTEGER NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
       repository_remote TEXT NOT NULL, target_branch TEXT NOT NULL, merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
       UNIQUE (authority_id, task_id, repository_remote, target_branch, pull_request_number, candidate_head_sha, merge_commit_sha));
-    CREATE TABLE IF NOT EXISTS merge_observation_conflicts (observation_id INTEGER NOT NULL,
+    CREATE TABLE IF NOT EXISTS merge_observation_conflicts (id INTEGER PRIMARY KEY, observation_id INTEGER NOT NULL,
       conflicting_merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
       FOREIGN KEY (observation_id) REFERENCES merge_observations(id),
       UNIQUE (observation_id, conflicting_merged_at));`);
@@ -187,9 +187,17 @@ export function openAuthorityRecordStore(path: string, options?: {
           const id = String(existing.id);
           if (!/^\d+$/.test(id)) throw new Error("Invalid observation identifier.");
           if (existing.merged_at !== observed.mergedAt) {
-            db.prepare("INSERT OR IGNORE INTO merge_observation_conflicts (observation_id, conflicting_merged_at, observed_at) VALUES (?, ?, ?)")
-              .run(id, observed.mergedAt, at);
-            audit(authorityId, taskId, `merge_observation_conflict:${id}`, at);
+            const findConflict = db.prepare("SELECT id FROM merge_observation_conflicts WHERE observation_id = ? AND conflicting_merged_at = ?");
+            let conflict = findConflict.get(id, observed.mergedAt);
+            const duplicate = Boolean(conflict);
+            if (!conflict) {
+              db.prepare("INSERT INTO merge_observation_conflicts (observation_id, conflicting_merged_at, observed_at) VALUES (?, ?, ?)")
+                .run(id, observed.mergedAt, at);
+              conflict = findConflict.get(id, observed.mergedAt);
+            }
+            const conflictId = String(conflict?.id);
+            if (!/^\d+$/.test(conflictId)) throw new Error("The merge observation conflict could not be identified.");
+            audit(authorityId, taskId, `merge_observation_conflict_${duplicate ? "duplicate" : "recorded"}:${id}:${conflictId}`, at);
             return denied("release_denied", "The provider returned a conflicting merge timestamp; the observation was preserved for investigation.");
           }
           if (db.prepare("SELECT observation_id FROM merge_observation_conflicts WHERE observation_id = ? LIMIT 1").get(id)) {
@@ -217,7 +225,7 @@ export function openAuthorityRecordStore(path: string, options?: {
         .all(authorityId, taskId);
     },
     listMergeObservationConflicts(authorityId: string, taskId: string) {
-      return db.prepare(`SELECT c.observation_id, c.conflicting_merged_at, c.observed_at FROM merge_observation_conflicts c
+      return db.prepare(`SELECT c.id, c.observation_id, c.conflicting_merged_at, c.observed_at FROM merge_observation_conflicts c
         JOIN merge_observations o ON o.id = c.observation_id WHERE o.authority_id = ? AND o.task_id = ? ORDER BY c.rowid`)
         .all(authorityId, taskId);
     },
