@@ -29,6 +29,8 @@ internal static class JobProbe {
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
     [DllImport("kernel32.dll", SetLastError=true)] static extern uint ResumeThread(IntPtr thread);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateProcess(IntPtr process, uint code);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     static string Quote(string value) {
         StringBuilder result = new StringBuilder("\""); int slashes = 0;
@@ -41,6 +43,19 @@ internal static class JobProbe {
         result.Append('\\', slashes * 2); result.Append('"'); return result.ToString();
     }
     static int Main(string[] args) {
+        // Synthetic observer holds one process handle while measuring exit;
+        // it never signals, modifies, or opens the target with write access.
+        if (args.Length == 2 && args[0] == "--observe") {
+            uint pid; if (!uint.TryParse(args[1], out pid) || pid == 0) return 20;
+            IntPtr target = OpenProcess(0x00100000, false, pid); if (target == IntPtr.Zero) return 21;
+            try {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                Console.WriteLine("READY"); Console.Out.Flush();
+                uint waited = WaitForSingleObject(target, 12000);
+                Console.WriteLine("EXIT:" + clock.ElapsedMilliseconds); Console.Out.Flush();
+                return waited == 0 ? 0 : 22;
+            } finally { CloseHandle(target); }
+        }
         if (args.Length < 3) return 10;
         IntPtr job = IntPtr.Zero, attributes = IntPtr.Zero, jobList = IntPtr.Zero;
         ProcessInfo info = new ProcessInfo(); bool created = false, attributesReady = false;
@@ -80,7 +95,10 @@ internal static class JobProbe {
             }
             if (hostGone.WaitOne(0)) return 19;
             if (ResumeThread(info.Thread) == 0xffffffff) return 18;
-            hostGone.WaitOne(8000); // synthetic maximum; never an agent run
+            // A deliberately late fixture is used only to prove the test can
+            // reject a deadline miss. This probe must never run agent work.
+            int limit = Environment.GetEnvironmentVariable("DZN_JOB_PROBE_TEST_LATE") == "1" ? 9000 : 8000;
+            hostGone.WaitOne(limit);
             return 0;
         } finally {
             if (created && info.Process != IntPtr.Zero) TerminateProcess(info.Process, 1);

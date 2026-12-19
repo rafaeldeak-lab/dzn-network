@@ -16,7 +16,9 @@ const sandbox = process.argv.includes('--sandbox');
 const hostDeath = process.argv.includes('--host-death');
 const paused = process.argv.includes('--paused');
 const deadlineMode = process.argv.includes('--deadline');
+const lateControl = process.argv.includes('--late-control');
 if (deadlineMode && (paused || hostDeath)) throw new Error('Select a single failure mode.');
+if (lateControl && !deadlineMode) throw new Error('The late control requires a deadline test.');
 const codex = process.env.DZN_TEST_CODEX_EXECUTABLE;
 if (sandbox && !hostPinned(codex, process.env.DZN_TEST_CODEX_SHA256)) throw new Error('Host-pinned Codex executable required.');
 const parentPath = join(process.env.USERPROFILE, '.codex', 'worktrees', 'dzn-job-probes');
@@ -30,14 +32,15 @@ function processAlive(pid) { try { process.kill(pid,0); return true; } catch (er
 async function run(crash) {
   const root = mkdtempSync(join(parent,'dzn-job-probe-'));
   const worker = join(root,'worker.cjs'); writeFileSync(worker,source);
-  let child;
+  let child, observer;
   try {
     const args=sandbox ? [codex,root,'-c','windows.sandbox="mxc"','-c','permissions.dznprobe.extends=":workspace"',
       '-c','permissions.dznprobe.filesystem={":root"="deny",":minimal"="read",":tmpdir"="deny",":slash_tmp"="deny"}',
       '-c','permissions.dznprobe.network.enabled=false','sandbox','--include-managed-config','--permission-profile','dznprobe','--',process.execPath,worker]
       : [process.execPath,root,worker];
     const controller=fileURLToPath(new URL('./job-probe-controller.mjs', import.meta.url));
-    const runEnv = paused ? {...env,DZN_JOB_PROBE_PAUSE_BEFORE_RESUME:'1'} : env;
+    const runEnv = {...env,...(paused?{DZN_JOB_PROBE_PAUSE_BEFORE_RESUME:'1'}:{}),...(lateControl?{DZN_JOB_PROBE_TEST_LATE:'1'}:{})};
+    const startedAt=process.hrtime.bigint();
     child = (hostDeath || deadlineMode) ? spawn(process.execPath,[controller,JSON.stringify(args),probe,deadlineMode?'block':'normal'],{cwd:root,env:runEnv,stdio:'ignore',windowsHide:true})
       : spawn(probe,args,{cwd:root,env:runEnv,stdio:['pipe','ignore','ignore'],windowsHide:true});
     child.on('error',()=>{});
@@ -57,9 +60,22 @@ async function run(crash) {
     if(deadlineMode) {
       const pid=Number(readFileSync(marker,'utf8'));
       if(!Number.isSafeInteger(pid) || pid<1 || !processAlive(pid)) throw new Error('The synthetic descendant was not observable.');
+      // A separate observer opens one synchronization handle and waits on it;
+      // PID polling alone cannot establish when that specific process exited.
+      observer=spawn(probe,['--observe',String(pid)],{cwd:root,env,stdio:['ignore','pipe','ignore'],windowsHide:true});
+      let output=''; observer.stdout.on('data',chunk => { output+=String(chunk); });
+      const observed=new Promise(resolve => {
+        observer.on('error',() => resolve({code:null,endedAt:process.hrtime.bigint()}));
+        observer.on('close',code => resolve({code,endedAt:process.hrtime.bigint()}));
+      });
       await delay(10500);
       const survived=existsSync(join(root,'survived.txt'));
       if(processAlive(pid)) throw new Error('The synthetic descendant survived the deadline.');
+      const result=await observed;
+      const elapsedMs=Number(result.endedAt-startedAt)/1e6;
+      if(result.code!==0 || !/^READY\r?\nEXIT:\d+\r?\n$/.test(output) || elapsedMs>8750) {
+        throw new Error('The synthetic descendant did not exit within the deadline and timing tolerance.');
+      }
       child.kill();
       return survived;
     }
@@ -73,6 +89,7 @@ async function run(crash) {
     await delay(500);
     return survived;
   } finally {
+    if(observer && observer.exitCode===null && observer.signalCode===null) observer.kill();
     if(child && child.exitCode===null && child.signalCode===null) child.kill();
     await delay(500);
     const actual=realpathSync(root);
