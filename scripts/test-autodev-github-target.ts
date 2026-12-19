@@ -88,6 +88,20 @@ async function test() {
   ]) assert.equal(await protectionReader(policy).inspectBranchProtection(requiredChecks), undefined, "Missing or bypassable protections must fail closed.");
   assert.equal(await reader(async () => new Response("forbidden", { status: 403 })).inspectBranchProtection(requiredChecks), undefined);
   assert.equal(await reader(async () => { throw new Error(credential); }).inspectBranchProtection(requiredChecks), undefined);
+  const withoutAllowances = { ...requiredPolicy, required_pull_request_reviews: { required_approving_review_count: 1,
+    dismiss_stale_reviews: true, require_last_push_approval: true } };
+  const personalPolicy = (ownerType: string, fullName = repo): typeof fetch => async (input) => {
+    const url = String(input);
+    if (url.endsWith("/branches/main/protection")) return Response.json(withoutAllowances);
+    if (url === `https://api.github.com/repos/${repo}`) return Response.json({ full_name: fullName, owner: { login: "rafaeldeak-lab", type: ownerType } });
+    throw new Error("Unexpected path");
+  };
+  assert.equal((await reader(personalPolicy("User")).inspectBranchProtection(requiredChecks))?.kind, "branch-protection-observation",
+    "A confirmed personal repository cannot have branch review bypass actors.");
+  assert.equal(await reader(personalPolicy("Organization")).inspectBranchProtection(requiredChecks), undefined,
+    "Missing allowances on an organization repository are ambiguous.");
+  assert.equal(await reader(personalPolicy("User", "other/repo")).inspectBranchProtection(requiredChecks), undefined,
+    "Ownership must belong to the same repository.");
   assert.equal(await protectionReader(requiredPolicy).inspectBranchProtection([]), undefined);
   assert.equal(await protectionReader(requiredPolicy).inspectBranchProtection([{ context: "checks", appId: 0 }]), undefined);
   assert.equal(await protectionReader(requiredPolicy).inspectBranchProtection([requiredChecks[0], requiredChecks[0]]), undefined);

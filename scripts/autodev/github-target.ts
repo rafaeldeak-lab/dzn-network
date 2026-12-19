@@ -130,10 +130,19 @@ export function createGitHubTargetReader(options: {
         || !Number.isSafeInteger(reviews.required_approving_review_count) || (reviews.required_approving_review_count as number) < 1
         || reviews.dismiss_stale_reviews !== true || reviews.require_last_push_approval !== true) return undefined;
       const allowances = reviews.bypass_pull_request_allowances;
-      // An omitted field is not evidence that bypass access is absent.
-      const allowed = object(allowances);
-      for (const key of ["users", "teams", "apps"]) {
-        if (!Array.isArray(allowed[key]) || (allowed[key] as unknown[]).length !== 0) return undefined;
+      if (allowances === null || allowances === undefined) {
+        // GitHub only supports review bypass actors on organization-owned
+        // repositories. An omitted field is usable solely when the same
+        // provider confirms the expected repository is user-owned.
+        const repository = object(await get("")), ownerInfo = object(repository.owner);
+        if (typeof repository.full_name !== "string" || repository.full_name.toLowerCase() !== expectedRepo
+          || typeof ownerInfo.login !== "string" || ownerInfo.login.toLowerCase() !== owner.toLowerCase()
+          || ownerInfo.type !== "User") return undefined;
+      } else {
+        const allowed = object(allowances);
+        for (const key of ["users", "teams", "apps"]) {
+          if (!Array.isArray(allowed[key]) || (allowed[key] as unknown[]).length !== 0) return undefined;
+        }
       }
       const checks = statuses.checks.map(object);
       if (!expected.every((expectedCheck) => checks.some((check) => check.context === expectedCheck.context && check.app_id === expectedCheck.appId))) return undefined;
