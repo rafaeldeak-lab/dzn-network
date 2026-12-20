@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { performance } from "node:perf_hooks";
+import { pathToFileURL } from "node:url";
 import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
 import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
 import type { AuthorityController, AuthorityTask, VerifiedGitRange } from "./autodev/standing-authority";
@@ -167,7 +168,78 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       rmdirSync(actual);
     }
   }
+  async function verifyAbruptHostExit() {
+    const workspace = mkdtempSync(join(parent, "dzn-watchdog-host-crash-"));
+    const initial = realpathSync(workspace);
+    const descendant = `const f=require('node:fs');f.writeFileSync('descendant.pid',String(process.pid));setTimeout(()=>f.writeFileSync('descendant-survived.txt','unsafe'),5000);`;
+    const worker = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),12000);`;
+    const launcherUrl = pathToFileURL(join(process.cwd(), "scripts", "autodev", "windows-watchdog-launcher.ts")).href;
+    const helper = `import {createWindowsWatchdogLauncher} from ${JSON.stringify(launcherUrl)};
+      import {performance} from 'node:perf_hooks';
+      const launcher=createWindowsWatchdogLauncher({workspaceParent:${JSON.stringify(parent)},workspace:${JSON.stringify(workspace)},
+        watchdog:{path:${JSON.stringify(watchdog)},sha256:${JSON.stringify(watchdogSha)}},
+        sandbox:{path:${JSON.stringify(sandbox)},sha256:${JSON.stringify(sandboxSha)}},
+        worker:{path:${JSON.stringify(process.execPath)},sha256:${JSON.stringify(workerSha)}},workerArgs:['-e',${JSON.stringify(worker)}]});
+      const run=launcher.start(Date.now()+15000,performance.now());
+      process.stdout.write(String(run.child.pid)+'\\n');
+      setInterval(()=>run.refreshUsage(performance.now()),500);`;
+    // Only the synthetic helper is terminated. Its child watchdog must close
+    // the job and stop the worker tree after its private control pipe closes.
+    const host = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", helper],
+      { cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const closed = new Promise<void>((resolve) => { host.once("close", () => resolve()); host.once("error", () => resolve()); });
+    const waitForHost = async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try { return await Promise.race([closed.then(() => true), new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), 5_000); })]); }
+      finally { if (timer) clearTimeout(timer); }
+    };
+    let watchdogPid = 0, workerPid = 0, stopped = false;
+    try {
+      watchdogPid = await new Promise<number>((resolve, reject) => {
+        let output = "", errors = "";
+        const timer = setTimeout(() => reject(new Error("Crash-test helper did not start the watchdog.")), 10_000);
+        host.stdout.on("data", (chunk) => {
+          output += String(chunk);
+          if (output.includes("\n")) { clearTimeout(timer); resolve(Number(output.trim())); }
+        });
+        host.stderr.on("data", (chunk) => { errors = (errors + String(chunk)).slice(0, 300); });
+        host.once("error", () => { clearTimeout(timer); reject(new Error("Crash-test helper could not start.")); });
+        host.once("close", () => { if (!output.includes("\n")) { clearTimeout(timer); reject(new Error(`Crash-test helper exited: ${errors.slice(0, 300)}`)); } });
+      });
+      if (!Number.isSafeInteger(watchdogPid) || watchdogPid < 1 || watchdogPid === process.pid) throw new Error("Invalid synthetic watchdog identity.");
+      const childFile = join(workspace, "descendant.pid"), startDeadline = performance.now() + 10_000;
+      while (!existsSync(childFile) && performance.now() < startDeadline) await delay(25);
+      if (!existsSync(childFile)) throw new Error("Crash-test worker did not start.");
+      workerPid = Number(readFileSync(childFile, "utf8"));
+      if (!Number.isSafeInteger(workerPid) || workerPid < 1 || workerPid === process.pid || workerPid === watchdogPid) throw new Error("Invalid synthetic worker identity.");
+      host.kill();
+      if (!await waitForHost()) throw new Error("Crash-test helper did not stop.");
+      const end = performance.now() + 8_000;
+      const exists = (pid: number) => {
+        try { process.kill(pid, 0); return true; }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; throw error; }
+      };
+      while (performance.now() < end && (exists(watchdogPid) || exists(workerPid))) await delay(25);
+      stopped = !exists(watchdogPid) && !exists(workerPid);
+      assert.equal(stopped, true, "The watchdog and synthetic descendant must exit after an abrupt host crash.");
+      await delay(5_200);
+      assert.equal(existsSync(join(workspace, "descendant-survived.txt")), false, "A descendant must not continue after its host crashes.");
+    } finally {
+      host.kill();
+      if (!await waitForHost()) throw new Error("Crash-test helper cleanup could not be confirmed.");
+      if (realpathSync(workspace) !== initial || dirname(initial) !== parent) throw new Error("Unexpected crash-test workspace.");
+      // Preserve the fixture for investigation if process cleanup is uncertain.
+      if (workerPid && !stopped) throw new Error("Crash-test process cleanup could not be confirmed.");
+      for (const name of ["descendant.pid", "descendant-survived.txt"]) if (existsSync(join(initial, name))) unlinkSync(join(initial, name));
+      rmdirSync(initial);
+    }
+  }
   void (async () => {
+    await verifyAbruptHostExit();
+    if (process.env.DZN_RUN_WATCHDOG_CRASH_ONLY === "1") {
+      console.log("Windows watchdog host crash: native fixture integration passed");
+      return;
+    }
     const retryScript = "const f=require('node:fs');const n=f.existsSync('attempts.txt')?Number(f.readFileSync('attempts.txt','utf8'))+1:1;f.writeFileSync('attempts.txt',String(n));process.exit(n===1?7:0)";
     await exercise(retryScript, { expected: "success", retries: 1, expectedAttempts: "2" });
     if (process.env.DZN_RUN_WATCHDOG_RETRY_ONLY === "1") {
