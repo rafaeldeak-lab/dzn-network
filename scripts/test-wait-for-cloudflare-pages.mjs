@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { deploymentState, waitForDeployment } from "./wait-for-cloudflare-pages.mjs";
+import { deploymentState, requireMainRevision, waitForDeployment } from "./wait-for-cloudflare-pages.mjs";
 
 const sha = "a".repeat(40);
 const check = (overrides = {}) => ({ id: 1, name: "Cloudflare Pages", head_sha: sha,
@@ -25,6 +25,12 @@ test("refuses to run a production check from a non-main branch", () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /main-branch/);
   assert.doesNotMatch(result.stderr, /fixture-only/);
+});
+
+test("requires main to still point at the workflow commit", () => {
+  assert.doesNotThrow(() => requireMainRevision({ commit: { sha } }, sha));
+  assert.throws(() => requireMainRevision({ commit: { sha: "b".repeat(40) } }, sha), /Main moved/);
+  assert.throws(() => requireMainRevision({}, sha), /Main moved/);
 });
 
 test("accepts only the latest matching Cloudflare check for the exact commit", () => {

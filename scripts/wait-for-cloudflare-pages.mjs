@@ -13,6 +13,10 @@ export function deploymentState(payload, sha) {
   return latest.conclusion === "success" ? "success" : "failed";
 }
 
+export function requireMainRevision(payload, sha) {
+  if (payload?.commit?.sha !== sha) throw new Error("Main moved or its revision could not be verified.");
+}
+
 export async function waitForDeployment({ fetchChecks, now = () => performance.now(), wait = sleep, timeoutMs = 720_000, intervalMs = 10_000 }) {
   const deadline = now() + timeoutMs;
   while (now() < deadline) {
@@ -36,7 +40,8 @@ async function main() {
   const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "dzn-post-deploy-verifier" };
   const requireCurrentMain = async () => {
     const response = await fetch(`${api}/branches/main`, { headers, signal: AbortSignal.timeout(15_000) });
-    if (!response.ok || (await response.json())?.commit?.sha !== sha) throw new Error("Main moved or its revision could not be verified.");
+    if (!response.ok) throw new Error("Main moved or its revision could not be verified.");
+    requireMainRevision(await response.json(), sha);
   };
   await requireCurrentMain();
   await waitForDeployment({ fetchChecks: async (timeoutMs) => {
