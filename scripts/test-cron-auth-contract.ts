@@ -207,7 +207,7 @@ class AdmHealthFixtureD1 {
         nitrado_service_name TEXT, nitrado_service_id TEXT, current_players INTEGER,
         max_players INTEGER, player_count_last_checked_at TEXT, metadata_last_checked_at TEXT,
         lifecycle_status TEXT, lifecycle_reason TEXT, owner_action_required INTEGER,
-        owner_action_reason TEXT, status TEXT, listing_visibility TEXT, merged_into_server_id TEXT,
+        owner_action_reason TEXT, status TEXT, listing_visibility TEXT, public_slug TEXT, merged_into_server_id TEXT,
         guild_id TEXT, created_at TEXT
       );
       CREATE TABLE adm_sync_state (
@@ -250,10 +250,15 @@ class AdmHealthFixtureD1 {
         last_http_status INTEGER, last_error_code TEXT, works INTEGER, preferred INTEGER,
         next_test_at TEXT, updated_at TEXT
       );
-      INSERT INTO linked_servers (id, display_name, nitrado_service_id, status, listing_visibility, lifecycle_status, guild_id, created_at)
+      INSERT INTO linked_servers (id, display_name, nitrado_service_id, status, listing_visibility, public_slug, lifecycle_status, guild_id, created_at)
       VALUES
-        ('live-server', 'Live fixture', 'live-service', 'live', 'public', 'active_live', 'live-guild', '2026-10-06T12:00:00.000Z'),
-        ('pending-server', 'Pending fixture', 'pending-service', 'pending', 'public', 'active_live', 'pending-guild', '2026-10-06T12:00:00.000Z');
+        ('live-server', 'Live fixture', 'live-service', 'live', 'public', 'live-fixture', 'active_live', 'live-guild', '2026-10-06T12:00:00.000Z'),
+        ('pending-server', 'Pending fixture', 'pending-service', 'pending', 'public', 'pending-fixture', 'active_live', 'pending-guild', '2026-10-06T12:00:00.000Z'),
+        ('retired-server', 'Retired fixture', 'retired-service', 'inactive', 'public', 'retired-fixture', 'legacy_offline', 'retired-guild', '2026-10-06T12:00:00.000Z'),
+        ('hidden-server', 'Hidden fixture', 'hidden-service', 'inactive', 'hidden', 'hidden-fixture', 'legacy_offline', 'hidden-guild', '2026-10-06T12:00:00.000Z'),
+        ('inactive-server', 'Inactive fixture', 'inactive-service', 'inactive', 'public', 'inactive-fixture', 'active_live', 'inactive-guild', '2026-10-06T12:00:00.000Z'),
+        ('suspended-server', 'Suspended fixture', 'suspended-service', 'suspended', 'public', 'suspended-fixture', 'legacy_offline', 'suspended-guild', '2026-10-06T12:00:00.000Z'),
+        ('conflicting-server', 'Conflicting fixture', 'conflicting-service', 'live', 'public', 'conflicting-fixture', 'legacy_offline', 'conflicting-guild', '2026-10-06T12:00:00.000Z');
       INSERT INTO adm_worker_heartbeat (worker_name, last_started_at, last_finished_at, last_status, last_recoverable, run_count, updated_at)
       VALUES ('dzn-adm-sync-worker', '2026-10-06T12:00:00.000Z', '2026-10-06T12:00:01.000Z', 'healthy', 0, 1, '2026-10-06T12:00:01.000Z');
     `);
@@ -277,9 +282,14 @@ async function testAdmHealthExcludesPendingServers() {
     headers: { "x-dzn-cron-secret": "unit-test-secret" },
   }), { DB: db as unknown as D1Database, DZN_CRON_SECRET: "unit-test-secret" } as Env));
   assert.equal(response.status, 200, "ADM health must respond for an authenticated fixture request.");
-  const payload = await response.json() as { summary: { servicesChecked: number }; services: Array<{ serviceId: string }> };
+  const payload = await response.json() as { summary: { servicesChecked: number }; services: Array<{ serviceId: string }>;
+    retiredServices: Array<{ serviceId: string; linkedStatus: string; lifecycleStatus: string; publicSlug: string; listingVisibility: string }> };
   assert.equal(payload.summary.servicesChecked, 1, "ADM health must count only live linked servers.");
   assert.deepEqual(payload.services.map((service) => service.serviceId), ["live-service"], "Pending onboarding records must not enter active ADM health monitoring.");
+  assert.deepEqual(payload.retiredServices.sort((a, b) => a.serviceId.localeCompare(b.serviceId)), [
+    { serviceId: "conflicting-service", linkedStatus: "live", lifecycleStatus: "legacy_offline", publicSlug: "conflicting-fixture", listingVisibility: "public" },
+    { serviceId: "retired-service", linkedStatus: "inactive", lifecycleStatus: "legacy_offline", publicSlug: "retired-fixture", listingVisibility: "public" },
+  ], "Authenticated health must expose explicit retired states separately so the verifier can reject ambiguous live records.");
   db.sqlite.close();
 }
 
