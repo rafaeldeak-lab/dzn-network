@@ -36,7 +36,8 @@ public static class AutodevCredentialBoundaryFixture {
     try {
       Credential item = (Credential)Marshal.PtrToStructure(pointer, typeof(Credential));
       byte[] expected = Encoding.Unicode.GetBytes(Canary);
-      if (item.CredentialBlob == IntPtr.Zero || item.CredentialBlobSize != expected.Length) return "mismatch";
+      if (item.Type != Generic || item.Persist != Session || item.TargetName != target || item.UserName != "synthetic"
+        || item.CredentialBlob == IntPtr.Zero || item.CredentialBlobSize != expected.Length) return "mismatch";
       byte[] actual = new byte[expected.Length];
       Marshal.Copy(item.CredentialBlob, actual, 0, actual.Length);
       for (int i = 0; i < expected.Length; i++) if (actual[i] != expected[i]) return "mismatch";
