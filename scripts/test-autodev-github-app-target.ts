@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, verify } from "node:crypto";
+import { createGitHubAppTargetReader } from "./autodev/github-app-target";
+
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const required = [{ context: "CI", appId: 123 }];
+const permissions = { administration: "read", checks: "read", contents: "read", metadata: "read", pull_requests: "read", statuses: "read" };
+const protection = {
+  required_status_checks: { strict: true, checks: [{ context: "CI", app_id: 123 }] },
+  required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true },
+  enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
+  required_conversation_resolution: { enabled: true },
+};
+
+async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; reviewProtection?: unknown } = {}) {
+  const calls: Array<{ url: string; method: string }> = [];
+  const mocked: typeof fetch = async (input, init) => {
+    const url = String(input), method = init?.method ?? "GET";
+    calls.push({ url, method });
+    assert.equal(init?.redirect, "error");
+    const headers = new Headers(init?.headers);
+    if (url.endsWith("/app/installations/55/access_tokens")) {
+      assert.equal(method, "POST");
+      const jwt = headers.get("authorization")!.slice("Bearer ".length);
+      const [head, payload, signature] = jwt.split(".");
+      assert.equal(JSON.parse(Buffer.from(payload, "base64url").toString()).iss, "44");
+      assert.equal(verify("RSA-SHA256", Buffer.from(`${head}.${payload}`), publicKey, Buffer.from(signature, "base64url")), true);
+      assert.deepEqual(JSON.parse(String(init?.body)), { repositories: ["dzn-network"], permissions: { administration: "read", checks: "read", contents: "read", pull_requests: "read", statuses: "read" } });
+      return Response.json({ token: "synthetic-app-token", permissions: overrides.permissions ?? permissions,
+        repository_selection: overrides.selection ?? "selected", expires_at: new Date(Date.now() + (overrides.expiryMs ?? 3_600_000)).toISOString() });
+    }
+    assert.equal(headers.get("authorization"), "Bearer synthetic-app-token");
+    if (url.endsWith("/installation/token")) return new Response(null, { status: overrides.revokeStatus ?? 204 });
+    if (url.endsWith("/installation/repositories?per_page=100")) {
+      const repos = overrides.repos ?? ["rafaeldeak-lab/dzn-network"];
+      return Response.json({ total_count: repos.length, repositories: repos.map((full_name) => ({ full_name })) });
+    }
+    if (url.endsWith("/branches/main/protection")) return Response.json(overrides.reviewProtection ?? protection);
+    if (url === "https://api.github.com/repos/rafaeldeak-lab/dzn-network") return Response.json({ full_name: "rafaeldeak-lab/dzn-network", owner: { login: "rafaeldeak-lab", type: "User" } });
+    throw new Error("Unexpected request.");
+  };
+  const reader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", appId: 44, installationId: 55, privateKey, fetchImpl: mocked });
+  return { observed: await reader.inspectBranchProtection(required), calls };
+}
+
+async function main() {
+  const success = await scenario();
+  assert.equal(success.observed?.minimumApprovals, 1);
+  assert.equal(success.calls.at(-1)?.method, "DELETE");
+  for (const bad of [
+    { permissions: { ...permissions, contents: "write" } },
+    { permissions: { ...permissions, workflows: "write" } },
+    { permissions: { ...permissions, constructor: "write" } },
+    { repos: ["rafaeldeak-lab/dzn-network", "rafaeldeak-lab/other"] },
+    { repos: ["rafaeldeak-lab/other"] },
+    { selection: "all" },
+    { expiryMs: -1000 },
+    { expiryMs: 8 * 3_600_000 },
+    { revokeStatus: 500 },
+    { reviewProtection: { ...protection, required_pull_request_reviews: null } },
+  ]) {
+    const outcome = await scenario(bad);
+    assert.equal(outcome.observed, undefined);
+    assert.equal(outcome.calls.at(-1)?.method, "DELETE");
+  }
+  console.log("GitHub app read-only target tests passed.");
+}
+
+void main().catch(() => { console.error("GitHub app target test failed."); process.exitCode = 1; });

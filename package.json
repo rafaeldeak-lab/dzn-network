@@ -114,7 +114,7 @@
     "test:autodev-standing-authority": "tsx scripts/test-autodev-standing-authority.ts",
     "test:autodev-authority-record-store": "tsx scripts/test-autodev-authority-record-store.ts",
     "test:autodev-mxc-syntax-validation": "tsx scripts/test-autodev-mxc-syntax-validation.ts",
-    "test:autodev-github-target": "tsx scripts/test-autodev-github-target.ts",
+    "test:autodev-github-target": "tsx scripts/test-autodev-github-target.ts && tsx scripts/test-autodev-github-app-target.ts",
     "test:autodev-host-runner-session": "tsx scripts/test-autodev-host-runner-session.ts",
     "test:autodev-windows-watchdog-launcher": "tsx scripts/test-autodev-windows-watchdog-launcher.ts && tsx scripts/test-autodev-host-process-boundary.ts && tsx scripts/test-autodev-host-credential-boundary.ts",
     "test:autodev-adm-heartbeat-diagnostic": "tsx scripts/test-autodev-adm-heartbeat-diagnostic.ts",
