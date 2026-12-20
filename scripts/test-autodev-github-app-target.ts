@@ -12,7 +12,7 @@ const protection = {
   required_conversation_resolution: { enabled: true },
 };
 
-async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; reviewProtection?: unknown } = {}) {
+async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; reviewProtection?: unknown; encodedKey?: boolean } = {}) {
   const calls: Array<{ url: string; method: string }> = [];
   const mocked: typeof fetch = async (input, init) => {
     const url = String(input), method = init?.method ?? "GET";
@@ -39,7 +39,8 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
     if (url === "https://api.github.com/repos/rafaeldeak-lab/dzn-network") return Response.json({ full_name: "rafaeldeak-lab/dzn-network", owner: { login: "rafaeldeak-lab", type: "User" } });
     throw new Error("Unexpected request.");
   };
-  const reader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", appId: 44, installationId: 55, privateKey, fetchImpl: mocked });
+  const key = overrides.encodedKey ? Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })) : privateKey;
+  const reader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", appId: 44, installationId: 55, privateKey: key, fetchImpl: mocked });
   return { observed: await reader.inspectBranchProtection(required), calls };
 }
 
@@ -47,6 +48,7 @@ async function main() {
   const success = await scenario();
   assert.equal(success.observed?.minimumApprovals, 1);
   assert.equal(success.calls.at(-1)?.method, "DELETE");
+  assert.equal((await scenario({ encodedKey: true })).observed?.minimumApprovals, 1);
   for (const bad of [
     { permissions: { ...permissions, contents: "write" } },
     { permissions: { ...permissions, workflows: "write" } },
