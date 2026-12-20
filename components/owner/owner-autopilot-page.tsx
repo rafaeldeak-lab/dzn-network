@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Activity, ArrowLeft, ExternalLink, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
-import { auditRunLabel, parseAutopilotAuditRun, type AutopilotAuditRun } from "@/lib/autopilot-audit";
+import { auditRunLabel, isAuditRunStale, parseAutopilotAuditRun, type AutopilotAuditRun } from "@/lib/autopilot-audit";
 
 const AUDIT_API = "https://api.github.com/repos/rafaeldeak-lab/dzn-network/actions/workflows/dzn-autodev-audit.yml/runs?per_page=1";
 const AUDIT_URL = "https://github.com/rafaeldeak-lab/dzn-network/actions/workflows/dzn-autodev-audit.yml";
@@ -14,6 +14,14 @@ type AuditState = { kind: "loading" } | { kind: "available"; run: AutopilotAudit
 export function OwnerAutopilotPage() {
   const [audit, setAudit] = useState<AuditState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const [now, setNow] = useState<number | null>(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    const onVisible = () => { if (document.visibilityState === "visible") setNow(Date.now()); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -25,7 +33,7 @@ export function OwnerAutopilotPage() {
         if (!response.ok) throw new Error("Audit unavailable");
         const run = parseAutopilotAuditRun(await response.json());
         if (!run) throw new Error("Audit unavailable");
-        if (active) setAudit({ kind: "available", run });
+        if (active) { setNow(Date.now()); setAudit({ kind: "available", run }); }
       } catch {
         if (active) setAudit({ kind: "unavailable" });
       } finally {
@@ -35,7 +43,8 @@ export function OwnerAutopilotPage() {
     return () => { active = false; clearTimeout(timeout); controller.abort(); };
   }, [attempt]);
 
-  const auditLabel = audit.kind === "loading" ? "Checking" : audit.kind === "available" ? auditRunLabel(audit.run) : "Unavailable";
+  const auditLabel = audit.kind === "loading" ? "Checking" : audit.kind === "available"
+    ? isAuditRunStale(audit.run, now ?? Number.NaN) ? "Out of date" : auditRunLabel(audit.run) : "Unavailable";
   const auditHref = audit.kind === "available" ? `https://github.com/rafaeldeak-lab/dzn-network/actions/runs/${audit.run.id}` : AUDIT_URL;
 
   return (
@@ -58,7 +67,7 @@ export function OwnerAutopilotPage() {
             <div className="flex items-center gap-3 text-violet-300"><Activity size={19} aria-hidden="true" /><h2 className="font-bold text-white">AutoDev audit</h2></div>
             <p className="mt-5 text-lg font-black text-white" aria-live="polite">{auditLabel}</p>
             <p className="mt-2 min-h-12 text-sm leading-6 text-zinc-400">
-              {audit.kind === "available" ? `Last updated ${new Date(audit.run.updatedAt).toLocaleString()}. This is the audit result, not the runner status.`
+              {audit.kind === "available" ? `Last result: ${auditRunLabel(audit.run).toLowerCase()}, updated ${new Date(audit.run.updatedAt).toLocaleString()}. This is the audit result, not the runner status.`
                 : audit.kind === "loading" ? "Checking the latest public GitHub audit run."
                 : "The latest audit could not be loaded. Open GitHub to check it directly."}
             </p>

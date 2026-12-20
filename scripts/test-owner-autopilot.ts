@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { onRequestGet, onRequestHead, onRequestPost } from "../functions/owner/autopilot";
 import { isAutopilotOwnerPath, onRequest as middleware } from "../functions/_middleware";
 import type { Env, PagesContext, SessionUser } from "../functions/_lib/types";
-import { auditRunLabel, parseAutopilotAuditRun } from "../lib/autopilot-audit";
+import { auditRunLabel, isAuditRunStale, parseAutopilotAuditRun } from "../lib/autopilot-audit";
 
 const run = (status: unknown, conclusion: unknown = null) => ({ workflow_runs: [{ id: 123, status, conclusion, updated_at: "2026-12-20T12:00:00Z", html_url: "https://untrusted.example/" }] });
 assert.equal(auditRunLabel(parseAutopilotAuditRun(run("in_progress"))!), "Running");
@@ -16,6 +16,10 @@ assert.equal(parseAutopilotAuditRun({ workflow_runs: [{ id: "123", status: "comp
 assert.equal(parseAutopilotAuditRun({ workflow_runs: [{ id: 123, status: "invented", updated_at: "2026-12-20T12:00:00Z" }] }), null);
 assert.equal(parseAutopilotAuditRun({ workflow_runs: [{ id: 123, status: "completed", updated_at: "invalid" }] }), null);
 assert.deepEqual(Object.keys(parseAutopilotAuditRun(run("completed", "success"))!).sort(), ["conclusion", "id", "status", "updatedAt"]);
+const audit = parseAutopilotAuditRun(run("completed", "success"))!;
+assert.equal(isAuditRunStale(audit, Date.parse("2026-12-20T13:00:00Z")), false);
+assert.equal(isAuditRunStale(audit, Date.parse("2026-12-21T01:00:01Z")), true);
+assert.equal(isAuditRunStale(audit, Date.parse("2026-12-20T11:54:59Z")), true);
 
 async function checkPage(user: SessionUser | null, method: "GET" | "HEAD", path = "/owner/autopilot", useMiddleware = false) {
   let nextCalled = false;

@@ -33,3 +33,9 @@ export function auditRunLabel(run: AutopilotAuditRun): string {
   if (run.conclusion === "cancelled") return "Cancelled";
   return "Result unavailable";
 }
+
+/** The scheduled audit normally runs every six hours; old data is not current health. */
+export function isAuditRunStale(run: AutopilotAuditRun, now = Date.now()): boolean {
+  const updated = Date.parse(run.updatedAt);
+  return !Number.isFinite(now) || !Number.isFinite(updated) || now - updated > 12 * 60 * 60 * 1000 || updated - now > 5 * 60 * 1000;
+}

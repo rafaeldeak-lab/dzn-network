@@ -393,7 +393,6 @@ const NAV_ITEMS = [
 type NavItem = typeof NAV_ITEMS[number];
 
 const OWNER_TOOLS = [
-  { href: "/owner/autopilot", label: "Autopilot & Watchdog", accent: "border-violet-300/20 bg-violet-300/[0.06] text-violet-100" },
   { href: "/", label: "View Public Site", accent: "border-white/10 bg-white/[0.03] text-zinc-300" },
   { href: "/dashboard", label: "View Server Owner Dashboard", accent: "border-white/10 bg-white/[0.03] text-zinc-300" },
   { href: "/owner/player-game-identity-claims", label: "Review Player Stat Claims", accent: "border-cyan-300/20 bg-cyan-300/[0.06] text-cyan-100" },
@@ -595,6 +594,7 @@ function OwnerShell({ activeView, setActiveView, children }: {
             value={activeView}
             onChange={(event) => {
               const selection = event.target.value;
+              if (selection === "/owner/autopilot") { router.push(selection); return; }
               const page = OWNER_TOOLS.find(({ href }) => href === selection);
               if (page) router.push(page.href);
               else {
@@ -608,6 +608,7 @@ function OwnerShell({ activeView, setActiveView, children }: {
               {NAV_ITEMS.map((item) => <option key={item} value={item}>{item}</option>)}
             </optgroup>
             <optgroup label="More owner tools">
+              <option value="/owner/autopilot">Autopilot &amp; Watchdog</option>
               {OWNER_TOOLS.map(({ href, label }) => <option key={href} value={href}>{label}</option>)}
             </optgroup>
           </select>
@@ -644,7 +645,7 @@ function OwnerShell({ activeView, setActiveView, children }: {
           <details className="group mt-auto pt-3">
             <summary className="min-h-9 cursor-pointer text-xs font-bold text-zinc-300">More owner tools</summary>
             <div className="grid max-h-[34dvh] gap-1.5 overflow-auto pb-2">
-              {OWNER_TOOLS.filter(({ href }) => href !== "/owner/autopilot").map(({ href, label, accent }) => (
+              {OWNER_TOOLS.map(({ href, label, accent }) => (
                 <Link key={href} href={href} className={`block rounded-lg border px-3 py-2 text-sm font-bold hover:border-white/30 hover:text-white ${accent}`}>
                   {label}
                 </Link>
