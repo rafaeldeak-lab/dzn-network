@@ -249,7 +249,8 @@ async function main() {
 
   const uncertain = controller(), badCleanup = launcher("process.exit(0)", { cleanupFails: true });
   assert.equal((await runBoundRunnerSession({ controller: uncertain.host, taskId: "approved-task", launcher: badCleanup.host,
-    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).code, "cleanup_unconfirmed");
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000, maxRetries: 2 })).code, "cleanup_unconfirmed");
+  assert.equal(badCleanup.starts(), 1, "A worker whose cleanup is unconfirmed must never be retried.");
   assert.equal(uncertain.calls.some((call) => call.op === "validate"), false);
 
   const store = openAuthorityRecordStore(":memory:");
@@ -271,6 +272,78 @@ async function main() {
     assert.equal(observed.code, "validation_denied", "The real controller cannot claim validation without a host validator.");
     assert.equal(store.records.getTaskRecord(authority.id, "real-task")?.task.state, "blocked");
   } finally { store.close(); }
+
+  // Exercise the durable controller rather than a permissive mock: the same
+  // session must retain its lease and consume an authorised retry attempt.
+  const retryStore = openAuthorityRecordStore(":memory:");
+  const retryActions = ["implement-in-branch", "validate", "retry-branch-failure"] as const;
+  const retryAuthority: StandingAuthority = { ...authority, id: "retry-authority", allowedActions: [...retryActions],
+    approvedTasks: [{ taskId: "retry-task", title: "Fixture", system: "ui", allowedActions: [...retryActions] }] };
+  try {
+    retryStore.initialiseAuthority(retryAuthority);
+    retryStore.initialiseTask({ id: "retry-task", authorityId: retryAuthority.id, title: "Fixture", system: "ui",
+      requestedActions: [...retryActions], state: "authorised", attempts: 0, createdAt: at, updatedAt: at, implementerId: "" });
+    const first = launcher("process.exit(1)"), second = launcher("process.exit(0)");
+    let starts = 0;
+    const retryLauncher = { start() {
+      starts++;
+      if (starts === 1) return first.host.start();
+      assert.equal(first.stops(), 1, "The previous process tree must be stopped before another launch.");
+      return second.host.start();
+    } };
+    const retried = await runBoundRunnerSession({ controller: createAuthorityController(retryAuthority.id, retryStore.records),
+      taskId: "retry-task", launcher: retryLauncher, authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000, maxRetries: 1 });
+    assert.equal(starts, 2, "An explicitly approved retry must start another worker in the same session.");
+    assert.equal(retried.code, "validation_denied", "A retry cannot bypass the trusted validation requirement.");
+    const saved = retryStore.records.getTaskRecord(retryAuthority.id, "retry-task")?.task;
+    assert.equal(saved?.attempts, 1, "The durable authority must record the retry.");
+    assert.equal(saved?.state, "blocked");
+    assert.equal(saved?.implementerId, saved?.lease?.runnerId, "The retry must retain the original leased actor.");
+  } finally { retryStore.close(); }
+
+  const deniedRetry = controller(), retryWorker = launcher("process.exit(1)");
+  const denyHost: HostController = { ...deniedRetry.host, transitionTask(taskId, nextState, runnerId) {
+    if (nextState === "authorised") return { ok: false, code: "action_denied", message: "retry not approved" };
+    return deniedRetry.host.transitionTask(taskId, nextState, runnerId);
+  } };
+  assert.equal((await runBoundRunnerSession({ controller: denyHost, taskId: "approved-task", launcher: retryWorker.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000, maxRetries: 1 })).code, "retry_denied");
+  assert.equal(retryWorker.starts(), 1, "The host retry option must not override the authority's permissions.");
+
+  const noRetryBudget = controller(), failedWithNoBudget = launcher("process.exit(1)");
+  assert.equal((await runBoundRunnerSession({ controller: noRetryBudget.host, taskId: "approved-task", launcher: failedWithNoBudget.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000, maxRetries: 0 })).code, "worker_failed");
+  assert.equal(failedWithNoBudget.starts(), 1, "Retries are opt-in and bounded by the host.");
+
+  for (const exitCode of [2, 3, 4]) {
+    const stopped = controller(), supervisor = launcher(`process.exit(${exitCode})`);
+    assert.equal((await runBoundRunnerSession({ controller: stopped.host, taskId: "approved-task", launcher: supervisor.host,
+      authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000, maxRetries: 1 })).code, "worker_failed_or_timed_out");
+    assert.equal(supervisor.starts(), 1, "Supervisor loss, timeout or permit expiry must never trigger a retry.");
+  }
+
+  const staleRetry = controller(), staleRetryWorker = launcher("setTimeout(() => process.exit(1), 1200)");
+  let staleCalls = 0;
+  assert.equal((await runBoundRunnerSession({ controller: staleRetry.host, taskId: "approved-task", launcher: staleRetryWorker.host,
+    authorizeUsage: () => ++staleCalls === 1 ? Promise.resolve(true)
+      : new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
+    stopSignal: active, maxRuntimeMs: 5_000, maxRetries: 1 })).code, "usage_not_authorized");
+  assert.equal(staleRetryWorker.starts(), 1, "An in-flight failed spending check must prevent retry.");
+  assert.equal(staleRetry.calls.some((call) => call.op === "authorised"), false);
+
+  const revokedRetry = controller(), revokedRetryWorker = launcher("process.exit(1)");
+  let revokedChecks = 0;
+  assert.equal((await runBoundRunnerSession({ controller: revokedRetry.host, taskId: "approved-task", launcher: revokedRetryWorker.host,
+    authorizeUsage: async () => ++revokedChecks === 1, stopSignal: active, maxRuntimeMs: 3_000, maxRetries: 1 })).code, "usage_not_authorized");
+  assert.equal(revokedRetryWorker.starts(), 1, "A revoked spending check must prevent the second worker from starting.");
+  assert.deepEqual(revokedRetry.calls.map((call) => call.op), ["lease", "implementing", "blocked", "authorised", "blocked"],
+    "A retry denied before launch must return the task to blocked state.");
+
+  const expiredBudget = controller(), lateWorker = launcher("process.exit(0)");
+  assert.equal((await runBoundRunnerSession({ controller: expiredBudget.host, taskId: "approved-task", launcher: lateWorker.host,
+    authorizeUsage: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 100)),
+    stopSignal: active, maxRuntimeMs: 30, maxRetries: 1 })).code, "lease_expired");
+  assert.equal(lateWorker.starts(), 0, "An initial spending check cannot extend the session deadline.");
   console.log("Host-bound runner session: passed");
 }
 

@@ -42,7 +42,8 @@ export async function runWindowsWatchdogSession(options: Parameters<typeof runBo
   // Capture the checked object once; an accessor or later host mutation must
   // not substitute a different launcher before the generic session uses it.
   return runBoundRunnerSession({ controller: options.controller, taskId: options.taskId, launcher,
-    authorizeUsage: options.authorizeUsage, stopSignal: options.stopSignal, maxRuntimeMs: options.maxRuntimeMs });
+    authorizeUsage: options.authorizeUsage, stopSignal: options.stopSignal, maxRuntimeMs: options.maxRuntimeMs,
+    maxRetries: options.maxRetries });
 }
 
 async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<{ completed: true; value: T } | { completed: false }> {
@@ -68,14 +69,58 @@ async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<
  * signal on revocation or loss of spending assurance. This does
  * not implement scheduling, process isolation, candidate capture or release.
  */
-export async function runBoundRunnerSession(options: {
+type SessionOptions = {
   controller: HostController;
   taskId: string;
   authorizeUsage?: () => Promise<boolean>;
   launcher?: HostLauncher;
   stopSignal?: AbortSignal;
   maxRuntimeMs: number;
-}): Promise<SessionResult> {
+  /** Host-selected cap; the authority must also explicitly allow each retry. */
+  maxRetries?: number;
+};
+
+export async function runBoundRunnerSession(options: SessionOptions): Promise<SessionResult> {
+  if (!options) return result("usage", "host_configuration_missing");
+  const session: SessionOptions = { controller: options.controller, taskId: options.taskId, authorizeUsage: options.authorizeUsage,
+    launcher: options.launcher, stopSignal: options.stopSignal, maxRuntimeMs: options.maxRuntimeMs, maxRetries: options.maxRetries };
+  if (!Number.isSafeInteger(session.maxRuntimeMs) || session.maxRuntimeMs < 1 || session.maxRuntimeMs > 300_000
+    || !Number.isSafeInteger(session.maxRetries ?? 0) || (session.maxRetries ?? 0) < 0 || (session.maxRetries ?? 0) > 2) {
+    return result("usage", "host_configuration_missing");
+  }
+  // Retain one host-generated identity and one monotonic budget across attempts.
+  // No identity or retry decision is supplied by the sandboxed worker.
+  const runnerId = `host-${randomUUID()}`;
+  const deadline = performance.now() + session.maxRuntimeMs;
+  const maximumRetries = session.maxRetries ?? 0;
+  for (let attempt = 0; ; attempt++) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining < 1) {
+      if (attempt > 0) { try { session.controller.transitionTask(session.taskId, "blocked", runnerId); } catch { /* host reconciliation required */ } }
+      return result("lease", "lease_expired");
+    }
+    const outcome = await runBoundRunnerAttempt({ ...session, maxRuntimeMs: remaining }, runnerId, deadline);
+    if (attempt > 0 && !outcome.ok && ["usage", "lease", "transition"].includes(outcome.stage)) {
+      // A retry may have been authorised just before the gate, lease, or
+      // transition became unavailable. Do not leave it silently runnable.
+      try { session.controller.transitionTask(session.taskId, "blocked", runnerId); } catch { /* host reconciliation required */ }
+    }
+    // Only a nonzero worker exit after confirmed process-tree cleanup is
+    // retryable. Timeouts, cancellation, failed spending checks, validation
+    // and uncertain cleanup always remain blocked.
+    if (outcome.code !== "worker_failed" || attempt >= maximumRetries || session.stopSignal?.aborted) return outcome;
+    if (performance.now() >= deadline) return result("lease", "lease_expired");
+    let retry: ReturnType<HostController["transitionTask"]>;
+    try { retry = session.controller.transitionTask(session.taskId, "authorised", runnerId); }
+    catch { return result("transition", "retry_unavailable"); }
+    if (!retry.ok || retry.task?.id !== session.taskId || retry.task.state !== "authorised"
+      || retry.task.implementerId !== runnerId || retry.task.lease?.runnerId !== runnerId) {
+      return result("transition", "retry_denied");
+    }
+  }
+}
+
+async function runBoundRunnerAttempt(options: SessionOptions, runnerId: string, sessionDeadline: number): Promise<SessionResult> {
   const { controller, taskId, authorizeUsage, launcher, stopSignal, maxRuntimeMs } = options;
   if (typeof taskId !== "string" || !taskId.trim() || typeof authorizeUsage !== "function"
     || !launcher || typeof launcher.start !== "function" || !(stopSignal instanceof AbortSignal) || !Number.isSafeInteger(maxRuntimeMs)
@@ -91,7 +136,6 @@ export async function runBoundRunnerSession(options: {
   } catch { return result("usage", "usage_not_authorized"); }
   if (stopSignal.aborted) return result("usage", "session_cancelled");
 
-  const runnerId = `host-${randomUUID()}`;
   let claim: ReturnType<HostController["acquireTaskLease"]>;
   try { claim = controller.acquireTaskLease(taskId, runnerId); }
   catch { return result("lease", "lease_unavailable"); }
@@ -99,7 +143,7 @@ export async function runBoundRunnerSession(options: {
     || claim.task.implementerId !== runnerId || claim.task.lease?.runnerId !== runnerId) return result("lease", "lease_denied");
   const expiresAt = Date.parse(claim.task.lease.expiresAt);
   const deadline = Date.parse(claim.task.lease.runtimeDeadline ?? claim.task.lease.expiresAt);
-  const hostDeadline = Date.now() + maxRuntimeMs;
+  const hostDeadline = Date.now() + Math.max(0, Math.floor(sessionDeadline - performance.now()));
   const remaining = Math.min(expiresAt, deadline, hostDeadline) - Date.now();
   if (!Number.isFinite(remaining) || remaining <= 0) return result("lease", "lease_expired");
 
@@ -190,18 +234,22 @@ export async function runBoundRunnerSession(options: {
   if (finished.completed && finished.value.kind === "usage_lost") {
     blockTask(); return result("usage", "usage_not_authorized");
   }
-  if (!finished.completed || finished.value.kind !== "exit" || finished.value.code !== 0 || finished.value.signal) {
-    blockTask(); return result("worker", "worker_failed_or_timed_out");
-  }
-
   // The worker may exit just as a refresh is pending. Recheck after cleanup
-  // so a stale or failed gate cannot admit the candidate to validation.
+  // so a stale or failed gate cannot admit a retry or candidate to validation.
   try {
     if (usagePending) {
       const pending = await usagePending;
       if (!pending.completed || pending.value !== true) {
         blockTask(); return result("usage", "usage_not_authorized");
       }
+    }
+    if (!finished.completed || finished.value.kind !== "exit" || finished.value.code === null || finished.value.signal) {
+      blockTask(); return result("worker", "worker_failed_or_timed_out");
+    }
+    if (finished.value.code !== 0) {
+      // The Windows watchdog reserves 1 for a worker failure; 2, 3 and 4
+      // represent host loss, deadline and permit expiry and are never retryable.
+      blockTask(); return result("worker", finished.value.code === 1 ? "worker_failed" : "worker_failed_or_timed_out");
     }
     const check = await bounded(Promise.resolve().then(authorizeUsage), 1_000);
     if (!check.completed || check.value !== true || stopSignal.aborted

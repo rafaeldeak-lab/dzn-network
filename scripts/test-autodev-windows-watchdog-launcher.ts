@@ -44,7 +44,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
   }
 
   let checkedFactoryIdentity = false;
-  async function exercise(script: string, options: { expected: "success" | "worker" | "cancelled" | "usage" | "cleanup"; runtime?: number; cancel?: boolean; requireDescendant?: boolean; killSupervisor?: boolean; blockHost?: boolean; denyAfterLaunch?: boolean; expectedOutcome?: RegExp; readOnlyFiles?: readonly string[]; readOnlyDirectories?: readonly string[] }) {
+  async function exercise(script: string, options: { expected: "success" | "worker" | "cancelled" | "usage" | "cleanup"; runtime?: number; cancel?: boolean; requireDescendant?: boolean; killSupervisor?: boolean; blockHost?: boolean; denyAfterLaunch?: boolean; expectedOutcome?: RegExp; readOnlyFiles?: readonly string[]; readOnlyDirectories?: readonly string[]; retries?: number; expectedAttempts?: string }) {
     const workspace = mkdtempSync(join(parent, "dzn-watchdog-fixture-"));
     const initial = realpathSync(workspace);
     const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
@@ -85,7 +85,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       const session = options.killSupervisor || options.blockHost ? runBoundRunnerSession : runWindowsWatchdogSession;
       const result = await session({ controller: fixture.host, taskId: "fixture-task", launcher: launch,
         authorizeUsage: async () => options.denyAfterLaunch ? ++usageChecks === 1 : options.expected !== "usage",
-        stopSignal: cancellation.signal, maxRuntimeMs: options.runtime ?? 10_000 });
+        stopSignal: cancellation.signal, maxRuntimeMs: options.runtime ?? 10_000, maxRetries: options.retries });
       if (options.expected === "success") { assert.equal(result.ok, true); assert.equal(fixture.validations(), 1); }
       else {
         assert.equal(result.ok, false); assert.equal(fixture.validations(), 0);
@@ -97,6 +97,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
         const observed = readFileSync(join(workspace, "probe-outcome.txt"), "utf8");
         assert.match(observed, options.expectedOutcome, "The worker must record the expected isolation outcome.");
       }
+      if (options.expectedAttempts) assert.equal(readFileSync(join(workspace, "attempts.txt"), "utf8"), options.expectedAttempts);
       if (options.blockHost) assert.equal(didBlock, true, "The synthetic host event loop must actually block.");
       assert.equal(existsSync(join(workspace, "descendant-survived.txt")), false, "No synthetic descendant may survive cleanup.");
       if (options.requireDescendant) assert.equal(existsSync(join(workspace, "descendant.pid")), true, "The synthetic descendant must actually start.");
@@ -110,7 +111,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       if (killPoll) clearInterval(killPoll);
       const actual = realpathSync(workspace);
       if (actual !== initial || dirname(actual) !== parent) throw new Error("Unexpected fixture directory.");
-      for (const name of ["descendant-survived.txt", "descendant.pid", "probe-outcome.txt"]) if (existsSync(join(actual, name))) unlinkSync(join(actual, name));
+      for (const name of ["descendant-survived.txt", "descendant.pid", "probe-outcome.txt", "attempts.txt"]) if (existsSync(join(actual, name))) unlinkSync(join(actual, name));
       rmdirSync(actual);
     }
   }
@@ -167,6 +168,12 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
     }
   }
   void (async () => {
+    const retryScript = "const f=require('node:fs');const n=f.existsSync('attempts.txt')?Number(f.readFileSync('attempts.txt','utf8'))+1:1;f.writeFileSync('attempts.txt',String(n));process.exit(n===1?7:0)";
+    await exercise(retryScript, { expected: "success", retries: 1, expectedAttempts: "2" });
+    if (process.env.DZN_RUN_WATCHDOG_RETRY_ONLY === "1") {
+      console.log("Windows watchdog retry: native fixture integration passed");
+      return;
+    }
     await rejectInitialPermit("missing"); await rejectInitialPermit("invalid"); await rejectInitialPermit("expired");
     await rejectStaleRenewal();
     await exercise("process.exit(0)", { expected: "success" });
