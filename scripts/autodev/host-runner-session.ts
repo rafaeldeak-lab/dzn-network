@@ -131,7 +131,9 @@ async function runBoundRunnerAttempt(options: SessionOptions, runnerId: string, 
     // The provider may have sampled its state as soon as the check began.
     // Count the time spent waiting for it against the authorization lifetime.
     usageCheckedAt = performance.now();
-    const gate = await bounded(Promise.resolve().then(authorizeUsage), 5_000);
+    const usageBudget = Math.min(5_000, Math.max(1, Math.floor(sessionDeadline - usageCheckedAt)));
+    const gate = await bounded(Promise.resolve().then(authorizeUsage), usageBudget);
+    if (performance.now() >= sessionDeadline || (!gate.completed && usageBudget < 5_000)) return result("lease", "lease_expired");
     if (!gate.completed || gate.value !== true || performance.now() - usageCheckedAt >= 1_000) return result("usage", "usage_not_authorized");
   } catch { return result("usage", "usage_not_authorized"); }
   if (stopSignal.aborted) return result("usage", "session_cancelled");
@@ -145,7 +147,10 @@ async function runBoundRunnerAttempt(options: SessionOptions, runnerId: string, 
   const deadline = Date.parse(claim.task.lease.runtimeDeadline ?? claim.task.lease.expiresAt);
   const hostDeadline = Date.now() + Math.max(0, Math.floor(sessionDeadline - performance.now()));
   const remaining = Math.min(expiresAt, deadline, hostDeadline) - Date.now();
-  if (!Number.isFinite(remaining) || remaining <= 0) return result("lease", "lease_expired");
+  if (!Number.isFinite(remaining) || remaining <= 0) {
+    try { controller.transitionTask(taskId, "blocked", runnerId); } catch { /* host reconciliation required */ }
+    return result("lease", "lease_expired");
+  }
 
   function blockTask() {
     try { controller.transitionTask(taskId, "blocked", runnerId); } catch { /* The host must reconcile revoked or unavailable state. */ }

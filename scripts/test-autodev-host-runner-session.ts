@@ -81,8 +81,8 @@ async function main() {
   assert.equal((await runBoundRunnerSession({ controller: noGate.host, taskId: "approved-task", launcher: neverStart.host,
     authorizeUsage: async () => { throw new Error("private provider details"); }, stopSignal: active, maxRuntimeMs: 3_000 })).code, "usage_not_authorized");
   assert.equal((await runBoundRunnerSession({ controller: noGate.host, taskId: "approved-task", launcher: neverStart.host,
-    authorizeUsage: () => new Promise<boolean>(() => {}), stopSignal: active, maxRuntimeMs: 3_000 })).code, "usage_not_authorized",
-  "An unavailable usage check must time out without launching a worker.");
+    authorizeUsage: () => new Promise<boolean>(() => {}), stopSignal: active, maxRuntimeMs: 3_000 })).code, "lease_expired",
+  "An unavailable usage check must not run beyond the session budget or launch a worker.");
   assert.equal(neverStart.starts(), 0, "Denied or missing spending assurance cannot start a process.");
 
   const slowUsage = controller(), slowUsageWorker = launcher("process.exit(0)");
@@ -344,6 +344,7 @@ async function main() {
     authorizeUsage: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 100)),
     stopSignal: active, maxRuntimeMs: 30, maxRetries: 1 })).code, "lease_expired");
   assert.equal(lateWorker.starts(), 0, "An initial spending check cannot extend the session deadline.");
+  assert.equal(expiredBudget.calls.length, 0, "A spending check that exhausted the budget cannot strand a task lease.");
   console.log("Host-bound runner session: passed");
 }
 
