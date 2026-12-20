@@ -31,6 +31,14 @@ type ServiceRow = {
   last_skip_reason: string | null;
 };
 
+type RetiredServiceRow = {
+  nitrado_service_id: string | null;
+  linked_status: string | null;
+  lifecycle_status: string | null;
+  public_slug: string | null;
+  listing_visibility: string | null;
+};
+
 type FileStateRow = {
   adm_file: string | null;
   status: string | null;
@@ -165,6 +173,7 @@ async function handleAdmHealth({ request, env }: Parameters<PagesFunction>[0]) {
       status: "fatal_error",
       summary: emptySummary(false),
       services: [],
+      retiredServices: [],
       warnings: [],
       fatalErrors: [sanitize(error instanceof Error ? error.message : "Database binding is missing.")],
     }, { status: 500 });
@@ -210,6 +219,21 @@ async function handleAdmHealth({ request, env }: Parameters<PagesFunction>[0]) {
        AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
      ORDER BY linked_servers.created_at DESC
      LIMIT 50`,
+  ));
+
+  // Retired identities are separate from active ADM health. This authenticated
+  // response lets the verifier distinguish deliberate retirement from a lost
+  // active service; query failure leaves the list empty and verification fails.
+  const retiredResult = await safeAll<RetiredServiceRow>(warnings, "retired ADM services", db.prepare(
+    `SELECT linked_servers.nitrado_service_id, lower(COALESCE(linked_servers.status, '')) AS linked_status, ${lifecycleStatusSql} AS lifecycle_status,
+            linked_servers.public_slug, lower(COALESCE(linked_servers.listing_visibility, 'public')) AS listing_visibility
+     FROM linked_servers
+     WHERE linked_servers.nitrado_service_id IS NOT NULL AND linked_servers.nitrado_service_id <> ''
+       AND ${lifecycleStatusSql} IN ('legacy_offline', 'final_sync_complete')
+       AND lower(COALESCE(linked_servers.lifecycle_status, '')) IN ('legacy_offline', 'final_sync_complete')
+       AND lower(COALESCE(linked_servers.status, '')) IN ('inactive', 'legacy_offline', 'live')
+       AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
+     ORDER BY linked_servers.created_at DESC LIMIT 200`,
   ));
 
   const heartbeatRow = await safeFirst<WorkerHeartbeatRow>(warnings, "ADM Worker heartbeat", db.prepare(
@@ -406,6 +430,13 @@ async function handleAdmHealth({ request, env }: Parameters<PagesFunction>[0]) {
     },
     worker: workerHeartbeat,
     services,
+    retiredServices: (retiredResult.results ?? []).map((row) => ({
+      serviceId: row.nitrado_service_id,
+      linkedStatus: row.linked_status,
+      lifecycleStatus: row.lifecycle_status,
+      publicSlug: row.public_slug,
+      listingVisibility: row.listing_visibility,
+    })),
     warnings: warnings.map(sanitize),
     fatalErrors,
   });
