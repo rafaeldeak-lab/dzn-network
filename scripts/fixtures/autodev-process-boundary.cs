@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Threading;
+using System.Threading.Tasks;
 
 // Synthetic data only. This fixture is compiled locally for an opt-in test;
 // it is not a production worker or a general-purpose process inspection tool.
@@ -18,8 +18,25 @@ public static class AutodevProcessBoundaryFixture {
       IntPtr address = Marshal.StringToHGlobalAnsi(Canary);
       Console.WriteLine(Process.GetCurrentProcess().Id + ":" + address.ToInt64());
       Console.Out.Flush();
-      Thread.Sleep(120000);
+      // The host retains the pipe while testing. EOF also ends the canary if
+      // that host unexpectedly exits, so it cannot outlive the test parent.
+      Task.Factory.StartNew(() => Console.ReadLine()).Wait(TimeSpan.FromSeconds(30));
       Marshal.FreeHGlobal(address);
+      return 0;
+    }
+    if (args.Length == 1 && args[0] == "supervisor") {
+      var info = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "canary");
+      info.UseShellExecute = false;
+      info.CreateNoWindow = true;
+      info.RedirectStandardInput = true;
+      info.RedirectStandardOutput = true;
+      using (Process child = Process.Start(info)) {
+        string identity = child.StandardOutput.ReadLine();
+        if (string.IsNullOrEmpty(identity)) return 3;
+        Console.WriteLine(identity);
+        Console.Out.Flush();
+        Console.ReadLine();
+      }
       return 0;
     }
     if (args.Length != 4 || args[0] != "probe") return 2;
