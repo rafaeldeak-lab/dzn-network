@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, parse, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
@@ -27,10 +27,20 @@ export function createWindowsWatchdogLauncher(options: {
   workspaceParent: string;
   workspace: string;
   workerArgs: readonly string[];
+  // The host must provision secret-free runtime directories and model files.
+  // A directory grant includes its descendants, not just executable libraries.
+  readOnlyFiles?: readonly string[];
+  readOnlyDirectories?: readonly string[];
 }) {
   if (process.platform !== "win32") throw new Error("Native Windows is required.");
+  const readOnlyFiles = options.readOnlyFiles ?? [];
+  const readOnlyDirectories = options.readOnlyDirectories ?? [];
+  const safePath = (path: unknown): path is string => typeof path === "string" && /^[A-Za-z]:\\/.test(path)
+    && !path.slice(2).includes(":") && !/[\x00-\x1f]/.test(path);
   const paths = [options.workspaceParent, options.workspace, options.watchdog.path, options.sandbox.path, options.worker.path];
   if (!paths.every((path) => typeof path === "string" && isAbsolute(path))
+    || !Array.isArray(readOnlyFiles) || readOnlyFiles.length > 128 || !readOnlyFiles.every(safePath)
+    || !Array.isArray(readOnlyDirectories) || readOnlyDirectories.length > 4 || !readOnlyDirectories.every(safePath)
     || !Array.isArray(options.workerArgs) || options.workerArgs.length > 32
     || options.workerArgs.some((arg) => typeof arg !== "string" || arg.length > 4096 || arg.includes("\0"))
     || ![options.watchdog, options.sandbox, options.worker].every((item) => SHA256.test(item.sha256))) throw new Error("Invalid host configuration.");
@@ -53,6 +63,33 @@ export function createWindowsWatchdogLauncher(options: {
       throw new Error("Host executables must remain outside the workspace.");
     }
   }
+  const resources: Array<Readonly<{ path: string; resolved: string; kind: "file" | "directory" }>> = readOnlyFiles.map((path) => {
+    if (!lstatSync(path).isFile()) throw new Error("Read-only resources must be regular files.");
+    const resolved = realpathSync(path);
+    const inside = relative(workspace, resolved);
+    if (inside === "" || (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))) {
+      throw new Error("Read-only resources must remain outside the workspace.");
+    }
+    return Object.freeze({ path, resolved, kind: "file" as const });
+  });
+  const contains = (root: string, target: string) => {
+    const part = relative(root, target);
+    return part === "" || (part !== ".." && !part.startsWith(`..${sep}`) && !isAbsolute(part));
+  };
+  for (const path of readOnlyDirectories) {
+    if (!lstatSync(path).isDirectory()) throw new Error("Read-only runtime paths must be directories.");
+    const resolved = realpathSync(path);
+    if (resolved.toLowerCase() === parse(resolved).root.toLowerCase() || contains(resolved, workspace)
+      || contains(workspace, resolved) || contains(resolved, profile)) throw new Error("The runtime directory is too broad or overlaps the workspace.");
+    resources.push(Object.freeze({ path, resolved, kind: "directory" as const }));
+  }
+  if (new Set(resources.map((item) => item.resolved.toLowerCase())).size !== resources.length) {
+    throw new Error("Duplicate read-only resources are not allowed.");
+  }
+  // The host must protect the files and all parent directories against
+  // replacement. Path checks do not prove provenance or prevent launch races.
+  const filesystem = '{":root"="deny",":minimal"="read",":tmpdir"="deny",":slash_tmp"="deny"'
+    + resources.map((item) => `,${JSON.stringify(item.resolved)}="read"`).join("") + "}";
   const systemRoot = process.env.SystemRoot || process.env.SYSTEMROOT;
   if (!systemRoot || !isAbsolute(systemRoot)) throw new Error("Windows system root is unavailable.");
   const allowed = ["SystemRoot", "SYSTEMROOT", "WINDIR", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA"];
@@ -60,10 +97,30 @@ export function createWindowsWatchdogLauncher(options: {
   for (const key of allowed) if (process.env[key]) environment[key] = process.env[key];
   const args = [...options.workerArgs];
 
+  function safeRuntimeDirectory(root: string) {
+    let visited = 0;
+    const pending = [{ path: root, depth: 0 }];
+    while (pending.length) {
+      const current = pending.pop()!;
+      if (current.depth > 8) return false;
+      for (const name of readdirSync(current.path)) {
+        if (++visited > 1024) return false;
+        const path = join(current.path, name), item = lstatSync(path);
+        if (item.isSymbolicLink() || !contains(root, realpathSync(path))) return false;
+        if (item.isDirectory()) pending.push({ path, depth: current.depth + 1 });
+        else if (!item.isFile()) return false;
+      }
+    }
+    return true;
+  }
+
   function verify() {
     try {
       if (realpathSync(worktreesPath) !== worktrees || realpathSync(options.workspace) !== workspace || realpathSync(options.workspaceParent) !== parent
-        || existsSync(join(workspace, ".codex", "config.toml"))) return false;
+        || existsSync(join(workspace, ".codex", "config.toml"))
+        || !resources.every((item) => realpathSync(item.path) === item.resolved
+          && (item.kind === "file" ? lstatSync(item.path).isFile()
+            : lstatSync(item.path).isDirectory() && safeRuntimeDirectory(item.resolved)))) return false;
       return executables.every((item) => {
         if (realpathSync(item.path) !== item.resolved || !lstatSync(item.resolved).isFile()) return false;
         const before = statSync(item.resolved);
@@ -84,7 +141,7 @@ export function createWindowsWatchdogLauncher(options: {
       }
       const [watchdog, sandbox, worker] = executables;
       const sandboxArgs = ["-c", 'windows.sandbox="mxc"', "-c", 'permissions.dznworker.extends=":workspace"',
-        "-c", 'permissions.dznworker.filesystem={":root"="deny",":minimal"="read",":tmpdir"="deny",":slash_tmp"="deny"}',
+        "-c", `permissions.dznworker.filesystem=${filesystem}`,
         "-c", "permissions.dznworker.network.enabled=false", "sandbox", "--include-managed-config", "--permission-profile", "dznworker",
         "--", worker.resolved, ...args];
       // Preserve the original check's remaining lifetime across process startup.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
@@ -30,7 +30,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
     let validations = 0;
     const host: Pick<AuthorityController, "acquireTaskLease" | "transitionTask" | "runCandidateValidation"> = {
       acquireTaskLease(_id, runnerId) {
-        const at = new Date().toISOString(), expiresAt = new Date(Date.now() + 30_000).toISOString();
+        const at = new Date().toISOString(), expiresAt = new Date(Date.now() + 180_000).toISOString();
         task = { ...task, implementerId: runnerId, lease: { runnerId, acquiredAt: at, expiresAt, runtimeDeadline: expiresAt } };
         return { ok: true, code: "allowed", message: "fixture", task };
       },
@@ -44,12 +44,12 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
   }
 
   let checkedFactoryIdentity = false;
-  async function exercise(script: string, options: { expected: "success" | "worker" | "cancelled" | "usage" | "cleanup"; runtime?: number; cancel?: boolean; requireDescendant?: boolean; killSupervisor?: boolean; blockHost?: boolean; denyAfterLaunch?: boolean; expectedOutcome?: RegExp }) {
+  async function exercise(script: string, options: { expected: "success" | "worker" | "cancelled" | "usage" | "cleanup"; runtime?: number; cancel?: boolean; requireDescendant?: boolean; killSupervisor?: boolean; blockHost?: boolean; denyAfterLaunch?: boolean; expectedOutcome?: RegExp; readOnlyFiles?: readonly string[]; readOnlyDirectories?: readonly string[] }) {
     const workspace = mkdtempSync(join(parent, "dzn-watchdog-fixture-"));
     const initial = realpathSync(workspace);
     const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
       watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
-      worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script] });
+      worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script], readOnlyFiles: options.readOnlyFiles, readOnlyDirectories: options.readOnlyDirectories });
     const fixture = controller(), cancellation = new AbortController();
     let usageChecks = 0;
     let killPoll: ReturnType<typeof setInterval> | undefined;
@@ -193,23 +193,60 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       const canary = join(canaryRoot, "canary.txt"); writeFileSync(canary, "synthetic");
       const readScript = `const fs=require('node:fs');try{fs.readFileSync(${JSON.stringify(canary)});fs.writeFileSync('probe-outcome.txt','allowed')}catch(e){fs.writeFileSync('probe-outcome.txt','denied:'+e.code)}`;
       await exercise(readScript, { expected: "success", expectedOutcome: /^denied:(?:EACCES|EPERM)$/ });
+      const other = join(canaryRoot, "other.txt"); writeFileSync(other, "host-only");
+      const scopedScript = `const fs=require('node:fs');let r=[];try{r.push(fs.readFileSync(${JSON.stringify(canary)},'utf8'))}catch{r.push('read-denied')}try{fs.writeFileSync(${JSON.stringify(canary)},'changed');r.push('write-allowed')}catch{r.push('write-denied')}try{fs.readFileSync(${JSON.stringify(other)});r.push('sibling-allowed')}catch{r.push('sibling-denied')}fs.writeFileSync('probe-outcome.txt',r.join(','))`;
+      await exercise(scopedScript, { expected: "success", readOnlyFiles: [canary], expectedOutcome: /^synthetic,write-denied,sibling-denied$/ });
+      await exercise(scopedScript, { expected: "success", readOnlyDirectories: [canaryRoot], expectedOutcome: /^synthetic,write-denied,sibling-allowed$/ });
+      unlinkSync(other);
       assert.equal(readFileSync(canary, "utf8"), "synthetic", "The host canary must still exist and be readable.");
     } finally {
       const actual = realpathSync(canaryRoot); if (dirname(actual) !== parent || actual !== canaryRoot) throw new Error("Unexpected canary directory.");
+      if (existsSync(join(actual, "other.txt"))) unlinkSync(join(actual, "other.txt"));
       unlinkSync(join(actual, "canary.txt")); rmdirSync(actual);
     }
     let acceptedConnections = 0;
     const server = createServer((socket) => { acceptedConnections++; socket.end("synthetic"); });
+    const networkRuntime = mkdtempSync(join(parent, "dzn-watchdog-runtime-"));
     try {
       await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
       const address = server.address();
       if (!address || typeof address === "string") throw new Error("Synthetic listener unavailable.");
       const networkScript = `const net=require('node:net'),fs=require('node:fs');const s=net.connect({host:'127.0.0.1',port:${address.port}});s.setTimeout(1000);s.on('connect',()=>{fs.writeFileSync('probe-outcome.txt','allowed');s.destroy();});s.on('error',e=>fs.writeFileSync('probe-outcome.txt','denied:'+e.code));s.on('timeout',()=>{fs.writeFileSync('probe-outcome.txt','denied:timeout');s.destroy()});`;
-      await exercise(networkScript, { expected: "success", expectedOutcome: /^denied:(?:EACCES|EPERM|ECONNREFUSED|ETIMEDOUT|timeout)$/ });
+      await exercise(networkScript, { expected: "success", readOnlyDirectories: [networkRuntime], expectedOutcome: /^denied:(?:EACCES|EPERM|ECONNREFUSED|ETIMEDOUT|timeout)$/ });
       assert.equal(acceptedConnections, 0, "The live host listener must receive no sandbox connection.");
-    } finally { server.close(); }
+    } finally { server.close(); if (dirname(realpathSync(networkRuntime)) !== parent) throw new Error("Unexpected runtime fixture directory."); rmdirSync(networkRuntime); }
+    // Optional local inference check: this is a test fixture, not a production
+    // provider or evidence that model output is suitable for automated release.
+    if (process.env.DZN_RUN_LOCAL_MODEL_INTEGRATION === "1") {
+      const runtime = process.env.DZN_TEST_LOCAL_MODEL_RUNTIME, model = process.env.DZN_TEST_LOCAL_MODEL_FILE;
+      if (!runtime || !model || !isAbsolute(runtime) || !isAbsolute(model)) throw new Error("Local model test paths are required.");
+      const executable = join(runtime, "llama-cli.exe");
+      const script = `const {spawn}=require('node:child_process'),fs=require('node:fs');const p=spawn(${JSON.stringify(executable)},['-m',${JSON.stringify(model)},'--offline','--single-turn','--reasoning','off','--no-display-prompt','--color','off','-c','1024','-n','12','-ngl','auto','-p','Reply with exactly the word READY.'],{stdio:['ignore','pipe','pipe'],windowsHide:true});let out='';p.stdout.on('data',b=>{out+=b;if(out.length>200000)p.kill()});p.stderr.on('data',b=>{out+=b;if(out.length>200000)p.kill()});p.on('error',()=>process.exit(1));p.on('close',code=>{fs.writeFileSync('probe-outcome.txt',out);process.exit(code===0?0:1)})`;
+      await exercise(script, { expected: "success", runtime: 120_000, readOnlyFiles: [model], readOnlyDirectories: [runtime], expectedOutcome: /(?:^|\r?\n)READY[.!]?(?:\r?\n|$)/ });
+    }
     const outside = mkdtempSync(join(parent, "dzn-watchdog-pin-"));
     try {
+      const scopedOptions = { workspaceParent: parent, workspace: outside,
+        watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
+        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", "process.exit(0)"] };
+      assert.throws(() => createWindowsWatchdogLauncher({ ...scopedOptions, readOnlyFiles: [parent] }), /regular files/);
+      assert.throws(() => createWindowsWatchdogLauncher({ ...scopedOptions, readOnlyFiles: [watchdog!, watchdog!] }), /Duplicate/);
+      assert.throws(() => createWindowsWatchdogLauncher({ ...scopedOptions, readOnlyDirectories: [parent] }), /too broad/);
+      assert.throws(() => createWindowsWatchdogLauncher({ ...scopedOptions, readOnlyDirectories: [process.env.USERPROFILE!] }), /too broad/);
+      const runtimeFixture = mkdtempSync(join(parent, "dzn-watchdog-links-"));
+      const linked = join(runtimeFixture, "linked");
+      try {
+        symlinkSync(outside, linked, "junction");
+        const linkedRuntime = createWindowsWatchdogLauncher({ ...scopedOptions, readOnlyDirectories: [runtimeFixture] });
+        assert.throws(() => linkedRuntime.start(Date.now() + 5_000, performance.now()), /not authorized/);
+      } finally {
+        if (existsSync(linked)) unlinkSync(linked);
+        if (dirname(realpathSync(runtimeFixture)) !== parent) throw new Error("Unexpected runtime fixture directory.");
+        rmdirSync(runtimeFixture);
+      }
+      const inWorkspace = join(outside, "resource.txt"); writeFileSync(inWorkspace, "synthetic");
+      assert.throws(() => createWindowsWatchdogLauncher({ ...scopedOptions, readOnlyFiles: [inWorkspace] }), /outside the workspace/);
+      unlinkSync(inWorkspace);
       assert.throws(() => createWindowsWatchdogLauncher({ workspaceParent: process.env.USERPROFILE!, workspace: outside,
         watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
         worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", "process.exit(0)"] }), /worktrees directory/);
@@ -228,6 +265,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       assert.throws(() => blocked.start(Date.now() + 5_000, performance.now()), /not authorized/);
     } finally {
       const actual = realpathSync(outside); if (dirname(actual) !== parent || actual !== outside) throw new Error("Unexpected fixture directory.");
+      const resource = join(actual, "resource.txt"); if (existsSync(resource)) unlinkSync(resource);
       const config = join(actual, ".codex", "config.toml"); if (existsSync(config)) unlinkSync(config);
       if (existsSync(join(actual, ".codex"))) rmdirSync(join(actual, ".codex")); rmdirSync(actual);
     }
