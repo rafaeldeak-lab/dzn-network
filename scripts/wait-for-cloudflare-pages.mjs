@@ -21,7 +21,7 @@ export async function waitForDeployment({ fetchChecks, now = () => performance.n
   const deadline = now() + timeoutMs;
   while (now() < deadline) {
     let state;
-    try { state = await fetchChecks(Math.min(15_000, deadline - now())); }
+    try { state = await fetchChecks(Math.max(1, Math.floor(Math.min(15_000, deadline - now())))); }
     catch { state = "pending"; }
     if (state === "success" && now() < deadline) return true;
     if (state === "failed") throw new Error("Cloudflare Pages deployment failed for this commit.");

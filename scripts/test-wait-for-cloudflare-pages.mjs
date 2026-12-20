@@ -43,10 +43,11 @@ test("accepts only the latest matching Cloudflare check for the exact commit", (
 });
 
 test("retries transient failures and waits for completion", async () => {
-  let time = 0;
+  let time = 0.25;
   let calls = 0;
   const result = await waitForDeployment({ timeoutMs: 100, intervalMs: 10, now: () => time,
-    wait: async (ms) => { time += ms; }, fetchChecks: async () => {
+    wait: async (ms) => { time += ms; }, fetchChecks: async (timeout) => {
+      assert.ok(Number.isInteger(timeout) && timeout > 0);
       calls += 1;
       if (calls === 1) throw new Error("temporary error");
       return calls === 3 ? "success" : "pending";
