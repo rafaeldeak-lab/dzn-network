@@ -11,6 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      checks: read
       issues: write
     steps:
       - uses: actions/checkout@v7
@@ -19,8 +20,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Wait for Cloudflare Pages propagation
-        run: sleep 45
+      - name: Wait for the matching Cloudflare Pages deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/wait-for-cloudflare-pages.mjs
       - name: Production smoke
         id: smoke
         env:
