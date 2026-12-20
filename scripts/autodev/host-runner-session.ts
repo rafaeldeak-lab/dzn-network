@@ -14,9 +14,9 @@ type HostController = Pick<AuthorityController, "acquireTaskLease" | "transition
  * they are proven.
  */
 type HostLauncher = {
-  // privateControl, when present, must terminate at a trusted supervisor and
+  // privateControl must terminate at a trusted supervisor and
   // must never be inherited by or otherwise exposed to the sandboxed worker.
-  start(deadlineMs: number, usageCheckedAt: number): { child: ChildProcess; privateControl?: Writable; refreshUsage?(usageCheckedAt: number): boolean; stopTree(): Promise<void> };
+  start(deadlineMs: number, usageCheckedAt: number): { child: ChildProcess; privateControl: Writable; refreshUsage(usageCheckedAt: number): boolean; stopTree(): Promise<void> };
 };
 
 type SessionResult = Readonly<{
@@ -110,7 +110,8 @@ export async function runBoundRunnerSession(options: {
   const descriptors = child instanceof ChildProcess ? Array.from(child.stdio) : [];
   if (!(child instanceof ChildProcess) || !Number.isSafeInteger(child.pid) || !child.pid || child.pid < 1
     || typeof stopTree !== "function" || descriptors.length !== 3 || child.connected
-    || (child.stdin === null ? privateControl !== undefined : child.stdin !== privateControl || typeof refreshUsage !== "function")
+    || child.stdin === null || child.stdin !== privateControl || child.stdin.destroyed || !child.stdin.writable
+    || typeof refreshUsage !== "function"
     || child.stdout !== null || child.stderr !== null) {
     let cleaned = false;
     try {
@@ -146,7 +147,7 @@ export async function runBoundRunnerSession(options: {
         if (!monitoring) return;
         if (!check.completed || check.value !== true) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         try {
-          if (refreshUsage && !refreshUsage.call(worker, checkedAt)) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
+          if (!refreshUsage.call(worker, checkedAt)) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         } catch { if (monitoring) resolve({ kind: "usage_lost" }); return; }
         usagePending = undefined;
         if (monitoring) refresh();

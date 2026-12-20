@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { once } from "node:events";
 import { performance } from "node:perf_hooks";
+import { PassThrough } from "node:stream";
 import { runBoundRunnerSession } from "./autodev/host-runner-session";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, type AuthorityController, type AuthorityTask, type StandingAuthority, type VerifiedGitRange } from "./autodev/standing-authority";
@@ -36,7 +37,7 @@ function controller() {
   return { host, calls };
 }
 
-function launcher(script: string, options?: { pipes?: boolean; cleanupFails?: boolean }) {
+function launcher(script: string, options?: { pipes?: boolean; unguarded?: boolean; cleanupFails?: boolean }) {
   let starts = 0, stops = 0;
   const host = {
     start() {
@@ -44,8 +45,9 @@ function launcher(script: string, options?: { pipes?: boolean; cleanupFails?: bo
       // This is a local fixture, not proof of an isolated production launcher.
       const env: NodeJS.ProcessEnv = { NODE_ENV: "test" };
       for (const key of ["SystemRoot", "SYSTEMROOT", "WINDIR", "PATH", "PATHEXT"]) if (process.env[key]) env[key] = process.env[key];
-      const child = spawn(process.execPath, ["-e", script], { env, stdio: options?.pipes ? "pipe" : "ignore", windowsHide: true });
-      return { child: child as ChildProcess, async stopTree() {
+      const stdio: StdioOptions = options?.pipes ? "pipe" : options?.unguarded ? "ignore" : ["pipe", "ignore", "ignore"];
+      const child = spawn(process.execPath, ["-e", script], { env, stdio, windowsHide: true });
+      return { child: child as ChildProcess, privateControl: (child.stdin ?? undefined)!, refreshUsage() { return true; }, async stopTree() {
         stops++;
         if (options?.cleanupFails) throw new Error("fixture cleanup failure");
         // Exercise launchers whose cleanup method relies on its owning object.
@@ -203,6 +205,40 @@ async function main() {
   assert.equal((await runBoundRunnerSession({ controller: unsafe.host, taskId: "approved-task", launcher: piped.host,
     authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).code, "worker_invalid");
   assert.equal(unsafe.calls.some((call) => call.op === "validate"), false);
+
+  const unguarded = controller(), unguardedWorker = launcher("setTimeout(() => process.exit(0), 10000)", { unguarded: true });
+  assert.equal((await runBoundRunnerSession({ controller: unguarded.host, taskId: "approved-task", launcher: unguardedWorker.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).code, "worker_invalid");
+  assert.equal(unguardedWorker.stops(), 1, "A worker without the private control pipe must be stopped.");
+  assert.equal(unguarded.calls.some((call) => call.op === "validate"), false);
+
+  const noRenewal = controller(), noRenewalWorker = launcher("setTimeout(() => process.exit(0), 10000)");
+  const noRenewalLauncher = { start() {
+    return { ...noRenewalWorker.host.start(), refreshUsage: undefined } as unknown as ReturnType<typeof noRenewalWorker.host.start>;
+  } };
+  assert.equal((await runBoundRunnerSession({ controller: noRenewal.host, taskId: "approved-task", launcher: noRenewalLauncher,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).code, "worker_invalid");
+  assert.equal(noRenewalWorker.stops(), 1, "A worker without permit renewal must be stopped.");
+  assert.equal(noRenewal.calls.some((call) => call.op === "validate"), false);
+
+  const wrongPipe = controller(), wrongPipeWorker = launcher("setTimeout(() => process.exit(0), 10000)");
+  const unrelatedPipe = new PassThrough();
+  const wrongPipeLauncher = { start() { return { ...wrongPipeWorker.host.start(), privateControl: unrelatedPipe }; } };
+  try {
+    assert.equal((await runBoundRunnerSession({ controller: wrongPipe.host, taskId: "approved-task", launcher: wrongPipeLauncher,
+      authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).code, "worker_invalid");
+  } finally { unrelatedPipe.destroy(); }
+  assert.equal(wrongPipeWorker.stops(), 1, "A mismatched private control pipe must stop the worker.");
+  assert.equal(wrongPipe.calls.some((call) => call.op === "validate"), false);
+
+  const closedPipe = controller(), closedPipeWorker = launcher("setTimeout(() => process.exit(0), 10000)");
+  const closedPipeLauncher = { start() {
+    const started = closedPipeWorker.host.start(); started.child.stdin!.destroy(); return started;
+  } };
+  assert.equal((await runBoundRunnerSession({ controller: closedPipe.host, taskId: "approved-task", launcher: closedPipeLauncher,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 })).code, "worker_invalid");
+  assert.equal(closedPipeWorker.stops(), 1, "A closed private control pipe must stop the worker.");
+  assert.equal(closedPipe.calls.some((call) => call.op === "validate"), false);
 
   const uncertain = controller(), badCleanup = launcher("process.exit(0)", { cleanupFails: true });
   assert.equal((await runBoundRunnerSession({ controller: uncertain.host, taskId: "approved-task", launcher: badCleanup.host,
