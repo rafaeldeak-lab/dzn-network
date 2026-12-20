@@ -172,7 +172,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
     const workspace = mkdtempSync(join(parent, "dzn-watchdog-host-crash-"));
     const initial = realpathSync(workspace);
     const descendant = `const f=require('node:fs');f.writeFileSync('descendant.pid',String(process.pid));setTimeout(()=>f.writeFileSync('descendant-survived.txt','unsafe'),5000);`;
-    const worker = `const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),12000);`;
+    const worker = `require('node:fs').writeFileSync('worker.pid',String(process.pid));const {spawn}=require('node:child_process');const c=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),12000);`;
     const launcherUrl = pathToFileURL(join(process.cwd(), "scripts", "autodev", "windows-watchdog-launcher.ts")).href;
     const helper = `import {createWindowsWatchdogLauncher} from ${JSON.stringify(launcherUrl)};
       import {performance} from 'node:perf_hooks';
@@ -193,7 +193,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       try { return await Promise.race([closed.then(() => true), new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), 5_000); })]); }
       finally { if (timer) clearTimeout(timer); }
     };
-    let watchdogPid = 0, workerPid = 0, stopped = false;
+    let watchdogPid = 0, workerPid = 0, descendantPid = 0, stopped = false;
     try {
       watchdogPid = await new Promise<number>((resolve, reject) => {
         let output = "", errors = "";
@@ -210,8 +210,10 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       const childFile = join(workspace, "descendant.pid"), startDeadline = performance.now() + 10_000;
       while (!existsSync(childFile) && performance.now() < startDeadline) await delay(25);
       if (!existsSync(childFile)) throw new Error("Crash-test worker did not start.");
-      workerPid = Number(readFileSync(childFile, "utf8"));
-      if (!Number.isSafeInteger(workerPid) || workerPid < 1 || workerPid === process.pid || workerPid === watchdogPid) throw new Error("Invalid synthetic worker identity.");
+      workerPid = Number(readFileSync(join(workspace, "worker.pid"), "utf8"));
+      descendantPid = Number(readFileSync(childFile, "utf8"));
+      if (![workerPid, descendantPid].every((pid) => Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && pid !== watchdogPid)
+        || workerPid === descendantPid) throw new Error("Invalid synthetic worker identities.");
       host.kill();
       if (!await waitForHost()) throw new Error("Crash-test helper did not stop.");
       const end = performance.now() + 8_000;
@@ -219,9 +221,9 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
         try { process.kill(pid, 0); return true; }
         catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return false; throw error; }
       };
-      while (performance.now() < end && (exists(watchdogPid) || exists(workerPid))) await delay(25);
-      stopped = !exists(watchdogPid) && !exists(workerPid);
-      assert.equal(stopped, true, "The watchdog and synthetic descendant must exit after an abrupt host crash.");
+      while (performance.now() < end && (exists(watchdogPid) || exists(workerPid) || exists(descendantPid))) await delay(25);
+      stopped = !exists(watchdogPid) && !exists(workerPid) && !exists(descendantPid);
+      assert.equal(stopped, true, "The watchdog, worker and descendant must exit after an abrupt host crash.");
       await delay(5_200);
       assert.equal(existsSync(join(workspace, "descendant-survived.txt")), false, "A descendant must not continue after its host crashes.");
     } finally {
@@ -229,8 +231,8 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
       if (!await waitForHost()) throw new Error("Crash-test helper cleanup could not be confirmed.");
       if (realpathSync(workspace) !== initial || dirname(initial) !== parent) throw new Error("Unexpected crash-test workspace.");
       // Preserve the fixture for investigation if process cleanup is uncertain.
-      if (workerPid && !stopped) throw new Error("Crash-test process cleanup could not be confirmed.");
-      for (const name of ["descendant.pid", "descendant-survived.txt"]) if (existsSync(join(initial, name))) unlinkSync(join(initial, name));
+      if (watchdogPid && !stopped) throw new Error("Crash-test process cleanup could not be confirmed.");
+      for (const name of ["worker.pid", "descendant.pid", "descendant-survived.txt"]) if (existsSync(join(initial, name))) unlinkSync(join(initial, name));
       rmdirSync(initial);
     }
   }
