@@ -1,6 +1,8 @@
 import { ensureMockUser, getLinkedServersForUserSummary, getSessionUser } from "../../_lib/db";
 import { json } from "../../_lib/http";
 import { isMockAuth } from "../../_lib/mock";
+import { parsePlatformCreatorDiscordId } from "../../_lib/platform-creator";
+import { isPlatformOwnerDiscordId } from "../../_lib/platform-owner";
 import { effectiveEntitlementPlan, getPlanConfig, normalizePlanKey, type PlanKey } from "../../_lib/plans";
 import type { Env, PagesFunction, SessionUser } from "../../_lib/types";
 
@@ -60,6 +62,8 @@ async function getAuthNavigationSummary(env: Env, user: SessionUser, linkedServe
     linked_server_limit: config.max_linked_servers,
     can_link_more_servers: linkedServerCount < config.max_linked_servers,
     can_use_pro_tools: tier === "pro",
+    can_open_owner_console: parsePlatformCreatorDiscordId(env.DZN_PLATFORM_CREATOR_DISCORD_ID) === user.discord_id
+      && isPlatformOwnerDiscordId(env, user.discord_id),
     primary_action: navigationPrimaryActionForTier(tier),
   };
 }
