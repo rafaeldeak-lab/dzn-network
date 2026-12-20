@@ -3,7 +3,7 @@ import { spawn, type ChildProcess, type StdioOptions } from "node:child_process"
 import { once } from "node:events";
 import { performance } from "node:perf_hooks";
 import { PassThrough } from "node:stream";
-import { runBoundRunnerSession } from "./autodev/host-runner-session";
+import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, type AuthorityController, type AuthorityTask, type StandingAuthority, type VerifiedGitRange } from "./autodev/standing-authority";
 
@@ -64,6 +64,13 @@ function launcher(script: string, options?: { pipes?: boolean; unguarded?: boole
 
 async function main() {
   const active = new AbortController().signal;
+  const unknown = controller(), unknownLauncher = launcher("process.exit(0)");
+  assert.deepEqual(await runWindowsWatchdogSession({ controller: unknown.host, taskId: "approved-task", launcher: unknownLauncher.host,
+    authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 }),
+  { ok: false, stage: "launch", code: "untrusted_launcher" });
+  assert.equal(unknownLauncher.starts(), 0, "An unknown Windows launcher must be rejected before it can spawn a worker.");
+  assert.equal(unknown.calls.length, 0, "An unknown Windows launcher cannot acquire a task lease.");
+
   const noGate = controller(), neverStart = launcher("process.exit(0)");
   assert.equal((await runBoundRunnerSession({ controller: noGate.host, taskId: "approved-task", launcher: neverStart.host, stopSignal: active, maxRuntimeMs: 3_000 })).stage, "usage");
   assert.equal(noGate.calls.length, 0); assert.equal(neverStart.starts(), 0);

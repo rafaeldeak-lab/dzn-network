@@ -6,6 +6,13 @@ import { performance } from "node:perf_hooks";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
 const SHA256 = /^[a-f0-9]{64}$/;
+// Module-private identity prevents a copied or task-supplied launcher object
+// from being mistaken for this factory's host-provisioned launcher.
+const factoryLaunchers = new WeakSet<object>();
+
+export function isWindowsWatchdogLauncher(value: unknown): boolean {
+  return typeof value === "object" && value !== null && factoryLaunchers.has(value);
+}
 
 /**
  * Host-only execution adapter. Host-provisioned paths and arguments must not
@@ -68,7 +75,7 @@ export function createWindowsWatchdogLauncher(options: {
     } catch { return false; }
   }
 
-  return Object.freeze({
+  const launcher = Object.freeze({
     start(deadlineMs: number, usageCheckedAt: number) {
       if (!Number.isSafeInteger(deadlineMs) || deadlineMs <= Date.now() || deadlineMs - Date.now() > 300_000
         || !Number.isFinite(usageCheckedAt) || usageCheckedAt > performance.now() || performance.now() - usageCheckedAt >= 1_000
@@ -109,4 +116,6 @@ export function createWindowsWatchdogLauncher(options: {
       } };
     },
   });
+  factoryLaunchers.add(launcher);
+  return launcher;
 }

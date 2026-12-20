@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { performance } from "node:perf_hooks";
 import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
-import { runBoundRunnerSession } from "./autodev/host-runner-session";
+import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
 import type { AuthorityController, AuthorityTask, VerifiedGitRange } from "./autodev/standing-authority";
 
 if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !== "1") {
@@ -43,6 +43,7 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
     return { host, validations: () => validations };
   }
 
+  let checkedFactoryIdentity = false;
   async function exercise(script: string, options: { expected: "success" | "worker" | "cancelled" | "usage" | "cleanup"; runtime?: number; cancel?: boolean; requireDescendant?: boolean; killSupervisor?: boolean; blockHost?: boolean; denyAfterLaunch?: boolean; expectedOutcome?: RegExp }) {
     const workspace = mkdtempSync(join(parent, "dzn-watchdog-fixture-"));
     const initial = realpathSync(workspace);
@@ -66,7 +67,23 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
     } } : launcher;
     const timer = options.cancel ? setTimeout(() => cancellation.abort(), 1_000) : undefined;
     try {
-      const result = await runBoundRunnerSession({ controller: fixture.host, taskId: "fixture-task", launcher: launch,
+      if (!checkedFactoryIdentity) {
+        const copied = { ...launcher };
+        const denied = await runWindowsWatchdogSession({ controller: fixture.host, taskId: "fixture-task", launcher: copied,
+          authorizeUsage: async () => true, stopSignal: cancellation.signal, maxRuntimeMs: 3_000 });
+        assert.equal(denied.code, "untrusted_launcher", "A copy of a host launcher cannot inherit its factory identity.");
+        assert.equal(fixture.validations(), 0);
+        let launcherReads = 0;
+        const mutableOptions = { controller: fixture.host, taskId: "fixture-task",
+          get launcher() { return ++launcherReads === 1 ? launcher : copied; },
+          authorizeUsage: async () => false, stopSignal: cancellation.signal, maxRuntimeMs: 3_000 };
+        const stale = await runWindowsWatchdogSession(mutableOptions);
+        assert.equal(stale.code, "usage_not_authorized");
+        assert.equal(launcherReads, 1, "The checked launcher must not be read again from mutable options.");
+        checkedFactoryIdentity = true;
+      }
+      const session = options.killSupervisor || options.blockHost ? runBoundRunnerSession : runWindowsWatchdogSession;
+      const result = await session({ controller: fixture.host, taskId: "fixture-task", launcher: launch,
         authorizeUsage: async () => options.denyAfterLaunch ? ++usageChecks === 1 : options.expected !== "usage",
         stopSignal: cancellation.signal, maxRuntimeMs: options.runtime ?? 10_000 });
       if (options.expected === "success") { assert.equal(result.ok, true); assert.equal(fixture.validations(), 1); }
