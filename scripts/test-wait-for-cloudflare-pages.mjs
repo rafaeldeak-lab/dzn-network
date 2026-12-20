@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { deploymentState, waitForDeployment } from "./wait-for-cloudflare-pages.mjs";
 
 const sha = "a".repeat(40);
@@ -14,6 +15,16 @@ test("workflow waits for the deployment before production probes", () => {
   const wait = workflow.indexOf("node scripts/wait-for-cloudflare-pages.mjs");
   assert.ok(wait >= 0 && wait < workflow.indexOf("- name: Production smoke"));
   assert.doesNotMatch(workflow, /sleep 45/);
+});
+
+test("refuses to run a production check from a non-main branch", () => {
+  const result = spawnSync(process.execPath, ["scripts/wait-for-cloudflare-pages.mjs"], {
+    encoding: "utf8", env: { ...process.env, GITHUB_REPOSITORY: "rafaeldeak-lab/dzn-network",
+      GITHUB_SHA: sha, GITHUB_REF: "refs/heads/a-preview", GH_TOKEN: "fixture-only" },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /main-branch/);
+  assert.doesNotMatch(result.stderr, /fixture-only/);
 });
 
 test("accepts only the latest matching Cloudflare check for the exact commit", () => {

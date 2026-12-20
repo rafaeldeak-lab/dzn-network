@@ -28,18 +28,25 @@ export async function waitForDeployment({ fetchChecks, now = () => performance.n
 }
 
 async function main() {
-  const { GITHUB_REPOSITORY: repository = "", GITHUB_SHA: sha = "", GH_TOKEN: token = "" } = process.env;
-  if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(sha) || !token) {
-    throw new Error("GitHub repository, commit, or read-only token is missing.");
+  const { GITHUB_REPOSITORY: repository = "", GITHUB_SHA: sha = "", GITHUB_REF: ref = "", GH_TOKEN: token = "" } = process.env;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(sha) || ref !== "refs/heads/main" || !token) {
+    throw new Error("A main-branch GitHub repository, commit, and token are required.");
   }
-  const url = `https://api.github.com/repos/${repository}/commits/${sha}/check-runs?per_page=100`;
+  const api = `https://api.github.com/repos/${repository}`;
+  const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "dzn-post-deploy-verifier" };
+  const requireCurrentMain = async () => {
+    const response = await fetch(`${api}/branches/main`, { headers, signal: AbortSignal.timeout(15_000) });
+    if (!response.ok || (await response.json())?.commit?.sha !== sha) throw new Error("Main moved or its revision could not be verified.");
+  };
+  await requireCurrentMain();
   await waitForDeployment({ fetchChecks: async (timeoutMs) => {
-    const response = await fetch(url, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "dzn-post-deploy-verifier" }, signal: AbortSignal.timeout(timeoutMs) });
+    const response = await fetch(`${api}/commits/${sha}/check-runs?per_page=100`, { headers, signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) throw new Error("GitHub check lookup unavailable.");
     return deploymentState(await response.json(), sha);
   } });
   // The check proves deployment completion; allow a short edge propagation delay.
   await sleep(15_000);
+  await requireCurrentMain();
   console.log(`Cloudflare Pages deployed commit ${sha}; starting live verification.`);
 }
 
