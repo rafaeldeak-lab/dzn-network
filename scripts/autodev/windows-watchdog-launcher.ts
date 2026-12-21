@@ -196,7 +196,14 @@ export function createWindowsWatchdogLauncher(options: {
       // permit can resume it. This record alone is not cleanup proof and does
       // not authorize recovery, review, merge, or release.
       function checkpointAndPermit() {
+        // Do not create a durable launch record when readiness was already
+        // stale before the database operation even began.
+        if (performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now() || deadlineMs <= Date.now()) {
+          child.stdin?.destroy(); return;
+        }
         let checkpointed = beforePermit === undefined;
+        // A slow checkpoint can still commit after the deadline. Keep that
+        // record and refuse the permit; recovery must reconcile it later.
         if (beforePermit) {
           try {
             checkpointed = typeof taskId === "string" && typeof runnerId === "string"

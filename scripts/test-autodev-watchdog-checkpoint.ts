@@ -392,9 +392,62 @@ async function main() {
       rmdirSync(actualHost);
     }
   }
+  async function verifyStaleReadinessDoesNotJournal() {
+    const workspace = mkdtempSync(join(parent, "stale-ready-worker-")), actualWorkspace = realpathSync(workspace);
+    const hostDirectory = mkdtempSync(join(parent, "stale-ready-host-")), actualHost = realpathSync(hostDirectory);
+    const storePath = join(hostDirectory, "authority.sqlite"), now = new Date().toISOString();
+    const actions = ["implement-in-branch", "validate"] as const;
+    const authority: StandingAuthority = { id: "stale-ready-authority", approvedGoal: "Fixture", state: "active",
+      repositoryRemote: "https://github.com/rafaeldeak-lab/dzn-network.git", targetBranch: "main", allowedSystems: ["ui"],
+      excludedSystems: [], allowedActions: [...actions], policyVersion: "fixture", maxConcurrentTasks: 1,
+      maxAttemptsPerTask: 2, maxRuntimeMinutes: 1, maxChangedFiles: 1, subscriptionOnly: true, maxExtraMonthlySpendUsd: 0,
+      approvedTasks: [{ taskId: "stale-ready-task", title: "Fixture", system: "ui", allowedActions: [...actions] }],
+      acceptanceCriteria: [{ id: "test", description: "Checks pass" }], approvedAt: now };
+    const store = openAuthorityRecordStore(storePath);
+    const descriptor = Object.getOwnPropertyDescriptor(performance, "now"), realNow = performance.now.bind(performance);
+    try {
+      store.initialiseAuthority(authority);
+      store.initialiseTask({ id: "stale-ready-task", authorityId: authority.id, title: "Fixture", system: "ui", requestedActions: [...actions],
+        state: "authorised", attempts: 0, createdAt: now, updatedAt: now, implementerId: "" });
+      const controller = createAuthorityController(authority.id, store.records), runnerId = `host-${randomUUID()}`;
+      assert.equal(controller.acquireTaskLease("stale-ready-task", runnerId).ok, true);
+      assert.equal(controller.transitionTask("stale-ready-task", "implementing", runnerId).ok, true);
+      const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
+        watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
+        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", "require('node:fs').writeFileSync('stale-worker.txt','ran')"],
+        beforePermit: store.createWatchdogCheckpoint(authority.id) });
+      const launched = launcher.start(Date.now() + 5_000, realNow(), { taskId: "stale-ready-task", runnerId });
+      Object.defineProperty(performance, "now", { value: () => realNow() + 2_000, configurable: true });
+      try { await delay(1_500); await launched.stopTree().catch(() => undefined); }
+      finally {
+        if (descriptor) Object.defineProperty(performance, "now", descriptor);
+        else Reflect.deleteProperty(performance, "now");
+      }
+      assert.equal(store.listWatchdogLaunches(authority.id, "stale-ready-task").length, 0,
+        "Stale readiness must not create a permanent launch checkpoint.");
+      assert.equal(existsSync(join(workspace, "stale-worker.txt")), false, "Stale readiness must not start a worker.");
+    } finally {
+      if (descriptor) Object.defineProperty(performance, "now", descriptor);
+      else Reflect.deleteProperty(performance, "now");
+      store.close();
+      if (realpathSync(workspace) !== actualWorkspace || dirname(actualWorkspace) !== parent
+        || realpathSync(hostDirectory) !== actualHost || dirname(actualHost) !== parent) throw new Error("Unexpected stale-readiness fixture directory.");
+      if (existsSync(join(actualWorkspace, "stale-worker.txt"))) unlinkSync(join(actualWorkspace, "stale-worker.txt"));
+      rmdirSync(actualWorkspace);
+      for (const name of ["authority.sqlite", "authority.sqlite-journal", "authority.sqlite-wal", "authority.sqlite-shm"]) {
+        if (existsSync(join(actualHost, name))) unlinkSync(join(actualHost, name));
+      }
+      rmdirSync(actualHost);
+    }
+  }
   if (process.env.DZN_TEST_NAMED_JOB_ACCESS_ONLY === "1") {
     await verifySandboxJobAccess();
     console.log("Windows named-job access fixture passed");
+    return;
+  }
+  if (process.env.DZN_TEST_STALE_READY_ONLY === "1") {
+    await verifyStaleReadinessDoesNotJournal();
+    console.log("Windows stale readiness fixture passed");
     return;
   }
   await exercise("record");
@@ -409,6 +462,7 @@ async function main() {
   await verifyNamedJobCollisions();
   await verifySandboxJobAccess();
   await verifyWrongHandshakeDenied();
+  await verifyStaleReadinessDoesNotJournal();
   await verifyCrashKeepsCheckpoint();
   console.log("Windows watchdog checkpoint: native integration passed");
 }
