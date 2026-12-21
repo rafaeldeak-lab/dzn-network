@@ -29,7 +29,7 @@ async function main() {
   mkdirSync(parentPath, { recursive: true });
   const parent = realpathSync(parentPath);
 
-  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile" | "host" | "host-failure" | "host-stop" | "legacy" | "previous-protocol" | "missing-cleanup" | "wrong-cleanup" | "wrong-exit" | "duplicate-cleanup" | "partial-cleanup" | "fragment-valid") {
+  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "host-retry" | "volatile" | "host" | "host-failure" | "host-stop" | "legacy" | "previous-protocol" | "missing-cleanup" | "wrong-cleanup" | "wrong-exit" | "duplicate-cleanup" | "partial-cleanup" | "fragment-valid") {
     const workspace = mkdtempSync(join(parent, "checkpoint-")), initial = realpathSync(workspace);
     const hostDirectory = mkdtempSync(join(parent, "checkpoint-host-")), initialHost = realpathSync(hostDirectory);
     const storePath = join(hostDirectory, "authority.sqlite"), store = openAuthorityRecordStore(mode === "volatile" ? ":memory:" : storePath), now = new Date().toISOString();
@@ -46,13 +46,13 @@ async function main() {
       store.initialiseAuthority(authority);
       store.initialiseTask({ id: "fixture-task", authorityId: authority.id, title: "Fixture", system: "ui", requestedActions: [...actions],
         state: "authorised", attempts: 0, createdAt: now, updatedAt: now, implementerId: "" });
-      const script = mode === "retry"
+      const script = mode === "retry" || mode === "host-retry"
         ? "const f=require('node:fs');const n=f.existsSync('attempts.txt')?Number(f.readFileSync('attempts.txt','utf8'))+1:1;f.writeFileSync('attempts.txt',String(n));process.exit(1);"
         : mode === "host-failure" ? "process.exit(7);"
         : mode === "host-stop" ? "require('node:fs').writeFileSync('worker-observed.txt','started');setTimeout(()=>{},12000);"
         : `const f=require('node:fs');let access;try{f.readFileSync(${JSON.stringify(storePath)});access='allowed'}catch(e){access='denied:'+e.code}f.writeFileSync('worker-observed.txt',(f.existsSync('checkpoint.txt')?'recorded':'missing')+','+access);`;
       const fakeMode = ["missing-cleanup", "wrong-cleanup", "wrong-exit", "duplicate-cleanup", "partial-cleanup", "fragment-valid"].includes(mode);
-      const hostBound = ["host", "host-failure", "host-stop", "legacy", "previous-protocol"].includes(mode) || fakeMode;
+      const hostBound = ["host", "host-retry", "host-failure", "host-stop", "legacy", "previous-protocol"].includes(mode) || fakeMode;
       const beforePermit = hostBound ? store.createWatchdogCheckpoint(authority.id) : (record: WatchdogLaunchRecord) => {
           callbackCalls++;
           assert.equal(Object.isFrozen(record), true);
@@ -112,7 +112,7 @@ async function main() {
       let result: Awaited<ReturnType<typeof runBoundRunnerSession>>;
       try {
         result = await run({ controller, taskId: "fixture-task",
-          launcher, authorizeUsage: async () => true, stopSignal: stop.signal, maxRuntimeMs: 8_000, maxRetries: mode === "retry" ? 1 : 0 });
+          launcher, authorizeUsage: async () => true, stopSignal: stop.signal, maxRuntimeMs: 8_000, maxRetries: mode === "retry" || mode === "host-retry" ? 1 : 0 });
       } finally { if (stopTimer) clearInterval(stopTimer); }
       assert.equal(callbackCalls, hostBound ? 0 : mode === "retry" ? 2 : 1);
       if (mode === "record" || mode === "host") {
@@ -151,8 +151,9 @@ async function main() {
         assert.equal(result.code, mode === "host-failure" ? "worker_failed" : "session_cancelled",
           "A matching cleanup frame must allow the host to classify a stopped worker.");
         assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
-      } else if (mode === "retry") {
+      } else if (mode === "retry" || mode === "host-retry") {
         assert.equal(result.ok, false);
+        if (mode === "host-retry") assert.equal(result.code, "cleanup_unconfirmed");
         assert.equal(readFileSync(join(workspace, "attempts.txt"), "utf8"), "1", "A second worker must not run without durable cleanup proof.");
         assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
       } else {
@@ -508,6 +509,11 @@ async function main() {
     console.log("Windows previous-protocol compatibility fixture passed");
     return;
   }
+  if (process.env.DZN_TEST_HOST_RETRY_ONLY === "1") {
+    await exercise("host-retry");
+    console.log("Windows host retry remains blocked without durable cleanup proof");
+    return;
+  }
   await exercise("record");
   await exercise("reject");
   await exercise("throw");
@@ -518,6 +524,7 @@ async function main() {
   await exercise("host");
   await exercise("host-failure");
   await exercise("host-stop");
+  await exercise("host-retry");
   if (process.env.DZN_TEST_PREVIOUS_PROTOCOL_WATCHDOG_EXECUTABLE) await exercise("previous-protocol");
   await exercise("missing-cleanup");
   await exercise("wrong-cleanup");
