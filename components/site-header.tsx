@@ -107,7 +107,7 @@ const proHeaderLinks: HeaderNavLink[] = [
   { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
   { href: "/leaderboards", label: "Leaderboards", active: "leaderboards", icon: Trophy },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
-  { href: "/#stats", label: "Stats", active: "stats", icon: Activity },
+  { href: "/network#stats", label: "Stats", active: "stats", icon: Activity },
   { href: "/events", label: "Events", active: "events", icon: CalendarDays },
   { href: "/community", label: "Chat & Help", active: "community", icon: MessageCircle },
 ];
