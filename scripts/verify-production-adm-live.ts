@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { assessRetiredAdmService, hasCurrentPublicHistoricalEvidence, type RetiredAdmService } from "./autodev/adm-retired-evidence";
 
 type CheckStatus = "pass" | "warn" | "fail";
 
@@ -16,6 +17,10 @@ type LinkedServerRow = {
   hostname: string | null;
   server_name: string | null;
   nitrado_service_id: string;
+  linked_status: string | null;
+  lifecycle_status: string | null;
+  public_slug: string | null;
+  listing_visibility: string | null;
   plan_key: string | null;
   subscription_status: string | null;
   current_players: number | null;
@@ -395,8 +400,8 @@ type PublicJson = Record<string, unknown> & {
   topServers?: unknown[];
 };
 
-async function requestPublicJson(path: string) {
-  const response = await fetchWithRetry(`${baseUrl}${path}`);
+async function requestPublicJson(path: string, init?: RequestInit) {
+  const response = await fetchWithRetry(`${baseUrl}${path}`, init);
   const body = await response.text();
   let json: PublicJson | null = null;
   try {
@@ -481,7 +486,40 @@ type AdmHealth = {
   ok?: boolean;
   worker?: { heartbeatAgeSeconds?: number | null; heartbeatState?: string | null; updatedAt?: string | null };
   services?: AdmHealthService[];
+  retiredServices?: RetiredAdmService[];
 };
+
+async function checkRetiredService(serviceId: string, records: unknown): Promise<boolean> {
+  const retired = assessRetiredAdmService(serviceId, records);
+  if (retired.kind === "not-retired") return false;
+  const label = `service ${serviceId}`;
+  if (retired.kind === "invalid") {
+    fail(label, retired.reason);
+    return true;
+  }
+  if (retired.publicSlug) {
+    try {
+      const nonce = Date.now();
+      const init: RequestInit = { cache: "no-store", headers: { "cache-control": "no-cache" }, signal: AbortSignal.timeout(10000) };
+      const [archive, profile] = await Promise.all([
+        requestPublicJson(`/api/public/server-archive?dzn_verify=${nonce}`, init),
+        requestPublicJson(`/api/public/servers/${encodeURIComponent(retired.publicSlug)}?dzn_verify=${nonce}`, init),
+      ]);
+      if (archive.status !== 200 || profile.status !== 200
+        || !hasCurrentPublicHistoricalEvidence(retired.publicSlug, archive.json, profile.json)) {
+        fail(label, "Retired lifecycle is recorded, but the current public historical listing or preserved kill evidence could not be verified.");
+        return true;
+      }
+    } catch {
+      fail(label, "Retired lifecycle is recorded, but public historical evidence is unavailable.");
+      return true;
+    }
+    pass(label, "Retired lifecycle, public archive and nonzero historical kill evidence are verified.");
+    return true;
+  }
+  pass(label, "Retired lifecycle is confirmed; live ADM freshness gates do not apply.");
+  return true;
+}
 
 async function fetchAdmHealth() {
   if (!cronSecret) throw new Error("wrangler D1 query failed and no DZN_CRON_SECRET/SYNC_CRON_SECRET is available for ADM health fallback.");
@@ -516,6 +554,7 @@ async function verifyFromAdmHealth() {
   for (const serviceId of serviceIds) {
     const service = (health.services ?? []).find((candidate) => candidate.serviceId === serviceId);
     if (!service) {
+      if (await checkRetiredService(serviceId, health.retiredServices)) continue;
       fail(`service ${serviceId}`, "Service missing from ADM health fallback.");
       continue;
     }
@@ -742,6 +781,10 @@ async function main() {
            linked_servers.hostname AS hostname,
            linked_servers.server_name AS server_name,
            linked_servers.nitrado_service_id AS nitrado_service_id,
+           lower(COALESCE(linked_servers.status, 'pending')) AS linked_status,
+           lower(COALESCE(linked_servers.lifecycle_status, '')) AS lifecycle_status,
+           linked_servers.public_slug AS public_slug,
+           lower(COALESCE(linked_servers.listing_visibility, 'public')) AS listing_visibility,
            server_subscriptions.plan_key,
            server_subscriptions.status AS subscription_status,
            linked_servers.current_players,
@@ -772,6 +815,8 @@ async function main() {
     LEFT JOIN adm_worker_selection_state selection ON selection.linked_server_id = linked_servers.id
     LEFT JOIN nitrado_rate_limits rate_limits ON rate_limits.service_id = linked_servers.nitrado_service_id
     WHERE linked_servers.nitrado_service_id IN (${inClause})
+      AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
+      AND lower(COALESCE(linked_servers.status, 'pending')) NOT IN ('deleted', 'merged', 'archived')
     ORDER BY linked_servers.nitrado_service_id
   `);
   } catch (error) {
@@ -825,9 +870,19 @@ async function main() {
 
   let permanentAdmDataDetected = false;
   for (const serviceId of serviceIds) {
-    const server = linkedServers.find((row) => row.nitrado_service_id === serviceId);
-    if (!server) {
+    const matchingServers = linkedServers.filter((row) => row.nitrado_service_id === serviceId);
+    if (matchingServers.length !== 1) {
+      if (matchingServers.length > 1) {
+        fail(`service ${serviceId}`, "Multiple unmerged linked server rows have this service identity.");
+        continue;
+      }
       fail(`service ${serviceId}`, "No linked server row found in production D1.");
+      continue;
+    }
+    const server = matchingServers[0];
+    if (server.lifecycle_status === "legacy_offline" || server.lifecycle_status === "final_sync_complete") {
+      await checkRetiredService(serviceId, [{ serviceId, lifecycleStatus: server.lifecycle_status,
+        linkedStatus: server.linked_status, publicSlug: server.public_slug, listingVisibility: server.listing_visibility }]);
       continue;
     }
     const label = `${server.display_name ?? server.hostname ?? server.server_name ?? serviceId} (${serviceId})`;
