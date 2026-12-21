@@ -11,7 +11,6 @@ import {
   LockKeyhole,
   Map,
   Server,
-  Shield,
   Trophy,
   UserRound,
   Wrench,
