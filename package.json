@@ -160,7 +160,7 @@
     "qa:server-community-directory": "node scripts/qa-server-community-directory.mjs",
     "test:auth-return-flow": "tsx scripts/test-auth-return-flow.ts",
     "test:public-access-gating": "tsx scripts/test-public-access-gating.ts && tsx scripts/test-public-listing-metrics.ts && npm run test:premium-showcase && npm run test:advanced-leaderboards",
-    "test:nav-access-visibility": "tsx scripts/test-nav-access-visibility.ts",
+    "test:nav-access-visibility": "tsx scripts/test-nav-access-visibility.ts && tsx scripts/test-owner-shortcut-auth.ts",
     "test:dashboard-package-visibility": "tsx scripts/test-dashboard-package-visibility.ts",
     "test:dashboard-loading": "tsx scripts/test-dashboard-loading.ts",
     "test:dashboard-action-progress": "tsx scripts/test-dashboard-action-recovery.ts && tsx scripts/test-dashboard-action-progress.ts",
