@@ -7,7 +7,9 @@ import {
   CalendarDays,
   Crown,
   Gamepad2,
+  Home,
   LayoutDashboard,
+  LayoutGrid,
   LogIn,
   LogOut,
   Menu,
@@ -29,7 +31,7 @@ import { clearClientAuthState, logoutAndRedirect } from "@/components/onboarding
 import type { AuthNavigationSummary } from "@/components/onboarding/types";
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "@/lib/public-discord";
 
-type SiteHeaderActive = "player" | "games" | "leaderboards" | "servers" | "store" | "pricing" | "stats" | "events" | "community" | "dashboard";
+type SiteHeaderActive = "features" | "network" | "player" | "games" | "leaderboards" | "servers" | "store" | "pricing" | "stats" | "events" | "community" | "dashboard";
 
 type SiteHeaderProps = {
   active?: SiteHeaderActive;
@@ -77,6 +79,8 @@ const rootHeaderHiddenPrefixes = [
 ];
 
 const loggedOutHeaderLinks: HeaderNavLink[] = [
+  { href: "/", label: "Features", active: "features", icon: LayoutGrid },
+  { href: "/network", label: "Network", active: "network", icon: Home },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
   { href: "/community", label: "Chat & Help", active: "community", icon: MessageCircle },
   { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
@@ -84,6 +88,8 @@ const loggedOutHeaderLinks: HeaderNavLink[] = [
 ];
 
 const starterHeaderLinks: HeaderNavLink[] = [
+  { href: "/", label: "Features", active: "features", icon: LayoutGrid },
+  { href: "/network", label: "Network", active: "network", icon: Home },
   { href: "/player", label: "Player Hub", active: "player", icon: User },
   { href: "/games", label: "Games", active: "games", icon: Gamepad2 },
   { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
@@ -94,6 +100,8 @@ const starterHeaderLinks: HeaderNavLink[] = [
 ];
 
 const proHeaderLinks: HeaderNavLink[] = [
+  { href: "/", label: "Features", active: "features", icon: LayoutGrid },
+  { href: "/network", label: "Network", active: "network", icon: Home },
   { href: "/player", label: "Player Hub", active: "player", icon: User },
   { href: "/games", label: "Games", active: "games", icon: Gamepad2 },
   { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
@@ -218,6 +226,12 @@ export function SiteHeader({
   const navLinks = resolvedAuthenticated ? authenticatedHeaderLinksForTier(planTier) : loggedOutHeaderLinks;
   const primaryAction = resolvedNavigation?.primary_action ?? defaultPrimaryActionForTier(planTier);
   const showAddServer = resolvedAuthenticated && (resolvedNavigation?.can_link_more_servers ?? true);
+  const mobileQuickLinkOrder: SiteHeaderActive[] = resolvedAuthenticated
+    ? ["features", "leaderboards", "servers", "events", "player"]
+    : ["features", "network", "servers", "community", "store"];
+  const mobileQuickLinks = mobileQuickLinkOrder
+    .map((activeLink) => navLinks.find((link) => link.active === activeLink))
+    .filter((link): link is HeaderNavLink => Boolean(link));
 
   return (
     <DznPulseProvider enableAccountDecisionPopups>
@@ -311,6 +325,17 @@ export function SiteHeader({
           )}
         </div>
       </nav>
+      <nav className="dzn-mobile-quick-nav" aria-label="Quick navigation">
+        {mobileQuickLinks.map((link) => {
+          const LinkIcon = link.icon;
+          return (
+            <Link key={link.href} href={link.href} aria-current={active === link.active ? "page" : undefined} title={link.label}>
+              <LinkIcon aria-hidden="true" />
+              <span>{link.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
       </header>
     </DznPulseProvider>
   );
@@ -400,6 +425,8 @@ function HeaderLogoVideo() {
 }
 
 function activeFromPathname(pathname: string): SiteHeaderActive | undefined {
+  if (pathname === "/") return "features";
+  if (pathname.startsWith("/network")) return "network";
   if (pathname.startsWith("/games")) return "games";
   if (pathname.startsWith("/store")) return "store";
   if (pathname.startsWith("/player")) return "player";
