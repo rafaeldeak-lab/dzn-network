@@ -15,6 +15,8 @@ assert.equal(showcaseSource.includes('href: "/leaderboards"'), true);
 assert.equal(showcaseSource.includes('href: "/servers"'), true);
 assert.equal(showcaseSource.includes('href: "/player"'), true);
 assert.equal(showcaseSource.includes('href: "/events"'), true);
+assert.equal(showcaseSource.includes('href: "/network#stats"'), true);
+assert.equal(showcaseSource.includes('href: "/community"'), true);
 assert.equal(showcaseSource.includes('href: "/dashboard"'), true);
 assert.equal(showcaseSource.includes('status: "preview"'), true, "In-development items must be explicitly marked as previews.");
 assert.match(showcaseSource, /title: "Games Hub rebuild"[\s\S]*?status: "preview"/, "The under-maintenance Games Hub must be shown as a locked development preview.");
@@ -24,7 +26,7 @@ assert.match(showcaseSource, /aria-pressed=\{filter === option\.key\}/, "Feature
 assert.match(showcaseSource, /onClick=\{\(\) => setFilter\(option\.key\)\}/, "Feature filters must be interactive.");
 assert.match(showcaseSource, /feature\.status === "live" && feature\.href \?/, "Only live features with real routes may render links.");
 
-for (const route of ["leaderboards", "servers", "player", "events", "dashboard", "games"]) {
+for (const route of ["leaderboards", "servers", "player", "events", "dashboard", "games", "community"]) {
   assert.equal(existsSync("app/" + route + "/page.tsx"), true, "The live feature destination must exist: /" + route);
 }
 
