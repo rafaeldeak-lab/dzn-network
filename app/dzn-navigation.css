@@ -245,7 +245,7 @@ body:has(.dzn-header-shell) .dzn-app-content {
   margin: 0;
   color: #f8fafc;
   font-family: var(--font-geist-sans), sans-serif;
-  font-size: clamp(2.55rem, 5.5vw, 5.7rem);
+  font-size: clamp(2.55rem, 4vw, 4.25rem);
   font-weight: 1000;
   letter-spacing: -0.075em;
   line-height: 0.9;
@@ -811,7 +811,7 @@ body:has(.dzn-header-shell) .dzn-app-content {
   }
 
   .dzn-feature-hero {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 0.85fr);
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
