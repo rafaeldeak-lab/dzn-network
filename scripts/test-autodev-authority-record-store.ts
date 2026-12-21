@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAuthorityController, type AuthorityTask, type StandingAuthority, type TrustedMergedPullRequestReceipt } from "./autodev/standing-authority";
@@ -154,6 +155,25 @@ async function main() {
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", bound), false, "A launch identifier cannot be reused.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, launchId: randomUUID() }), false,
       "A new launch ID cannot permit a second watchdog for the same task and runner without cleanup proof.");
+    // Model a future recovery path that transfers the task to a different host.
+    // Changing the task record is a test fixture, not an authorized recovery API.
+    const savedTask = store.records.getTaskRecord("checkpoint-authority", "one")!.task;
+    const replacementRunner = `host-${randomUUID()}`;
+    const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)("node:sqlite") as {
+      DatabaseSync: new (path: string) => { exec(sql: string): void; prepare(sql: string): {
+        run(...params: string[]): unknown; get(...params: string[]): Record<string, unknown> | undefined;
+      }; close(): void };
+    };
+    const fixtureDb = new DatabaseSync(path);
+    try {
+      const setTask = fixtureDb.prepare("UPDATE tasks SET value = ? WHERE authority_id = ? AND id = ?");
+      const reassigned = { ...savedTask, implementerId: replacementRunner,
+        lease: { ...savedTask.lease!, runnerId: replacementRunner } };
+      setTask.run(JSON.stringify(reassigned), "checkpoint-authority", "one");
+      assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, runnerId: replacementRunner, launchId: randomUUID() }), false,
+        "A different runner cannot launch the same task while the previous launch lacks cleanup proof.");
+      setTask.run(JSON.stringify(savedTask), "checkpoint-authority", "one");
+    } finally { fixtureDb.close(); }
     assert.equal(store.listWatchdogLaunches("checkpoint-authority", "one").length, 1);
     const refusedRelease = store.records.tryRecordMergedPullRequest("checkpoint-authority", "one", () => ({ ok: true, code: "allowed", message: "test" }));
     assert.equal("code" in refusedRelease && refusedRelease.code, "release_denied", "A launch record cannot authorize a release.");
@@ -196,6 +216,22 @@ async function main() {
     assert.equal(store.listWatchdogLaunches("checkpoint-authority", "one").length, 1,
       "A recorded host launch must survive closing and reopening the store.");
     store.close();
+
+    const legacyPath = join(directory, "legacy-conflicting-launches.sqlite");
+    const legacyDb = new DatabaseSync(legacyPath);
+    legacyDb.exec(`CREATE TABLE watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
+      runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL);
+      CREATE UNIQUE INDEX watchdog_one_launch_per_runner ON watchdog_launches(authority_id, task_id, runner_id);
+      INSERT INTO watchdog_launches VALUES ('first', 'authority', 'one', 'runner-a', 10, 100, 'time');
+      INSERT INTO watchdog_launches VALUES ('second', 'authority', 'one', 'runner-b', 11, 100, 'time');`);
+    legacyDb.close();
+    assert.throws(() => openAuthorityRecordStore(legacyPath), /UNIQUE constraint failed/,
+      "An existing store with conflicting launches must fail closed instead of discarding history.");
+    const retainedDb = new DatabaseSync(legacyPath);
+    try {
+      assert.equal(Number(retainedDb.prepare("SELECT COUNT(*) AS count FROM watchdog_launches").get()?.count), 2,
+        "Failed upgrade must preserve both recorded launches for investigation.");
+    } finally { retainedDb.close(); }
 
     const auditPath = join(directory, "merge-audit.sqlite");
     const head = "b".repeat(40), base = "a".repeat(40), mergeCommit = "c".repeat(40);

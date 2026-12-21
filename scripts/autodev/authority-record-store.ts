@@ -37,7 +37,7 @@ export function openAuthorityRecordStore(path: string, options?: {
   // Absolute local storage and its access controls still require host validation.
   const checkpointFileBacked = typeof path === "string" && isAbsolute(path);
   const db = new DatabaseSync(path);
-  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=EXTRA;
+  try { db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=EXTRA;
     CREATE TABLE IF NOT EXISTS authorities (id TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS tasks (authority_id TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL,
       PRIMARY KEY (authority_id, id), FOREIGN KEY (authority_id) REFERENCES authorities(id));
@@ -46,7 +46,7 @@ export function openAuthorityRecordStore(path: string, options?: {
     CREATE TABLE IF NOT EXISTS watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL,
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
-    CREATE UNIQUE INDEX IF NOT EXISTS watchdog_one_launch_per_runner ON watchdog_launches(authority_id, task_id, runner_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS watchdog_one_launch_per_task ON watchdog_launches(authority_id, task_id);
     CREATE TABLE IF NOT EXISTS merge_observations (id INTEGER PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       pull_request_number INTEGER NOT NULL, candidate_base_sha TEXT NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
       repository_remote TEXT NOT NULL, target_branch TEXT NOT NULL, merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
@@ -55,7 +55,8 @@ export function openAuthorityRecordStore(path: string, options?: {
       conflicting_candidate_base_sha TEXT NOT NULL, conflicting_candidate_head_sha TEXT NOT NULL,
       conflicting_merge_commit_sha TEXT NOT NULL, conflicting_merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
       FOREIGN KEY (observation_id) REFERENCES merge_observations(id),
-      UNIQUE (observation_id, conflicting_candidate_base_sha, conflicting_candidate_head_sha, conflicting_merge_commit_sha, conflicting_merged_at));`);
+      UNIQUE (observation_id, conflicting_candidate_base_sha, conflicting_candidate_head_sha, conflicting_merge_commit_sha, conflicting_merged_at));`); }
+  catch (error) { db.close(); throw error; }
 
   function transaction<T>(work: () => T): T {
     db.exec("BEGIN IMMEDIATE");
@@ -164,8 +165,8 @@ export function openAuthorityRecordStore(path: string, options?: {
     // These administrative methods must only be held by the trusted host.
     // A recorded PID may be reused. This is launch intent only: it does not
     // prove that a worker started or stopped, and cannot authorize recovery.
-    // A second journaled launch for the same lease is denied until a future
-    // trusted cleanup protocol can safely account for the first one.
+    // A second journaled launch for the same task is denied even if its runner
+    // changes, until a trusted cleanup protocol can account for the first one.
     recordWatchdogLaunch(authorityId: string, launch: WatchdogLaunchRecord): boolean {
       if (!checkpointFileBacked || !launch || typeof authorityId !== "string" || !authorityId || typeof launch.taskId !== "string" || !launch.taskId
         || !HOST_RUNNER.test(launch.runnerId) || !LAUNCH_ID.test(launch.launchId)
