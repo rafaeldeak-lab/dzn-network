@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./collections.css";
 
 :root {
   --background: #02030a;
@@ -9603,22 +9604,6 @@ button.dzn-header-action {
   animation: none;
 }
 
-.dzn-reward-card {
-  isolation: isolate;
-}
-
-.dzn-reward-card__art {
-  position: absolute;
-  right: 0.75rem;
-  bottom: 0.75rem;
-  z-index: 0;
-  display: grid;
-  width: clamp(8rem, 34%, 11rem);
-  aspect-ratio: 1;
-  place-items: center;
-  pointer-events: none;
-}
-
 .dzn-reward-card__art img {
   display: block;
   width: 100%;
@@ -9627,12 +9612,6 @@ button.dzn-header-action {
   opacity: 0.98;
   filter: saturate(1.06) contrast(1.04) drop-shadow(0 16px 16px rgba(0, 0, 0, 0.42));
   transform: none;
-}
-
-.dzn-reward-card__copy,
-.dzn-reward-card__requirement {
-  max-width: calc(100% - clamp(8.5rem, 38%, 12rem));
-  min-width: 0;
 }
 
 .dzn-badge-tooltip {
@@ -9893,17 +9872,6 @@ button.dzn-header-action {
   .dzn-badge-chip:hover,
   .dzn-badge-chip:focus-visible {
     transform: none;
-  }
-}
-
-@media (max-width: 420px) {
-  .dzn-reward-card__art {
-    width: 6.75rem;
-  }
-
-  .dzn-reward-card__copy,
-  .dzn-reward-card__requirement {
-    max-width: calc(100% - 7.5rem);
   }
 }
 

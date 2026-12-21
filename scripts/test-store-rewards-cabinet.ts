@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { LockerPreview, lockerCategory } from "../components/store/locker-preview";
+import { CollectionNavigation } from "../components/vault/collection-navigation";
 import sharp from "sharp";
 
 import { getBadgeCabinetArtworkUrl, getBadgeVisualConfig } from "../lib/badges/visuals";
@@ -13,6 +17,7 @@ assert.equal(statSync(cabinetDecoration).size < 100_000, true, "The Store cabine
 assert.equal(existsSync(path.join(root, "public", "rewards", "player-compass-2d.png")), false, "An unoptimized source PNG must not ship.");
 
 const cabinet = readFileSync(path.join(root, "components", "store", "rewards-cabinet.tsx"), "utf8");
+const collectionStyles = readFileSync(path.join(root, "app", "collections.css"), "utf8");
 const globalStyles = readFileSync(path.join(root, "app", "globals.css"), "utf8");
 const liveCabinetAssets = new Set<string>();
 for (const code of ["bronze", "silver", "gold", "platinum", "diamond", "legendary", "verified_server", "active_server", "death_dealer", "long_shot_legend", "warlord", "trusted_server", "veteran", "legacy_server", "king_of_dzn", "winter_champion"]) {
@@ -34,6 +39,13 @@ for (const assetUrl of liveCabinetAssets) {
 for (const futureOnlyCode of ["community_favourite", "headhunter", "hot_streak", "team_player", "loot_master", "event_champion"]) {
   assert.match(cabinet, new RegExp(`\\b${futureOnlyCode}\\b`), `Expected future reward blueprint: ${futureOnlyCode}`);
 }
+const allArtwork = new Set(liveCabinetAssets);
+for (const code of ["community_favourite", "headhunter", "hot_streak", "team_player", "loot_master", "event_champion"]) {
+  const url = getBadgeCabinetArtworkUrl(code);
+  assert.ok(url && existsSync(path.join(root, "public", url)), code);
+  allArtwork.add(url);
+}
+assert.equal(allArtwork.size, 22, "Every award should have distinct artwork.");
 assert.match(cabinet, /Future award blueprints/);
 assert.match(cabinet, /cannot be earned, bought, or assigned today/);
 assert.match(cabinet, /No paid competitive advantage/);
@@ -70,7 +82,7 @@ assert.match(lockerPreview, /Badge artwork/);
 assert.match(lockerPreview, /Preview only · no payment/);
 assert.match(lockerPreview, /First edition/);
 assert.match(lockerPreview, /\{card\.rarity\} · account cosmetic · concept preview/);
-assert.match(lockerPreview, /rewards-locker-preview-v1\.webp/);
+assert.match(collectionStyles, /rewards-locker-preview-v1\.webp/);
 assert.match(lockerPreview, /role="tablist"/);
 assert.match(lockerPreview, /role="tabpanel"/);
 assert.equal(lockerPreview.includes("fetch("), false, "The visual Store preview must not start checkout, grants, or Store API activity.");
@@ -92,6 +104,25 @@ for (const assetName of ["apex-reputation-v1.webp", "warlord-v1.webp", "season-c
   assert.equal(data[(info.width - 1) * 4 + 3], 0, `${assetName} should retain a transparent badge edge.`);
 }
 
+assert.equal(lockerCategory("#locker-preview")?.key, "badges");
+assert.equal(lockerCategory("#rewards"), undefined);
+assert.equal(lockerCategory("#locker-unknown"), undefined);
+for (const [category, count] of Object.entries({ badges: 4, frames: 6, wildcards: 4, identity: 2, showcase: 3 })) {
+  const selected = lockerCategory(`#locker-${category}`);
+  assert.ok(selected);
+  const html = renderToStaticMarkup(createElement(LockerPreview, { selected }));
+  assert.equal((html.match(/aria-selected="true"/g) ?? []).length, 1);
+  assert.equal((html.match(/aria-haspopup="dialog"/g) ?? []).length, count);
+  assert.doesNotMatch(html, /Buy with Stripe|Add to showcase|Claim free/);
+}
+for (const current of ["player", "server", "store", "rewards", "locker"] as const) {
+  const html = renderToStaticMarkup(createElement(CollectionNavigation, { current }));
+  assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1);
+  assert.equal((html.match(/href="/g) ?? []).length, 4);
+}
+assert.match(collectionStyles, /@media \(prefers-reduced-motion: reduce\)/);
+assert.match(collectionStyles, /mask: var\(--cutout\)/);
+assert.match(storefront, /hidden=\{section !== "store"\}/);
 const page = readFileSync(path.join(root, "app", "store", "page.tsx"), "utf8");
 assert.match(page, /Reward collections, cosmetics, and fair competition/);
 

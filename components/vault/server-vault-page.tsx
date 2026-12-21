@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getMe } from "@/components/onboarding/api";
 import type { LinkedServer } from "@/components/onboarding/types";
+import { CollectionNavigation } from "./collection-navigation";
 import { VaultCabinet } from "./vault-cabinet";
 import styles from "./vault-cabinet.module.css";
 
@@ -43,6 +44,7 @@ export function ServerVaultPage() {
   }
 
   return <main className={styles.page}><div className={styles.frame}>
+    <CollectionNavigation current="server" />
     {state === "loading" ? <div className={styles.loading} role="status"><LoaderCircle aria-hidden="true" />Checking your managed servers...</div> : null}
     {state === "login" || state === "error" ? <section className={`${styles.shell} ${styles.empty}`}>
       <p className={styles.eyebrow}>DZN Vault</p><h1 className={styles.title}>{state === "login" ? "Sign in to open your server vault" : "Your server list is unavailable"}</h1>
@@ -52,7 +54,7 @@ export function ServerVaultPage() {
     {state === "ready" ? <>
       {servers.length ? <div className={styles.serverPicker}><label htmlFor="vault-server-picker">Server collection</label><select id="vault-server-picker" value={selectedId} onChange={(event) => chooseServer(event.target.value)}><option value="" disabled>Choose your server</option>{servers.map((server) => <option key={server.id} value={server.id}>{server.server_name || server.nitrado_service_name || server.id}</option>)}</select></div> : null}
       {requestedUnavailable ? <p className={styles.notice}>The requested server is not in your managed server list. Choose an available server to continue.</p> : null}
-      {selectedId ? <VaultCabinet key={selectedId} scope="server" serverId={selectedId} /> : <section className={`${styles.shell} ${styles.empty}`}><h1 className={styles.title}>{servers.length ? "Choose a server vault" : "No linked server to manage"}</h1><p className={styles.subtitle}>{servers.length ? "Each server has its own collection and saved public showcase." : "Link a server through your dashboard to manage its collection. Your player cabinet is available separately."}</p><div className={styles.actions}><Link className={styles.button} href="/dashboard"><ArrowLeft aria-hidden="true" />Server dashboard</Link><Link className={styles.button} href="/player/cabinet">Open player cabinet</Link></div></section>}
+      {selectedId ? <VaultCabinet key={selectedId} scope="server" serverId={selectedId} /> : <section className={`${styles.shell} ${styles.empty}`}><h1 className={styles.title}>{servers.length ? "Choose a server vault" : "No linked server to manage"}</h1><p className={styles.subtitle}>{servers.length ? "Each server has its own collection and saved public showcase." : "Link a server through your dashboard to manage its collection. Your Player Vault is available separately."}</p><div className={styles.actions}><Link className={styles.button} href="/dashboard"><ArrowLeft aria-hidden="true" />Server dashboard</Link><Link className={styles.button} href="/player/cabinet">Open Player Vault</Link></div></section>}
     </> : null}
   </div></main>;
 }

@@ -9,7 +9,7 @@ assert.ok(sceneItems.length > 0, "The Vault catalogue must include its curated s
 assert.ok(art.includes('const directArtwork = item.artUrl?.match(/^\\/(?:vault|store\\/cards)\\//) ? item.artUrl : null;'), "Only packaged Vault or Store artwork may be used as a collectible image.");
 assert.match(art, /backgroundSize: item\.kind === "scene" \? "cover" : "contain"/, "Scenes must fill their collectible frame with their authored artwork.");
 assert.doesNotMatch(art, /sceneDoor|sceneFloor|DZN VAULT/, "Vault scenes must not fall back to the old CSS doorway placeholder.");
-assert.match(art, /item\.kind === "scene" && motion/, "Scene movement must respect the cabinet's Effects control and reduced-motion preference.");
+assert.match(art, /item\.kind === "scene" && motion/, "Scene movement must respect the device’s reduced-motion preference.");
 assert.match(art, /styles\.scenePortalMotion/, "Scene artwork must have a dedicated, clipped portal motion layer rather than rotating the whole 2D card.");
 
 const styles = readFileSync("components/vault/vault-cabinet.module.css", "utf8");

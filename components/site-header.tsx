@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Plus,
   Server,
+  ShieldCheck,
   ShoppingBag,
   Trophy,
   User,
@@ -78,14 +79,14 @@ const rootHeaderHiddenPrefixes = [
 const loggedOutHeaderLinks: HeaderNavLink[] = [
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
   { href: "/community", label: "Chat & Help", active: "community", icon: MessageCircle },
-  { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
+  { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
   { href: "/pricing", label: "Pricing", active: "pricing", icon: Crown },
 ];
 
 const starterHeaderLinks: HeaderNavLink[] = [
   { href: "/player", label: "Player Hub", active: "player", icon: User },
   { href: "/games", label: "Games", active: "games", icon: Gamepad2 },
-  { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
+  { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
   { href: "/leaderboards", label: "Leaderboards", active: "leaderboards", icon: Trophy },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
   { href: "/events", label: "Events", active: "events", icon: CalendarDays },
@@ -95,7 +96,7 @@ const starterHeaderLinks: HeaderNavLink[] = [
 const proHeaderLinks: HeaderNavLink[] = [
   { href: "/player", label: "Player Hub", active: "player", icon: User },
   { href: "/games", label: "Games", active: "games", icon: Gamepad2 },
-  { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
+  { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
   { href: "/leaderboards", label: "Leaderboards", active: "leaderboards", icon: Trophy },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
   { href: "/#stats", label: "Stats", active: "stats", icon: Activity },
@@ -273,6 +274,12 @@ export function SiteHeader({
                   <small>{headerPlanDetail(resolvedNavigation)}</small>
                 </span>
               </span>
+              {!checkingAccount && resolvedNavigation?.can_open_owner_console === true ? (
+                <Link href="/owner" className="dzn-header-action">
+                  <ShieldCheck className="dzn-header-action-icon" aria-hidden="true" />
+                  <span>Owner Console</span>
+                </Link>
+              ) : null}
               {primaryAction.href === "/dashboard" ? null : (
                 <Link href="/dashboard" className="dzn-header-action">
                   <LayoutDashboard className="dzn-header-action-icon" aria-hidden="true" />
@@ -394,7 +401,7 @@ function HeaderLogoVideo() {
 
 function activeFromPathname(pathname: string): SiteHeaderActive | undefined {
   if (pathname.startsWith("/games")) return "games";
-  if (pathname.startsWith("/store")) return "store";
+  if (pathname.startsWith("/store") || pathname.startsWith("/player/cabinet")) return "store";
   if (pathname.startsWith("/player")) return "player";
   if (pathname.startsWith("/leaderboards")) return "leaderboards";
   if (pathname.startsWith("/servers")) return "servers";
