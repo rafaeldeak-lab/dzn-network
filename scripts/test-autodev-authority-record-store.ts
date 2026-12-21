@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createAuthorityController, type AuthorityTask, type StandingAuthority, type TrustedMergedPullRequestReceipt } from "./autodev/standing-authority";
 import { isAuthorityStoreCheckpoint, openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createGitHubTargetReader } from "./autodev/github-target";
@@ -43,6 +43,12 @@ async function main() {
     process.stdout.write(JSON.stringify({ ok: result.ok, code: result.code }));
     store.close(); return;
   }
+  if (process.argv[2] === "claim-specific") {
+    const store = openAuthorityRecordStore(process.argv[3]);
+    const result = createAuthorityController(process.argv[4], store.records).acquireTaskLease(process.argv[5], process.argv[6]);
+    process.stdout.write(JSON.stringify({ ok: result.ok, code: result.code }));
+    store.close(); return;
+  }
   if (process.argv[2] === "checkpoint") {
     const store = openAuthorityRecordStore(process.argv[3]);
     const recorded = store.recordWatchdogLaunch("concurrent-checkpoint", { taskId: "one", runnerId: process.argv[4],
@@ -50,7 +56,9 @@ async function main() {
     process.stdout.write(JSON.stringify({ recorded }));
     store.close(); return;
   }
-  const directory = mkdtempSync(join(tmpdir(), "dzn-authority-records-"));
+  const temporaryRoot = realpathSync(tmpdir());
+  const directory = mkdtempSync(join(temporaryRoot, "dzn-authority-records-"));
+  const expectedDirectory = realpathSync(directory);
   const path = join(directory, "test.sqlite");
   try {
     let store = openAuthorityRecordStore(path);
@@ -182,6 +190,76 @@ async function main() {
       setTask.run(JSON.stringify(savedTask), "checkpoint-authority", "one");
     } finally { fixtureDb.close(); }
     assert.equal(store.listWatchdogLaunches("checkpoint-authority", "one").length, 1);
+    // A crashed host may leave a watchdog running past a stored lease deadline.
+    // Simulate that state without treating a PID or deadline as cleanup proof.
+    store.initialiseAuthority({ ...authority, id: "crash-capacity" });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "crash-capacity", state: "authorised" });
+    store.initialiseTask({ ...makeTask("two"), authorityId: "crash-capacity", state: "authorised" });
+    const crashController = createAuthorityController("crash-capacity", store.records);
+    const crashRunner = `host-${randomUUID()}`;
+    assert.equal(crashController.acquireTaskLease("one", crashRunner).ok, true);
+    assert.equal(crashController.transitionTask("one", "implementing", crashRunner).ok, true);
+    const crashTask = store.records.getTaskRecord("crash-capacity", "one")!.task;
+    assert.equal(store.recordWatchdogLaunch("crash-capacity", { taskId: "one", runnerId: crashRunner,
+      launchId: randomUUID(), watchdogPid: 12345, deadlineMs: Math.min(Date.now() + 20_000, Date.parse(crashTask.lease!.expiresAt)) }), true);
+    const expiredAt = new Date(Date.now() - 1_000).toISOString();
+    const expiredTask = { ...crashTask, lease: { ...crashTask.lease!, expiresAt: expiredAt, runtimeDeadline: expiredAt } };
+    const expiryFixture = new DatabaseSync(path);
+    try { expiryFixture.prepare("UPDATE tasks SET value = ? WHERE authority_id = ? AND id = ?")
+      .run(JSON.stringify(expiredTask), "crash-capacity", "one"); }
+    finally { expiryFixture.close(); }
+    const afterCrash = crashController.acquireTaskLease("two", `host-${randomUUID()}`);
+    if (afterCrash.code !== "resource_limit_exceeded") store.close();
+    assert.equal(afterCrash.code, "resource_limit_exceeded", "An unconfirmed watchdog keeps its concurrency slot after lease expiry.");
+    assert.equal(store.records.getTaskRecord("crash-capacity", "two")?.task.lease, undefined);
+    const restarted = openAuthorityRecordStore(path);
+    try {
+      const restartedDecision = createAuthorityController("crash-capacity", restarted.records).acquireTaskLease("two", `host-${randomUUID()}`);
+      assert.equal(restartedDecision.code, "resource_limit_exceeded", "Restarting the host cannot release an unconfirmed slot.");
+    } finally { restarted.close(); }
+    const otherHost = await new Promise<{ ok: boolean; code: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, ["--import", "tsx", __filename, "claim-specific", path, "crash-capacity", "two", `host-${randomUUID()}`],
+        { stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "", stderr = "";
+      child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+      child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+      child.on("error", reject);
+      child.on("close", (code) => { if (code !== 0) reject(new Error(stderr)); else resolve(JSON.parse(stdout)); });
+    });
+    assert.equal(otherHost.code, "resource_limit_exceeded", "A different host process cannot release the unconfirmed slot.");
+    const alteredFixture = new DatabaseSync(path);
+    try { alteredFixture.prepare("UPDATE tasks SET value = ? WHERE authority_id = ? AND id = ?")
+      .run(JSON.stringify({ ...expiredTask, id: "other-id", lease: undefined }), "crash-capacity", "one"); }
+    finally { alteredFixture.close(); }
+    assert.equal(crashController.acquireTaskLease("two", `host-${randomUUID()}`).code, "resource_limit_exceeded",
+      "A missing lease or inconsistent task payload cannot hide a recorded launch.");
+    store.initialiseAuthority({ ...authority, id: "crash-capacity-two", maxConcurrentTasks: 2 });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "crash-capacity-two", state: "authorised" });
+    store.initialiseTask({ ...makeTask("two"), authorityId: "crash-capacity-two", state: "authorised" });
+    const twoSlotController = createAuthorityController("crash-capacity-two", store.records), twoSlotRunner = `host-${randomUUID()}`;
+    assert.equal(twoSlotController.acquireTaskLease("one", twoSlotRunner).ok, true);
+    assert.equal(twoSlotController.transitionTask("one", "implementing", twoSlotRunner).ok, true);
+    const twoSlotTask = store.records.getTaskRecord("crash-capacity-two", "one")!.task;
+    assert.equal(store.recordWatchdogLaunch("crash-capacity-two", { taskId: "one", runnerId: twoSlotRunner,
+      launchId: randomUUID(), watchdogPid: 12346, deadlineMs: Math.min(Date.now() + 20_000, Date.parse(twoSlotTask.lease!.expiresAt)) }), true);
+    assert.equal(twoSlotController.acquireTaskLease("two", `host-${randomUUID()}`).ok, true,
+      "A live lease and its recorded watchdog occupy one slot, not two.");
+    store.initialiseAuthority({ ...authority, id: "expired-without-launch" });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "expired-without-launch", state: "implementing", lease: expiredTask.lease });
+    store.initialiseTask({ ...makeTask("two"), authorityId: "expired-without-launch", state: "authorised" });
+    assert.equal(createAuthorityController("expired-without-launch", store.records).acquireTaskLease("two", `host-${randomUUID()}`).ok, true,
+      "An expired lease with no recorded launch does not consume capacity.");
+    store.initialiseAuthority({ ...authority, id: "orphan-capacity" });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "orphan-capacity", state: "authorised" });
+    const orphanFixture = new DatabaseSync(path);
+    try {
+      orphanFixture.exec("PRAGMA foreign_keys=OFF");
+      orphanFixture.prepare(`INSERT INTO watchdog_launches (launch_id, authority_id, task_id, runner_id, watchdog_pid, deadline_ms, recorded_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), "orphan-capacity", "missing-task", `host-${randomUUID()}`,
+        "12347", String(Date.now() + 20_000), new Date().toISOString());
+    } finally { orphanFixture.close(); }
+    const orphanDecision = createAuthorityController("orphan-capacity", store.records).acquireTaskLease("one", `host-${randomUUID()}`);
+    assert.equal(orphanDecision.code, "resource_limit_exceeded", "An unmatched launch requires reconciliation before another task can start.");
     const refusedRelease = store.records.tryRecordMergedPullRequest("checkpoint-authority", "one", () => ({ ok: true, code: "allowed", message: "test" }));
     assert.equal("code" in refusedRelease && refusedRelease.code, "release_denied", "A launch record cannot authorize a release.");
     store.initialiseAuthority({ ...authority, id: "concurrent-checkpoint" });
@@ -340,6 +418,11 @@ async function main() {
     assert.equal(JSON.stringify({ auditEvents, observations }).includes("test-only-token"), false, "Audit data must not contain provider credentials.");
     store.close();
     console.log("Persistent authority records: passed");
-  } finally { rmSync(directory, { recursive: true, force: true }); }
+  } finally {
+    if (realpathSync(directory) !== expectedDirectory || dirname(expectedDirectory) !== temporaryRoot) {
+      throw new Error("Unexpected authority test directory; cleanup was skipped.");
+    }
+    rmSync(expectedDirectory, { recursive: true, force: true });
+  }
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });

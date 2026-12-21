@@ -103,12 +103,22 @@ export function openAuthorityRecordStore(path: string, options?: {
         if (!Number.isFinite(expiry) || !Number.isFinite(deadline) || expiry <= now || deadline <= now) return denied("lease_inactive", "Persisted lease is no longer live.");
         if (current.lease.runnerId !== runnerId) return denied("task_locked", "Task is leased by another runner.");
       }
-      const others = db.prepare("SELECT value FROM tasks WHERE authority_id = ? AND id <> ?").all(authorityId, taskId);
-      const occupied = others.map((row) => JSON.parse(String(row.value)) as AuthorityTask).filter((other) => {
+      const others = db.prepare("SELECT id, value FROM tasks WHERE authority_id = ? AND id <> ?").all(authorityId, taskId);
+      // A lease deadline does not prove its watchdog or worker stopped. Until a
+      // trusted cleanup protocol exists, every recorded launch for another
+      // task continues to occupy a slot, including after a host restart.
+      const unconfirmed = new Set(db.prepare("SELECT task_id FROM watchdog_launches WHERE authority_id = ? AND task_id <> ?")
+        .all(authorityId, taskId).map((row) => String(row.task_id)));
+      const occupied = others.filter((row) => {
+        const id = String(row.id);
+        if (unconfirmed.delete(id)) return true;
+        const other = JSON.parse(String(row.value)) as AuthorityTask;
+        if (other.id !== id || other.authorityId !== authorityId) return true;
         if (!other.lease) return false;
         const expiry = Date.parse(other.lease.expiresAt), deadline = Date.parse(other.lease.runtimeDeadline ?? other.lease.expiresAt);
         return !Number.isFinite(expiry) || !Number.isFinite(deadline) || (expiry > now && deadline > now);
       }).length;
+      if (unconfirmed.size) return denied("resource_limit_exceeded", "An unmatched watchdog launch requires reconciliation.");
       if (occupied >= currentAuthority.maxConcurrentTasks) return denied("resource_limit_exceeded", "Authority concurrency limit reached.");
       const acquiredAt = current.lease ? Date.parse(current.lease.acquiredAt) : now;
       const maximumDeadline = acquiredAt + currentAuthority.maxRuntimeMinutes * 60_000;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
@@ -135,9 +136,10 @@ async function main() {
       import {createWindowsWatchdogLauncher} from ${JSON.stringify(imports[2])};
       import {runWindowsWatchdogSession} from ${JSON.stringify(imports[3])};
       const at=new Date().toISOString(),actions=['implement-in-branch','validate'];
-      const authority={id:'crash-authority',approvedGoal:'Fixture',state:'active',repositoryRemote:'https://github.com/rafaeldeak-lab/dzn-network.git',targetBranch:'main',allowedSystems:['ui'],excludedSystems:[],allowedActions:actions,policyVersion:'fixture',maxConcurrentTasks:1,maxAttemptsPerTask:2,maxRuntimeMinutes:1,maxChangedFiles:1,subscriptionOnly:true,maxExtraMonthlySpendUsd:0,approvedTasks:[{taskId:'crash-task',title:'Fixture',system:'ui',allowedActions:actions}],acceptanceCriteria:[{id:'test',description:'Checks pass'}],approvedAt:at};
+      const authority={id:'crash-authority',approvedGoal:'Fixture',state:'active',repositoryRemote:'https://github.com/rafaeldeak-lab/dzn-network.git',targetBranch:'main',allowedSystems:['ui'],excludedSystems:[],allowedActions:actions,policyVersion:'fixture',maxConcurrentTasks:1,maxAttemptsPerTask:2,maxRuntimeMinutes:1,maxChangedFiles:1,subscriptionOnly:true,maxExtraMonthlySpendUsd:0,approvedTasks:[{taskId:'crash-task',title:'Fixture',system:'ui',allowedActions:actions},{taskId:'next-task',title:'Next fixture',system:'ui',allowedActions:actions}],acceptanceCriteria:[{id:'test',description:'Checks pass'}],approvedAt:at};
       const store=openAuthorityRecordStore(${JSON.stringify(storePath)});store.initialiseAuthority(authority);
       store.initialiseTask({id:'crash-task',authorityId:authority.id,title:'Fixture',system:'ui',requestedActions:actions,state:'authorised',attempts:0,createdAt:at,updatedAt:at,implementerId:''});
+      store.initialiseTask({id:'next-task',authorityId:authority.id,title:'Next fixture',system:'ui',requestedActions:actions,state:'authorised',attempts:0,createdAt:at,updatedAt:at,implementerId:''});
       const launcher=createWindowsWatchdogLauncher({workspaceParent:${JSON.stringify(parent)},workspace:${JSON.stringify(workspace)},watchdog:{path:${JSON.stringify(watchdog)},sha256:${JSON.stringify(watchdogSha)}},sandbox:{path:${JSON.stringify(sandbox)},sha256:${JSON.stringify(sandboxSha)}},worker:{path:${JSON.stringify(process.execPath)},sha256:${JSON.stringify(workerSha)}},workerArgs:['-e',${JSON.stringify(worker)}],beforePermit:store.createWatchdogCheckpoint(authority.id)});
       await runWindowsWatchdogSession({controller:createAuthorityController(authority.id,store.records),taskId:'crash-task',launcher,authorizeUsage:async()=>true,stopSignal:new AbortController().signal,maxRuntimeMs:15000});`;
     const host = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", helper],
@@ -166,6 +168,18 @@ async function main() {
         watchdogPid = Number(launches[0].watchdog_pid);
         const blocked = createAuthorityController("crash-authority", reopened.records).acquireTaskLease("crash-task", `host-${randomUUID()}`);
         assert.equal(blocked.ok, false, "A launch checkpoint alone must not reassign a crashed task.");
+        const prior = reopened.records.getTaskRecord("crash-authority", "crash-task")!.task;
+        const expiredAt = new Date(Date.now() - 1_000).toISOString();
+        const expired = { ...prior, lease: { ...prior.lease!, expiresAt: expiredAt, runtimeDeadline: expiredAt } };
+        const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)("node:sqlite") as {
+          DatabaseSync: new (path: string) => { prepare(sql: string): { run(...params: string[]): unknown }; close(): void };
+        };
+        const expiryFixture = new DatabaseSync(storePath);
+        try { expiryFixture.prepare("UPDATE tasks SET value = ? WHERE authority_id = ? AND id = ?")
+          .run(JSON.stringify(expired), "crash-authority", "crash-task"); }
+        finally { expiryFixture.close(); }
+        const next = createAuthorityController("crash-authority", reopened.records).acquireTaskLease("next-task", `host-${randomUUID()}`);
+        assert.equal(next.code, "resource_limit_exceeded", "An expired lease cannot hide an unconfirmed watchdog after a host crash.");
       } finally { reopened.close(); }
       const pids = [watchdogPid!, workerPid, descendantPid];
       if (new Set(pids).size !== 3 || pids.some((pid) => !Number.isSafeInteger(pid) || pid < 1 || pid === process.pid)) {
