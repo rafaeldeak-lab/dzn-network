@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { createConnection, createServer } from "node:net";
+import { get } from "node:https";
+import { lookup } from "node:dns/promises";
 import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
 
 if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !== "1" || !process.env.DZN_TEST_PRIVATE_KEY_DIRECTORY) {
@@ -27,11 +30,44 @@ async function main() {
   let launched: ReturnType<ReturnType<typeof createWindowsWatchdogLauncher>["start"]> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let canaryCreated = false;
+  const server = createServer((socket) => { socket.on("error", () => {}); socket.end("synthetic"); });
+  let listening = false;
   try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => { listening = true; resolve(); });
+    });
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Loopback control unavailable.");
+    const hostLoopback = await new Promise<boolean>((resolve) => {
+      const socket = createConnection({ host: "127.0.0.1", port: address.port });
+      socket.setTimeout(4_000);
+      socket.once("connect", () => { socket.destroy(); resolve(true); });
+      socket.once("error", () => resolve(false));
+      socket.once("timeout", () => { socket.destroy(); resolve(false); });
+    });
+    const hostOutbound = await new Promise<boolean>((resolve) => {
+      const request = get("https://example.com/", (response) => { response.resume(); resolve(true); });
+      request.setTimeout(4_000, () => { request.destroy(); resolve(false); });
+      request.once("error", () => resolve(false));
+    });
+    const outboundAddress = await lookup("example.com", { family: 4 });
+    const hostDirect = await new Promise<boolean>((resolve) => {
+      const socket = createConnection({ host: outboundAddress.address, port: 443 });
+      socket.setTimeout(4_000);
+      socket.once("connect", () => { socket.destroy(); resolve(true); });
+      socket.once("error", () => resolve(false));
+      socket.once("timeout", () => { socket.destroy(); resolve(false); });
+    });
+    if (!hostLoopback || !hostOutbound || !hostDirect) throw new Error("Host network control failed; isolation is inconclusive.");
     writeFileSync(canary, "synthetic only", { flag: "wx" });
     canaryCreated = true;
     assert.equal(readFileSync(canary, "utf8"), "synthetic only", "The host must be able to read its synthetic control.");
-    const script = `const fs=require('node:fs');let r=[];try{let fd=fs.openSync(${JSON.stringify(modelFile)},'r');fs.closeSync(fd);r.push('model-readable')}catch(e){r.push('model-denied:'+e.code)}try{fs.readFileSync(${JSON.stringify(canary)});r.push('canary-readable')}catch(e){r.push('canary-denied:'+e.code)}fs.writeFileSync('probe-outcome.txt',r.join(','))`;
+    const script = `const fs=require('node:fs'),net=require('node:net'),https=require('node:https');let r=[];try{let fd=fs.openSync(${JSON.stringify(modelFile)},'r');fs.closeSync(fd);r.push('model-readable')}catch(e){r.push('model-denied:'+e.code)}try{fs.readFileSync(${JSON.stringify(canary)});r.push('canary-readable')}catch(e){r.push('canary-denied:'+e.code)}
+      const local=new Promise(resolve=>{const s=net.connect({host:'127.0.0.1',port:${address.port}});s.setTimeout(2500);s.on('connect',()=>{s.destroy();resolve('loopback-allowed')});s.on('error',()=>resolve('loopback-denied'));s.on('timeout',()=>{s.destroy();resolve('loopback-denied')})});
+      const outbound=new Promise(resolve=>{const q=https.get('https://example.com/',response=>{response.resume();resolve('outbound-allowed')});q.setTimeout(2500,()=>{q.destroy();resolve('outbound-denied')});q.on('error',()=>resolve('outbound-denied'))});
+      const direct=new Promise(resolve=>{const s=net.connect({host:${JSON.stringify(outboundAddress.address)},port:443});s.setTimeout(2500);s.on('connect',()=>{s.destroy();resolve('direct-allowed')});s.on('error',()=>resolve('direct-denied'));s.on('timeout',()=>{s.destroy();resolve('direct-denied')})});
+      Promise.all([local,outbound,direct]).then(x=>fs.writeFileSync('probe-outcome.txt',r.concat(x).join(',')))`;
     const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
       watchdog: { path: watchdog, sha256: watchdogSha }, sandbox: { path: sandbox, sha256: sandboxSha },
       worker: { path: process.execPath, sha256: nodeSha }, workerArgs: ["-e", script],
@@ -46,10 +82,11 @@ async function main() {
     clearInterval(timer); timer = undefined;
     await launched.stopTree(); launched = undefined;
     assert.equal(result.code, 0); assert.equal(result.signal, null);
-    assert.match(readFileSync(output, "utf8"), /^model-readable,canary-denied:(?:EACCES|EPERM)$/);
-    console.log("Windows key-file isolation: model readable; synthetic host-directory canary denied");
+    assert.match(readFileSync(output, "utf8"), /^model-readable,canary-denied:(?:EACCES|EPERM),loopback-denied,outbound-denied,direct-denied$/);
+    console.log("Windows host isolation: model readable; synthetic host-directory canary and network denied");
   } finally {
     if (timer) clearInterval(timer);
+    if (listening) await new Promise<void>((resolve) => server.close(() => resolve()));
     try { if (launched) await launched.stopTree(); }
     finally {
       if (realpathSync(directory) !== root || realpathSync(workspace) !== initial || dirname(initial) !== parent) throw new Error("Fixture paths changed.");
