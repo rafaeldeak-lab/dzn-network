@@ -426,7 +426,7 @@ includesAll(siteHeader, [
   "/leaderboards",
   "/servers",
   "/pricing",
-  "/#stats",
+  "/network#stats",
   "/events",
   "/dashboard",
   "/setup",

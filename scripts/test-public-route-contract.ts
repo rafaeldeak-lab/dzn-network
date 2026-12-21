@@ -7,6 +7,7 @@ const sourceRoots = ["app", "components"];
 const protectedRouteRoots = ["/dashboard", "/dzn-pulse", "/events", "/owner", "/player", "/seasons", "/setup"];
 const publicRouteRoots = [
   "/",
+  "/network",
   "/command-centre",
   "/community",
   "/discord-owner-access",

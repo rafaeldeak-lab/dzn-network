@@ -6,7 +6,8 @@ This policy separates public entry points from authenticated product pages. It i
 
 Logged-out visitors may access:
 
-- `/`
+- `/` feature showcase and entry page
+- `/network` public network overview
 - `/#features`
 - `/#pricing`
 - `/pricing`
@@ -16,7 +17,7 @@ Logged-out visitors may access:
 - `/leaderboards`, with a redacted public preview
 - the public Discord invite link
 
-Logged-out navigation must only expose the public funnel: homepage/features, DZN Comms, pricing, Login/Signup, and Discord. It must not show dashboard, stats, events, owner tools, or add-server controls before a session is known. Public server browsing and leaderboards may appear only as deliberately redacted previews: player detail, invite links, reviews, private saved-server controls, and other account-aware actions remain locked behind Discord login. Signed-out visitors may open the moderated Global Chat surface, but sending remains protected by Discord authentication and the live Comms feature switches. The browser-local DZN Assist may remain public because it resolves trusted guidance locally and reads the existing public leaderboard only when a visitor explicitly asks for rankings. It does not inspect accounts, send question text to a backend, track questions, or change settings. Any account-aware or generative AI runtime remains a separate release requiring explicit privacy, moderation, credential, cost, and operational controls.
+Logged-out navigation must only expose the public funnel: feature showcase, public network overview, DZN Comms, pricing, Login/Signup, and Discord. It must not show dashboard, stats, events, owner tools, or add-server controls before a session is known. Public server browsing and leaderboards may appear only as deliberately redacted previews: player detail, invite links, reviews, private saved-server controls, and other account-aware actions remain locked behind Discord login. Signed-out visitors may open the moderated Global Chat surface, but sending remains protected by Discord authentication and the live Comms feature switches. The browser-local DZN Assist may remain public because it resolves trusted guidance locally and reads the existing public leaderboard only when a visitor explicitly asks for rankings. It does not inspect accounts, send question text to a backend, track questions, or change settings. Any account-aware or generative AI runtime remains a separate release requiring explicit privacy, moderation, credential, cost, and operational controls.
 
 Logged-out visitors are redirected to `/login?returnTo=...` before app-page rendering for:
 
