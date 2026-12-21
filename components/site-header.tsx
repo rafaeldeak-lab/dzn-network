@@ -83,7 +83,7 @@ const loggedOutHeaderLinks: HeaderNavLink[] = [
   { href: "/network", label: "Network", active: "network", icon: Home },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
   { href: "/community", label: "Chat & Help", active: "community", icon: MessageCircle },
-  { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
+  { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
   { href: "/pricing", label: "Pricing", active: "pricing", icon: Crown },
 ];
 
@@ -92,7 +92,7 @@ const starterHeaderLinks: HeaderNavLink[] = [
   { href: "/network", label: "Network", active: "network", icon: Home },
   { href: "/player", label: "Player Hub", active: "player", icon: User },
   { href: "/games", label: "Games", active: "games", icon: Gamepad2 },
-  { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
+  { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
   { href: "/leaderboards", label: "Leaderboards", active: "leaderboards", icon: Trophy },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
   { href: "/events", label: "Events", active: "events", icon: CalendarDays },
@@ -104,7 +104,7 @@ const proHeaderLinks: HeaderNavLink[] = [
   { href: "/network", label: "Network", active: "network", icon: Home },
   { href: "/player", label: "Player Hub", active: "player", icon: User },
   { href: "/games", label: "Games", active: "games", icon: Gamepad2 },
-  { href: "/store", label: "Store", active: "store", icon: ShoppingBag },
+  { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
   { href: "/leaderboards", label: "Leaderboards", active: "leaderboards", icon: Trophy },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
   { href: "/network#stats", label: "Stats", active: "stats", icon: Activity },
