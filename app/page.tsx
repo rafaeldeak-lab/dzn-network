@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 
-import { DznLandingPage } from "@/components/dzn/dzn-landing-page";
+import { DznFeatureShowcase } from "@/components/dzn/dzn-feature-showcase";
 
 export const metadata: Metadata = {
-  title: "DZN Network | DayZ Server Competition Platform",
+  title: "Explore DZN Network | DayZ Server Competition Platform",
   description:
-    "DZN Network connects DayZ servers, live ADM stats, server-vs-server leaderboards, factions, and community reputation in one premium competition hub.",
+    "Explore the live DZN Network feature tour for DayZ server leaderboards, community discovery, player profiles, events, and server-owner tools.",
   alternates: { canonical: "/" },
   openGraph: {
-    title: "DZN Network | DayZ Server Competition Platform",
+    title: "Explore DZN Network",
     description:
-      "Discover verified DayZ server activity, player stats, community reputation, and fair competition at DZN Network.",
+      "See the live DZN Network tools and clearly marked previews for DayZ server owners and players.",
     url: "/",
     siteName: "DZN Network",
     type: "website",
@@ -18,5 +18,5 @@ export const metadata: Metadata = {
 };
 
 export default function Home() {
-  return <DznLandingPage />;
+  return <DznFeatureShowcase />;
 }
