@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { isAbsolute } from "node:path";
 import { makeTaskDeduplicationKey } from "./standing-authority";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
@@ -32,8 +33,11 @@ export function openAuthorityRecordStore(path: string, options?: {
   mergeObserver?: { readMergedPullRequest(pullRequestNumber: number, expectedHeadSha: string, expectedBaseSha: string): Promise<TrustedMergedPullRequestReceipt | undefined> };
 }) {
   const observeMerge = options?.mergeObserver?.readMergedPullRequest.bind(options.mergeObserver);
+  // An in-memory or relative database cannot serve as a restart checkpoint.
+  // Absolute local storage and its access controls still require host validation.
+  const checkpointFileBacked = typeof path === "string" && isAbsolute(path);
   const db = new DatabaseSync(path);
-  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;
+  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=EXTRA;
     CREATE TABLE IF NOT EXISTS authorities (id TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS tasks (authority_id TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL,
       PRIMARY KEY (authority_id, id), FOREIGN KEY (authority_id) REFERENCES authorities(id));
@@ -163,7 +167,7 @@ export function openAuthorityRecordStore(path: string, options?: {
     // A second journaled launch for the same lease is denied until a future
     // trusted cleanup protocol can safely account for the first one.
     recordWatchdogLaunch(authorityId: string, launch: WatchdogLaunchRecord): boolean {
-      if (!launch || typeof authorityId !== "string" || !authorityId || typeof launch.taskId !== "string" || !launch.taskId
+      if (!checkpointFileBacked || !launch || typeof authorityId !== "string" || !authorityId || typeof launch.taskId !== "string" || !launch.taskId
         || !HOST_RUNNER.test(launch.runnerId) || !LAUNCH_ID.test(launch.launchId)
         || !Number.isSafeInteger(launch.watchdogPid) || launch.watchdogPid < 1 || launch.watchdogPid > 0xffffffff
         || !Number.isSafeInteger(launch.deadlineMs)) return false;

@@ -133,6 +133,16 @@ async function main() {
     assert.ok(checkpointLease);
     const bound = { taskId: "one", runnerId: hostRunner, launchId: randomUUID(), watchdogPid: 12345,
       deadlineMs: Math.min(Date.now() + 20_000, Date.parse(checkpointLease.expiresAt)) };
+    const volatileStore = openAuthorityRecordStore(":memory:");
+    try {
+      volatileStore.initialiseAuthority({ ...authority, id: "checkpoint-authority" });
+      volatileStore.initialiseTask({ ...makeTask("one"), authorityId: "checkpoint-authority", state: "authorised" });
+      const volatileController = createAuthorityController("checkpoint-authority", volatileStore.records);
+      assert.equal(volatileController.acquireTaskLease("one", hostRunner).ok, true);
+      assert.equal(volatileController.transitionTask("one", "implementing", hostRunner).ok, true);
+      assert.equal(volatileStore.recordWatchdogLaunch("checkpoint-authority", bound), false,
+        "An in-memory store cannot acknowledge a restart checkpoint.");
+    } finally { volatileStore.close(); }
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, runnerId: `host-${randomUUID()}` }), false,
       "Another runner cannot record a launch against the task lease.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, deadlineMs: Date.now() - 1 }), false,

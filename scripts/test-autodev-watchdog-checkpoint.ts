@@ -28,10 +28,10 @@ async function main() {
   mkdirSync(parentPath, { recursive: true });
   const parent = realpathSync(parentPath);
 
-  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry") {
+  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile") {
     const workspace = mkdtempSync(join(parent, "checkpoint-")), initial = realpathSync(workspace);
     const hostDirectory = mkdtempSync(join(parent, "checkpoint-host-")), initialHost = realpathSync(hostDirectory);
-    const storePath = join(hostDirectory, "authority.sqlite"), store = openAuthorityRecordStore(storePath), now = new Date().toISOString();
+    const storePath = join(hostDirectory, "authority.sqlite"), store = openAuthorityRecordStore(mode === "volatile" ? ":memory:" : storePath), now = new Date().toISOString();
     let storeClosed = false;
     const actions = ["implement-in-branch", "validate", "retry-branch-failure"] as const;
     const authority: StandingAuthority = { id: "fixture-authority", approvedGoal: "Test launch checkpoint", state: "active",
@@ -181,6 +181,7 @@ async function main() {
   await exercise("stale");
   await exercise("async");
   await exercise("retry");
+  await exercise("volatile");
   await verifyCrashKeepsCheckpoint();
   console.log("Windows watchdog checkpoint: native integration passed");
 }
