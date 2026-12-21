@@ -28,7 +28,7 @@ const upgradedArtwork = {
   gold: "/rewards/icons/compact/reputation-gold-3d.webp",
   trusted_server: "/rewards/icons/compact/trusted-server-3d.webp",
   death_dealer: "/rewards/icons/compact/combat-death-dealer-3d.webp",
-  headhunter: "/rewards/icons/compact/combat-headhunter-3d.webp",
+  headhunter: "/rewards/icons/compact/headhunter-v2.webp",
   king_of_dzn: "/rewards/icons/compact/sovereign-crown-3d.webp",
   founder: "/rewards/icons/compact/founder-legacy-3d.webp",
   spring_champion: "/rewards/icons/compact/seasonal-champion-3d.webp",

@@ -83,11 +83,11 @@ export function VaultOpeningExperience({
   }
 
   async function revealCollection() {
-    setAnnouncement("Verifying and placing your free welcome collection in your private cabinet.");
+    setAnnouncement("Verifying and placing your free welcome collection in your private vault.");
     const success = await onClaim();
     if (success) {
       setStage("revealed");
-      setAnnouncement("Welcome collection revealed and permanently placed in your cabinet.");
+      setAnnouncement("Welcome collection revealed and permanently placed in your vault.");
     } else {
       setAnnouncement("Your collection could not be placed yet. Read the recovery message below, then try again when you are ready.");
     }
@@ -96,7 +96,7 @@ export function VaultOpeningExperience({
   return <section className={`${styles.opening} ${styles[`opening${visibleStage[0].toUpperCase()}${visibleStage.slice(1)}`]} ${!motion ? styles.motionOff : ""}`} aria-labelledby="vault-opening-title">
     <div className={styles.openingBackdrop} aria-hidden="true"><span /><span /><span /></div>
     <header className={styles.openingHeader}>
-      <div><p className={styles.eyebrow}>DZN Vault / First unlock</p><h2 id="vault-opening-title">Open your first cache</h2><p>{scope === "player" ? "A private reward journey, then your Player Cabinet." : "A private reward journey, then your Server Vault."}</p></div>
+      <div><p className={styles.eyebrow}>DZN Vault / First unlock</p><h2 id="vault-opening-title">Open your first cache</h2><p>{scope === "player" ? "A private reward journey, then your Player Vault." : "A private reward journey, then your Server Vault."}</p></div>
       <div className={styles.openingBadges}><span className={styles.openingGuarantee}><LockKeyhole aria-hidden="true" />Cosmetic only · no competitive advantage</span><span>{VAULT_REWARD_ART_ROADMAP_SUMMARY.collections} lines · {VAULT_REWARD_ART_ROADMAP_SUMMARY.plannedEditions} future editions</span></div>
     </header>
 
@@ -124,7 +124,7 @@ export function VaultOpeningExperience({
       <div className={styles.sequenceCopy}>
         <p className={styles.eyebrow}>{visibleStage === "charging" ? "Unlocking cache" : "Signal confirmed"}</p>
         <h3>{visibleStage === "charging" ? "Reading the signal…" : "Your collection is ready."}</h3>
-        <p>{visibleStage === "charging" ? "The cache is building to a reveal. This visual sequence does not grant anything until you confirm the final reveal." : "Reveal permanently adds the free welcome collectible and scene to your private cabinet. It will not make your profile public."}</p>
+        <p>{visibleStage === "charging" ? "The cache is building to a reveal. This visual sequence does not grant anything until you confirm the final reveal." : "Reveal permanently adds the free welcome collectible and scene to your private vault. It will not make your profile public."}</p>
         {visibleStage === "charging" ? <div className={styles.openingProgress} aria-label="Unlocking in progress"><span /></div> : <div className={styles.actions}><button type="button" className={`${styles.button} ${styles.primary}`} disabled={busy} onClick={() => void revealCollection()}><Sparkles aria-hidden="true" />{busy ? "Revealing…" : "Reveal my collection"}</button><button type="button" className={styles.button} onClick={() => setStage("select")}>Back to caches</button></div>}
       </div>
     </div> : null}
@@ -133,8 +133,8 @@ export function VaultOpeningExperience({
       <div className={styles.rewardFlare} aria-hidden="true" /><div className={styles.rewardParticles} aria-hidden="true"><i /><i /><i /><i /><i /><i /></div>
       <div className={styles.revealCard}><CollectibleHero item={reward} motion={motion} revealing /></div>
       <div className={styles.revealCopy}>
-        <p className={styles.eyebrow}><Check aria-hidden="true" />Collection unlocked</p><h3>{reward.name}</h3><p>{reward.description}</p><p className={styles.revealMeta}>{reward.edition} · {reward.rarity} · permanently in {displayName}&apos;s {scope === "player" ? "Player Cabinet" : "Server Vault"}</p>
-        <button type="button" className={`${styles.button} ${styles.primary}`} onClick={onContinue}>Enter my cabinet <ChevronRight aria-hidden="true" /></button>
+        <p className={styles.eyebrow}><Check aria-hidden="true" />Collection unlocked</p><h3>{reward.name}</h3><p>{reward.description}</p><p className={styles.revealMeta}>{reward.edition} · {reward.rarity} · permanently in {displayName}&apos;s {scope === "player" ? "Player Vault" : "Server Vault"}</p>
+        <button type="button" className={`${styles.button} ${styles.primary}`} onClick={onContinue}>Enter my vault <ChevronRight aria-hidden="true" /></button>
       </div>
     </div> : null}
     <p className={styles.status} role="status" aria-live="polite">{announcement}</p>

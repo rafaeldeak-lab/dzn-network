@@ -95,4 +95,11 @@ assert.doesNotMatch(publicComponent, /["'`]\/api\/(?:player\/|servers\/)/, "Publ
 assert.match(publicComponent, /credentials:\s*"omit"/, "Anonymous showcase reads must not reuse the owner session.");
 assert.match(publicComponent, /cache:\s*"no-store"/, "Privacy changes must not be hidden by a browser cache.");
 
+for (const source of [publicComponent, readFileSync("components/vault/vault-cabinet.tsx", "utf8")]) {
+  assert.doesNotMatch(source, /setMotion|Effects \{motion/, "No manual effects switch in either Vault.");
+  assert.match(source, /const motion = useVaultMotion\(\)/);
+}
+const preference = readFileSync("components/vault/use-vault-motion.ts", "utf8");
+assert.match(preference, /!window\.matchMedia\(query\)\.matches/);
+assert.match(preference, /prefers-reduced-motion: reduce/);
 console.log("DZN Vault UI state and public request boundary tests passed.");
