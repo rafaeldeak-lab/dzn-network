@@ -26,6 +26,11 @@ function makeTask(id: string): AuthorityTask {
 }
 
 async function main() {
+  if (process.argv[2] === "open-store") {
+    const store = openAuthorityRecordStore(process.argv[3]);
+    process.stdout.write(JSON.stringify({ protocol: store.listWatchdogLaunches("authority", "one")[0]?.job_protocol }));
+    store.close(); return;
+  }
   if (process.argv[2] === "initialise") {
     const store = openAuthorityRecordStore(process.argv[3]);
     try {
@@ -166,7 +171,9 @@ async function main() {
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, deadlineMs: Date.parse(checkpointLease.expiresAt) + 1 }), false,
       "A launch cannot exceed its lease deadline.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, watchdogPid: 0 }), false);
-    assert.equal(checkpointWriter(bound), true);
+    assert.equal(checkpointWriter({ ...bound, jobProtocol: "named-job-v1" } as typeof bound), true);
+    assert.equal(store.listWatchdogLaunches("checkpoint-authority", "one")[0].job_protocol, "legacy",
+      "A caller-supplied protocol field cannot assert a verified handshake.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", bound), false, "A launch identifier cannot be reused.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, launchId: randomUUID() }), false,
       "A new launch ID cannot permit a second watchdog for the same task and runner without cleanup proof.");
@@ -301,6 +308,33 @@ async function main() {
     assert.equal(store.listWatchdogLaunches("checkpoint-authority", "one").length, 1,
       "A recorded host launch must survive closing and reopening the store.");
     store.close();
+
+    const upgradePath = join(directory, "legacy-upgrade.sqlite");
+    const upgradeDb = new DatabaseSync(upgradePath);
+    upgradeDb.exec(`CREATE TABLE watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
+      runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL);
+      INSERT INTO watchdog_launches VALUES ('first', 'authority', 'one', 'runner-a', 10, 100, 'time');`);
+    upgradeDb.close();
+    const openLegacy = () => new Promise<{ protocol: string }>((resolve, reject) => {
+      const child = spawn(process.execPath, ["--import", "tsx", __filename, "open-store", upgradePath], { stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "", stderr = "";
+      child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+      child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+      child.on("error", reject);
+      child.on("close", (code) => { if (code !== 0) reject(new Error(stderr)); else resolve(JSON.parse(stdout)); });
+    });
+    const upgrades = await Promise.all([openLegacy(), openLegacy()]);
+    assert.deepEqual(upgrades, [{ protocol: "legacy" }, { protocol: "legacy" }],
+      "Concurrent host upgrades must preserve existing launches as legacy.");
+
+    const invalidSchemaPath = join(directory, "invalid-protocol-schema.sqlite");
+    const invalidSchema = new DatabaseSync(invalidSchemaPath);
+    invalidSchema.exec(`CREATE TABLE watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
+      runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL,
+      job_protocol TEXT DEFAULT 'named-job-v1');`);
+    invalidSchema.close();
+    assert.throws(() => openAuthorityRecordStore(invalidSchemaPath), /Unexpected watchdog protocol schema/,
+      "An existing schema that could misclassify old launches must fail closed.");
 
     const legacyPath = join(directory, "legacy-conflicting-launches.sqlite");
     const legacyDb = new DatabaseSync(legacyPath);

@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
 import { makeTaskDeduplicationKey } from "./standing-authority";
+import { isNamedJobReady } from "./named-job-readiness";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
@@ -51,6 +52,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       task_id TEXT, event TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL,
+      job_protocol TEXT NOT NULL DEFAULT 'legacy' CHECK(job_protocol IN ('legacy', 'named-job-v1')),
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
     CREATE UNIQUE INDEX IF NOT EXISTS watchdog_one_launch_per_task ON watchdog_launches(authority_id, task_id);
     CREATE TABLE IF NOT EXISTS merge_observations (id INTEGER PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
@@ -61,7 +63,22 @@ export function openAuthorityRecordStore(path: string, options?: {
       conflicting_candidate_base_sha TEXT NOT NULL, conflicting_candidate_head_sha TEXT NOT NULL,
       conflicting_merge_commit_sha TEXT NOT NULL, conflicting_merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
       FOREIGN KEY (observation_id) REFERENCES merge_observations(id),
-      UNIQUE (observation_id, conflicting_candidate_base_sha, conflicting_candidate_head_sha, conflicting_merge_commit_sha, conflicting_merged_at));`); }
+      UNIQUE (observation_id, conflicting_candidate_base_sha, conflicting_candidate_head_sha, conflicting_merge_commit_sha, conflicting_merged_at));`);
+    // Older checkpoints are never assumed to have used the named-job protocol.
+    // Serialize the local host-store schema upgrade across concurrent openers.
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const columns = db.prepare("PRAGMA table_info(watchdog_launches)").all();
+      if (!columns.some((column) => column.name === "job_protocol")) {
+        db.exec("ALTER TABLE watchdog_launches ADD COLUMN job_protocol TEXT NOT NULL DEFAULT 'legacy' CHECK(job_protocol IN ('legacy', 'named-job-v1'))");
+      }
+      const protocol = db.prepare("PRAGMA table_info(watchdog_launches)").all().find((column) => column.name === "job_protocol");
+      if (!protocol || protocol.type !== "TEXT" || Number(protocol.notnull) !== 1 || protocol.dflt_value !== "'legacy'") {
+        throw new Error("Unexpected watchdog protocol schema.");
+      }
+      db.exec("COMMIT");
+    } catch (error) { db.exec("ROLLBACK"); throw error; }
+  }
   catch (error) { db.close(); throw error; }
 
   function transaction<T>(work: () => T): T {
@@ -198,16 +215,16 @@ export function openAuthorityRecordStore(path: string, options?: {
             || !current || current.state !== "implementing" || current.implementerId !== launch.runnerId || lease?.runnerId !== launch.runnerId
             || !Number.isFinite(expiry) || !Number.isFinite(acquired) || !Number.isFinite(maximum) || !Number.isFinite(runtimeDeadline)
             || acquired > now || launch.deadlineMs <= now || launch.deadlineMs > Math.min(expiry, maximum, runtimeDeadline)) return false;
-          db.prepare(`INSERT INTO watchdog_launches (launch_id, authority_id, task_id, runner_id, watchdog_pid, deadline_ms, recorded_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`).run(launch.launchId, authorityId, launch.taskId, launch.runnerId,
-              String(launch.watchdogPid), String(launch.deadlineMs), new Date(now).toISOString());
+          db.prepare(`INSERT INTO watchdog_launches (launch_id, authority_id, task_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(launch.launchId, authorityId, launch.taskId, launch.runnerId,
+              String(launch.watchdogPid), String(launch.deadlineMs), new Date(now).toISOString(), isNamedJobReady(launch) ? "named-job-v1" : "legacy");
           audit(authorityId, launch.taskId, `watchdog_launch_recorded:${launch.launchId}`, new Date(now).toISOString());
           return true;
         });
       } catch { return false; }
     },
     listWatchdogLaunches(authorityId: string, taskId: string) {
-      return db.prepare(`SELECT launch_id, runner_id, watchdog_pid, deadline_ms, recorded_at FROM watchdog_launches
+      return db.prepare(`SELECT launch_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol FROM watchdog_launches
         WHERE authority_id = ? AND task_id = ? ORDER BY rowid`).all(authorityId, taskId);
     },
     createWatchdogCheckpoint(authorityId: string) {

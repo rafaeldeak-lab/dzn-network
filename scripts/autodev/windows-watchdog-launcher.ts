@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSyn
 import { isAbsolute, join, parse, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { isAuthorityStoreCheckpoint } from "./authority-record-store";
+import { markNamedJobReady } from "./named-job-readiness";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
 export type WatchdogLaunchBinding = Readonly<{ taskId: string; runnerId: string }>;
@@ -195,7 +196,7 @@ export function createWindowsWatchdogLauncher(options: {
       // a trusted host must durably record the bound launch before the first
       // permit can resume it. This record alone is not cleanup proof and does
       // not authorize recovery, review, merge, or release.
-      function checkpointAndPermit() {
+      function checkpointAndPermit(namedJobReady = false) {
         // Do not create a durable launch record when readiness was already
         // stale before the database operation even began.
         if (performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now() || deadlineMs <= Date.now()) {
@@ -206,10 +207,11 @@ export function createWindowsWatchdogLauncher(options: {
         // record and refuse the permit; recovery must reconcile it later.
         if (beforePermit) {
           try {
+            const record = Object.freeze({ taskId: taskId!, runnerId: runnerId!,
+              launchId: launchId!, watchdogPid: child.pid!, deadlineMs });
             checkpointed = typeof taskId === "string" && typeof runnerId === "string"
               && Number.isSafeInteger(child.pid) && (child.pid ?? 0) > 0
-              && beforePermit(Object.freeze({ taskId, runnerId,
-                launchId: launchId!, watchdogPid: child.pid!, deadlineMs })) === true;
+              && beforePermit(namedJobReady ? markNamedJobReady(record) : record) === true;
           } catch { checkpointed = false; }
         }
         if (!checkpointed || performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now()
@@ -234,7 +236,7 @@ export function createWindowsWatchdogLauncher(options: {
             if (!received.includes(10)) return;
             finished = true; clearTimeout(timer);
             if (!received.equals(expectedLf) && !received.equals(expectedCrlf)) { fail(); return; }
-            checkpointAndPermit();
+            checkpointAndPermit(true);
           });
         }
       } else checkpointAndPermit();

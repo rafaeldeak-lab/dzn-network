@@ -96,11 +96,17 @@ async function main() {
           "The worker cannot read the host authority store.");
         const launches = store.listWatchdogLaunches(authority.id, "fixture-task");
         assert.equal(launches.length, 1);
+        assert.equal(launches[0].job_protocol, mode === "host" ? "named-job-v1" : "legacy",
+          "Only a verified named-job handshake can record the new protocol.");
         assert.match(String(launches[0].runner_id), /^host-[0-9a-f-]{36}$/);
         assert.ok(Number(launches[0].watchdog_pid) > 0);
         store.close(); storeClosed = true;
         const reopened = openAuthorityRecordStore(storePath);
-        try { assert.equal(reopened.listWatchdogLaunches(authority.id, "fixture-task").length, 1, "The launch checkpoint must survive reopening the host store."); }
+        try {
+          const persisted = reopened.listWatchdogLaunches(authority.id, "fixture-task");
+          assert.equal(persisted.length, 1, "The launch checkpoint must survive reopening the host store.");
+          assert.equal(persisted[0].job_protocol, mode === "host" ? "named-job-v1" : "legacy");
+        }
         finally { reopened.close(); }
       } else if (mode === "retry") {
         assert.equal(result.ok, false);
