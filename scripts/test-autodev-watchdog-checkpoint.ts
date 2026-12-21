@@ -7,9 +7,9 @@ import { performance } from "node:perf_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
-import { runWindowsWatchdogSession } from "./autodev/host-runner-session";
+import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
 import { createAuthorityController, type StandingAuthority } from "./autodev/standing-authority";
-import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
+import { createWindowsWatchdogLauncher, type WatchdogLaunchRecord } from "./autodev/windows-watchdog-launcher";
 
 if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !== "1") {
   console.log("Windows watchdog checkpoint: native integration is opt-in");
@@ -28,7 +28,7 @@ async function main() {
   mkdirSync(parentPath, { recursive: true });
   const parent = realpathSync(parentPath);
 
-  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile") {
+  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile" | "host") {
     const workspace = mkdtempSync(join(parent, "checkpoint-")), initial = realpathSync(workspace);
     const hostDirectory = mkdtempSync(join(parent, "checkpoint-host-")), initialHost = realpathSync(hostDirectory);
     const storePath = join(hostDirectory, "authority.sqlite"), store = openAuthorityRecordStore(mode === "volatile" ? ":memory:" : storePath), now = new Date().toISOString();
@@ -48,10 +48,7 @@ async function main() {
       const script = mode === "retry"
         ? "const f=require('node:fs');const n=f.existsSync('attempts.txt')?Number(f.readFileSync('attempts.txt','utf8'))+1:1;f.writeFileSync('attempts.txt',String(n));process.exit(1);"
         : `const f=require('node:fs');let access;try{f.readFileSync(${JSON.stringify(storePath)});access='allowed'}catch(e){access='denied:'+e.code}f.writeFileSync('worker-observed.txt',(f.existsSync('checkpoint.txt')?'recorded':'missing')+','+access);`;
-      const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
-        watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
-        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script],
-        beforePermit(record) {
+      const beforePermit = mode === "host" ? store.createWatchdogCheckpoint(authority.id) : (record: WatchdogLaunchRecord) => {
           callbackCalls++;
           assert.equal(Object.isFrozen(record), true);
           assert.equal(record.taskId, "fixture-task");
@@ -63,16 +60,37 @@ async function main() {
           const saved = store.recordWatchdogLaunch(authority.id, record);
           if (saved) writeFileSync(join(workspace, "checkpoint.txt"), "recorded");
           return saved;
-        } });
+        };
+      const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
+        watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
+        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script], beforePermit });
       assert.throws(() => launcher.start(Date.now() + 5_000, performance.now()), /host-bound launch identity/);
       assert.equal(callbackCalls, 0, "An unbound launch must be denied before the host callback or process starts.");
-      const result = await runWindowsWatchdogSession({ controller: createAuthorityController(authority.id, store.records), taskId: "fixture-task",
-        launcher, authorizeUsage: async () => true, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000, maxRetries: mode === "retry" ? 1 : 0 });
-      assert.equal(callbackCalls, mode === "retry" ? 2 : 1);
+      const controller = createAuthorityController(authority.id, store.records);
       if (mode === "record") {
+        const denied = await runWindowsWatchdogSession({ controller, taskId: "fixture-task", launcher,
+          authorizeUsage: async () => true, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000 });
+        assert.equal(denied.code, "checkpoint_required", "An arbitrary callback is not a store checkpoint.");
+        assert.equal(store.records.getTaskRecord(authority.id, "fixture-task")?.task.lease, undefined);
+        assert.equal(callbackCalls, 0);
+      }
+      if (mode === "host") {
+        let reads = 0;
+        const guarded = { controller, taskId: "fixture-task", get launcher() { reads++; return reads === 1 ? launcher : { ...launcher }; },
+          authorizeUsage: async () => false, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000 };
+        assert.equal((await runWindowsWatchdogSession(guarded)).code, "usage_not_authorized");
+        assert.equal(reads, 1, "The checked launcher cannot be replaced through an accessor.");
+        assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0);
+      }
+      const run = mode === "host" ? runWindowsWatchdogSession : runBoundRunnerSession;
+      const result = await run({ controller, taskId: "fixture-task",
+        launcher, authorizeUsage: async () => true, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000, maxRetries: mode === "retry" ? 1 : 0 });
+      assert.equal(callbackCalls, mode === "host" ? 0 : mode === "retry" ? 2 : 1);
+      if (mode === "record" || mode === "host") {
         assert.equal(result.code, "validation_denied", "A checkpoint does not provide validation authority.");
-        assert.match(readFileSync(join(workspace, "worker-observed.txt"), "utf8"), /^recorded,denied:(?:EACCES|EPERM)$/,
-          "The worker must run after the checkpoint and cannot read the host authority store.");
+        const expected = mode === "host" ? /^missing,denied:(?:EACCES|EPERM)$/ : /^recorded,denied:(?:EACCES|EPERM)$/;
+        assert.match(readFileSync(join(workspace, "worker-observed.txt"), "utf8"), expected,
+          "The worker cannot read the host authority store.");
         const launches = store.listWatchdogLaunches(authority.id, "fixture-task");
         assert.equal(launches.length, 1);
         assert.match(String(launches[0].runner_id), /^host-[0-9a-f-]{36}$/);
@@ -120,7 +138,7 @@ async function main() {
       const authority={id:'crash-authority',approvedGoal:'Fixture',state:'active',repositoryRemote:'https://github.com/rafaeldeak-lab/dzn-network.git',targetBranch:'main',allowedSystems:['ui'],excludedSystems:[],allowedActions:actions,policyVersion:'fixture',maxConcurrentTasks:1,maxAttemptsPerTask:2,maxRuntimeMinutes:1,maxChangedFiles:1,subscriptionOnly:true,maxExtraMonthlySpendUsd:0,approvedTasks:[{taskId:'crash-task',title:'Fixture',system:'ui',allowedActions:actions}],acceptanceCriteria:[{id:'test',description:'Checks pass'}],approvedAt:at};
       const store=openAuthorityRecordStore(${JSON.stringify(storePath)});store.initialiseAuthority(authority);
       store.initialiseTask({id:'crash-task',authorityId:authority.id,title:'Fixture',system:'ui',requestedActions:actions,state:'authorised',attempts:0,createdAt:at,updatedAt:at,implementerId:''});
-      const launcher=createWindowsWatchdogLauncher({workspaceParent:${JSON.stringify(parent)},workspace:${JSON.stringify(workspace)},watchdog:{path:${JSON.stringify(watchdog)},sha256:${JSON.stringify(watchdogSha)}},sandbox:{path:${JSON.stringify(sandbox)},sha256:${JSON.stringify(sandboxSha)}},worker:{path:${JSON.stringify(process.execPath)},sha256:${JSON.stringify(workerSha)}},workerArgs:['-e',${JSON.stringify(worker)}],beforePermit:record=>store.recordWatchdogLaunch(authority.id,record)});
+      const launcher=createWindowsWatchdogLauncher({workspaceParent:${JSON.stringify(parent)},workspace:${JSON.stringify(workspace)},watchdog:{path:${JSON.stringify(watchdog)},sha256:${JSON.stringify(watchdogSha)}},sandbox:{path:${JSON.stringify(sandbox)},sha256:${JSON.stringify(sandboxSha)}},worker:{path:${JSON.stringify(process.execPath)},sha256:${JSON.stringify(workerSha)}},workerArgs:['-e',${JSON.stringify(worker)}],beforePermit:store.createWatchdogCheckpoint(authority.id)});
       await runWindowsWatchdogSession({controller:createAuthorityController(authority.id,store.records),taskId:'crash-task',launcher,authorizeUsage:async()=>true,stopSignal:new AbortController().signal,maxRuntimeMs:15000});`;
     const host = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", helper],
       { cwd: repoPath, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
@@ -182,6 +200,7 @@ async function main() {
   await exercise("async");
   await exercise("retry");
   await exercise("volatile");
+  await exercise("host");
   await verifyCrashKeepsCheckpoint();
   console.log("Windows watchdog checkpoint: native integration passed");
 }

@@ -3,7 +3,7 @@ import { ChildProcess } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import type { Writable } from "node:stream";
 import type { AuthorityController } from "./standing-authority";
-import { isWindowsWatchdogLauncher, type WatchdogLaunchBinding } from "./windows-watchdog-launcher";
+import { hasAuthorityStoreCheckpoint, isWindowsWatchdogLauncher, type WatchdogLaunchBinding } from "./windows-watchdog-launcher";
 
 type HostController = Pick<AuthorityController, "acquireTaskLease" | "transitionTask" | "runCandidateValidation">;
 
@@ -32,13 +32,14 @@ function result(stage: SessionResult["stage"], code: string, ok = false): Sessio
 
 /**
  * Host-only Windows entry point. Reject unknown launchers before acquiring a
- * lease or starting a process. Factory identity alone does not prove that the
- * host-selected binaries, ACLs, spend gate or release controls are safe.
+ * lease or starting a process. Require a store-created checkpoint as well.
+ * Neither identity proves host-selected binaries, ACLs, spend or release safety.
  */
 export async function runWindowsWatchdogSession(options: Parameters<typeof runBoundRunnerSession>[0]): Promise<SessionResult> {
   if (!options) return result("launch", "untrusted_launcher");
   const launcher = options.launcher;
   if (!isWindowsWatchdogLauncher(launcher)) return result("launch", "untrusted_launcher");
+  if (!hasAuthorityStoreCheckpoint(launcher)) return result("launch", "checkpoint_required");
   // Capture the checked object once; an accessor or later host mutation must
   // not substitute a different launcher before the generic session uses it.
   return runBoundRunnerSession({ controller: options.controller, taskId: options.taskId, launcher,

@@ -79,11 +79,12 @@ if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !==
           get launcher() { return ++launcherReads === 1 ? launcher : copied; },
           authorizeUsage: async () => false, stopSignal: cancellation.signal, maxRuntimeMs: 3_000 };
         const stale = await runWindowsWatchdogSession(mutableOptions);
-        assert.equal(stale.code, "usage_not_authorized");
+        assert.equal(stale.code, "checkpoint_required", "A factory launcher without a store checkpoint is denied before acquiring a lease.");
         assert.equal(launcherReads, 1, "The checked launcher must not be read again from mutable options.");
         checkedFactoryIdentity = true;
       }
-      const session = options.killSupervisor || options.blockHost ? runBoundRunnerSession : runWindowsWatchdogSession;
+      // These low-level isolation fixtures intentionally use no persistent store.
+      const session = runBoundRunnerSession;
       const result = await session({ controller: fixture.host, taskId: "fixture-task", launcher: launch,
         authorizeUsage: async () => options.denyAfterLaunch ? ++usageChecks === 1 : options.expected !== "usage",
         stopSignal: cancellation.signal, maxRuntimeMs: options.runtime ?? 10_000, maxRetries: options.retries });

@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAuthorityController, type AuthorityTask, type StandingAuthority, type TrustedMergedPullRequestReceipt } from "./autodev/standing-authority";
-import { openAuthorityRecordStore } from "./autodev/authority-record-store";
+import { isAuthorityStoreCheckpoint, openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createGitHubTargetReader } from "./autodev/github-target";
 
 const now = new Date().toISOString();
@@ -143,7 +143,14 @@ async function main() {
       assert.equal(volatileController.transitionTask("one", "implementing", hostRunner).ok, true);
       assert.equal(volatileStore.recordWatchdogLaunch("checkpoint-authority", bound), false,
         "An in-memory store cannot acknowledge a restart checkpoint.");
+      assert.throws(() => volatileStore.createWatchdogCheckpoint("checkpoint-authority"), /file-backed/);
     } finally { volatileStore.close(); }
+    assert.throws(() => store.createWatchdogCheckpoint("missing-authority"), /existing authority/);
+    const checkpointWriter = store.createWatchdogCheckpoint("checkpoint-authority");
+    assert.equal(isAuthorityStoreCheckpoint(checkpointWriter), true);
+    assert.equal(isAuthorityStoreCheckpoint(() => true), false);
+    assert.equal(isAuthorityStoreCheckpoint(checkpointWriter.bind(null)), false);
+    assert.equal(Object.isFrozen(store), true, "The trusted store API cannot be replaced after checkpoint creation.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, runnerId: `host-${randomUUID()}` }), false,
       "Another runner cannot record a launch against the task lease.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, deadlineMs: Date.now() - 1 }), false,
@@ -151,7 +158,7 @@ async function main() {
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, deadlineMs: Date.parse(checkpointLease.expiresAt) + 1 }), false,
       "A launch cannot exceed its lease deadline.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, watchdogPid: 0 }), false);
-    assert.equal(store.recordWatchdogLaunch("checkpoint-authority", bound), true);
+    assert.equal(checkpointWriter(bound), true);
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", bound), false, "A launch identifier cannot be reused.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, launchId: randomUUID() }), false,
       "A new launch ID cannot permit a second watchdog for the same task and runner without cleanup proof.");

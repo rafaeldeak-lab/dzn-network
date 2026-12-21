@@ -22,6 +22,12 @@ const transitions: Record<AuthorityTaskState, AuthorityTaskState[]> = {
 };
 const HOST_RUNNER = /^host-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const LAUNCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const storeCheckpoints = new WeakSet<object>();
+
+/** Process-local provenance only; host storage and ACLs still need validation. */
+export function isAuthorityStoreCheckpoint(value: unknown): boolean {
+  return typeof value === "function" && storeCheckpoints.has(value);
+}
 
 function denied(code: AuthorityDecision["code"], message: string): AuthorityDecision {
   return { ok: false, code, message };
@@ -160,7 +166,7 @@ export function openAuthorityRecordStore(path: string, options?: {
     tryRecordMergedPullRequest: () => denied("release_denied", "No trusted merge provider is configured."),
   };
 
-  return {
+  const store = {
     records,
     // These administrative methods must only be held by the trusted host.
     // A recorded PID may be reused. This is launch intent only: it does not
@@ -193,6 +199,15 @@ export function openAuthorityRecordStore(path: string, options?: {
     listWatchdogLaunches(authorityId: string, taskId: string) {
       return db.prepare(`SELECT launch_id, runner_id, watchdog_pid, deadline_ms, recorded_at FROM watchdog_launches
         WHERE authority_id = ? AND task_id = ? ORDER BY rowid`).all(authorityId, taskId);
+    },
+    createWatchdogCheckpoint(authorityId: string) {
+      if (!checkpointFileBacked || typeof authorityId !== "string" || !authorityId || !authority(authorityId)) {
+        throw new Error("A file-backed store and existing authority are required.");
+      }
+      const recordLaunch = store.recordWatchdogLaunch;
+      const checkpoint = (launch: WatchdogLaunchRecord) => recordLaunch(authorityId, launch);
+      storeCheckpoints.add(checkpoint);
+      return Object.freeze(checkpoint);
     },
     async observeMergedPullRequest(authorityId: string, taskId: string, pullRequestNumber: number): Promise<AuthorityDecision> {
       const snapshotAuthority = authority(authorityId), snapshotTask = task(authorityId, taskId);
@@ -309,4 +324,5 @@ export function openAuthorityRecordStore(path: string, options?: {
     },
     close() { db.close(); },
   };
+  return Object.freeze(store);
 }
