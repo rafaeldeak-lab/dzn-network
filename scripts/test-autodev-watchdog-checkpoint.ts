@@ -29,7 +29,7 @@ async function main() {
   mkdirSync(parentPath, { recursive: true });
   const parent = realpathSync(parentPath);
 
-  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile" | "host" | "legacy") {
+  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile" | "host" | "host-failure" | "host-stop" | "legacy" | "ready-only" | "missing-cleanup" | "wrong-cleanup" | "wrong-exit" | "duplicate-cleanup" | "partial-cleanup" | "fragment-valid") {
     const workspace = mkdtempSync(join(parent, "checkpoint-")), initial = realpathSync(workspace);
     const hostDirectory = mkdtempSync(join(parent, "checkpoint-host-")), initialHost = realpathSync(hostDirectory);
     const storePath = join(hostDirectory, "authority.sqlite"), store = openAuthorityRecordStore(mode === "volatile" ? ":memory:" : storePath), now = new Date().toISOString();
@@ -48,8 +48,12 @@ async function main() {
         state: "authorised", attempts: 0, createdAt: now, updatedAt: now, implementerId: "" });
       const script = mode === "retry"
         ? "const f=require('node:fs');const n=f.existsSync('attempts.txt')?Number(f.readFileSync('attempts.txt','utf8'))+1:1;f.writeFileSync('attempts.txt',String(n));process.exit(1);"
+        : mode === "host-failure" ? "process.exit(7);"
+        : mode === "host-stop" ? "require('node:fs').writeFileSync('worker-observed.txt','started');setTimeout(()=>{},12000);"
         : `const f=require('node:fs');let access;try{f.readFileSync(${JSON.stringify(storePath)});access='allowed'}catch(e){access='denied:'+e.code}f.writeFileSync('worker-observed.txt',(f.existsSync('checkpoint.txt')?'recorded':'missing')+','+access);`;
-      const beforePermit = mode === "host" || mode === "legacy" ? store.createWatchdogCheckpoint(authority.id) : (record: WatchdogLaunchRecord) => {
+      const fakeMode = ["missing-cleanup", "wrong-cleanup", "wrong-exit", "duplicate-cleanup", "partial-cleanup", "fragment-valid"].includes(mode);
+      const hostBound = ["host", "host-failure", "host-stop", "legacy", "ready-only"].includes(mode) || fakeMode;
+      const beforePermit = hostBound ? store.createWatchdogCheckpoint(authority.id) : (record: WatchdogLaunchRecord) => {
           callbackCalls++;
           assert.equal(Object.isFrozen(record), true);
           assert.equal(record.taskId, "fixture-task");
@@ -64,9 +68,24 @@ async function main() {
         };
       const legacyWatchdog = process.env.DZN_TEST_LEGACY_WATCHDOG_EXECUTABLE, legacySha = process.env.DZN_TEST_LEGACY_WATCHDOG_SHA256;
       if (mode === "legacy" && (!legacyWatchdog || !legacySha || !isAbsolute(legacyWatchdog))) throw new Error("Pinned legacy test watchdog is required.");
+      const readyOnlyWatchdog = process.env.DZN_TEST_READY_ONLY_WATCHDOG_EXECUTABLE, readyOnlySha = process.env.DZN_TEST_READY_ONLY_WATCHDOG_SHA256;
+      if (mode === "ready-only" && (!readyOnlyWatchdog || !readyOnlySha || !isAbsolute(readyOnlyWatchdog))) throw new Error("Pinned readiness-only watchdog is required.");
+      const fakeWatchdog = join(hostDirectory, "fake-cleanup-watchdog.exe");
+      if (fakeMode) {
+        const root = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+        if (!root || !isAbsolute(root)) throw new Error("Windows system root is required.");
+        const compiled = spawnSync(join(root, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"),
+          ["/nologo", "/target:exe", "/platform:x64", `/out:${fakeWatchdog}`,
+            join(process.cwd(), "scripts", "fixtures", "autodev-fake-cleanup-watchdog.cs")],
+          { windowsHide: true, timeout: 15_000, stdio: "ignore" });
+        if (compiled.status !== 0 || !existsSync(fakeWatchdog)) throw new Error("The synthetic watchdog could not be compiled.");
+      }
+      const selectedWatchdog = mode === "legacy" ? legacyWatchdog! : mode === "ready-only" ? readyOnlyWatchdog! : fakeMode ? fakeWatchdog : watchdog!;
+      const selectedSha = mode === "legacy" ? legacySha! : mode === "ready-only" ? readyOnlySha! : fakeMode
+        ? createHash("sha256").update(readFileSync(fakeWatchdog)).digest("hex") : watchdogSha!;
       const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
-        watchdog: { path: mode === "legacy" ? legacyWatchdog! : watchdog!, sha256: mode === "legacy" ? legacySha! : watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
-        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script], beforePermit });
+        watchdog: { path: selectedWatchdog, sha256: selectedSha }, sandbox: { path: sandbox!, sha256: sandboxSha! },
+        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: fakeMode ? [mode] : ["-e", script], beforePermit });
       assert.throws(() => launcher.start(Date.now() + 5_000, performance.now()), /host-bound launch identity/);
       assert.equal(callbackCalls, 0, "An unbound launch must be denied before the host callback or process starts.");
       const controller = createAuthorityController(authority.id, store.records);
@@ -85,10 +104,17 @@ async function main() {
         assert.equal(reads, 1, "The checked launcher cannot be replaced through an accessor.");
         assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0);
       }
-      const run = mode === "host" || mode === "legacy" ? runWindowsWatchdogSession : runBoundRunnerSession;
-      const result = await run({ controller, taskId: "fixture-task",
-        launcher, authorizeUsage: async () => true, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000, maxRetries: mode === "retry" ? 1 : 0 });
-      assert.equal(callbackCalls, mode === "host" || mode === "legacy" ? 0 : mode === "retry" ? 2 : 1);
+      const run = hostBound ? runWindowsWatchdogSession : runBoundRunnerSession;
+      const stop = new AbortController();
+      const stopTimer = mode === "host-stop" ? setInterval(() => {
+        if (existsSync(join(workspace, "worker-observed.txt"))) stop.abort();
+      }, 50) : undefined;
+      let result: Awaited<ReturnType<typeof runBoundRunnerSession>>;
+      try {
+        result = await run({ controller, taskId: "fixture-task",
+          launcher, authorizeUsage: async () => true, stopSignal: stop.signal, maxRuntimeMs: 8_000, maxRetries: mode === "retry" ? 1 : 0 });
+      } finally { if (stopTimer) clearInterval(stopTimer); }
+      assert.equal(callbackCalls, hostBound ? 0 : mode === "retry" ? 2 : 1);
       if (mode === "record" || mode === "host") {
         assert.equal(result.code, "validation_denied", "A checkpoint does not provide validation authority.");
         const expected = mode === "host" ? /^missing,denied:(?:EACCES|EPERM)$/ : /^recorded,denied:(?:EACCES|EPERM)$/;
@@ -108,6 +134,19 @@ async function main() {
           assert.equal(persisted[0].job_protocol, mode === "host" ? "named-job-v1" : "legacy");
         }
         finally { reopened.close(); }
+      } else if (mode === "fragment-valid") {
+        // Framing is not executable provenance: this intentionally fake,
+        // host-selected watchdog can impersonate both private frames.
+        assert.equal(result.code, "validation_denied", "A correctly fragmented frame should be parsed.");
+        assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
+      } else if (mode === "ready-only") {
+        assert.equal(result.code, "cleanup_unconfirmed", "A readiness-only watchdog cannot confirm cleanup to the new host.");
+        assert.match(readFileSync(join(workspace, "worker-observed.txt"), "utf8"), /^missing,denied:(?:EACCES|EPERM)$/);
+        assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
+      } else if (mode === "host-failure" || mode === "host-stop") {
+        assert.equal(result.code, mode === "host-failure" ? "worker_failed" : "session_cancelled",
+          "A matching cleanup frame must allow the host to classify a stopped worker.");
+        assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
       } else if (mode === "retry") {
         assert.equal(result.ok, false);
         assert.equal(readFileSync(join(workspace, "attempts.txt"), "utf8"), "1", "A second worker must not run without durable cleanup proof.");
@@ -116,6 +155,10 @@ async function main() {
         assert.equal(result.ok, false);
         await delay(2_000);
         assert.equal(existsSync(join(workspace, "worker-observed.txt")), false, "A rejected or stale checkpoint must not start the worker.");
+        if (fakeMode) {
+          assert.equal(result.code, "cleanup_unconfirmed", `A successful exit with ${mode} must not be trusted.`);
+          assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1, "Unconfirmed cleanup must retain its launch record.");
+        }
         if (mode === "legacy") assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0,
           "A legacy watchdog cannot be journaled as a named-job launch without its readiness handshake.");
       }
@@ -125,7 +168,7 @@ async function main() {
       if (realpathSync(hostDirectory) !== initialHost || dirname(initialHost) !== parent) throw new Error("Unexpected checkpoint host directory.");
       for (const file of ["checkpoint.txt", "worker-observed.txt", "attempts.txt"]) if (existsSync(join(initial, file))) unlinkSync(join(initial, file));
       rmdirSync(initial);
-      for (const file of ["authority.sqlite", "authority.sqlite-journal", "authority.sqlite-wal", "authority.sqlite-shm"]) {
+      for (const file of ["fake-cleanup-watchdog.exe", "authority.sqlite", "authority.sqlite-journal", "authority.sqlite-wal", "authority.sqlite-shm"]) {
         if (existsSync(join(initialHost, file))) unlinkSync(join(initialHost, file));
       }
       rmdirSync(initialHost);
@@ -464,6 +507,15 @@ async function main() {
   await exercise("retry");
   await exercise("volatile");
   await exercise("host");
+  await exercise("host-failure");
+  await exercise("host-stop");
+  if (process.env.DZN_TEST_READY_ONLY_WATCHDOG_EXECUTABLE) await exercise("ready-only");
+  await exercise("missing-cleanup");
+  await exercise("wrong-cleanup");
+  await exercise("wrong-exit");
+  await exercise("duplicate-cleanup");
+  await exercise("partial-cleanup");
+  await exercise("fragment-valid");
   if (process.env.DZN_TEST_LEGACY_WATCHDOG_EXECUTABLE) await exercise("legacy");
   await verifyNamedJobCollisions();
   await verifySandboxJobAccess();

@@ -158,7 +158,11 @@ internal static class JobWatchdog {
                     if (accounting.ActiveProcesses == 0) { cleaned = true; break; }
                     Thread.Sleep(20);
                 }
-                return cleaned ? outcome : 10;
+                if (!cleaned || outcome < 0 || outcome > 4) return 10;
+                // This private frame is emitted only after the job reports no
+                // active processes. It is not durable crash-recovery proof.
+                if (jobName != null) { Console.Out.WriteLine("DZN_JOB_CLEAN:" + launchId + ":" + outcome); Console.Out.Flush(); }
+                return outcome;
             }
         } finally {
             if (created && !cleaned && job != IntPtr.Zero) TerminateJobObject(job, 1);

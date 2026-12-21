@@ -183,7 +183,7 @@ export function createWindowsWatchdogLauncher(options: {
       });
       const privateControl = child.stdin ?? undefined;
       const privateReady = child.stdout ?? undefined;
-      let activated = false;
+      let activated = false, cleanupCode: number | undefined, invalidProtocol = false;
       function sendPermit(expiry: number) {
         return !!child.stdin && !child.stdin.destroyed && child.stdin.writable && child.stdin.write(`${expiry}\n`, "ascii");
       }
@@ -222,28 +222,42 @@ export function createWindowsWatchdogLauncher(options: {
         const ready = child.stdout;
         const expectedLf = Buffer.from(`DZN_JOB_READY:${launchId}\n`, "ascii");
         const expectedCrlf = Buffer.from(`DZN_JOB_READY:${launchId}\r\n`, "ascii");
-        let received = Buffer.alloc(0), finished = false;
-        const fail = () => { finished = true; child.stdin?.destroy(); };
+        const cleanupFrames = [0, 1, 2, 3, 4].map((code) => ({
+          code, lf: Buffer.from(`DZN_JOB_CLEAN:${launchId}:${code}\n`, "ascii"),
+          crlf: Buffer.from(`DZN_JOB_CLEAN:${launchId}:${code}\r\n`, "ascii"),
+        }));
+        let received = Buffer.alloc(0), phase: "ready" | "cleanup" | "done" | "failed" = "ready";
+        const fail = () => { phase = "failed"; invalidProtocol = true; child.stdin?.destroy(); };
         const timer = setTimeout(fail, Math.max(1, Math.floor(1_000 - (performance.now() - usageCheckedAt))));
         child.once("close", () => clearTimeout(timer));
         if (!ready) { clearTimeout(timer); fail(); }
         else {
           ready.on("error", fail);
-          ready.on("end", () => { if (!activated) fail(); });
+          ready.on("end", () => { if (phase !== "done") fail(); });
           ready.on("data", (chunk: Buffer) => {
-            if (finished || !Buffer.isBuffer(chunk) || received.length + chunk.length > expectedCrlf.length) { clearTimeout(timer); fail(); return; }
+            const maximum = phase === "ready" ? expectedCrlf.length : cleanupFrames[0].crlf.length;
+            if (phase === "done" || phase === "failed" || !Buffer.isBuffer(chunk) || received.length + chunk.length > maximum) { clearTimeout(timer); fail(); return; }
             received = Buffer.concat([received, chunk]);
             if (!received.includes(10)) return;
-            finished = true; clearTimeout(timer);
-            if (!received.equals(expectedLf) && !received.equals(expectedCrlf)) { fail(); return; }
-            checkpointAndPermit(true);
+            if (phase === "ready") {
+              clearTimeout(timer);
+              if (!received.equals(expectedLf) && !received.equals(expectedCrlf)) { fail(); return; }
+              received = Buffer.alloc(0); phase = "cleanup";
+              checkpointAndPermit(true);
+              if (!activated) fail();
+            } else {
+              const matched = cleanupFrames.find((frame) => received.equals(frame.lf) || received.equals(frame.crlf));
+              if (!activated || !matched) { fail(); return; }
+              cleanupCode = matched.code; phase = "done";
+            }
           });
         }
       } else checkpointAndPermit();
       return { child, privateControl, privateReady, refreshUsage, async stopTree() {
         if (child.stdin && !child.stdin.destroyed) child.stdin.end();
         const result = await closed;
-        if (!activated || result.signal || result.code === null || ![0, 1, 2, 3, 4].includes(result.code)) throw new Error("Worker cleanup was not confirmed.");
+        if (!activated || result.signal || result.code === null || ![0, 1, 2, 3, 4].includes(result.code)
+          || (requiresHandshake && (invalidProtocol || cleanupCode !== result.code))) throw new Error("Worker cleanup was not confirmed.");
       } };
     },
   });
