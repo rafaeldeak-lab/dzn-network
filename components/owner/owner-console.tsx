@@ -594,6 +594,7 @@ function OwnerShell({ activeView, setActiveView, children }: {
             value={activeView}
             onChange={(event) => {
               const selection = event.target.value;
+              if (selection === "/owner/autopilot") { router.push(selection); return; }
               const page = OWNER_TOOLS.find(({ href }) => href === selection);
               if (page) router.push(page.href);
               else {
@@ -607,6 +608,7 @@ function OwnerShell({ activeView, setActiveView, children }: {
               {NAV_ITEMS.map((item) => <option key={item} value={item}>{item}</option>)}
             </optgroup>
             <optgroup label="More owner tools">
+              <option value="/owner/autopilot">Autopilot &amp; Watchdog</option>
               {OWNER_TOOLS.map(({ href, label }) => <option key={href} value={href}>{label}</option>)}
             </optgroup>
           </select>
@@ -635,6 +637,10 @@ function OwnerShell({ activeView, setActiveView, children }: {
               </button>
             ))}
           </nav>
+
+          <Link href="/owner/autopilot" className="mt-3 block rounded-lg border border-violet-300/30 bg-violet-300/10 px-3 py-2 text-sm font-bold text-violet-100 hover:border-violet-300/50 hover:text-white">
+            Autopilot &amp; Watchdog
+          </Link>
 
           <details className="group mt-auto pt-3">
             <summary className="min-h-9 cursor-pointer text-xs font-bold text-zinc-300">More owner tools</summary>
