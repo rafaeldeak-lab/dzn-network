@@ -428,7 +428,7 @@ function activeFromPathname(pathname: string): SiteHeaderActive | undefined {
   if (pathname === "/") return "features";
   if (pathname.startsWith("/network")) return "network";
   if (pathname.startsWith("/games")) return "games";
-  if (pathname.startsWith("/store")) return "store";
+  if (pathname.startsWith("/store") || pathname.startsWith("/player/cabinet")) return "store";
   if (pathname.startsWith("/player")) return "player";
   if (pathname.startsWith("/leaderboards")) return "leaderboards";
   if (pathname.startsWith("/servers")) return "servers";

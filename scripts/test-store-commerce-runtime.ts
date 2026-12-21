@@ -30,7 +30,7 @@ const buyer: SessionUser = { id: "buyer", discord_id: "100000000000000002", user
 async function run() {
   const cardLink = (fulfilmentKind: string, entitlementStatus: "active" | "reversed" | null) =>
     renderToStaticMarkup(createElement(SupporterCardCabinetLink, { fulfilmentKind, entitlementStatus }));
-  assert.match(cardLink("supporter_card", "active"), /href="\/player\/cabinet"[^>]*>View in Player Cabinet<\/a>/);
+  assert.match(cardLink("supporter_card", "active"), /href="\/player\/cabinet"[^>]*>View in Player Vault<\/a>/);
   assert.equal(cardLink("supporter_card", "reversed"), "");
   assert.equal(cardLink("supporter_card", null), "");
   assert.equal(cardLink("other", "active"), "");
