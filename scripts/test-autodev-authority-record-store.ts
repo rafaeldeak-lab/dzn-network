@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createAuthorityController, type AuthorityTask, type StandingAuthority, type TrustedMergedPullRequestReceipt } from "./autodev/standing-authority";
-import { isAuthorityStoreCheckpoint, openAuthorityRecordStore } from "./autodev/authority-record-store";
+import { confirmAuthorityWatchdogCleanup, isAuthorityStoreCheckpoint, openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { markCleanupProtocolReady, markNamedJobReady } from "./autodev/named-job-readiness";
 import { createGitHubTargetReader } from "./autodev/github-target";
 
@@ -179,6 +179,51 @@ async function main() {
       "A caller-supplied protocol field cannot assert a verified handshake.");
     assert.equal(store.listWatchdogLaunches("checkpoint-authority", "one")[0].cleanup_protocol, "unknown",
       "A caller-supplied field cannot assert a cleanup-capable handshake.");
+    assert.equal(confirmAuthorityWatchdogCleanup(checkpointWriter, bound, 0), false,
+      "An unbranded or copied launch cannot assert a cleanup receipt.");
+    assert.equal(confirmAuthorityWatchdogCleanup(() => true, bound, 0), false);
+    store.initialiseAuthority({ ...authority, id: "confirmed-cleanup" });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "confirmed-cleanup", state: "authorised" });
+    const cleanupController = createAuthorityController("confirmed-cleanup", store.records);
+    assert.equal(cleanupController.acquireTaskLease("one", hostRunner).ok, true);
+    assert.equal(cleanupController.transitionTask("one", "implementing", hostRunner).ok, true);
+    const cleanupLease = store.records.getTaskRecord("confirmed-cleanup", "one")!.task.lease!;
+    const cleanupRecord = markCleanupProtocolReady(markNamedJobReady({ taskId: "one", runnerId: hostRunner,
+      launchId: randomUUID(), watchdogPid: 12347, deadlineMs: Math.min(Date.now() + 20_000, Date.parse(cleanupLease.expiresAt)) }));
+    const cleanupWriter = store.createWatchdogCheckpoint("confirmed-cleanup");
+    assert.equal(cleanupWriter(cleanupRecord), true);
+    assert.equal(confirmAuthorityWatchdogCleanup(cleanupWriter, { ...cleanupRecord }, 1), false, "A copied record is not the accepted launch.");
+    assert.equal(confirmAuthorityWatchdogCleanup(cleanupWriter, cleanupRecord, 5), false, "Unknown outcomes cannot confirm cleanup.");
+    assert.equal(confirmAuthorityWatchdogCleanup(cleanupWriter, cleanupRecord, 1), true);
+    assert.equal(confirmAuthorityWatchdogCleanup(cleanupWriter, cleanupRecord, 1), false, "A receipt cannot be replayed.");
+    const cleanupReceipt = store.listWatchdogLaunches("confirmed-cleanup", "one")[0];
+    assert.ok(cleanupReceipt.cleanup_confirmed_at);
+    assert.equal(cleanupReceipt.cleanup_outcome, 1);
+    assert.ok(store.listAuditEvents("confirmed-cleanup", "one").some((entry) => String(entry.event).includes(`watchdog_cleanup_confirmed:${cleanupRecord.launchId}:1`)));
+    const retryRecord = markCleanupProtocolReady(markNamedJobReady({ ...cleanupRecord, launchId: randomUUID() }));
+    const competingRecord = markCleanupProtocolReady(markNamedJobReady({ ...cleanupRecord, launchId: randomUUID() }));
+    assert.equal(cleanupWriter(retryRecord), true, "A confirmed launch can be followed by a new launch.");
+    assert.equal(cleanupWriter(competingRecord), false, "An unconfirmed retry still excludes another launch.");
+    assert.equal(confirmAuthorityWatchdogCleanup(cleanupWriter, competingRecord, 1), false, "A rejected launch cannot confirm cleanup.");
+    assert.equal(confirmAuthorityWatchdogCleanup(cleanupWriter, retryRecord, 1), true);
+    assert.equal(store.listWatchdogLaunches("confirmed-cleanup", "one").length, 2, "Both launch receipts must remain in the journal.");
+    const closedPath = join(directory, "closed-cleanup-store.sqlite");
+    const closedStore = openAuthorityRecordStore(closedPath);
+    closedStore.initialiseAuthority({ ...authority, id: "closed-cleanup" });
+    closedStore.initialiseTask({ ...makeTask("one"), authorityId: "closed-cleanup", state: "authorised" });
+    const closedController = createAuthorityController("closed-cleanup", closedStore.records);
+    assert.equal(closedController.acquireTaskLease("one", hostRunner).ok, true);
+    assert.equal(closedController.transitionTask("one", "implementing", hostRunner).ok, true);
+    const closedLease = closedStore.records.getTaskRecord("closed-cleanup", "one")!.task.lease!;
+    const closedRecord = markCleanupProtocolReady(markNamedJobReady({ taskId: "one", runnerId: hostRunner,
+      launchId: randomUUID(), watchdogPid: 12348, deadlineMs: Math.min(Date.now() + 20_000, Date.parse(closedLease.expiresAt)) }));
+    const closedWriter = closedStore.createWatchdogCheckpoint("closed-cleanup");
+    assert.equal(closedWriter(closedRecord), true);
+    closedStore.close();
+    assert.equal(confirmAuthorityWatchdogCleanup(closedWriter, closedRecord, 1), false, "A failed durable write cannot confirm cleanup.");
+    const reopenedClosedStore = openAuthorityRecordStore(closedPath);
+    try { assert.equal(reopenedClosedStore.listWatchdogLaunches("closed-cleanup", "one")[0].cleanup_confirmed_at, null); }
+    finally { reopenedClosedStore.close(); }
     store.initialiseAuthority({ ...authority, id: "old-named-protocol" });
     store.initialiseTask({ ...makeTask("one"), authorityId: "old-named-protocol", state: "authorised" });
     const oldNamedController = createAuthorityController("old-named-protocol", store.records);
@@ -349,6 +394,7 @@ async function main() {
     oldNamedDb.exec(`CREATE TABLE watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL,
       job_protocol TEXT NOT NULL DEFAULT 'legacy' CHECK(job_protocol IN ('legacy', 'named-job-v1')));
+      CREATE UNIQUE INDEX watchdog_one_launch_per_runner ON watchdog_launches(authority_id, task_id, runner_id);
       INSERT INTO watchdog_launches VALUES ('first', 'authority', 'one', 'runner-a', 10, 100, 'time', 'named-job-v1');`);
     oldNamedDb.close();
     const upgradedNamed = openAuthorityRecordStore(oldNamedPath);
@@ -359,6 +405,8 @@ async function main() {
     } finally { upgradedNamed.close(); }
     const oldWriter = new DatabaseSync(oldNamedPath);
     try {
+      assert.equal(oldWriter.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?").get("watchdog_one_launch_per_runner"), undefined,
+        "The old per-runner index cannot block a safely confirmed retry.");
       oldWriter.prepare(`INSERT INTO watchdog_launches
         (launch_id, authority_id, task_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run("second", "authority", "two", "runner-b", "11", "100", "time", "named-job-v1");
@@ -386,6 +434,32 @@ async function main() {
     invalidCleanup.close();
     assert.throws(() => openAuthorityRecordStore(invalidCleanupPath), /Unexpected watchdog cleanup protocol schema/,
       "An existing schema that defaults older launches to cleanup-capable must fail closed.");
+
+    const invalidLegacyIndexPath = join(directory, "invalid-legacy-index.sqlite");
+    const invalidLegacyIndex = new DatabaseSync(invalidLegacyIndexPath);
+    invalidLegacyIndex.exec(`CREATE TABLE unrelated (id TEXT); CREATE INDEX watchdog_one_launch_per_runner ON unrelated(id);`);
+    invalidLegacyIndex.close();
+    assert.throws(() => openAuthorityRecordStore(invalidLegacyIndexPath), /Unexpected watchdog index/,
+      "A same-named index on another table must not be removed by the upgrade.");
+
+    const invalidTaskIndexPath = join(directory, "invalid-task-index.sqlite");
+    const invalidTaskIndex = new DatabaseSync(invalidTaskIndexPath);
+    invalidTaskIndex.exec(`CREATE TABLE unrelated (id TEXT); CREATE INDEX watchdog_one_launch_per_task ON unrelated(id);`);
+    invalidTaskIndex.close();
+    assert.throws(() => openAuthorityRecordStore(invalidTaskIndexPath), /Unexpected watchdog index/,
+      "A same-named current index on another table must not be removed by the upgrade.");
+
+    const incompleteReceiptPath = join(directory, "incomplete-cleanup-receipt.sqlite");
+    const incompleteReceipt = new DatabaseSync(incompleteReceiptPath);
+    incompleteReceipt.exec(`CREATE TABLE watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
+      runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL,
+      job_protocol TEXT NOT NULL DEFAULT 'legacy', cleanup_protocol TEXT NOT NULL DEFAULT 'unknown',
+      cleanup_confirmed_at TEXT, cleanup_outcome INTEGER);
+      INSERT INTO watchdog_launches VALUES ('first', 'authority', 'one', 'runner-a', 10, 100, 'time',
+        'named-job-v1', 'cleanup-v2', '2026-12-21T21:00:00.000Z', NULL);`);
+    incompleteReceipt.close();
+    assert.throws(() => openAuthorityRecordStore(incompleteReceiptPath), /Invalid watchdog cleanup receipt/,
+      "An incomplete receipt must not free a concurrency slot.");
 
     const legacyPath = join(directory, "legacy-conflicting-launches.sqlite");
     const legacyDb = new DatabaseSync(legacyPath);

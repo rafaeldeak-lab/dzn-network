@@ -126,6 +126,10 @@ async function main() {
           "Only a verified named-job handshake can record the new protocol.");
         assert.equal(launches[0].cleanup_protocol, mode === "host" ? "cleanup-v2" : "unknown",
           "Only the versioned host handshake can record cleanup protocol support.");
+        if (mode === "host") {
+          assert.ok(launches[0].cleanup_confirmed_at, "Only a matching cleanup frame and exit create a receipt.");
+          assert.equal(launches[0].cleanup_outcome, 0);
+        } else assert.equal(launches[0].cleanup_confirmed_at, null);
         assert.match(String(launches[0].runner_id), /^host-[0-9a-f-]{36}$/);
         assert.ok(Number(launches[0].watchdog_pid) > 0);
         store.close(); storeClosed = true;
@@ -135,6 +139,7 @@ async function main() {
           assert.equal(persisted.length, 1, "The launch checkpoint must survive reopening the host store.");
           assert.equal(persisted[0].job_protocol, mode === "host" ? "named-job-v1" : "legacy");
           assert.equal(persisted[0].cleanup_protocol, mode === "host" ? "cleanup-v2" : "unknown");
+          assert.equal(Boolean(persisted[0].cleanup_confirmed_at), mode === "host");
         }
         finally { reopened.close(); }
       } else if (mode === "fragment-valid") {
@@ -151,11 +156,26 @@ async function main() {
         assert.equal(result.code, mode === "host-failure" ? "worker_failed" : "session_cancelled",
           "A matching cleanup frame must allow the host to classify a stopped worker.");
         assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
+        assert.ok(store.listWatchdogLaunches(authority.id, "fixture-task")[0].cleanup_confirmed_at);
       } else if (mode === "retry" || mode === "host-retry") {
         assert.equal(result.ok, false);
-        if (mode === "host-retry") assert.equal(result.code, "cleanup_unconfirmed");
-        assert.equal(readFileSync(join(workspace, "attempts.txt"), "utf8"), "1", "A second worker must not run without durable cleanup proof.");
-        assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
+        if (mode === "host-retry") {
+          assert.equal(result.code, "worker_failed");
+          assert.equal(readFileSync(join(workspace, "attempts.txt"), "utf8"), "2", "A confirmed cleanup permits one bounded retry.");
+          const launches = store.listWatchdogLaunches(authority.id, "fixture-task");
+          assert.equal(launches.length, 2, "Retry retains both launch records.");
+          assert.ok(launches.every((launch) => launch.cleanup_confirmed_at && launch.cleanup_outcome === 1));
+          store.close(); storeClosed = true;
+          const reopened = openAuthorityRecordStore(storePath);
+          try {
+            const persisted = reopened.listWatchdogLaunches(authority.id, "fixture-task");
+            assert.equal(persisted.length, 2);
+            assert.ok(persisted.every((launch) => launch.cleanup_confirmed_at && launch.cleanup_outcome === 1));
+          } finally { reopened.close(); }
+        } else {
+          assert.equal(readFileSync(join(workspace, "attempts.txt"), "utf8"), "1", "A second worker must not run without durable cleanup proof.");
+          assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
+        }
       } else {
         assert.equal(result.ok, false);
         await delay(2_000);
@@ -163,6 +183,8 @@ async function main() {
         if (fakeMode) {
           assert.equal(result.code, "cleanup_unconfirmed", `A successful exit with ${mode} must not be trusted.`);
           assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1, "Unconfirmed cleanup must retain its launch record.");
+          assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task")[0].cleanup_confirmed_at, null,
+            "Malformed, missing, duplicated, or mismatched cleanup cannot create a receipt.");
         }
         if (mode === "legacy") assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0,
           "A legacy watchdog cannot be journaled as a named-job launch without its readiness handshake.");
@@ -241,6 +263,7 @@ async function main() {
       try {
         const launches = reopened.listWatchdogLaunches("crash-authority", "crash-task");
         assert.equal(launches.length, 1, "The pre-permit checkpoint must survive an abrupt host crash.");
+        assert.equal(launches[0].cleanup_confirmed_at, null, "A host crash cannot invent a cleanup receipt.");
         watchdogPid = Number(launches[0].watchdog_pid);
         const blocked = createAuthorityController("crash-authority", reopened.records).acquireTaskLease("crash-task", `host-${randomUUID()}`);
         assert.equal(blocked.ok, false, "A launch checkpoint alone must not reassign a crashed task.");
@@ -511,7 +534,7 @@ async function main() {
   }
   if (process.env.DZN_TEST_HOST_RETRY_ONLY === "1") {
     await exercise("host-retry");
-    console.log("Windows host retry remains blocked without durable cleanup proof");
+    console.log("Windows host retry after confirmed cleanup passed");
     return;
   }
   await exercise("record");

@@ -24,10 +24,18 @@ const transitions: Record<AuthorityTaskState, AuthorityTaskState[]> = {
 const HOST_RUNNER = /^host-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const LAUNCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const storeCheckpoints = new WeakSet<object>();
+const cleanupConfirmers = new WeakMap<object, (launch: WatchdogLaunchRecord, outcome: number) => boolean>();
 
 /** Process-local provenance only; host storage and ACLs still need validation. */
 export function isAuthorityStoreCheckpoint(value: unknown): boolean {
   return typeof value === "function" && storeCheckpoints.has(value);
+}
+
+/** Host-only acknowledgement, bound to the exact launch object accepted by this store.
+ * This is not a boundary against compromised host code or an untrusted watchdog. */
+export function confirmAuthorityWatchdogCleanup(checkpoint: unknown, launch: WatchdogLaunchRecord, outcome: number): boolean {
+  if (typeof checkpoint !== "function" || !Number.isInteger(outcome) || outcome < 0 || outcome > 4) return false;
+  try { return cleanupConfirmers.get(checkpoint)?.(launch, outcome) === true; } catch { return false; }
 }
 
 function denied(code: AuthorityDecision["code"], message: string): AuthorityDecision {
@@ -54,6 +62,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL,
       job_protocol TEXT NOT NULL DEFAULT 'legacy' CHECK(job_protocol IN ('legacy', 'named-job-v1')),
       cleanup_protocol TEXT NOT NULL DEFAULT 'unknown' CHECK(cleanup_protocol IN ('unknown', 'cleanup-v2')),
+      cleanup_confirmed_at TEXT, cleanup_outcome INTEGER,
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
     CREATE UNIQUE INDEX IF NOT EXISTS watchdog_one_launch_per_task ON watchdog_launches(authority_id, task_id);
     CREATE TABLE IF NOT EXISTS merge_observations (id INTEGER PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
@@ -76,6 +85,8 @@ export function openAuthorityRecordStore(path: string, options?: {
       if (!columns.some((column) => column.name === "cleanup_protocol")) {
         db.exec("ALTER TABLE watchdog_launches ADD COLUMN cleanup_protocol TEXT NOT NULL DEFAULT 'unknown' CHECK(cleanup_protocol IN ('unknown', 'cleanup-v2'))");
       }
+      if (!columns.some((column) => column.name === "cleanup_confirmed_at")) db.exec("ALTER TABLE watchdog_launches ADD COLUMN cleanup_confirmed_at TEXT");
+      if (!columns.some((column) => column.name === "cleanup_outcome")) db.exec("ALTER TABLE watchdog_launches ADD COLUMN cleanup_outcome INTEGER");
       const protocol = db.prepare("PRAGMA table_info(watchdog_launches)").all().find((column) => column.name === "job_protocol");
       if (!protocol || protocol.type !== "TEXT" || Number(protocol.notnull) !== 1 || protocol.dflt_value !== "'legacy'") {
         throw new Error("Unexpected watchdog protocol schema.");
@@ -83,6 +94,30 @@ export function openAuthorityRecordStore(path: string, options?: {
       const cleanup = db.prepare("PRAGMA table_info(watchdog_launches)").all().find((column) => column.name === "cleanup_protocol");
       if (!cleanup || cleanup.type !== "TEXT" || Number(cleanup.notnull) !== 1 || cleanup.dflt_value !== "'unknown'") {
         throw new Error("Unexpected watchdog cleanup protocol schema.");
+      }
+      const upgraded = db.prepare("PRAGMA table_info(watchdog_launches)").all();
+      for (const [name, type] of [["cleanup_confirmed_at", "TEXT"], ["cleanup_outcome", "INTEGER"]]) {
+        const column = upgraded.find((item) => item.name === name);
+        if (!column || column.type !== type || Number(column.notnull) !== 0 || column.dflt_value !== null) throw new Error("Unexpected watchdog cleanup receipt schema.");
+      }
+      const invalidReceipt = db.prepare(`SELECT launch_id FROM watchdog_launches WHERE
+        (cleanup_confirmed_at IS NULL AND cleanup_outcome IS NOT NULL) OR
+        (cleanup_confirmed_at IS NOT NULL AND (typeof(cleanup_confirmed_at) <> 'text' OR length(cleanup_confirmed_at) <> 24
+          OR strftime('%Y-%m-%dT%H:%M:%fZ', cleanup_confirmed_at) IS NULL
+          OR strftime('%Y-%m-%dT%H:%M:%fZ', cleanup_confirmed_at) <> cleanup_confirmed_at
+          OR job_protocol <> 'named-job-v1' OR cleanup_protocol <> 'cleanup-v2'
+          OR cleanup_outcome IS NULL OR typeof(cleanup_outcome) <> 'integer' OR cleanup_outcome NOT IN (0, 1, 2, 3, 4))) LIMIT 1`).get();
+      if (invalidReceipt) throw new Error("Invalid watchdog cleanup receipt.");
+      // Preserve every historical launch. Only unconfirmed launches exclude a
+      // second launch for this task. Older hosts still conservatively block.
+      const indexInfo = db.prepare("SELECT tbl_name, sql FROM sqlite_master WHERE type = 'index' AND name = ?");
+      const legacyIndex = indexInfo.get("watchdog_one_launch_per_runner");
+      const taskIndex = indexInfo.get("watchdog_one_launch_per_task");
+      if ([legacyIndex, taskIndex].some((item) => item && item.tbl_name !== "watchdog_launches")) throw new Error("Unexpected watchdog index.");
+      if (legacyIndex) db.exec("DROP INDEX watchdog_one_launch_per_runner");
+      const expectedIndex = "CREATE UNIQUE INDEX watchdog_one_launch_per_task ON watchdog_launches(authority_id, task_id) WHERE cleanup_confirmed_at IS NULL";
+      if (typeof taskIndex?.sql !== "string" || taskIndex.sql.replace(/\s+/g, " ").trim().toLowerCase() !== expectedIndex.toLowerCase()) {
+        db.exec(`DROP INDEX IF EXISTS watchdog_one_launch_per_task; ${expectedIndex}`);
       }
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
@@ -129,10 +164,9 @@ export function openAuthorityRecordStore(path: string, options?: {
         if (current.lease.runnerId !== runnerId) return denied("task_locked", "Task is leased by another runner.");
       }
       const others = db.prepare("SELECT id, value FROM tasks WHERE authority_id = ? AND id <> ?").all(authorityId, taskId);
-      // A lease deadline does not prove its watchdog or worker stopped. Until a
-      // trusted cleanup protocol exists, every recorded launch for another
-      // task continues to occupy a slot, including after a host restart.
-      const unconfirmed = new Set(db.prepare("SELECT task_id FROM watchdog_launches WHERE authority_id = ? AND task_id <> ?")
+      // A lease deadline does not prove its watchdog or worker stopped. An
+      // unconfirmed launch continues to occupy a slot after a host restart.
+      const unconfirmed = new Set(db.prepare("SELECT task_id FROM watchdog_launches WHERE authority_id = ? AND task_id <> ? AND cleanup_confirmed_at IS NULL")
         .all(authorityId, taskId).map((row) => String(row.task_id)));
       const occupied = others.filter((row) => {
         const id = String(row.id);
@@ -207,7 +241,7 @@ export function openAuthorityRecordStore(path: string, options?: {
     // A recorded PID may be reused. This is launch intent only: it does not
     // prove that a worker started or stopped, and cannot authorize recovery.
     // A second journaled launch for the same task is denied even if its runner
-    // changes, until a trusted cleanup protocol can account for the first one.
+    // changes until the host records cleanup from its trusted watchdog.
     recordWatchdogLaunch(authorityId: string, launch: WatchdogLaunchRecord): boolean {
       if (!checkpointFileBacked || !launch || typeof authorityId !== "string" || !authorityId || typeof launch.taskId !== "string" || !launch.taskId
         || !HOST_RUNNER.test(launch.runnerId) || !LAUNCH_ID.test(launch.launchId)
@@ -235,7 +269,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       } catch { return false; }
     },
     listWatchdogLaunches(authorityId: string, taskId: string) {
-      return db.prepare(`SELECT launch_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol, cleanup_protocol FROM watchdog_launches
+      return db.prepare(`SELECT launch_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol, cleanup_protocol, cleanup_confirmed_at, cleanup_outcome FROM watchdog_launches
         WHERE authority_id = ? AND task_id = ? ORDER BY rowid`).all(authorityId, taskId);
     },
     createWatchdogCheckpoint(authorityId: string) {
@@ -243,8 +277,31 @@ export function openAuthorityRecordStore(path: string, options?: {
         throw new Error("A file-backed store and existing authority are required.");
       }
       const recordLaunch = store.recordWatchdogLaunch;
-      const checkpoint = (launch: WatchdogLaunchRecord) => recordLaunch(authorityId, launch);
+      const accepted = new WeakSet<object>();
+      const checkpoint = (launch: WatchdogLaunchRecord) => {
+        const recorded = recordLaunch(authorityId, launch);
+        if (recorded && isCleanupProtocolReady(launch)) accepted.add(launch);
+        return recorded;
+      };
       storeCheckpoints.add(checkpoint);
+      cleanupConfirmers.set(checkpoint, (launch, outcome) => {
+        if (!launch || !accepted.has(launch) || !isCleanupProtocolReady(launch)) return false;
+        const saved = transaction(() => {
+          const row = db.prepare(`SELECT runner_id, watchdog_pid, deadline_ms, job_protocol, cleanup_protocol, cleanup_confirmed_at
+            FROM watchdog_launches WHERE authority_id = ? AND task_id = ? AND launch_id = ?`).get(authorityId, launch.taskId, launch.launchId);
+          if (!row || row.runner_id !== launch.runnerId || Number(row.watchdog_pid) !== launch.watchdogPid
+            || Number(row.deadline_ms) !== launch.deadlineMs || row.job_protocol !== "named-job-v1"
+            || row.cleanup_protocol !== "cleanup-v2" || row.cleanup_confirmed_at !== null) return false;
+          const at = new Date().toISOString();
+          db.prepare(`UPDATE watchdog_launches SET cleanup_confirmed_at = ?, cleanup_outcome = ?
+            WHERE authority_id = ? AND task_id = ? AND launch_id = ? AND cleanup_confirmed_at IS NULL`)
+            .run(at, String(outcome), authorityId, launch.taskId, launch.launchId);
+          audit(authorityId, launch.taskId, `watchdog_cleanup_confirmed:${launch.launchId}:${outcome}`, at);
+          return true;
+        });
+        if (saved) accepted.delete(launch);
+        return saved;
+      });
       return Object.freeze(checkpoint);
     },
     async observeMergedPullRequest(authorityId: string, taskId: string, pullRequestNumber: number): Promise<AuthorityDecision> {

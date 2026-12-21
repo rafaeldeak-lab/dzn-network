@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, parse, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
-import { isAuthorityStoreCheckpoint } from "./authority-record-store";
+import { confirmAuthorityWatchdogCleanup, isAuthorityStoreCheckpoint } from "./authority-record-store";
 import { markCleanupProtocolReady, markNamedJobReady } from "./named-job-readiness";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
@@ -184,6 +184,7 @@ export function createWindowsWatchdogLauncher(options: {
       const privateControl = child.stdin ?? undefined;
       const privateReady = child.stdout ?? undefined;
       let activated = false, cleanupCode: number | undefined, invalidProtocol = false;
+      let checkpointRecord: WatchdogLaunchRecord | undefined;
       function sendPermit(expiry: number) {
         return !!child.stdin && !child.stdin.destroyed && child.stdin.writable && child.stdin.write(`${expiry}\n`, "ascii");
       }
@@ -212,6 +213,7 @@ export function createWindowsWatchdogLauncher(options: {
             checkpointed = typeof taskId === "string" && typeof runnerId === "string"
               && Number.isSafeInteger(child.pid) && (child.pid ?? 0) > 0
               && beforePermit(namedJobReady ? markCleanupProtocolReady(markNamedJobReady(record)) : record) === true;
+            if (checkpointed && namedJobReady) checkpointRecord = record;
           } catch { checkpointed = false; }
         }
         if (!checkpointed || performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now()
@@ -255,11 +257,20 @@ export function createWindowsWatchdogLauncher(options: {
           });
         }
       } else checkpointAndPermit();
-      return { child, privateControl, privateReady, refreshUsage, async stopTree() {
-        if (child.stdin && !child.stdin.destroyed) child.stdin.end();
-        const result = await closed;
-        if (!activated || result.signal || result.code === null || ![0, 1, 2, 3, 4].includes(result.code)
-          || (requiresHandshake && (invalidProtocol || cleanupCode !== result.code))) throw new Error("Worker cleanup was not confirmed.");
+      let stopping: Promise<void> | undefined;
+      return { child, privateControl, privateReady, refreshUsage, stopTree() {
+        stopping ??= (async () => {
+          if (child.stdin && !child.stdin.destroyed) child.stdin.end();
+          const result = await closed;
+          if (!activated || result.signal || result.code === null || ![0, 1, 2, 3, 4].includes(result.code)
+            || (requiresHandshake && (invalidProtocol || cleanupCode !== result.code))) throw new Error("Worker cleanup was not confirmed.");
+          // A frame is meaningful only from the trusted pinned watchdog. A
+          // host crash before this commit remains unconfirmed and blocked.
+          if (requiresHandshake && (!checkpointRecord || !confirmAuthorityWatchdogCleanup(beforePermit, checkpointRecord, result.code))) {
+            throw new Error("Worker cleanup could not be recorded.");
+          }
+        })();
+        return stopping;
       } };
     },
   });
