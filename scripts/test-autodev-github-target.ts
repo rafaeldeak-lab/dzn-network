@@ -51,6 +51,50 @@ async function test() {
   assert.equal(await reader(async () => { throw new Error(credential); }).read(12, head), undefined, "Errors must not escape with credentials.");
   assert.equal(await reader(async () => new Response("x".repeat(131_073))).read(12, head), undefined);
 
+  // A single-parent candidate can later be combined with server-enforced
+  // strict checks, but this observation alone is not merge authorization.
+  const candidateTree = "d".repeat(40);
+  const candidate = { sha: head, parents: [{ sha: base }], tree: { sha: candidateTree } };
+  const candidateFetch = (commit: unknown): typeof fetch => async (input) => {
+    const url = String(input);
+    if (url.endsWith("/pulls/12")) return Response.json(pull());
+    if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: base } });
+    if (url.endsWith(`/git/commits/${head}`)) return Response.json(commit);
+    throw new Error("Unexpected request.");
+  };
+  const oneCommit = await reader(candidateFetch(candidate)).inspectSingleCommitCandidate(12, head, base);
+  assert.deepEqual(oneCommit, { kind: "single-commit-candidate-observation", pullRequestNumber: 12,
+    candidateBaseSha: base, candidateHeadSha: head, treeSha: candidateTree });
+  assert.equal(Object.isFrozen(oneCommit), true);
+  assert.equal("source" in oneCommit!, false, "A preflight observation is not merge or release authority.");
+  for (const commit of [
+    { ...candidate, parents: [] }, { ...candidate, parents: [{ sha: base }, { sha: base }] },
+    { ...candidate, parents: [{ sha: "c".repeat(40) }] }, { ...candidate, parents: [null] },
+    { ...candidate, sha: "c".repeat(40) }, { ...candidate, tree: { sha: "HEAD" } },
+  ]) assert.equal(await reader(candidateFetch(commit)).inspectSingleCommitCandidate(12, head, base), undefined);
+  let candidateBranchReads = 0;
+  const candidateMovingBase = reader(async (input) => {
+    const url = String(input);
+    if (url.endsWith("/pulls/12")) return Response.json(pull());
+    if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: ++candidateBranchReads === 1 ? base : "c".repeat(40) } });
+    return Response.json(candidate);
+  });
+  assert.equal(await candidateMovingBase.inspectSingleCommitCandidate(12, head, base), undefined,
+    "A base change during the preflight must fail closed.");
+  let candidatePullReads = 0;
+  const changedAuthor = reader(async (input) => {
+    const url = String(input);
+    if (url.endsWith("/pulls/12")) return Response.json({ ...pull(), user: { id: ++candidatePullReads === 1 ? 1 : 2 } });
+    if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: base } });
+    return Response.json(candidate);
+  });
+  assert.equal(await changedAuthor.inspectSingleCommitCandidate(12, head, base), undefined,
+    "A changed pull request identity during preflight must fail closed.");
+  assert.equal(await reader(candidateFetch(candidate)).inspectSingleCommitCandidate(12, head, head), undefined);
+  assert.equal(await reader(candidateFetch(candidate)).inspectSingleCommitCandidate(12, "HEAD", base), undefined);
+  assert.equal(await reader(candidateFetch(candidate)).inspectSingleCommitCandidate(12, Symbol("head") as unknown as string, base), undefined);
+  assert.equal(await reader(candidateFetch(candidate)).inspectSingleCommitCandidate(12, head, { toString() { throw new Error("unsafe coercion"); } } as unknown as string), undefined);
+
   const requiredChecks = [{ context: "Local performance foundation checks", appId: 15368 }];
   const requiredPolicy = { enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
     required_conversation_resolution: { enabled: true },

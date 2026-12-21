@@ -12,7 +12,7 @@ const protection = {
   required_conversation_resolution: { enabled: true },
 };
 
-async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; reviewProtection?: unknown; encodedKey?: boolean } = {}) {
+async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean } = {}) {
   const calls: Array<{ url: string; method: string }> = [];
   const mocked: typeof fetch = async (input, init) => {
     const url = String(input), method = init?.method ?? "GET";
@@ -37,11 +37,18 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
     }
     if (url.endsWith("/branches/main/protection")) return Response.json(overrides.reviewProtection ?? protection);
     if (url === "https://api.github.com/repos/rafaeldeak-lab/dzn-network") return Response.json({ full_name: "rafaeldeak-lab/dzn-network", owner: { login: "rafaeldeak-lab", type: "User" } });
+    if (url.endsWith("/pulls/12")) return Response.json({ number: 12, state: "open", draft: false, merged: false, user: { id: 1 },
+      base: { ref: "main", sha: "a".repeat(40), repo: { full_name: "rafaeldeak-lab/dzn-network" } },
+      head: { sha: "b".repeat(40), repo: { full_name: "rafaeldeak-lab/dzn-network" } } });
+    if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: "a".repeat(40) } });
+    if (url.endsWith(`/git/commits/${"b".repeat(40)}`)) return Response.json({ sha: "b".repeat(40), parents: [{ sha: "a".repeat(40) }], tree: { sha: "d".repeat(40) } });
     throw new Error("Unexpected request.");
   };
   const key = overrides.encodedKey ? Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })) : privateKey;
   const reader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", appId: 44, installationId: 55, privateKey: key, fetchImpl: mocked });
-  return { observed: await reader.inspectBranchProtection(required), calls };
+  const observed = overrides.candidate ? undefined : await reader.inspectBranchProtection(required);
+  const candidate = overrides.candidate ? await reader.inspectSingleCommitCandidate(12, "b".repeat(40), "a".repeat(40)) : undefined;
+  return { observed, candidate, calls };
 }
 
 async function main() {
@@ -49,6 +56,11 @@ async function main() {
   assert.equal(success.observed?.minimumApprovals, 1);
   assert.equal(success.calls.at(-1)?.method, "DELETE");
   assert.equal((await scenario({ encodedKey: true })).observed?.minimumApprovals, 1);
+  const candidate = await scenario({ candidate: true });
+  assert.equal(candidate.candidate?.kind, "single-commit-candidate-observation");
+  assert.equal(candidate.calls.at(-1)?.method, "DELETE", "The read-only app token must be revoked after preflight.");
+  assert.equal((await scenario({ candidate: true, revokeStatus: 500 })).candidate, undefined,
+    "A failed token revocation cannot return a candidate observation.");
   for (const bad of [
     { permissions: { ...permissions, contents: "write" } },
     { permissions: { ...permissions, workflows: "write" } },

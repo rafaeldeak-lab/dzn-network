@@ -1,6 +1,14 @@
 import type { TrustedMergedPullRequestReceipt, TrustedPullRequestTarget } from "./standing-authority";
 
 type JsonObject = Record<string, unknown>;
+/** A read-only preflight observation, never a merge or release authorisation. */
+export type SingleCommitCandidateObservation = Readonly<{
+  kind: "single-commit-candidate-observation";
+  pullRequestNumber: number;
+  candidateBaseSha: string;
+  candidateHeadSha: string;
+  treeSha: string;
+}>;
 /** A content comparison only: never a merge receipt or release authorisation. */
 export type SquashContentObservation = Readonly<{
   kind: "squash-content-match-only";
@@ -104,6 +112,33 @@ export function createGitHubTargetReader(options: {
   }
   async function read(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedPullRequestTarget | undefined> {
     return (await readCandidate(pullRequestNumber, expectedHeadSha))?.target;
+  }
+
+  /**
+   * Observe a candidate with exactly one parent, the expected base. Combined
+   * with strict, non-bypassable branch protection this is a useful input to a
+   * future merge protocol. The PR, branch, checks, reviews and policy can all
+   * change after this returns: it does not authorize a merge or prove that a
+   * provider enforces those requirements atomically.
+   */
+  async function inspectSingleCommitCandidate(pullRequestNumber: number, expectedHeadSha: string,
+    expectedBaseSha: string): Promise<SingleCommitCandidateObservation | undefined> {
+    if (!Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1 || typeof expectedHeadSha !== "string"
+      || typeof expectedBaseSha !== "string" || !SHA.test(expectedHeadSha)
+      || !SHA.test(expectedBaseSha) || expectedHeadSha === expectedBaseSha) return undefined;
+    try {
+      const before = await readCandidate(pullRequestNumber, expectedHeadSha);
+      if (!before || before.target.headSha !== expectedBaseSha) return undefined;
+      const commit = object(await get(`/git/commits/${expectedHeadSha}`));
+      if (commit.sha !== expectedHeadSha || !Array.isArray(commit.parents) || commit.parents.length !== 1
+        || object(commit.parents[0]).sha !== expectedBaseSha) return undefined;
+      const treeSha = object(commit.tree).sha;
+      if (typeof treeSha !== "string" || !SHA.test(treeSha)) return undefined;
+      const after = await readCandidate(pullRequestNumber, expectedHeadSha);
+      if (!after || after.authorId !== before.authorId || after.target.headSha !== expectedBaseSha) return undefined;
+      return Object.freeze({ kind: "single-commit-candidate-observation", pullRequestNumber,
+        candidateBaseSha: expectedBaseSha, candidateHeadSha: expectedHeadSha, treeSha });
+    } catch { return undefined; }
   }
 
   /**
@@ -260,5 +295,5 @@ export function createGitHubTargetReader(options: {
       return { reviewerId: approval[0], headSha: expectedHeadSha };
     } catch { return undefined; }
   }
-  return Object.freeze({ read, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection });
+  return Object.freeze({ read, inspectSingleCommitCandidate, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection });
 }

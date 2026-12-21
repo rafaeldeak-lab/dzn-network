@@ -112,6 +112,7 @@ export function createGitHubAppTargetReader(options: {
 
   return Object.freeze({
     read: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["read"]>) => observe((reader) => reader.read(...args)),
+    inspectSingleCommitCandidate: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSingleCommitCandidate"]>) => observe((reader) => reader.inspectSingleCommitCandidate(...args)),
     inspectBranchProtection: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectBranchProtection"]>) => observe((reader) => reader.inspectBranchProtection(...args)),
     readMergedPullRequest: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["readMergedPullRequest"]>) => observe((reader) => reader.readMergedPullRequest(...args)),
     inspectSquashContent: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSquashContent"]>) => observe((reader) => reader.inspectSquashContent(...args)),
