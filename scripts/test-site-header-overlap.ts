@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const globalsSource = readFileSync("app/globals.css", "utf8");
+const dznNavigationSource = readFileSync("app/dzn-navigation.css", "utf8");
+const layoutSource = readFileSync("app/layout.tsx", "utf8");
 const siteHeaderSource = readFileSync("components/site-header.tsx", "utf8");
 const pulseProviderSource = readFileSync("components/dzn-pulse/dzn-pulse-provider.tsx", "utf8");
 const packageSource = readFileSync("package.json", "utf8");
@@ -100,6 +102,15 @@ assert.match(siteHeaderSource, /event.key === "Escape"/, "Mobile menu must suppo
 assert.match(globalsSource, /dzn-header-mobile-menu:not\(\[open\]\) ~ :is\(\.dzn-header-links, \.dzn-header-actions\)[^{}]*\{\s*display: none;/, "Closed mobile navigation must not occupy the first viewport.");
 assert.match(siteHeaderSource, /prefers-reduced-motion: reduce\), \(max-width: 720px\)/, "A phone should load the static logo, not the looping video.");
 
+assert.equal(layoutSource.includes('import "./dzn-navigation.css";'), true, "The persistent navigation styles must load after the existing site styles.");
+assert.equal(layoutSource.includes('<div className="dzn-app-content">'), true, "The shared content wrapper must leave desktop space for the fixed side navigation.");
+assert.match(dznNavigationSource, /\\.dzn-header-shell \\{[\\s\\S]*?position:\\s*fixed;[\\s\\S]*?width:\\s*246px;/, "Desktop navigation must stay fixed on the left.");
+assert.match(dznNavigationSource, /body:has\\(\\.dzn-header-shell\\) \\.dzn-app-content \\{\\s*margin-left:\\s*246px;/, "Desktop content must clear the persistent navigation.");
+assert.match(dznNavigationSource, /@media \\(max-width: 900px\\)[\\s\\S]*?\\.dzn-mobile-quick-nav \\{\\s*position:\\s*fixed;[\\s\\S]*?bottom:\\s*0;/, "Phones and tablets must keep a fixed quick-navigation bar.");
+assert.match(dznNavigationSource, /\\.dzn-header-nav > \\.dzn-header-mobile-menu:not\\(\\[open\\]\\) ~ :is\\(\\.dzn-header-links, \\.dzn-header-actions\\)/, "The mobile drawer must stay collapsed until opened.");
+assert.equal(siteHeaderSource.includes('aria-label="Quick navigation"'), true, "The mobile quick links must have an accessible navigation label.");
+assert.equal(siteHeaderSource.includes('aria-current={active === link.active ? "page" : undefined}'), true, "Persistent navigation must preserve the active-page state.");
+assert.equal(dznNavigationSource.includes("prefers-reduced-motion: reduce"), true, "The feature page must respect reduced-motion preferences.");
 console.log("Site header overlap tests passed.");
 
 function sourceBlock(source: string, startNeedle: string, endNeedle: string) {
