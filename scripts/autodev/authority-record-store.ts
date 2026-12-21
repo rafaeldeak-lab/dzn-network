@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { makeTaskDeduplicationKey } from "./standing-authority";
+import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
   AuthorityTaskState, ControllerTaskWriteGuard, StandingAuthority,
@@ -18,6 +19,8 @@ const transitions: Record<AuthorityTaskState, AuthorityTaskState[]> = {
   implementing: ["validating", "blocked"], validating: ["ready-to-release", "blocked"],
   "ready-to-release": ["blocked"], released: ["reverted"], blocked: ["authorised"], reverted: [],
 };
+const HOST_RUNNER = /^host-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const LAUNCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function denied(code: AuthorityDecision["code"], message: string): AuthorityDecision {
   return { ok: false, code, message };
@@ -30,12 +33,16 @@ export function openAuthorityRecordStore(path: string, options?: {
 }) {
   const observeMerge = options?.mergeObserver?.readMergedPullRequest.bind(options.mergeObserver);
   const db = new DatabaseSync(path);
-  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
+  db.exec(`PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL;
     CREATE TABLE IF NOT EXISTS authorities (id TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS tasks (authority_id TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL,
       PRIMARY KEY (authority_id, id), FOREIGN KEY (authority_id) REFERENCES authorities(id));
     CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, at TEXT NOT NULL, authority_id TEXT NOT NULL,
       task_id TEXT, event TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
+      runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL,
+      FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
+    CREATE UNIQUE INDEX IF NOT EXISTS watchdog_one_launch_per_runner ON watchdog_launches(authority_id, task_id, runner_id);
     CREATE TABLE IF NOT EXISTS merge_observations (id INTEGER PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       pull_request_number INTEGER NOT NULL, candidate_base_sha TEXT NOT NULL, candidate_head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
       repository_remote TEXT NOT NULL, target_branch TEXT NOT NULL, merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
@@ -151,6 +158,37 @@ export function openAuthorityRecordStore(path: string, options?: {
   return {
     records,
     // These administrative methods must only be held by the trusted host.
+    // A recorded PID may be reused. This is launch intent only: it does not
+    // prove that a worker started or stopped, and cannot authorize recovery.
+    // A second journaled launch for the same lease is denied until a future
+    // trusted cleanup protocol can safely account for the first one.
+    recordWatchdogLaunch(authorityId: string, launch: WatchdogLaunchRecord): boolean {
+      if (!launch || typeof authorityId !== "string" || !authorityId || typeof launch.taskId !== "string" || !launch.taskId
+        || !HOST_RUNNER.test(launch.runnerId) || !LAUNCH_ID.test(launch.launchId)
+        || !Number.isSafeInteger(launch.watchdogPid) || launch.watchdogPid < 1 || launch.watchdogPid > 0xffffffff
+        || !Number.isSafeInteger(launch.deadlineMs)) return false;
+      try {
+        return transaction(() => {
+          const currentAuthority = authority(authorityId), current = task(authorityId, launch.taskId), now = Date.now();
+          const lease = current?.lease, expiry = Date.parse(lease?.expiresAt ?? ""), acquired = Date.parse(lease?.acquiredAt ?? "");
+          const maximum = acquired + (currentAuthority?.maxRuntimeMinutes ?? NaN) * 60_000;
+          const runtimeDeadline = lease?.runtimeDeadline ? Date.parse(lease.runtimeDeadline) : maximum;
+          if (!currentAuthority || currentAuthority.state !== "active" || currentAuthority.revokedAt
+            || !current || current.state !== "implementing" || current.implementerId !== launch.runnerId || lease?.runnerId !== launch.runnerId
+            || !Number.isFinite(expiry) || !Number.isFinite(acquired) || !Number.isFinite(maximum) || !Number.isFinite(runtimeDeadline)
+            || acquired > now || launch.deadlineMs <= now || launch.deadlineMs > Math.min(expiry, maximum, runtimeDeadline)) return false;
+          db.prepare(`INSERT INTO watchdog_launches (launch_id, authority_id, task_id, runner_id, watchdog_pid, deadline_ms, recorded_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`).run(launch.launchId, authorityId, launch.taskId, launch.runnerId,
+              String(launch.watchdogPid), String(launch.deadlineMs), new Date(now).toISOString());
+          audit(authorityId, launch.taskId, `watchdog_launch_recorded:${launch.launchId}`, new Date(now).toISOString());
+          return true;
+        });
+      } catch { return false; }
+    },
+    listWatchdogLaunches(authorityId: string, taskId: string) {
+      return db.prepare(`SELECT launch_id, runner_id, watchdog_pid, deadline_ms, recorded_at FROM watchdog_launches
+        WHERE authority_id = ? AND task_id = ? ORDER BY rowid`).all(authorityId, taskId);
+    },
     async observeMergedPullRequest(authorityId: string, taskId: string, pullRequestNumber: number): Promise<AuthorityDecision> {
       const snapshotAuthority = authority(authorityId), snapshotTask = task(authorityId, taskId);
       const unverifiedEvent = Number.isSafeInteger(pullRequestNumber) && pullRequestNumber > 0

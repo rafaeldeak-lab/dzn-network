@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,6 +40,13 @@ async function main() {
     const store = openAuthorityRecordStore(process.argv[3]);
     const result = createAuthorityController(authority.id, store.records).acquireTaskLease(process.argv[4], process.argv[5]);
     process.stdout.write(JSON.stringify({ ok: result.ok, code: result.code }));
+    store.close(); return;
+  }
+  if (process.argv[2] === "checkpoint") {
+    const store = openAuthorityRecordStore(process.argv[3]);
+    const recorded = store.recordWatchdogLaunch("concurrent-checkpoint", { taskId: "one", runnerId: process.argv[4],
+      launchId: process.argv[5], watchdogPid: 12345, deadlineMs: Number(process.argv[6]) });
+    process.stdout.write(JSON.stringify({ recorded }));
     store.close(); return;
   }
   const directory = mkdtempSync(join(tmpdir(), "dzn-authority-records-"));
@@ -113,6 +121,52 @@ async function main() {
     const runner = results[0].ok ? "first" : "second";
     assert.equal(controller.transitionTask(winner, "implementing", "impostor").code, "task_locked");
     assert.equal(controller.transitionTask(winner, "implementing", runner).ok, true);
+    // The real launcher generates host-prefixed UUID identities; the claim
+    // race above uses readable fixture IDs, so create a separate bound task.
+    const hostRunner = `host-${randomUUID()}`;
+    store.initialiseAuthority({ ...authority, id: "checkpoint-authority" });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "checkpoint-authority", state: "authorised" });
+    const checkpointController = createAuthorityController("checkpoint-authority", store.records);
+    assert.equal(checkpointController.acquireTaskLease("one", hostRunner).ok, true);
+    assert.equal(checkpointController.transitionTask("one", "implementing", hostRunner).ok, true);
+    const checkpointLease = store.records.getTaskRecord("checkpoint-authority", "one")?.task.lease;
+    assert.ok(checkpointLease);
+    const bound = { taskId: "one", runnerId: hostRunner, launchId: randomUUID(), watchdogPid: 12345,
+      deadlineMs: Math.min(Date.now() + 20_000, Date.parse(checkpointLease.expiresAt)) };
+    assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, runnerId: `host-${randomUUID()}` }), false,
+      "Another runner cannot record a launch against the task lease.");
+    assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, deadlineMs: Date.now() - 1 }), false,
+      "An expired launch cannot be recorded.");
+    assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, deadlineMs: Date.parse(checkpointLease.expiresAt) + 1 }), false,
+      "A launch cannot exceed its lease deadline.");
+    assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, watchdogPid: 0 }), false);
+    assert.equal(store.recordWatchdogLaunch("checkpoint-authority", bound), true);
+    assert.equal(store.recordWatchdogLaunch("checkpoint-authority", bound), false, "A launch identifier cannot be reused.");
+    assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, launchId: randomUUID() }), false,
+      "A new launch ID cannot permit a second watchdog for the same task and runner without cleanup proof.");
+    assert.equal(store.listWatchdogLaunches("checkpoint-authority", "one").length, 1);
+    const refusedRelease = store.records.tryRecordMergedPullRequest("checkpoint-authority", "one", () => ({ ok: true, code: "allowed", message: "test" }));
+    assert.equal("code" in refusedRelease && refusedRelease.code, "release_denied", "A launch record cannot authorize a release.");
+    store.initialiseAuthority({ ...authority, id: "concurrent-checkpoint" });
+    store.initialiseTask({ ...makeTask("one"), authorityId: "concurrent-checkpoint", state: "authorised" });
+    const raceRunner = `host-${randomUUID()}`, raceController = createAuthorityController("concurrent-checkpoint", store.records);
+    assert.equal(raceController.acquireTaskLease("one", raceRunner).ok, true);
+    assert.equal(raceController.transitionTask("one", "implementing", raceRunner).ok, true);
+    const raceLease = store.records.getTaskRecord("concurrent-checkpoint", "one")?.task.lease;
+    assert.ok(raceLease);
+    const raceDeadline = String(Math.min(Date.now() + 20_000, Date.parse(raceLease.expiresAt)));
+    const checkpoint = (launchId: string) => new Promise<{ recorded: boolean }>((resolve, reject) => {
+      const child = spawn(process.execPath, ["--import", "tsx", __filename, "checkpoint", path, raceRunner, launchId, raceDeadline],
+        { stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "", stderr = "";
+      child.stdout.on("data", (chunk) => { stdout += String(chunk); });
+      child.stderr.on("data", (chunk) => { stderr += String(chunk); });
+      child.on("error", reject);
+      child.on("close", (code) => { if (code !== 0) reject(new Error(stderr)); else resolve(JSON.parse(stdout)); });
+    });
+    const checkpointRace = await Promise.all([checkpoint(randomUUID()), checkpoint(randomUUID())]);
+    assert.equal(checkpointRace.filter((item) => item.recorded).length, 1,
+      "Concurrent hosts cannot record two watchdogs for the same task lease.");
     assert.equal(controller.transitionTask(winner, "blocked", "impostor").code, "task_locked", "Another runner cannot interrupt a leased task.");
     assert.equal(store.records.getTaskRecord(authority.id, winner)?.task.state, "implementing");
     const releaseAttempt = store.records.tryTransitionTask(authority.id, winner, "ready-to-release", runner, () => ({ ok: true, code: "allowed", message: "test" }));
@@ -129,6 +183,8 @@ async function main() {
     store.close();
     store = openAuthorityRecordStore(path);
     assert.equal(store.records.getAuthorityRecord(authority.id)?.authority.state, "revoked");
+    assert.equal(store.listWatchdogLaunches("checkpoint-authority", "one").length, 1,
+      "A recorded host launch must survive closing and reopening the store.");
     store.close();
 
     const auditPath = join(directory, "merge-audit.sqlite");

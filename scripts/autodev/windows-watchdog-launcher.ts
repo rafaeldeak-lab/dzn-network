@@ -1,11 +1,16 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, parse, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
+export type WatchdogLaunchBinding = Readonly<{ taskId: string; runnerId: string }>;
+export type WatchdogLaunchRecord = WatchdogLaunchBinding & Readonly<{
+  launchId: string; watchdogPid: number; deadlineMs: number;
+}>;
 const SHA256 = /^[a-f0-9]{64}$/;
+const HOST_RUNNER = /^host-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // Module-private identity prevents a copied or task-supplied launcher object
 // from being mistaken for this factory's host-provisioned launcher.
 const factoryLaunchers = new WeakSet<object>();
@@ -31,10 +36,13 @@ export function createWindowsWatchdogLauncher(options: {
   // A directory grant includes its descendants, not just executable libraries.
   readOnlyFiles?: readonly string[];
   readOnlyDirectories?: readonly string[];
+  /** Trusted host callback. A true result is required before the initial permit. */
+  beforePermit?: (launch: WatchdogLaunchRecord) => boolean;
 }) {
   if (process.platform !== "win32") throw new Error("Native Windows is required.");
   const readOnlyFiles = options.readOnlyFiles ?? [];
   const readOnlyDirectories = options.readOnlyDirectories ?? [];
+  const beforePermit = options.beforePermit;
   const safePath = (path: unknown): path is string => typeof path === "string" && /^[A-Za-z]:\\/.test(path)
     && !path.slice(2).includes(":") && !/[\x00-\x1f]/.test(path);
   const paths = [options.workspaceParent, options.workspace, options.watchdog.path, options.sandbox.path, options.worker.path];
@@ -43,6 +51,7 @@ export function createWindowsWatchdogLauncher(options: {
     || !Array.isArray(readOnlyDirectories) || readOnlyDirectories.length > 4 || !readOnlyDirectories.every(safePath)
     || !Array.isArray(options.workerArgs) || options.workerArgs.length > 32
     || options.workerArgs.some((arg) => typeof arg !== "string" || arg.length > 4096 || arg.includes("\0"))
+    || (beforePermit !== undefined && typeof beforePermit !== "function")
     || ![options.watchdog, options.sandbox, options.worker].every((item) => SHA256.test(item.sha256))) throw new Error("Invalid host configuration.");
   const profile = process.env.USERPROFILE;
   if (!profile || !isAbsolute(profile)) throw new Error("Windows user profile is unavailable.");
@@ -133,11 +142,16 @@ export function createWindowsWatchdogLauncher(options: {
   }
 
   const launcher = Object.freeze({
-    start(deadlineMs: number, usageCheckedAt: number) {
+    start(deadlineMs: number, usageCheckedAt: number, binding?: WatchdogLaunchBinding) {
       if (!Number.isSafeInteger(deadlineMs) || deadlineMs <= Date.now() || deadlineMs - Date.now() > 300_000
         || !Number.isFinite(usageCheckedAt) || usageCheckedAt > performance.now() || performance.now() - usageCheckedAt >= 1_000
         || !verify() || performance.now() - usageCheckedAt >= 1_000) {
         throw new Error("Worker launch was not authorized by the host configuration.");
+      }
+      const taskId = binding?.taskId, runnerId = binding?.runnerId;
+      if (beforePermit && (typeof taskId !== "string" || taskId.length < 1 || taskId.length > 256
+        || /[\x00-\x1f]/.test(taskId) || typeof runnerId !== "string" || !HOST_RUNNER.test(runnerId))) {
+        throw new Error("A host-bound launch identity is required.");
       }
       const [watchdog, sandbox, worker] = executables;
       const sandboxArgs = ["-c", 'windows.sandbox="mxc"', "-c", 'permissions.dznworker.extends=":workspace"',
@@ -163,9 +177,21 @@ export function createWindowsWatchdogLauncher(options: {
         const expiry = Math.floor(Date.now() + 2_500 - (performance.now() - checkedAt));
         return expiry > Date.now() && sendPermit(expiry);
       }
-      // The session has checked the host usage gate before calling start.
-      // Later permits are sent only after successful refreshes.
-      if (!sendPermit(initialExpiry)) child.stdin?.destroy();
+      // The watchdog creates its sandboxed worker suspended. When configured,
+      // a trusted host must durably record the bound launch before the first
+      // permit can resume it. This record alone is not cleanup proof and does
+      // not authorize recovery, review, merge, or release.
+      let checkpointed = beforePermit === undefined;
+      if (beforePermit) {
+        try {
+          checkpointed = typeof taskId === "string" && typeof runnerId === "string"
+            && Number.isSafeInteger(child.pid) && (child.pid ?? 0) > 0
+            && beforePermit(Object.freeze({ taskId, runnerId,
+              launchId: randomUUID(), watchdogPid: child.pid!, deadlineMs })) === true;
+        } catch { checkpointed = false; }
+      }
+      if (!checkpointed || performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now()
+        || deadlineMs <= Date.now() || !sendPermit(initialExpiry)) child.stdin?.destroy();
       return { child, privateControl, refreshUsage, async stopTree() {
         if (child.stdin && !child.stdin.destroyed) child.stdin.end();
         const result = await closed;

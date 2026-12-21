@@ -3,7 +3,7 @@ import { ChildProcess } from "node:child_process";
 import { performance } from "node:perf_hooks";
 import type { Writable } from "node:stream";
 import type { AuthorityController } from "./standing-authority";
-import { isWindowsWatchdogLauncher } from "./windows-watchdog-launcher";
+import { isWindowsWatchdogLauncher, type WatchdogLaunchBinding } from "./windows-watchdog-launcher";
 
 type HostController = Pick<AuthorityController, "acquireTaskLease" | "transitionTask" | "runCandidateValidation">;
 
@@ -17,7 +17,7 @@ type HostController = Pick<AuthorityController, "acquireTaskLease" | "transition
 type HostLauncher = {
   // privateControl must terminate at a trusted supervisor and
   // must never be inherited by or otherwise exposed to the sandboxed worker.
-  start(deadlineMs: number, usageCheckedAt: number): { child: ChildProcess; privateControl: Writable; refreshUsage(usageCheckedAt: number): boolean; stopTree(): Promise<void> };
+  start(deadlineMs: number, usageCheckedAt: number, binding?: WatchdogLaunchBinding): { child: ChildProcess; privateControl: Writable; refreshUsage(usageCheckedAt: number): boolean; stopTree(): Promise<void> };
 };
 
 type SessionResult = Readonly<{
@@ -167,7 +167,7 @@ async function runBoundRunnerAttempt(options: SessionOptions, runnerId: string, 
   }
 
   let worker: ReturnType<HostLauncher["start"]>;
-  try { worker = launcher.start(Math.min(expiresAt, deadline, hostDeadline), usageCheckedAt); }
+  try { worker = launcher.start(Math.min(expiresAt, deadline, hostDeadline), usageCheckedAt, Object.freeze({ taskId, runnerId })); }
   catch { blockTask(); return result("launch", "worker_unavailable"); }
   if (!worker || typeof worker !== "object") { blockTask(); return result("launch", "worker_invalid"); }
   const { child, stopTree, privateControl, refreshUsage } = worker;
