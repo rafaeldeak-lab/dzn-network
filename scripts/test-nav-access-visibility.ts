@@ -13,7 +13,8 @@ const starterHeaderBlock = sourceBlock(siteHeaderSource, "const starterHeaderLin
 const proHeaderBlock = sourceBlock(siteHeaderSource, "const proHeaderLinks", "let pageHeaderAuthState");
 const headerActionBlock = sourceBlock(siteHeaderSource, "<div id={mobileActionsId} className=\"dzn-header-actions\">", "{resolvedAuthenticated && showLogout");
 
-assert.equal(loggedOutHeaderBlock.includes("Features"), false);
+assert.equal(loggedOutHeaderBlock.includes("Features"), true, "The feature showcase is part of the public entry funnel.");
+assert.equal(loggedOutHeaderBlock.includes("Network"), true, "The public network overview must remain reachable before login.");
 assert.equal(loggedOutHeaderBlock.includes("Pricing"), true);
 assert.equal(loggedOutHeaderBlock.includes("Servers"), true);
 for (const privateLabel of ["Player Hub", "Leaderboards", "Stats", "Events", "Dashboard", "Add Your Server", "Start Setup", "Upgrade to Pro", "Pro Tools"]) {
