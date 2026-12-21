@@ -44,7 +44,7 @@ export function DznCommsLauncher() {
           closeDisclosure();
         }
       }}
-      className={`group z-40 flex max-w-[calc(100vw-2rem)] gap-2 md:fixed md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:left-[max(1rem,env(safe-area-inset-left))] md:flex-col-reverse md:items-start ${inlineOnMobile ? "max-md:relative max-md:mx-4 max-md:my-4 max-md:flex-col max-md:items-start" : "max-md:fixed max-md:bottom-[max(1rem,env(safe-area-inset-bottom))] max-md:right-[max(1rem,env(safe-area-inset-right))] max-md:flex-col-reverse max-md:items-end"} ${hideOnHomeMobile ? "max-md:hidden" : ""}`}
+      className={`dzn-comms-launcher-root group z-40 flex max-w-[calc(100vw-2rem)] gap-2 md:fixed md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:left-[max(1rem,env(safe-area-inset-left))] md:flex-col-reverse md:items-start ${inlineOnMobile ? "max-md:relative max-md:mx-4 max-md:my-4 max-md:flex-col max-md:items-start" : "max-md:fixed max-md:bottom-[max(1rem,env(safe-area-inset-bottom))] max-md:right-[max(1rem,env(safe-area-inset-right))] max-md:flex-col-reverse max-md:items-end"} ${hideOnHomeMobile ? "max-md:hidden" : ""}`}
     >
       <summary
         aria-label="Open DZN Comms"

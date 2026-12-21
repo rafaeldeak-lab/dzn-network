@@ -6,6 +6,7 @@ import { DznCommsLauncher } from "@/components/comms/dzn-comms-launcher";
 import { BetaStatusBanner } from "@/components/dzn/beta-status-banner";
 import { SiteHeaderRoot } from "@/components/site-header";
 import "./globals.css";
+import "./dzn-navigation.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -39,8 +40,10 @@ export default function RootLayout({
           <NavigationProgress />
         </Suspense>
         <SiteHeaderRoot />
-        <BetaStatusBanner />
-        {children}
+        <div className="dzn-app-content">
+          <BetaStatusBanner />
+          {children}
+        </div>
         <DznCommsLauncher />
       </body>
     </html>
