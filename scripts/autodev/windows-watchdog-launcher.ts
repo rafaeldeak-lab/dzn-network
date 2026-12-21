@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSyn
 import { isAbsolute, join, parse, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { isAuthorityStoreCheckpoint } from "./authority-record-store";
-import { markNamedJobReady } from "./named-job-readiness";
+import { markCleanupProtocolReady, markNamedJobReady } from "./named-job-readiness";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
 export type WatchdogLaunchBinding = Readonly<{ taskId: string; runnerId: string }>;
@@ -211,7 +211,7 @@ export function createWindowsWatchdogLauncher(options: {
               launchId: launchId!, watchdogPid: child.pid!, deadlineMs });
             checkpointed = typeof taskId === "string" && typeof runnerId === "string"
               && Number.isSafeInteger(child.pid) && (child.pid ?? 0) > 0
-              && beforePermit(namedJobReady ? markNamedJobReady(record) : record) === true;
+              && beforePermit(namedJobReady ? markCleanupProtocolReady(markNamedJobReady(record)) : record) === true;
           } catch { checkpointed = false; }
         }
         if (!checkpointed || performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now()
@@ -220,8 +220,10 @@ export function createWindowsWatchdogLauncher(options: {
       }
       if (requiresHandshake) {
         const ready = child.stdout;
-        const expectedLf = Buffer.from(`DZN_JOB_READY:${launchId}\n`, "ascii");
-        const expectedCrlf = Buffer.from(`DZN_JOB_READY:${launchId}\r\n`, "ascii");
+        // Readiness-only watchdogs must fail before the checkpoint and permit:
+        // they cannot supply the cleanup acknowledgement required by this host.
+        const expectedLf = Buffer.from(`DZN_JOB_READY_V2:${launchId}\n`, "ascii");
+        const expectedCrlf = Buffer.from(`DZN_JOB_READY_V2:${launchId}\r\n`, "ascii");
         const cleanupFrames = [0, 1, 2, 3, 4].map((code) => ({
           code, lf: Buffer.from(`DZN_JOB_CLEAN:${launchId}:${code}\n`, "ascii"),
           crlf: Buffer.from(`DZN_JOB_CLEAN:${launchId}:${code}\r\n`, "ascii"),

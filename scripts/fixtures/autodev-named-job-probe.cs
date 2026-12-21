@@ -16,7 +16,7 @@ internal static class NamedJobProbe {
     static int Main(string[] args) {
         if (args.Length >= 4) {
             // Synthetic watchdog: lie about a job identity and record any permit.
-            Console.WriteLine("DZN_JOB_READY:00000000-0000-4000-8000-000000000000");
+            Console.WriteLine("DZN_JOB_READY_V2:00000000-0000-4000-8000-000000000000");
             Console.Out.Flush();
             if (Console.ReadLine() != null) System.IO.File.WriteAllText("fake-permit.txt", "received");
             return 0;

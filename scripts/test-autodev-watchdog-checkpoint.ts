@@ -29,7 +29,7 @@ async function main() {
   mkdirSync(parentPath, { recursive: true });
   const parent = realpathSync(parentPath);
 
-  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile" | "host" | "host-failure" | "host-stop" | "legacy" | "ready-only" | "missing-cleanup" | "wrong-cleanup" | "wrong-exit" | "duplicate-cleanup" | "partial-cleanup" | "fragment-valid") {
+  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile" | "host" | "host-failure" | "host-stop" | "legacy" | "previous-protocol" | "missing-cleanup" | "wrong-cleanup" | "wrong-exit" | "duplicate-cleanup" | "partial-cleanup" | "fragment-valid") {
     const workspace = mkdtempSync(join(parent, "checkpoint-")), initial = realpathSync(workspace);
     const hostDirectory = mkdtempSync(join(parent, "checkpoint-host-")), initialHost = realpathSync(hostDirectory);
     const storePath = join(hostDirectory, "authority.sqlite"), store = openAuthorityRecordStore(mode === "volatile" ? ":memory:" : storePath), now = new Date().toISOString();
@@ -52,7 +52,7 @@ async function main() {
         : mode === "host-stop" ? "require('node:fs').writeFileSync('worker-observed.txt','started');setTimeout(()=>{},12000);"
         : `const f=require('node:fs');let access;try{f.readFileSync(${JSON.stringify(storePath)});access='allowed'}catch(e){access='denied:'+e.code}f.writeFileSync('worker-observed.txt',(f.existsSync('checkpoint.txt')?'recorded':'missing')+','+access);`;
       const fakeMode = ["missing-cleanup", "wrong-cleanup", "wrong-exit", "duplicate-cleanup", "partial-cleanup", "fragment-valid"].includes(mode);
-      const hostBound = ["host", "host-failure", "host-stop", "legacy", "ready-only"].includes(mode) || fakeMode;
+      const hostBound = ["host", "host-failure", "host-stop", "legacy", "previous-protocol"].includes(mode) || fakeMode;
       const beforePermit = hostBound ? store.createWatchdogCheckpoint(authority.id) : (record: WatchdogLaunchRecord) => {
           callbackCalls++;
           assert.equal(Object.isFrozen(record), true);
@@ -68,8 +68,8 @@ async function main() {
         };
       const legacyWatchdog = process.env.DZN_TEST_LEGACY_WATCHDOG_EXECUTABLE, legacySha = process.env.DZN_TEST_LEGACY_WATCHDOG_SHA256;
       if (mode === "legacy" && (!legacyWatchdog || !legacySha || !isAbsolute(legacyWatchdog))) throw new Error("Pinned legacy test watchdog is required.");
-      const readyOnlyWatchdog = process.env.DZN_TEST_READY_ONLY_WATCHDOG_EXECUTABLE, readyOnlySha = process.env.DZN_TEST_READY_ONLY_WATCHDOG_SHA256;
-      if (mode === "ready-only" && (!readyOnlyWatchdog || !readyOnlySha || !isAbsolute(readyOnlyWatchdog))) throw new Error("Pinned readiness-only watchdog is required.");
+      const previousWatchdog = process.env.DZN_TEST_PREVIOUS_PROTOCOL_WATCHDOG_EXECUTABLE, previousSha = process.env.DZN_TEST_PREVIOUS_PROTOCOL_WATCHDOG_SHA256;
+      if (mode === "previous-protocol" && (!previousWatchdog || !previousSha || !isAbsolute(previousWatchdog))) throw new Error("Pinned previous-protocol watchdog is required.");
       const fakeWatchdog = join(hostDirectory, "fake-cleanup-watchdog.exe");
       if (fakeMode) {
         const root = process.env.SystemRoot ?? process.env.SYSTEMROOT;
@@ -80,8 +80,8 @@ async function main() {
           { windowsHide: true, timeout: 15_000, stdio: "ignore" });
         if (compiled.status !== 0 || !existsSync(fakeWatchdog)) throw new Error("The synthetic watchdog could not be compiled.");
       }
-      const selectedWatchdog = mode === "legacy" ? legacyWatchdog! : mode === "ready-only" ? readyOnlyWatchdog! : fakeMode ? fakeWatchdog : watchdog!;
-      const selectedSha = mode === "legacy" ? legacySha! : mode === "ready-only" ? readyOnlySha! : fakeMode
+      const selectedWatchdog = mode === "legacy" ? legacyWatchdog! : mode === "previous-protocol" ? previousWatchdog! : fakeMode ? fakeWatchdog : watchdog!;
+      const selectedSha = mode === "legacy" ? legacySha! : mode === "previous-protocol" ? previousSha! : fakeMode
         ? createHash("sha256").update(readFileSync(fakeWatchdog)).digest("hex") : watchdogSha!;
       const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
         watchdog: { path: selectedWatchdog, sha256: selectedSha }, sandbox: { path: sandbox!, sha256: sandboxSha! },
@@ -124,6 +124,8 @@ async function main() {
         assert.equal(launches.length, 1);
         assert.equal(launches[0].job_protocol, mode === "host" ? "named-job-v1" : "legacy",
           "Only a verified named-job handshake can record the new protocol.");
+        assert.equal(launches[0].cleanup_protocol, mode === "host" ? "cleanup-v2" : "unknown",
+          "Only the versioned host handshake can record cleanup protocol support.");
         assert.match(String(launches[0].runner_id), /^host-[0-9a-f-]{36}$/);
         assert.ok(Number(launches[0].watchdog_pid) > 0);
         store.close(); storeClosed = true;
@@ -132,6 +134,7 @@ async function main() {
           const persisted = reopened.listWatchdogLaunches(authority.id, "fixture-task");
           assert.equal(persisted.length, 1, "The launch checkpoint must survive reopening the host store.");
           assert.equal(persisted[0].job_protocol, mode === "host" ? "named-job-v1" : "legacy");
+          assert.equal(persisted[0].cleanup_protocol, mode === "host" ? "cleanup-v2" : "unknown");
         }
         finally { reopened.close(); }
       } else if (mode === "fragment-valid") {
@@ -139,10 +142,11 @@ async function main() {
         // host-selected watchdog can impersonate both private frames.
         assert.equal(result.code, "validation_denied", "A correctly fragmented frame should be parsed.");
         assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
-      } else if (mode === "ready-only") {
-        assert.equal(result.code, "cleanup_unconfirmed", "A readiness-only watchdog cannot confirm cleanup to the new host.");
-        assert.match(readFileSync(join(workspace, "worker-observed.txt"), "utf8"), /^missing,denied:(?:EACCES|EPERM)$/);
-        assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 1);
+      } else if (mode === "previous-protocol") {
+        assert.equal(result.code, "cleanup_unconfirmed", "A previous-protocol watchdog must not be treated as a clean run.");
+        await delay(2_000);
+        assert.equal(existsSync(join(workspace, "worker-observed.txt")), false, "An older watchdog must not start a worker.");
+        assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0, "An old protocol must not create a checkpoint.");
       } else if (mode === "host-failure" || mode === "host-stop") {
         assert.equal(result.code, mode === "host-failure" ? "worker_failed" : "session_cancelled",
           "A matching cleanup frame must allow the host to classify a stopped worker.");
@@ -499,6 +503,11 @@ async function main() {
     console.log("Windows stale readiness fixture passed");
     return;
   }
+  if (process.env.DZN_TEST_PREVIOUS_PROTOCOL_COMPAT_ONLY === "1") {
+    await exercise("previous-protocol");
+    console.log("Windows previous-protocol compatibility fixture passed");
+    return;
+  }
   await exercise("record");
   await exercise("reject");
   await exercise("throw");
@@ -509,7 +518,7 @@ async function main() {
   await exercise("host");
   await exercise("host-failure");
   await exercise("host-stop");
-  if (process.env.DZN_TEST_READY_ONLY_WATCHDOG_EXECUTABLE) await exercise("ready-only");
+  if (process.env.DZN_TEST_PREVIOUS_PROTOCOL_WATCHDOG_EXECUTABLE) await exercise("previous-protocol");
   await exercise("missing-cleanup");
   await exercise("wrong-cleanup");
   await exercise("wrong-exit");

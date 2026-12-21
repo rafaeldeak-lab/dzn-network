@@ -117,7 +117,10 @@ internal static class JobWatchdog {
                 bool inJob; if (!IsProcessInJob(info.Process, job, out inJob) || !inJob || hostGone.WaitOne(0) || deadline <= NowMs()) return 10;
                 // The host must not authorize a named launch until the job is
                 // configured and the initial child is suspended inside it.
-                if (jobName != null) { Console.Out.WriteLine("DZN_JOB_READY:" + launchId); Console.Out.Flush(); }
+                // Version 2 announces support for the later cleanup frame.
+                // Older hosts reject this frame instead of running with a
+                // mismatched watchdog protocol.
+                if (jobName != null) { Console.Out.WriteLine("DZN_JOB_READY_V2:" + launchId); Console.Out.Flush(); }
                 // The initial host authorization must arrive while the worker
                 // is still suspended and must not outlive its original check.
                 long initialRemaining = Math.Min(initialExpiry, deadline) - NowMs();

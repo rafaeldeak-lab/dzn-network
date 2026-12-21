@@ -8,7 +8,7 @@ internal static class FakeCleanupWatchdog {
         if (args.Length < 4) return 10;
         string id = Environment.GetEnvironmentVariable("DZN_WATCHDOG_LAUNCH_ID");
         if (String.IsNullOrEmpty(id)) return 10;
-        Console.Out.WriteLine("DZN_JOB_READY:" + id);
+        Console.Out.WriteLine("DZN_JOB_READY_V2:" + id);
         Console.Out.Flush();
         if (Console.ReadLine() == null) return 10;
         string mode = args[args.Length - 1];

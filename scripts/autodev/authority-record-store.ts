@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
 import { makeTaskDeduplicationKey } from "./standing-authority";
-import { isNamedJobReady } from "./named-job-readiness";
+import { isCleanupProtocolReady, isNamedJobReady } from "./named-job-readiness";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
@@ -53,6 +53,7 @@ export function openAuthorityRecordStore(path: string, options?: {
     CREATE TABLE IF NOT EXISTS watchdog_launches (launch_id TEXT PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
       runner_id TEXT NOT NULL, watchdog_pid INTEGER NOT NULL, deadline_ms INTEGER NOT NULL, recorded_at TEXT NOT NULL,
       job_protocol TEXT NOT NULL DEFAULT 'legacy' CHECK(job_protocol IN ('legacy', 'named-job-v1')),
+      cleanup_protocol TEXT NOT NULL DEFAULT 'unknown' CHECK(cleanup_protocol IN ('unknown', 'cleanup-v2')),
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
     CREATE UNIQUE INDEX IF NOT EXISTS watchdog_one_launch_per_task ON watchdog_launches(authority_id, task_id);
     CREATE TABLE IF NOT EXISTS merge_observations (id INTEGER PRIMARY KEY, authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
@@ -72,9 +73,16 @@ export function openAuthorityRecordStore(path: string, options?: {
       if (!columns.some((column) => column.name === "job_protocol")) {
         db.exec("ALTER TABLE watchdog_launches ADD COLUMN job_protocol TEXT NOT NULL DEFAULT 'legacy' CHECK(job_protocol IN ('legacy', 'named-job-v1'))");
       }
+      if (!columns.some((column) => column.name === "cleanup_protocol")) {
+        db.exec("ALTER TABLE watchdog_launches ADD COLUMN cleanup_protocol TEXT NOT NULL DEFAULT 'unknown' CHECK(cleanup_protocol IN ('unknown', 'cleanup-v2'))");
+      }
       const protocol = db.prepare("PRAGMA table_info(watchdog_launches)").all().find((column) => column.name === "job_protocol");
       if (!protocol || protocol.type !== "TEXT" || Number(protocol.notnull) !== 1 || protocol.dflt_value !== "'legacy'") {
         throw new Error("Unexpected watchdog protocol schema.");
+      }
+      const cleanup = db.prepare("PRAGMA table_info(watchdog_launches)").all().find((column) => column.name === "cleanup_protocol");
+      if (!cleanup || cleanup.type !== "TEXT" || Number(cleanup.notnull) !== 1 || cleanup.dflt_value !== "'unknown'") {
+        throw new Error("Unexpected watchdog cleanup protocol schema.");
       }
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
@@ -215,16 +223,19 @@ export function openAuthorityRecordStore(path: string, options?: {
             || !current || current.state !== "implementing" || current.implementerId !== launch.runnerId || lease?.runnerId !== launch.runnerId
             || !Number.isFinite(expiry) || !Number.isFinite(acquired) || !Number.isFinite(maximum) || !Number.isFinite(runtimeDeadline)
             || acquired > now || launch.deadlineMs <= now || launch.deadlineMs > Math.min(expiry, maximum, runtimeDeadline)) return false;
-          db.prepare(`INSERT INTO watchdog_launches (launch_id, authority_id, task_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(launch.launchId, authorityId, launch.taskId, launch.runnerId,
-              String(launch.watchdogPid), String(launch.deadlineMs), new Date(now).toISOString(), isNamedJobReady(launch) ? "named-job-v1" : "legacy");
+          // These markers describe the observed handshake only. Neither is
+          // evidence of executable provenance or successful cleanup.
+          db.prepare(`INSERT INTO watchdog_launches (launch_id, authority_id, task_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol, cleanup_protocol)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(launch.launchId, authorityId, launch.taskId, launch.runnerId,
+              String(launch.watchdogPid), String(launch.deadlineMs), new Date(now).toISOString(),
+              isNamedJobReady(launch) ? "named-job-v1" : "legacy", isCleanupProtocolReady(launch) ? "cleanup-v2" : "unknown");
           audit(authorityId, launch.taskId, `watchdog_launch_recorded:${launch.launchId}`, new Date(now).toISOString());
           return true;
         });
       } catch { return false; }
     },
     listWatchdogLaunches(authorityId: string, taskId: string) {
-      return db.prepare(`SELECT launch_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol FROM watchdog_launches
+      return db.prepare(`SELECT launch_id, runner_id, watchdog_pid, deadline_ms, recorded_at, job_protocol, cleanup_protocol FROM watchdog_launches
         WHERE authority_id = ? AND task_id = ? ORDER BY rowid`).all(authorityId, taskId);
     },
     createWatchdogCheckpoint(authorityId: string) {
