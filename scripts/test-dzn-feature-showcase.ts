@@ -10,7 +10,7 @@ const packageSource = readFileSync("package.json", "utf8");
 
 assert.equal(entryPageSource.includes("DznFeatureShowcase"), true, "The first DZN page must render the interactive feature tour.");
 assert.equal(networkPageSource.includes("DznLandingPage"), true, "The existing live network overview must remain available at /network.");
-assert.equal(showcaseSource.includes('href: "/network"'), true);
+assert.equal(showcaseSource.includes('href="/network"'), true);
 assert.equal(showcaseSource.includes('href: "/leaderboards"'), true);
 assert.equal(showcaseSource.includes('href: "/servers"'), true);
 assert.equal(showcaseSource.includes('href: "/player"'), true);
@@ -46,9 +46,9 @@ for (const image of [
 assert.equal(headerSource.includes('label: "Features"'), true);
 assert.equal(headerSource.includes('label: "Network"'), true);
 assert.equal(headerSource.includes('className="dzn-mobile-quick-nav"'), true);
-assert.match(stylesheetSource, /\\.dzn-header-shell \\{[\\s\\S]*?position:\\s*fixed;/, "Desktop side navigation must remain fixed.");
-assert.match(stylesheetSource, /@media \\(max-width: 900px\\)[\\s\\S]*?\\.dzn-mobile-quick-nav \\{[\\s\\S]*?position:\\s*fixed;/, "Mobile navigation must remain fixed and reachable.");
-assert.match(stylesheetSource, /\\.dzn-feature-locked-action button[\\s\\S]*?cursor:\\s*not-allowed;/, "Locked previews must not look actionable.");
+assert.match(stylesheetSource, /\.dzn-header-shell \{[\s\S]*?position:\s*fixed;/, "Desktop side navigation must remain fixed.");
+assert.match(stylesheetSource, /@media \(max-width: 900px\)[\s\S]*?\.dzn-mobile-quick-nav \{[\s\S]*?position:\s*fixed;/, "Mobile navigation must remain fixed and reachable.");
+assert.match(stylesheetSource, /\.dzn-feature-locked-action button[\s\S]*?cursor:\s*not-allowed;/, "Locked previews must not look actionable.");
 assert.equal(packageSource.includes('"test:dzn-feature-showcase": "tsx scripts/test-dzn-feature-showcase.ts"'), true);
 
 console.log("DZN feature showcase tests passed.");
