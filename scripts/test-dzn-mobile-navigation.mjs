@@ -1,8 +1,8 @@
 // Browser regression for the header and quick navigation's actual positioning.
-// Run with: node scripts/test-dzn-mobile-navigation.cjs
-const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
-const { chromium } = require("playwright");
+// Run with: node scripts/test-dzn-mobile-navigation.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
 
 (async () => {
   const css = readFileSync("app/dzn-navigation.css", "utf8");
