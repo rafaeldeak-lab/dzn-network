@@ -101,25 +101,13 @@ const featureCards: FeatureCard[] = [
     requiresLogin: true,
   },
   {
-    id: "games",
+    id: "games-hub",
     number: "06",
-    category: "COMMUNITY",
-    title: "Games and community",
-    description: "Explore DZN games and the places where players and server communities meet.",
+    category: "IN DEVELOPMENT",
+    title: "Games Hub rebuild",
+    description: "The arcade is being rebuilt into deeper, more polished releases. Verified player records stay protected, and new games will open when they are ready.",
     image: "/media/player-hub/network-events.webp",
     icon: Gamepad2,
-    status: "live",
-    href: "/games",
-    actionLabel: "Explore games",
-  },
-  {
-    id: "faction-command",
-    number: "07",
-    category: "ROADMAP PREVIEW",
-    title: "Faction command",
-    description: "A concept for faction activity, shared milestones and rivalries. This preview is not a live tool yet.",
-    image: "/media/server-wars-showdown/server-wars-banner-concept.webp",
-    icon: Shield,
     status: "preview",
   },
 ];
@@ -162,7 +150,7 @@ export function DznFeatureShowcase() {
           </div>
         </div>
 
-        <div className="dzn-feature-hero-visual" aria-label="DZN network feature preview">
+        <div className="dzn-feature-hero-visual" role="img" aria-label="DZN network feature preview">
           <Image
             src="/media/dzn-cinematic-survivor-home.webp"
             alt=""
@@ -235,7 +223,7 @@ export function DznFeatureShowcase() {
                   <span className={feature.status === "live" ? "dzn-feature-status dzn-feature-status--live" : "dzn-feature-status dzn-feature-status--preview"}>
                     {feature.status === "live" ? <><span className="dzn-feature-live-dot" /> LIVE IN DZN</> : <><LockKeyhole aria-hidden="true" /> DEVELOPMENT PREVIEW</>}
                   </span>
-                  <span className="dzn-feature-card-number">{feature.number} / 07</span>
+                  <span className="dzn-feature-card-number">{feature.number} / {String(featureCards.length).padStart(2, "0")}</span>
                   {feature.status === "preview" ? (
                     <div className="dzn-feature-lock-mark" aria-hidden="true"><LockKeyhole /></div>
                   ) : null}
