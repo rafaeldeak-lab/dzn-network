@@ -21,6 +21,7 @@ export type AuthNavigationSummary = {
   linked_server_limit: number;
   can_link_more_servers: boolean;
   can_use_pro_tools: boolean;
+  can_open_owner_console?: boolean;
   primary_action: {
     label: "Owner Plans" | "Upgrade to Pro" | "Pro Tools";
     href: "/pricing" | "/dashboard";

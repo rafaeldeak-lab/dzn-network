@@ -14,6 +14,7 @@ import {
   MessageCircle,
   Plus,
   Server,
+  ShieldCheck,
   ShoppingBag,
   Trophy,
   User,
@@ -273,6 +274,12 @@ export function SiteHeader({
                   <small>{headerPlanDetail(resolvedNavigation)}</small>
                 </span>
               </span>
+              {!checkingAccount && resolvedNavigation?.can_open_owner_console === true ? (
+                <Link href="/owner" className="dzn-header-action">
+                  <ShieldCheck className="dzn-header-action-icon" aria-hidden="true" />
+                  <span>Owner Console</span>
+                </Link>
+              ) : null}
               {primaryAction.href === "/dashboard" ? null : (
                 <Link href="/dashboard" className="dzn-header-action">
                   <LayoutDashboard className="dzn-header-action-icon" aria-hidden="true" />
