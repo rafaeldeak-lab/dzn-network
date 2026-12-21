@@ -50,6 +50,7 @@ export function createWindowsWatchdogLauncher(options: {
   const readOnlyFiles = options.readOnlyFiles ?? [];
   const readOnlyDirectories = options.readOnlyDirectories ?? [];
   const beforePermit = options.beforePermit;
+  const requiresHandshake = isAuthorityStoreCheckpoint(beforePermit);
   const safePath = (path: unknown): path is string => typeof path === "string" && /^[A-Za-z]:\\/.test(path)
     && !path.slice(2).includes(":") && !/[\x00-\x1f]/.test(path);
   const paths = [options.workspaceParent, options.workspace, options.watchdog.path, options.sandbox.path, options.worker.path];
@@ -168,19 +169,25 @@ export function createWindowsWatchdogLauncher(options: {
       // Preserve the original check's remaining lifetime across process startup.
       const initialExpiry = Math.floor(Date.now() + 2_500 - (performance.now() - usageCheckedAt));
       if (initialExpiry <= Date.now()) throw new Error("Worker launch authorization expired.");
+      // The identifier and readiness frame provide correlation only. Legacy
+      // records lack a protocol marker, and a job name is not cleanup proof.
+      const launchId = beforePermit ? randomUUID() : undefined;
+      const watchdogEnvironment = launchId ? { ...environment, DZN_WATCHDOG_LAUNCH_ID: launchId } : environment;
       const child = spawn(watchdog.resolved, [String(deadlineMs), String(initialExpiry), workspace, sandbox.resolved, ...sandboxArgs],
-        { cwd: workspace, env: environment, stdio: ["pipe", "ignore", "ignore"], windowsHide: true, shell: false });
+        { cwd: workspace, env: watchdogEnvironment, stdio: ["pipe", requiresHandshake ? "pipe" : "ignore", "ignore"], windowsHide: true, shell: false });
       child.on("error", () => { /* The close result below denies unconfirmed cleanup. */ });
       child.stdin?.on("error", () => { /* Pipe failure is reflected in the close result. */ });
       const closed = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
         child.once("close", (code, signal) => resolve({ code, signal }));
       });
       const privateControl = child.stdin ?? undefined;
+      const privateReady = child.stdout ?? undefined;
+      let activated = false;
       function sendPermit(expiry: number) {
         return !!child.stdin && !child.stdin.destroyed && child.stdin.writable && child.stdin.write(`${expiry}\n`, "ascii");
       }
       function refreshUsage(checkedAt: number) {
-        if (!Number.isFinite(checkedAt) || checkedAt > performance.now() || performance.now() - checkedAt >= 1_000) return false;
+        if (!activated || !Number.isFinite(checkedAt) || checkedAt > performance.now() || performance.now() - checkedAt >= 1_000) return false;
         const expiry = Math.floor(Date.now() + 2_500 - (performance.now() - checkedAt));
         return expiry > Date.now() && sendPermit(expiry);
       }
@@ -188,21 +195,46 @@ export function createWindowsWatchdogLauncher(options: {
       // a trusted host must durably record the bound launch before the first
       // permit can resume it. This record alone is not cleanup proof and does
       // not authorize recovery, review, merge, or release.
-      let checkpointed = beforePermit === undefined;
-      if (beforePermit) {
-        try {
-          checkpointed = typeof taskId === "string" && typeof runnerId === "string"
-            && Number.isSafeInteger(child.pid) && (child.pid ?? 0) > 0
-            && beforePermit(Object.freeze({ taskId, runnerId,
-              launchId: randomUUID(), watchdogPid: child.pid!, deadlineMs })) === true;
-        } catch { checkpointed = false; }
+      function checkpointAndPermit() {
+        let checkpointed = beforePermit === undefined;
+        if (beforePermit) {
+          try {
+            checkpointed = typeof taskId === "string" && typeof runnerId === "string"
+              && Number.isSafeInteger(child.pid) && (child.pid ?? 0) > 0
+              && beforePermit(Object.freeze({ taskId, runnerId,
+                launchId: launchId!, watchdogPid: child.pid!, deadlineMs })) === true;
+          } catch { checkpointed = false; }
+        }
+        if (!checkpointed || performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now()
+          || deadlineMs <= Date.now() || !sendPermit(initialExpiry)) { child.stdin?.destroy(); return; }
+        activated = true;
       }
-      if (!checkpointed || performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now()
-        || deadlineMs <= Date.now() || !sendPermit(initialExpiry)) child.stdin?.destroy();
-      return { child, privateControl, refreshUsage, async stopTree() {
+      if (requiresHandshake) {
+        const ready = child.stdout;
+        const expectedLf = Buffer.from(`DZN_JOB_READY:${launchId}\n`, "ascii");
+        const expectedCrlf = Buffer.from(`DZN_JOB_READY:${launchId}\r\n`, "ascii");
+        let received = Buffer.alloc(0), finished = false;
+        const fail = () => { finished = true; child.stdin?.destroy(); };
+        const timer = setTimeout(fail, Math.max(1, Math.floor(1_000 - (performance.now() - usageCheckedAt))));
+        child.once("close", () => clearTimeout(timer));
+        if (!ready) { clearTimeout(timer); fail(); }
+        else {
+          ready.on("error", fail);
+          ready.on("end", () => { if (!activated) fail(); });
+          ready.on("data", (chunk: Buffer) => {
+            if (finished || !Buffer.isBuffer(chunk) || received.length + chunk.length > expectedCrlf.length) { clearTimeout(timer); fail(); return; }
+            received = Buffer.concat([received, chunk]);
+            if (!received.includes(10)) return;
+            finished = true; clearTimeout(timer);
+            if (!received.equals(expectedLf) && !received.equals(expectedCrlf)) { fail(); return; }
+            checkpointAndPermit();
+          });
+        }
+      } else checkpointAndPermit();
+      return { child, privateControl, privateReady, refreshUsage, async stopTree() {
         if (child.stdin && !child.stdin.destroyed) child.stdin.end();
         const result = await closed;
-        if (result.signal || result.code === null || ![0, 1, 2, 3, 4].includes(result.code)) throw new Error("Worker cleanup was not confirmed.");
+        if (!activated || result.signal || result.code === null || ![0, 1, 2, 3, 4].includes(result.code)) throw new Error("Worker cleanup was not confirmed.");
       } };
     },
   });

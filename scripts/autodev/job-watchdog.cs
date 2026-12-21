@@ -27,6 +27,7 @@ internal static class JobWatchdog {
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct StartupEx { public Startup Startup; public IntPtr Attributes; }
     [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr Process, Thread; public uint ProcessId, ThreadId; }
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr attr, string name);
+    [DllImport("kernel32.dll")] static extern void SetLastError(uint error);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int infoClass, ref Limits info, uint size);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool QueryInformationJobObject(IntPtr job, int infoClass, out Accounting info, uint size, IntPtr returned);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateJobObject(IntPtr job, uint code);
@@ -58,11 +59,24 @@ internal static class JobWatchdog {
         if (args.Length < 4 || !long.TryParse(args[0], out deadline) || !long.TryParse(args[1], out initialExpiry)
             || deadline <= NowMs() || deadline - NowMs() > 300000 || initialExpiry <= NowMs()
             || initialExpiry - NowMs() > 2500 || !System.IO.Path.IsPathRooted(args[2]) || !System.IO.Path.IsPathRooted(args[3])) return 10;
+        string launchId = Environment.GetEnvironmentVariable("DZN_WATCHDOG_LAUNCH_ID");
+        // Never expose the host correlation identifier to the sandboxed child.
+        Environment.SetEnvironmentVariable("DZN_WATCHDOG_LAUNCH_ID", null);
+        string jobName = null;
+        if (launchId != null) {
+            Guid parsed;
+            if (!Guid.TryParseExact(launchId, "D", out parsed) || parsed.ToString("D") != launchId
+                || launchId[14] != '4' || "89ab".IndexOf(launchId[19]) < 0) return 10;
+            jobName = "Global\\DZN-Autopilot-" + launchId;
+        }
         IntPtr job = IntPtr.Zero, attributes = IntPtr.Zero, jobList = IntPtr.Zero;
         ProcessInfo info = new ProcessInfo(); bool attributesReady = false, created = false, cleaned = false;
         int outcome = 10;
         try {
-            job = CreateJobObject(IntPtr.Zero, null); if (job == IntPtr.Zero) return 10;
+            SetLastError(0);
+            job = CreateJobObject(IntPtr.Zero, jobName);
+            int createError = Marshal.GetLastWin32Error();
+            if (job == IntPtr.Zero || (jobName != null && createError == 183)) return 10;
             Limits limits = new Limits(); limits.Basic.Flags = 0x2000;
             if (!SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(typeof(Limits)))) return 10;
             IntPtr size = IntPtr.Zero; InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
@@ -101,6 +115,9 @@ internal static class JobWatchdog {
                 if (!CreateProcess(args[3], command, IntPtr.Zero, IntPtr.Zero, false, 0x08080004, IntPtr.Zero, args[2], ref startup, out info)) return 10;
                 created = true;
                 bool inJob; if (!IsProcessInJob(info.Process, job, out inJob) || !inJob || hostGone.WaitOne(0) || deadline <= NowMs()) return 10;
+                // The host must not authorize a named launch until the job is
+                // configured and the initial child is suspended inside it.
+                if (jobName != null) { Console.Out.WriteLine("DZN_JOB_READY:" + launchId); Console.Out.Flush(); }
                 // The initial host authorization must arrive while the worker
                 // is still suspended and must not outlive its original check.
                 long initialRemaining = Math.Min(initialExpiry, deadline) - NowMs();

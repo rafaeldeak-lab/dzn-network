@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, isAbsolute, join } from "node:path";
@@ -29,7 +29,7 @@ async function main() {
   mkdirSync(parentPath, { recursive: true });
   const parent = realpathSync(parentPath);
 
-  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile" | "host") {
+  async function exercise(mode: "record" | "reject" | "throw" | "stale" | "async" | "retry" | "volatile" | "host" | "legacy") {
     const workspace = mkdtempSync(join(parent, "checkpoint-")), initial = realpathSync(workspace);
     const hostDirectory = mkdtempSync(join(parent, "checkpoint-host-")), initialHost = realpathSync(hostDirectory);
     const storePath = join(hostDirectory, "authority.sqlite"), store = openAuthorityRecordStore(mode === "volatile" ? ":memory:" : storePath), now = new Date().toISOString();
@@ -49,7 +49,7 @@ async function main() {
       const script = mode === "retry"
         ? "const f=require('node:fs');const n=f.existsSync('attempts.txt')?Number(f.readFileSync('attempts.txt','utf8'))+1:1;f.writeFileSync('attempts.txt',String(n));process.exit(1);"
         : `const f=require('node:fs');let access;try{f.readFileSync(${JSON.stringify(storePath)});access='allowed'}catch(e){access='denied:'+e.code}f.writeFileSync('worker-observed.txt',(f.existsSync('checkpoint.txt')?'recorded':'missing')+','+access);`;
-      const beforePermit = mode === "host" ? store.createWatchdogCheckpoint(authority.id) : (record: WatchdogLaunchRecord) => {
+      const beforePermit = mode === "host" || mode === "legacy" ? store.createWatchdogCheckpoint(authority.id) : (record: WatchdogLaunchRecord) => {
           callbackCalls++;
           assert.equal(Object.isFrozen(record), true);
           assert.equal(record.taskId, "fixture-task");
@@ -62,8 +62,10 @@ async function main() {
           if (saved) writeFileSync(join(workspace, "checkpoint.txt"), "recorded");
           return saved;
         };
+      const legacyWatchdog = process.env.DZN_TEST_LEGACY_WATCHDOG_EXECUTABLE, legacySha = process.env.DZN_TEST_LEGACY_WATCHDOG_SHA256;
+      if (mode === "legacy" && (!legacyWatchdog || !legacySha || !isAbsolute(legacyWatchdog))) throw new Error("Pinned legacy test watchdog is required.");
       const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
-        watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
+        watchdog: { path: mode === "legacy" ? legacyWatchdog! : watchdog!, sha256: mode === "legacy" ? legacySha! : watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
         worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script], beforePermit });
       assert.throws(() => launcher.start(Date.now() + 5_000, performance.now()), /host-bound launch identity/);
       assert.equal(callbackCalls, 0, "An unbound launch must be denied before the host callback or process starts.");
@@ -83,10 +85,10 @@ async function main() {
         assert.equal(reads, 1, "The checked launcher cannot be replaced through an accessor.");
         assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0);
       }
-      const run = mode === "host" ? runWindowsWatchdogSession : runBoundRunnerSession;
+      const run = mode === "host" || mode === "legacy" ? runWindowsWatchdogSession : runBoundRunnerSession;
       const result = await run({ controller, taskId: "fixture-task",
         launcher, authorizeUsage: async () => true, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000, maxRetries: mode === "retry" ? 1 : 0 });
-      assert.equal(callbackCalls, mode === "host" ? 0 : mode === "retry" ? 2 : 1);
+      assert.equal(callbackCalls, mode === "host" || mode === "legacy" ? 0 : mode === "retry" ? 2 : 1);
       if (mode === "record" || mode === "host") {
         assert.equal(result.code, "validation_denied", "A checkpoint does not provide validation authority.");
         const expected = mode === "host" ? /^missing,denied:(?:EACCES|EPERM)$/ : /^recorded,denied:(?:EACCES|EPERM)$/;
@@ -108,6 +110,8 @@ async function main() {
         assert.equal(result.ok, false);
         await delay(2_000);
         assert.equal(existsSync(join(workspace, "worker-observed.txt")), false, "A rejected or stale checkpoint must not start the worker.");
+        if (mode === "legacy") assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0,
+          "A legacy watchdog cannot be journaled as a named-job launch without its readiness handshake.");
       }
     } finally {
       if (!storeClosed) store.close();
@@ -126,11 +130,19 @@ async function main() {
     const workspace = mkdtempSync(join(parent, "crash-worker-")), actualWorkspace = realpathSync(workspace);
     const hostDirectory = mkdtempSync(join(parent, "crash-host-")), actualHost = realpathSync(hostDirectory);
     const storePath = join(hostDirectory, "authority.sqlite");
+    const probe = join(hostDirectory, "named-job-probe.exe");
+    const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+    if (!systemRoot || !isAbsolute(systemRoot)) throw new Error("Windows system root is required.");
+    const compiler = join(systemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+    const fixture = join(process.cwd(), "scripts", "fixtures", "autodev-named-job-probe.cs");
+    const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/platform:x64", `/out:${probe}`, fixture],
+      { windowsHide: true, timeout: 15_000, stdio: "ignore" });
+    if (compiled.status !== 0 || !existsSync(probe)) throw new Error("Named-job test helper could not be compiled.");
     const repoPath = process.cwd();
     const imports = ["authority-record-store", "standing-authority", "windows-watchdog-launcher", "host-runner-session"]
       .map((name) => pathToFileURL(join(repoPath, "scripts", "autodev", `${name}.ts`)).href);
     const descendant = "const f=require('node:fs');f.writeFileSync('descendant.pid',String(process.pid));setTimeout(()=>f.writeFileSync('unsafe-survival.txt','unsafe'),5000);";
-    const worker = `require('node:fs').writeFileSync('worker.pid',String(process.pid));const c=require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),12000);`;
+    const worker = `const f=require('node:fs');f.writeFileSync('worker.pid',String(process.pid));f.writeFileSync('worker-env.txt',Object.hasOwn(process.env,'DZN_WATCHDOG_LAUNCH_ID')?'leaked':'absent');const c=require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'ignore'});c.unref();setTimeout(()=>process.exit(0),12000);`;
     const helper = `import {openAuthorityRecordStore} from ${JSON.stringify(imports[0])};
       import {createAuthorityController} from ${JSON.stringify(imports[1])};
       import {createWindowsWatchdogLauncher} from ${JSON.stringify(imports[2])};
@@ -158,6 +170,16 @@ async function main() {
       if (!existsSync(descendantPath)) throw new Error(`The crash fixture did not start: ${stderr}`);
       const workerPid = Number(readFileSync(join(workspace, "worker.pid"), "utf8"));
       const descendantPid = Number(readFileSync(descendantPath, "utf8"));
+      assert.equal(readFileSync(join(workspace, "worker-env.txt"), "utf8"), "absent", "The worker must not inherit the host launch identifier.");
+      const beforeCrash = openAuthorityRecordStore(storePath);
+      let launchId: string;
+      try {
+        const launches = beforeCrash.listWatchdogLaunches("crash-authority", "crash-task");
+        assert.equal(launches.length, 1);
+        launchId = String(launches[0].launch_id);
+      } finally { beforeCrash.close(); }
+      assert.equal(spawnSync(probe, ["observe", launchId!], { windowsHide: true, timeout: 5_000, stdio: "ignore" }).status, 0,
+        "The running watchdog must hold the globally named job bound to its checkpoint.");
       host.kill();
       if (!await waitForHost()) throw new Error("The synthetic crash host did not stop.");
       const reopened = openAuthorityRecordStore(storePath);
@@ -193,6 +215,8 @@ async function main() {
       while (performance.now() < deadline && pids.some(exists)) await delay(25);
       stopped = pids.every((pid) => !exists(pid));
       assert.equal(stopped, true, "The old watchdog and worker tree must stop after the host crash.");
+      assert.equal(spawnSync(probe, ["observe", launchId!], { windowsHide: true, timeout: 5_000, stdio: "ignore" }).status, 2,
+        "The named job should no longer be visible after the synthetic watchdog and worker tree stop.");
       await delay(5_200);
       assert.equal(existsSync(join(workspace, "unsafe-survival.txt")), false);
     } finally {
@@ -201,11 +225,177 @@ async function main() {
       if (realpathSync(workspace) !== actualWorkspace || dirname(actualWorkspace) !== parent
         || realpathSync(hostDirectory) !== actualHost || dirname(actualHost) !== parent) throw new Error("Unexpected crash fixture directory.");
       if (!stopped && existsSync(storePath)) throw new Error("The crash fixture was preserved because cleanup was not confirmed.");
-      for (const name of ["worker.pid", "descendant.pid", "unsafe-survival.txt"]) if (existsSync(join(actualWorkspace, name))) unlinkSync(join(actualWorkspace, name));
+      for (const name of ["worker.pid", "worker-env.txt", "descendant.pid", "unsafe-survival.txt"]) if (existsSync(join(actualWorkspace, name))) unlinkSync(join(actualWorkspace, name));
       rmdirSync(actualWorkspace);
-      for (const name of ["authority.sqlite", "authority.sqlite-journal", "authority.sqlite-wal", "authority.sqlite-shm"]) if (existsSync(join(actualHost, name))) unlinkSync(join(actualHost, name));
+      for (const name of ["named-job-probe.exe", "authority.sqlite", "authority.sqlite-journal", "authority.sqlite-wal", "authority.sqlite-shm"]) if (existsSync(join(actualHost, name))) unlinkSync(join(actualHost, name));
       rmdirSync(actualHost);
     }
+  }
+  async function verifyNamedJobCollisions() {
+    const workspace = mkdtempSync(join(parent, "collision-worker-")), actualWorkspace = realpathSync(workspace);
+    const hostDirectory = mkdtempSync(join(parent, "collision-host-")), actualHost = realpathSync(hostDirectory);
+    const probe = join(hostDirectory, "named-job-probe.exe"), marker = join(workspace, "collision-worker.txt");
+    const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+    if (!systemRoot || !isAbsolute(systemRoot)) throw new Error("Windows system root is required.");
+    const compiler = join(systemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+    const fixture = join(process.cwd(), "scripts", "fixtures", "autodev-named-job-probe.cs");
+    const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/platform:x64", `/out:${probe}`, fixture],
+      { windowsHide: true, timeout: 15_000, stdio: "ignore" });
+    if (compiled.status !== 0 || !existsSync(probe)) throw new Error("Named-job collision helper could not be compiled.");
+    let holder: ReturnType<typeof spawn> | undefined;
+    let holderClosed: Promise<number | null> | undefined;
+    try {
+      for (const mode of ["hold-job", "hold-collision"] as const) {
+        const id = randomUUID();
+        holder = spawn(probe, [mode, id], { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] });
+        holderClosed = new Promise<number | null>((resolve) => { holder!.once("close", (code) => resolve(code)); holder!.once("error", () => resolve(null)); });
+        await new Promise<void>((resolve, reject) => {
+          let output = "";
+          const timer = setTimeout(() => reject(new Error("The synthetic collision holder did not start.")), 5_000);
+          holder!.once("error", (error) => { clearTimeout(timer); reject(error); });
+          holder!.stdout?.on("data", (chunk) => { output += String(chunk); if (/ready\r?\n/.test(output)) { clearTimeout(timer); resolve(); } });
+        });
+        async function runWatchdog(testId: string = id) {
+          const deadline = Date.now() + 10_000, expiry = Date.now() + 2_000;
+          const child = spawn(watchdog!, [String(deadline), String(expiry), workspace, process.execPath,
+            "-e", "require('node:fs').writeFileSync('collision-worker.txt','ran')"], {
+            windowsHide: true, cwd: workspace, stdio: ["pipe", "ignore", "ignore"],
+            env: { NODE_ENV: "test", SystemRoot: systemRoot!, WINDIR: systemRoot!, PATH: join(systemRoot!, "System32"), DZN_WATCHDOG_LAUNCH_ID: testId },
+          });
+          child.stdin?.on("error", () => {});
+          const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+            const timer = setTimeout(() => { child.kill(); reject(new Error("The collision watchdog did not exit.")); }, 12_000);
+            child.once("error", (error) => { clearTimeout(timer); reject(error); });
+            child.once("close", (code, signal) => { clearTimeout(timer); resolve({ code, signal }); });
+          });
+          child.stdin?.write(`${expiry}\n`, "ascii");
+          return exit;
+        }
+        assert.equal((await runWatchdog()).code, 10, `An existing ${mode} object must fail closed.`);
+        assert.equal(existsSync(marker), false, "A collision must not start the worker.");
+        holder.stdin?.end();
+        assert.equal(await holderClosed, 0);
+        holder = undefined;
+        holderClosed = undefined;
+        const allowed = await runWatchdog();
+        assert.equal(allowed.code, 0, "The same synthetic worker must run when the name is free.");
+        assert.equal(readFileSync(marker, "utf8"), "ran");
+        unlinkSync(marker);
+        if (mode === "hold-job") {
+          for (const invalid of ["not-a-uuid", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"]) {
+            assert.equal((await runWatchdog(invalid)).code, 10, "Invalid launch identifiers must fail closed.");
+            assert.equal(existsSync(marker), false);
+          }
+        }
+      }
+    } finally {
+      if (holder && holderClosed) {
+        holder.kill();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const stopped = await Promise.race([holderClosed.then(() => true), new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), 5_000); })]);
+        if (timer) clearTimeout(timer);
+        if (!stopped) throw new Error("The synthetic collision holder did not stop; its fixture was preserved.");
+      }
+      if (realpathSync(workspace) !== actualWorkspace || dirname(actualWorkspace) !== parent
+        || realpathSync(hostDirectory) !== actualHost || dirname(actualHost) !== parent) throw new Error("Unexpected collision fixture directory.");
+      if (existsSync(marker)) unlinkSync(marker);
+      rmdirSync(actualWorkspace);
+      if (existsSync(probe)) unlinkSync(probe);
+      rmdirSync(actualHost);
+    }
+  }
+  async function verifySandboxJobAccess() {
+    const workspace = mkdtempSync(join(parent, "job-access-worker-")), actualWorkspace = realpathSync(workspace);
+    const hostDirectory = mkdtempSync(join(parent, "job-access-host-")), actualHost = realpathSync(hostDirectory);
+    const probe = join(hostDirectory, "named-job-probe.exe"), idPath = join(workspace, "job-id.txt"), output = join(workspace, "job-control.txt");
+    const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+    if (!systemRoot || !isAbsolute(systemRoot)) throw new Error("Windows system root is required.");
+    const compiler = join(systemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+    const fixture = join(process.cwd(), "scripts", "fixtures", "autodev-named-job-probe.cs");
+    const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/platform:x64", `/out:${probe}`, fixture],
+      { windowsHide: true, timeout: 15_000, stdio: "ignore" });
+    if (compiled.status !== 0 || !existsSync(probe)) throw new Error("Named-job access helper could not be compiled.");
+    const probeSha = createHash("sha256").update(readFileSync(probe)).digest("hex");
+    let observedId = "", cleaned = false;
+    const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
+      watchdog: { path: watchdog!, sha256: watchdogSha! }, sandbox: { path: sandbox!, sha256: sandboxSha! },
+      worker: { path: probe, sha256: probeSha }, workerArgs: ["attempt-control", "job-id.txt"], readOnlyFiles: [probe],
+      beforePermit(record) { observedId = record.launchId; writeFileSync(idPath, observedId); return true; } });
+    const launched = launcher.start(Date.now() + 15_000, performance.now(), { taskId: "synthetic-job-access", runnerId: `host-${randomUUID()}` });
+    const refresh = setInterval(() => launched.refreshUsage(performance.now()), 500);
+    try {
+      const until = performance.now() + 8_000;
+      while (!existsSync(output) && performance.now() < until && launched.child.exitCode === null) await delay(25);
+      if (!existsSync(output)) throw new Error("The isolated job-access probe did not produce a result.");
+      const control = spawnSync(probe, ["observe-control", observedId], { windowsHide: true, timeout: 5_000, encoding: "utf8" });
+      const hostAccess = control.stdout.trim().split(",");
+      assert.equal(hostAccess.length, 10);
+      assert.ok(["allowed", "denied:5"].includes(hostAccess[0]), "The zero-access host observation must be understood.");
+      assert.ok(hostAccess.slice(1).every((result) => result === "allowed"),
+        `The ordinary host must obtain every nonzero tested right: ${control.stdout.trim()}`);
+      assert.match(readFileSync(output, "utf8"), /^(?:denied:(?:2|5),){9}denied:(?:2|5)$/,
+        "The isolated worker must not obtain any job handle, even when given its identifier.");
+    } finally {
+      clearInterval(refresh);
+      try { await launched.stopTree(); cleaned = true; } catch { /* preserve the fixture if cleanup is uncertain */ }
+      if (!cleaned) throw new Error("Job-access process cleanup was not confirmed; the fixture was preserved.");
+      if (realpathSync(workspace) !== actualWorkspace || dirname(actualWorkspace) !== parent
+        || realpathSync(hostDirectory) !== actualHost || dirname(actualHost) !== parent) throw new Error("Unexpected job-access fixture directory.");
+      for (const name of ["job-id.txt", "job-control.txt"]) if (existsSync(join(actualWorkspace, name))) unlinkSync(join(actualWorkspace, name));
+      rmdirSync(actualWorkspace);
+      if (existsSync(probe)) unlinkSync(probe);
+      rmdirSync(actualHost);
+    }
+  }
+  async function verifyWrongHandshakeDenied() {
+    const workspace = mkdtempSync(join(parent, "bad-ready-worker-")), actualWorkspace = realpathSync(workspace);
+    const hostDirectory = mkdtempSync(join(parent, "bad-ready-host-")), actualHost = realpathSync(hostDirectory);
+    const probe = join(hostDirectory, "named-job-probe.exe"), storePath = join(hostDirectory, "authority.sqlite");
+    const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;
+    if (!systemRoot || !isAbsolute(systemRoot)) throw new Error("Windows system root is required.");
+    const compiler = join(systemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+    const fixture = join(process.cwd(), "scripts", "fixtures", "autodev-named-job-probe.cs");
+    const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/platform:x64", `/out:${probe}`, fixture],
+      { windowsHide: true, timeout: 15_000, stdio: "ignore" });
+    if (compiled.status !== 0 || !existsSync(probe)) throw new Error("Bad-handshake test helper could not be compiled.");
+    const now = new Date().toISOString(), actions = ["implement-in-branch", "validate"] as const;
+    const authority: StandingAuthority = { id: "bad-ready-authority", approvedGoal: "Fixture", state: "active",
+      repositoryRemote: "https://github.com/rafaeldeak-lab/dzn-network.git", targetBranch: "main", allowedSystems: ["ui"],
+      excludedSystems: [], allowedActions: [...actions], policyVersion: "fixture", maxConcurrentTasks: 1,
+      maxAttemptsPerTask: 2, maxRuntimeMinutes: 1, maxChangedFiles: 1, subscriptionOnly: true, maxExtraMonthlySpendUsd: 0,
+      approvedTasks: [{ taskId: "bad-ready-task", title: "Fixture", system: "ui", allowedActions: [...actions] }],
+      acceptanceCriteria: [{ id: "test", description: "Checks pass" }], approvedAt: now };
+    const store = openAuthorityRecordStore(storePath);
+    try {
+      store.initialiseAuthority(authority);
+      store.initialiseTask({ id: "bad-ready-task", authorityId: authority.id, title: "Fixture", system: "ui", requestedActions: [...actions],
+        state: "authorised", attempts: 0, createdAt: now, updatedAt: now, implementerId: "" });
+      const probeSha = createHash("sha256").update(readFileSync(probe)).digest("hex");
+      const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
+        watchdog: { path: probe, sha256: probeSha }, sandbox: { path: sandbox!, sha256: sandboxSha! },
+        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", "process.exit(0)"],
+        beforePermit: store.createWatchdogCheckpoint(authority.id) });
+      const result = await runWindowsWatchdogSession({ controller: createAuthorityController(authority.id, store.records), taskId: "bad-ready-task",
+        launcher, authorizeUsage: async () => true, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000 });
+      assert.equal(result.code, "cleanup_unconfirmed", "An invalid readiness frame cannot count as an authorized clean run.");
+      assert.equal(store.listWatchdogLaunches(authority.id, "bad-ready-task").length, 0, "An invalid frame must not create a checkpoint.");
+      assert.equal(existsSync(join(workspace, "fake-permit.txt")), false, "An invalid frame must not receive a permit.");
+    } finally {
+      store.close();
+      if (realpathSync(workspace) !== actualWorkspace || dirname(actualWorkspace) !== parent
+        || realpathSync(hostDirectory) !== actualHost || dirname(actualHost) !== parent) throw new Error("Unexpected handshake fixture directory.");
+      if (existsSync(join(actualWorkspace, "fake-permit.txt"))) unlinkSync(join(actualWorkspace, "fake-permit.txt"));
+      rmdirSync(actualWorkspace);
+      for (const name of ["named-job-probe.exe", "authority.sqlite", "authority.sqlite-journal", "authority.sqlite-wal", "authority.sqlite-shm"]) {
+        if (existsSync(join(actualHost, name))) unlinkSync(join(actualHost, name));
+      }
+      rmdirSync(actualHost);
+    }
+  }
+  if (process.env.DZN_TEST_NAMED_JOB_ACCESS_ONLY === "1") {
+    await verifySandboxJobAccess();
+    console.log("Windows named-job access fixture passed");
+    return;
   }
   await exercise("record");
   await exercise("reject");
@@ -215,6 +405,10 @@ async function main() {
   await exercise("retry");
   await exercise("volatile");
   await exercise("host");
+  if (process.env.DZN_TEST_LEGACY_WATCHDOG_EXECUTABLE) await exercise("legacy");
+  await verifyNamedJobCollisions();
+  await verifySandboxJobAccess();
+  await verifyWrongHandshakeDenied();
   await verifyCrashKeepsCheckpoint();
   console.log("Windows watchdog checkpoint: native integration passed");
 }
