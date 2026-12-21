@@ -105,6 +105,11 @@ export function Storefront() {
     if (selectedProduct && dialog && !dialog.open) dialog.showModal();
   }, [selectedProduct]);
 
+  useEffect(() => {
+    const dialog = purchaseDialog.current;
+    if (section !== "store" && !busyId && dialog?.open) dialog.close();
+  }, [section, busyId]);
+
   async function buy(product: CatalogProduct) {
     if (busyId || !checkoutEnabled || !deliveryConsent || selectedProduct?.publication_id !== product.publication_id) return;
     setBusyId(product.publication_id);
