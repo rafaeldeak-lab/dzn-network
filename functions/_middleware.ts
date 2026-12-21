@@ -1,5 +1,6 @@
 import { getSessionUser } from "./_lib/db";
 import { redirect } from "./_lib/http";
+import { requirePlatformOwner } from "./_lib/platform-owner";
 import type { PagesFunction } from "./_lib/types";
 
 const protectedAppPagePrefixes = [
@@ -31,6 +32,20 @@ export const onRequest: PagesFunction = async ({ request, env, next }) => {
     target.search = url.search;
     return redirect(`${target.pathname}${target.search}`);
   }
+  // Static export also emits .html/.txt and nested RSC artifacts. Apply the
+  // same owner check to those aliases so they cannot bypass the page function.
+  if (isAutopilotOwnerPath(url.pathname) && isPageNavigationMethod(request.method)) {
+    try {
+      const auth = await requirePlatformOwner(env, request, { mode: "page" });
+      if (!auth.ok) return auth.response;
+      const response = await next();
+      const headers = new Headers(response.headers);
+      headers.set("cache-control", "private, no-store");
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    } catch {
+      return new Response("Owner access could not be verified.", { status: 503, headers: { "cache-control": "private, no-store" } });
+    }
+  }
   if (!isProtectedAppPagePath(url.pathname) || !isPageNavigationMethod(request.method)) {
     return next();
   }
@@ -49,6 +64,19 @@ export const onRequest: PagesFunction = async ({ request, env, next }) => {
 
 export function isProtectedAppPagePath(pathname: string) {
   return protectedAppPagePrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
+export function isAutopilotOwnerPath(pathname: string) {
+  let normalized = pathname;
+  try {
+    for (let i = 0; i < 2; i++) {
+      const decoded = decodeURIComponent(normalized);
+      if (decoded === normalized) break;
+      normalized = decoded;
+    }
+  } catch { return false; }
+  return normalized === "/owner/autopilot" || normalized === "/owner/autopilot.html" || normalized === "/owner/autopilot.txt"
+    || normalized.startsWith("/owner/autopilot/");
 }
 
 export function isManagedPagesPreviewHost(hostname: string) {
