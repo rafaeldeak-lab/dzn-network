@@ -138,14 +138,6 @@ jobs:
           set -euo pipefail
           npm run lint
           DZN_PULSE_ENABLED=true DZN_DISCORD_NOTIFICATIONS_ENABLED=false npm run build
-          rm -rf .pages-functions
-          mkdir -p .pages-functions
-          npx wrangler pages functions build functions \
-            --outdir .pages-functions \
-            --build-output-directory out \
-            --output-routes-path out/_routes.json \
-            --minify
-          cp .pages-functions/index.js out/_worker.js
           test -s out/_worker.js
           node <<'NODE'
           const fs = require("node:fs");
