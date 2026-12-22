@@ -30,7 +30,7 @@ for (const [feature, artwork] of artworkPairs) {
 assert.match(showcaseSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
 assert.match(artworkSource, /variant === "discovery"[\s\S]*?DznOperationalGlobe nodes=\{DISCOVERY_COUNTRY_NODES\} showcase/, "Server discovery must use the animated geographic globe.");
-assert.match(artworkSource, /"United Kingdom"[\s\S]*?"Brazil"[\s\S]*?"Argentina"[\s\S]*?"New Zealand"[\s\S]*?"Philippines"[\s\S]*?"China"/, "The discovery globe must show named country pins.");
+assert.match(artworkSource, /"United States"[\s\S]*?"United Kingdom"[\s\S]*?"Brazil"[\s\S]*?"Japan"[\s\S]*?"Australia"[\s\S]*?"South Africa"/, "The discovery globe must show named country pins.");
 assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "The showcase globe must complete a continuous full 360 degree rotation.");
 assert.match(globeSource, /material\.dashOffset = -elapsed \* 0\.15/, "Country route dashes must move around the globe.");
 assert.match(globeSource, /cloudGroup\.rotation\.y \+= delta \* 0\.035/, "The cloud layer must move independently across the globe.");
