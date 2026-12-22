@@ -6,11 +6,11 @@ on:
       branch:
         description: Approved runtime branch to deploy
         required: true
-        default: release/dzn-feature-artwork-20261222
+        default: release/dzn-runtime-20261222
       approved_commit:
         description: Exact approved runtime commit SHA
         required: true
-        default: 75769d08ea4d496e1bd502a829bb3927bb45e7cb
+        default: 2e617c3fdfff696316d40b3b9dacc8fb0ae3884a
       confirm_runtime_deploy:
         description: Must equal APPROVE_PAGES_RUNTIME_DEPLOY
         required: true
@@ -30,8 +30,8 @@ permissions:
   contents: read
 
 env:
-  APPROVED_BRANCH: release/dzn-feature-artwork-20261222
-  APPROVED_COMMIT: 75769d08ea4d496e1bd502a829bb3927bb45e7cb
+  APPROVED_BRANCH: release/dzn-runtime-20261222
+  APPROVED_COMMIT: 2e617c3fdfff696316d40b3b9dacc8fb0ae3884a
   PRODUCTION_PAGES_PROJECT_NAME: dzn-network
   PRODUCTION_BASE_URL: https://dzn-network.pages.dev
   DZN_DISCORD_NOTIFICATIONS_ENABLED: "false"
