@@ -50,6 +50,12 @@ async function main() {
         required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true,
           bypass_pull_request_allowances: { users: [], teams: [], apps: [] } },
       });
+      if (url.endsWith("/pulls/13")) return Response.json({ number: 13, state: "open", draft: false, merged: false,
+        user: { id: 9 }, base: { ref: "main", sha: base, repo: { full_name: "rafaeldeak-lab/dzn-network" } },
+        head: { sha: head, repo: { full_name: "rafaeldeak-lab/dzn-network" } } });
+      if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: base } });
+      if (url.endsWith("/pulls/13/reviews?per_page=100")) return Response.json([{ id: 20, state: "APPROVED", commit_id: head,
+        user: { id: 2, type: "User" }, submitted_at: "2026-12-17T08:00:00Z" }]);
       if (url.endsWith("/pulls/12")) return Response.json({ number: 12, state: "closed", merged: true,
         merged_at: "2026-12-17T08:00:00Z", merge_commit_sha: merge,
         base: { ref: "main", repo: { full_name: "rafaeldeak-lab/dzn-network" } },
@@ -80,10 +86,16 @@ async function main() {
       if (existsSync(worktrees)) assert.throws(() => openDznMergeObservationHost({ ...options, databasePath: join(worktrees, "dzn-fixture-should-not-open.sqlite") }), /worktrees/i,
         "Host state must not be created in worker worktrees.");
     }
-    const host = openDznMergeObservationHost(options);
+    const reviewerIds = [2];
+    const host = openDznMergeObservationHost({ ...options, approvedHumanReviewerIds: reviewerIds });
+    reviewerIds[0] = 3;
     assert.equal(await host.inspectRepositoryScope(), true);
     assert.throws(() => host.inspectBranchProtection(Array.from({ length: 21 }, () => ({ context: "fixture-ci", appId: 123 }))), /Invalid expected branch checks/);
     assert.equal((await host.inspectBranchProtection([{ context: "fixture-ci", appId: 123 }]))?.kind, "branch-protection-observation");
+    assert.deepEqual(await host.inspectIndependentReview(13, head, 9, [{ context: "fixture-ci", appId: 123 }]), { reviewerId: 2, headSha: head },
+      "The host must use the independently provisioned reviewer IDs captured at startup.");
+    assert.equal(await host.inspectIndependentReview(13, head, 2, [{ context: "fixture-ci", appId: 123 }]), undefined,
+      "The implementer cannot provide their own independent review.");
     assert.equal(await host.inspectBranchProtection([{ context: "fixture-ci", appId: 999 }]), undefined,
       "A required check from the wrong app must not satisfy the host observation.");
     let releaseProtection!: () => void;

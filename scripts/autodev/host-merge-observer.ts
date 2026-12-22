@@ -54,6 +54,8 @@ export function openDznMergeObservationHost(options: {
   privateKeyPath: string;
   appId: number;
   installationId: number;
+  /** Host-provisioned GitHub user IDs, independently confirmed to be human. */
+  approvedHumanReviewerIds?: readonly number[];
   fetchImpl?: typeof fetch;
 }) {
   if (!options || !isAbsolute(options.databasePath) || !isAbsolute(options.privateKeyPath)
@@ -62,11 +64,17 @@ export function openDznMergeObservationHost(options: {
   if (existsSync(options.databasePath) && realpathSync(options.databasePath).toLowerCase() === realpathSync(options.privateKeyPath).toLowerCase()) {
     throw new Error("Host database and private key must be separate files.");
   }
+  const reviewers = options.approvedHumanReviewerIds ?? [];
+  if (!Array.isArray(reviewers) || reviewers.length > 50
+    || reviewers.some((id) => !Number.isSafeInteger(id) || id < 1)
+    || new Set(reviewers).size !== reviewers.length) throw new Error("Invalid trusted reviewer configuration.");
+  const approvedHumanReviewerIds = Object.freeze([...reviewers]);
   const key = readHostPrivateKey(options.privateKeyPath);
   let app: ReturnType<typeof createGitHubAppTargetReader>;
   try {
     app = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main",
-      appId: options.appId, installationId: options.installationId, privateKey: key, fetchImpl: options.fetchImpl });
+      appId: options.appId, installationId: options.installationId, privateKey: key,
+      approvedHumanReviewerIds, fetchImpl: options.fetchImpl });
   } finally { key.fill(0); }
   const store = openAuthorityRecordStore(options.databasePath, { mergeObserver: app });
   let closed = false, busy = false;
@@ -86,6 +94,15 @@ export function openDznMergeObservationHost(options: {
       // host's check identities before that asynchronous boundary.
       const expected = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId })));
       return exclusive(() => app.inspectBranchProtection(expected));
+    },
+    // This remains a read-only, point-in-time observation. Only host-owned
+    // configuration may choose the expected checks, implementer and humans.
+    // A current approval never initiates or authorises a merge by itself.
+    inspectIndependentReview: (pullRequestNumber: number, expectedHeadSha: string, implementerGithubId: number,
+      checks: Parameters<typeof app.inspectBranchProtection>[0]) => {
+      if (!Array.isArray(checks) || checks.length < 1 || checks.length > 20) throw new Error("Invalid expected branch checks.");
+      const expected = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId })));
+      return exclusive(() => app.readIndependentHumanReview(pullRequestNumber, expectedHeadSha, implementerGithubId, expected));
     },
     observeMergedPullRequest: (authorityId: string, taskId: string, pullRequestNumber: number) =>
       exclusive(() => store.observeMergedPullRequest(authorityId, taskId, pullRequestNumber)),
