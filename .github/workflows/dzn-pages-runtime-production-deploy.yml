@@ -188,8 +188,29 @@ jobs:
           set -euo pipefail
 
           npx wrangler pages secret list --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" > pages-runtime-production-pages-secrets.txt
-          grep -q "DZN_PLATFORM_CREATOR_DISCORD_ID" pages-runtime-production-pages-secrets.txt
-          echo "DZN_PLATFORM_CREATOR_DISCORD_ID listed in production Pages secrets: true"
+          node <<'NODE'
+          const fs = require("node:fs");
+          const creatorEnvName = "DZN_PLATFORM_CREATOR_DISCORD_ID";
+          const secretsOutput = fs.readFileSync("pages-runtime-production-pages-secrets.txt", "utf8");
+          const hasCreatorSecret = secretsOutput.includes(creatorEnvName);
+          const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const projectName = process.env.PRODUCTION_PAGES_PROJECT_NAME;
+          const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/pages/projects/${projectName}`, {
+            headers: { authorization: `Bearer ${token}` },
+          });
+          const body = await response.json().catch(() => null);
+          if (!response.ok || body?.success === false || body?.result?.name !== projectName) {
+            throw new Error(`Could not verify production Pages environment settings. status=${response.status}`);
+          }
+          const productionEnvVars = body.result?.deployment_configs?.production?.env_vars ?? {};
+          const hasCreatorVariable = Object.prototype.hasOwnProperty.call(productionEnvVars, creatorEnvName);
+          if (!hasCreatorSecret && !hasCreatorVariable) {
+            throw new Error(`${creatorEnvName} is missing from production Pages secrets and variables.`);
+          }
+          const configuredAs = hasCreatorSecret ? "secret" : "variable";
+          console.log(`${creatorEnvName} present in production Pages ${configuredAs} configuration: true`);
+          NODE
 
       - name: Ensure Pages production branch is main
         run: |
