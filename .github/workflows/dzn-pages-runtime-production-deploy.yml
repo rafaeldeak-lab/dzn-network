@@ -10,7 +10,7 @@ on:
       approved_commit:
         description: Exact approved runtime commit SHA
         required: true
-        default: 2e617c3fdfff696316d40b3b9dacc8fb0ae3884a
+        default: be250c5e4732565e24e1ef3dad68c121b6f11b5a
       confirm_runtime_deploy:
         description: Must equal APPROVE_PAGES_RUNTIME_DEPLOY
         required: true
@@ -31,7 +31,7 @@ permissions:
 
 env:
   APPROVED_BRANCH: release/dzn-runtime-20261222
-  APPROVED_COMMIT: 2e617c3fdfff696316d40b3b9dacc8fb0ae3884a
+  APPROVED_COMMIT: be250c5e4732565e24e1ef3dad68c121b6f11b5a
   PRODUCTION_PAGES_PROJECT_NAME: dzn-network
   PRODUCTION_BASE_URL: https://dzn-network.pages.dev
   DZN_DISCORD_NOTIFICATIONS_ENABLED: "false"
