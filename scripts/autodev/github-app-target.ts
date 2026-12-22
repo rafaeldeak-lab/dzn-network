@@ -134,6 +134,15 @@ export function createGitHubAppTargetReader(options: {
     },
     readMergedPullRequest: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["readMergedPullRequest"]>) => observe((reader) => reader.readMergedPullRequest(...args)),
     inspectSquashContent: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSquashContent"]>) => observe((reader) => reader.inspectSquashContent(...args)),
-    readIndependentHumanReview: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["readIndependentHumanReview"]>) => observe((reader) => reader.readIndependentHumanReview(...args)),
+    readIndependentHumanReview: (pullRequestNumber: number, expectedHeadSha: string, implementerGithubId: number,
+      checks: Parameters<ReturnType<typeof createGitHubTargetReader>["readIndependentHumanReview"]>[3]) => {
+      if (!Array.isArray(checks) || checks.length < 1 || checks.length > 20) return Promise.resolve(undefined);
+      // The token request yields before the reader runs. Freeze the expected
+      // check identities before that yield, just as for policy observation.
+      let snapshot: readonly Readonly<{ context: string; appId: number }>[];
+      try { snapshot = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId }))); }
+      catch { return Promise.resolve(undefined); }
+      return observe((reader) => reader.readIndependentHumanReview(pullRequestNumber, expectedHeadSha, implementerGithubId, snapshot));
+    },
   });
 }

@@ -12,7 +12,7 @@ const protection = {
   required_conversation_resolution: { enabled: true },
 };
 
-async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; revokeSequence?: Array<number | "throw">; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean; scope?: boolean; mutateChecks?: boolean } = {}) {
+async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; revokeSequence?: Array<number | "throw">; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean; scope?: boolean; review?: boolean; mutateChecks?: boolean } = {}) {
   const calls: Array<{ url: string; method: string }> = [];
   let revocations = 0;
   let tokenStarted!: () => void, releaseToken!: () => void;
@@ -51,18 +51,22 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
       base: { ref: "main", sha: "a".repeat(40), repo: { full_name: "rafaeldeak-lab/dzn-network" } },
       head: { sha: "b".repeat(40), repo: { full_name: "rafaeldeak-lab/dzn-network" } } });
     if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: "a".repeat(40) } });
+    if (url.endsWith("/pulls/12/reviews?per_page=100")) return Response.json([{ id: 10, state: "APPROVED", commit_id: "b".repeat(40),
+      submitted_at: "2026-12-17T08:00:00Z", user: { id: 2, type: "User" } }]);
     if (url.endsWith(`/git/commits/${"b".repeat(40)}`)) return Response.json({ sha: "b".repeat(40), parents: [{ sha: "a".repeat(40) }], tree: { sha: "d".repeat(40) } });
     throw new Error("Unexpected request.");
   };
   const key = overrides.encodedKey ? Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })) : privateKey;
-  const reader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", appId: 44, installationId: 55, privateKey: key, fetchImpl: mocked });
+  const reader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", appId: 44, installationId: 55, privateKey: key, approvedHumanReviewerIds: [2], fetchImpl: mocked });
   const requestedChecks = required.map((item) => ({ ...item }));
-  const pending = overrides.candidate || overrides.scope ? undefined : reader.inspectBranchProtection(requestedChecks);
-  if (overrides.mutateChecks && pending) { await started; requestedChecks[0].appId = 999; releaseToken(); }
+  const pending = overrides.candidate || overrides.scope || overrides.review ? undefined : reader.inspectBranchProtection(requestedChecks);
+  const reviewPending = overrides.review ? reader.readIndependentHumanReview(12, "b".repeat(40), 1, requestedChecks) : undefined;
+  if (overrides.mutateChecks && (pending || reviewPending)) { await started; requestedChecks[0].appId = 999; releaseToken(); }
   const observed = await pending;
+  const review = await reviewPending;
   const candidate = overrides.candidate ? await reader.inspectSingleCommitCandidate(12, "b".repeat(40), "a".repeat(40)) : undefined;
   const scope = overrides.scope ? await reader.inspectRepositoryReadScope() : undefined;
-  return { observed, candidate, scope, calls };
+  return { observed, candidate, scope, review, calls };
 }
 
 async function main() {
@@ -70,6 +74,7 @@ async function main() {
   const boundedReader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main",
     appId: 44, installationId: 55, privateKey, fetchImpl: async () => { unexpectedRequest = true; throw new Error("Unexpected request."); } });
   assert.equal(await boundedReader.inspectBranchProtection(Array.from({ length: 21 }, () => ({ context: "CI", appId: 123 }))), undefined);
+  assert.equal(await boundedReader.readIndependentHumanReview(12, "b".repeat(40), 1, Array.from({ length: 21 }, () => ({ context: "CI", appId: 123 }))), undefined);
   assert.equal(unexpectedRequest, false, "Oversized check lists must be rejected before requesting a token.");
   const success = await scenario();
   assert.equal(success.observed?.minimumApprovals, 1);
@@ -77,6 +82,8 @@ async function main() {
   assert.equal((await scenario({ encodedKey: true })).observed?.minimumApprovals, 1);
   assert.equal((await scenario({ mutateChecks: true })).observed?.minimumApprovals, 1,
     "Check identities must not change while an installation token is issued.");
+  assert.deepEqual((await scenario({ review: true, mutateChecks: true })).review, { reviewerId: 2, headSha: "b".repeat(40) },
+    "Review observations must retain the expected checks during token issuance.");
   const candidate = await scenario({ candidate: true });
   assert.equal(candidate.candidate?.kind, "single-commit-candidate-observation");
   assert.equal(candidate.calls.at(-1)?.method, "DELETE", "The read-only app token must be revoked after preflight.");
