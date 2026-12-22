@@ -116,38 +116,21 @@ const DZN_SHOWCASE_COUNTRIES = [
 ] as const;
 
 const DZN_SHOWCASE_ROUTES: ReadonlyArray<readonly [string, string]> = [
-  ["CANADA", "UNITED STATES"],
-  ["UNITED STATES", "UNITED KINGDOM"],
+  ["CANADA", "UNITED KINGDOM"],
   ["UNITED STATES", "MEXICO"],
-  ["UNITED STATES", "CUBA"],
-  ["UNITED STATES", "BRAZIL"],
-  ["COLOMBIA", "BRAZIL"],
-  ["PERU", "CHILE"],
-  ["BRAZIL", "ARGENTINA"],
   ["BRAZIL", "SOUTH AFRICA"],
-  ["UNITED KINGDOM", "FRANCE"],
   ["UNITED KINGDOM", "NORWAY"],
-  ["FRANCE", "SPAIN"],
   ["SPAIN", "MOROCCO"],
   ["FRANCE", "ITALY"],
-  ["GERMANY", "POLAND"],
   ["GERMANY", "UKRAINE"],
-  ["SOUTH AFRICA", "EGYPT"],
   ["NIGERIA", "KENYA"],
-  ["KENYA", "SOUTH AFRICA"],
+  ["SOUTH AFRICA", "EGYPT"],
   ["EGYPT", "INDIA"],
   ["UNITED ARAB EMIRATES", "INDIA"],
   ["PAKISTAN", "INDIA"],
-  ["INDIA", "SINGAPORE"],
-  ["SINGAPORE", "THAILAND"],
-  ["SINGAPORE", "INDONESIA"],
   ["SINGAPORE", "JAPAN"],
   ["CHINA", "VIETNAM"],
-  ["JAPAN", "SOUTH KOREA"],
-  ["JAPAN", "PHILIPPINES"],
-  ["JAPAN", "TAIWAN"],
   ["JAPAN", "AUSTRALIA"],
-  ["INDONESIA", "AUSTRALIA"],
   ["AUSTRALIA", "NEW ZEALAND"],
 ];
 let cachedDznGlobeTextureCanvas: HTMLCanvasElement | null = null;
@@ -442,7 +425,7 @@ function createThreeGlobe({
 }) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(showcase ? 38 : 34, 1, 0.1, 20);
-  camera.position.set(0, 0, (showcase ? 3.05 : BASE_CAMERA_Z) / zoomRef.current);
+  camera.position.set(0, 0, (showcase ? 3.3 : BASE_CAMERA_Z) / zoomRef.current);
 
   const renderer = new THREE.WebGLRenderer({
     alpha: true,
@@ -586,16 +569,10 @@ function createThreeGlobe({
     if (!prefersReducedMotion && !isDraggingRef.current) {
       rotationYRef.current = wrapRadians(rotationYRef.current + (showcase ? delta * (Math.PI * 2 / 80) : AUTO_ROTATE_SPEED));
       if (cloudGroup) cloudGroup.rotation.y += delta * 0.035;
-      const dashOffset = elapsed * 0.15;
-      for (const route of countryRoutes) {
-        for (let index = 0; index < route.baseDistances.length; index += 1) {
-          route.lineDistance.setX(index, route.baseDistances[index] + dashOffset);
-        }
-        route.lineDistance.needsUpdate = true;
-      }
     }
+    updateCountryRoutes(THREE, countryRoutes, elapsed, prefersReducedMotion);
     globeGroup.rotation.set(rotationXRef.current, rotationYRef.current, 0);
-    updateCountryLabels(THREE, countryLabels, elapsed, globeGroup.rotation, prefersReducedMotion);
+    updateCountryLabels(THREE, countryLabels, elapsed, globeGroup.rotation, prefersReducedMotion, camera, stage.clientWidth, stage.clientHeight);
 
     for (const item of pulseMeshes) {
       const wave = (Math.sin(elapsed * 2.2 + item.delay) + 1) / 2;
@@ -975,35 +952,55 @@ function createDznCloudTextureCanvas() {
 function addCountryRoutes(
   THREE: typeof import("three"),
   group: import("three").Group,
-): Array<{ lineDistance: import("three").BufferAttribute; baseDistances: number[] }> {
+): Array<{
+  lineDistance: import("three").BufferAttribute;
+  baseDistances: number[];
+  material: import("three").LineDashedMaterial;
+  phase: number;
+  period: number;
+  visibleWindow: number;
+}> {
   const countryByName = new Map(
     DZN_SHOWCASE_COUNTRIES.map((country) => [country.name.toUpperCase(), country] as const),
   );
-  const routes: Array<{ lineDistance: import("three").BufferAttribute; baseDistances: number[] }> = [];
+  const routes: Array<{
+    lineDistance: import("three").BufferAttribute;
+    baseDistances: number[];
+    material: import("three").LineDashedMaterial;
+    phase: number;
+    period: number;
+    visibleWindow: number;
+  }> = [];
+  const routePeriod = 56;
 
   for (const [from, to] of DZN_SHOWCASE_ROUTES) {
     const startCountry = countryByName.get(from);
     const endCountry = countryByName.get(to);
     if (!startCountry || !endCountry) continue;
 
-    const start = latLngToVector(THREE, startCountry.lat, startCountry.lng, 1.035).normalize();
-    const end = latLngToVector(THREE, endCountry.lat, endCountry.lng, 1.035).normalize();
+    const start = latLngToVector(THREE, startCountry.lat, startCountry.lng, 1).normalize();
+    const end = latLngToVector(THREE, endCountry.lat, endCountry.lng, 1).normalize();
+    const angle = start.angleTo(end);
+    const axis = start.clone().cross(end).normalize();
     const curvePoints: import("three").Vector3[] = [];
-    for (let step = 0; step <= 64; step += 1) {
-      const progress = step / 64;
-      const point = start.clone().lerp(end, progress).normalize();
-      point.multiplyScalar(1.035 + Math.sin(progress * Math.PI) * 0.22);
+    const arcHeight = 0.12 + Math.min(angle * 0.105, 0.22);
+
+    for (let step = 0; step <= 72; step += 1) {
+      const progress = step / 72;
+      const point = start.clone().applyAxisAngle(axis, angle * progress);
+      point.multiplyScalar(1.055 + Math.sin(progress * Math.PI) * arcHeight);
       curvePoints.push(point);
     }
 
     const geometry = new THREE.BufferGeometry().setFromPoints(curvePoints);
     const material = new THREE.LineDashedMaterial({
-      color: 0xa3e635,
+      color: 0xb7f56a,
       transparent: true,
-      opacity: 0.48,
-      dashSize: 0.055,
-      gapSize: 0.04,
+      opacity: 0,
+      dashSize: 0.04,
+      gapSize: 0.075,
       scale: 1,
+      depthTest: true,
       depthWrite: false,
     });
     const route = new THREE.Line(geometry, material);
@@ -1013,10 +1010,52 @@ function addCountryRoutes(
     routes.push({
       lineDistance,
       baseDistances: Array.from(lineDistance.array as ArrayLike<number>),
+      material,
+      phase: routes.length * routePeriod / DZN_SHOWCASE_ROUTES.length,
+      period: routePeriod,
+      visibleWindow: 6.2,
     });
   }
 
   return routes;
+}
+
+function updateCountryRoutes(
+  THREE: typeof import("three"),
+  routes: Array<{
+    lineDistance: import("three").BufferAttribute;
+    baseDistances: number[];
+    material: import("three").LineDashedMaterial;
+    phase: number;
+    period: number;
+    visibleWindow: number;
+  }>,
+  elapsed: number,
+  prefersReducedMotion: boolean,
+) {
+  for (const route of routes) {
+    const cyclePosition = (elapsed + route.phase) % route.period;
+    let visibility = 0;
+
+    if (prefersReducedMotion) {
+      visibility = route.phase < route.period * 0.12 ? 0.7 : 0;
+    } else if (cyclePosition < 0.85) {
+      visibility = THREE.MathUtils.smoothstep(cyclePosition, 0, 0.85);
+    } else if (cyclePosition < route.visibleWindow - 1.05) {
+      visibility = 1;
+    } else if (cyclePosition < route.visibleWindow) {
+      visibility = THREE.MathUtils.smoothstep(route.visibleWindow - cyclePosition, 0, 1.05);
+    }
+
+    route.material.opacity = 0.4 * visibility;
+    if (prefersReducedMotion) continue;
+
+    const dashOffset = elapsed * 0.2;
+    for (let index = 0; index < route.baseDistances.length; index += 1) {
+      route.lineDistance.setX(index, route.baseDistances[index] + dashOffset);
+    }
+    route.lineDistance.needsUpdate = true;
+  }
 }
 
 function addCountryLabels(
@@ -1037,7 +1076,7 @@ function addCountryLabels(
       sizeAttenuation: true,
     });
     const sprite = new THREE.Sprite(material);
-    const anchor = latLngToVector(THREE, country.lat, country.lng, 1.045);
+    const anchor = latLngToVector(THREE, country.lat, country.lng, 1.075);
     const normal = anchor.clone().normalize();
     const tangentUp = new THREE.Vector3(0, 1, 0)
       .sub(normal.clone().multiplyScalar(normal.y))
@@ -1047,13 +1086,13 @@ function addCountryLabels(
       .normalize();
     const offsetAngle = (seed % 6283) / 1000;
     const offset = tangentUp
-      .multiplyScalar(Math.sin(offsetAngle) * 0.045)
-      .add(tangentRight.multiplyScalar(Math.cos(offsetAngle) * 0.04));
+      .multiplyScalar(Math.sin(offsetAngle) * 0.07)
+      .add(tangentRight.multiplyScalar(Math.cos(offsetAngle) * 0.07));
     const textureImage = texture.image as { width?: number; height?: number };
     const aspect = (textureImage.width ?? 1) / (textureImage.height ?? 1);
 
     sprite.position.copy(anchor).add(offset);
-    sprite.scale.set(clamp(aspect * 0.24, 0.3, 1.02), 0.24, 1);
+    sprite.scale.set(clamp(aspect * 0.2, 0.25, 0.82), 0.2, 1);
     sprite.visible = false;
     group.add(sprite);
     const period = 20 + Math.random() * 10;
@@ -1075,10 +1114,13 @@ function updateCountryLabels(
   elapsed: number,
   rotation: import("three").Euler,
   prefersReducedMotion: boolean,
+  camera: import("three").PerspectiveCamera,
+  stageWidth: number,
+  stageHeight: number,
 ) {
   const candidates = labels.map((label) => {
     const facingNormal = label.normal.clone().applyEuler(rotation);
-    const frontOpacity = THREE.MathUtils.smoothstep(facingNormal.z, -0.13, 0.38);
+    const frontOpacity = THREE.MathUtils.smoothstep(facingNormal.z, -0.08, 0.5);
     const cyclePosition = (elapsed + label.phase) % label.period;
     const fadeIn = 1.05;
     const fadeOut = 1.25;
@@ -1096,24 +1138,48 @@ function updateCountryLabels(
       }
     }
 
-    return { label, opacity: cycleOpacity * frontOpacity };
+    const worldPosition = label.sprite.position.clone().applyEuler(rotation);
+    const projected = worldPosition.clone().project(camera);
+    const depth = camera.position.z - worldPosition.z;
+    const pixelsPerWorldUnit =
+      depth > 0.01
+        ? stageHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * depth)
+        : 0;
+    const width = label.sprite.scale.x * pixelsPerWorldUnit;
+    const height = label.sprite.scale.y * pixelsPerWorldUnit;
+    const centerX = (projected.x + 1) * stageWidth * 0.5;
+    const centerY = (1 - projected.y) * stageHeight * 0.5;
+    const bounds = {
+      left: centerX - width * 0.5,
+      right: centerX + width * 0.5,
+      top: centerY - height * 0.5,
+      bottom: centerY + height * 0.5,
+    };
+    const fitsStage =
+      bounds.left >= 8 &&
+      bounds.right <= stageWidth - 8 &&
+      bounds.top >= 8 &&
+      bounds.bottom <= stageHeight - 8;
+
+    return { label, opacity: cycleOpacity * frontOpacity, bounds, fitsStage };
   });
-  const visible = new Set<DznShowcaseCountryLabel>();
+
+  const visible: typeof candidates = [];
   const orderedCandidates = candidates.sort((left, right) => right.opacity - left.opacity);
   for (const candidate of orderedCandidates) {
-    if (candidate.opacity <= 0.015 || visible.size >= 3) continue;
-    const staysClear = Array.from(visible).every((other) => {
-      const minimumSeparation = Math.min(
-        0.82,
-        (candidate.label.sprite.scale.x + other.sprite.scale.x) * 0.48 + 0.1,
-      );
-      return candidate.label.normal.dot(other.normal) < Math.cos(minimumSeparation);
-    });
-    if (staysClear) visible.add(candidate.label);
+    if (!candidate.fitsStage || candidate.opacity <= 0.015 || visible.length >= 2) continue;
+    const staysClear = visible.every((other) => (
+      candidate.bounds.right + 10 < other.bounds.left ||
+      other.bounds.right + 10 < candidate.bounds.left ||
+      candidate.bounds.bottom + 8 < other.bounds.top ||
+      other.bounds.bottom + 8 < candidate.bounds.top
+    ));
+    if (staysClear) visible.push(candidate);
   }
 
+  const visibleLabels = new Set(visible.map((candidate) => candidate.label));
   for (const { label, opacity } of candidates) {
-    const isVisible = visible.has(label);
+    const isVisible = visibleLabels.has(label);
     label.sprite.visible = isVisible;
     label.sprite.material.opacity = isVisible ? opacity : 0;
   }
@@ -1143,16 +1209,16 @@ function createCountryLabelTexture(THREE: typeof import("three"), country: strin
   if (!labelContext) return new THREE.CanvasTexture(canvas);
 
   labelContext.clearRect(0, 0, canvas.width, canvas.height);
-  labelContext.font = "700 34px Arial, Helvetica, sans-serif";
+  labelContext.font = "700 32px Arial, Helvetica, sans-serif";
   labelContext.textAlign = "center";
   labelContext.textBaseline = "middle";
   labelContext.lineJoin = "round";
-  labelContext.lineWidth = 5;
-  labelContext.strokeStyle = "rgba(2, 6, 18, 0.88)";
+  labelContext.lineWidth = 4;
+  labelContext.strokeStyle = "rgba(2, 6, 18, 0.94)";
   labelContext.strokeText(text, canvas.width / 2, canvas.height / 2);
-  labelContext.fillStyle = "#f8fbff";
-  labelContext.shadowColor = "rgba(190, 242, 100, 0.82)";
-  labelContext.shadowBlur = 10;
+  labelContext.fillStyle = "#f2ffd1";
+  labelContext.shadowColor = "rgba(190, 242, 100, 0.55)";
+  labelContext.shadowBlur = 5;
   labelContext.fillText(text, canvas.width / 2, canvas.height / 2);
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -1255,35 +1321,35 @@ function drawTextureLand(ctx: CanvasRenderingContext2D, path: ReturnType<typeof 
   ctx.save();
   ctx.beginPath();
   path(LAND_FEATURE);
-  ctx.fillStyle = "rgba(88, 28, 135, 0.28)";
+  ctx.fillStyle = "rgba(88, 28, 135, 0.14)";
   ctx.fill();
   ctx.restore();
 
   ctx.save();
   ctx.beginPath();
   path(LAND_FEATURE);
-  ctx.shadowColor = "rgba(168, 85, 247, 0.9)";
-  ctx.shadowBlur = 18;
-  ctx.strokeStyle = "rgba(168, 85, 247, 0.55)";
-  ctx.lineWidth = 5.5;
+  ctx.shadowColor = "rgba(163, 230, 53, 0.34)";
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = "rgba(163, 230, 53, 0.34)";
+  ctx.lineWidth = 2.5;
   ctx.stroke();
   ctx.restore();
 
   ctx.save();
   ctx.beginPath();
   path(LAND_FEATURE);
-  ctx.shadowColor = "rgba(103, 232, 249, 0.74)";
-  ctx.shadowBlur = 9;
-  ctx.strokeStyle = "rgba(191, 219, 254, 0.74)";
-  ctx.lineWidth = 1.8;
+  ctx.shadowColor = "rgba(217, 249, 157, 0.36)";
+  ctx.shadowBlur = 4;
+  ctx.strokeStyle = "rgba(217, 249, 157, 0.52)";
+  ctx.lineWidth = 1.15;
   ctx.stroke();
   ctx.restore();
 
   ctx.save();
   ctx.beginPath();
   path(LAND_FEATURE);
-  ctx.strokeStyle = "rgba(103, 232, 249, 0.44)";
-  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = "rgba(103, 232, 249, 0.26)";
+  ctx.lineWidth = 0.75;
   ctx.stroke();
   ctx.restore();
 }
