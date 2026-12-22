@@ -8235,32 +8235,23 @@ button.dzn-header-action {
 .dzn-discovery-globe-fallback__label {
   position: absolute;
   z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.18rem;
-  max-width: 31%;
-  border: 1px solid rgba(190, 242, 100, 0.2);
-  border-radius: 999px;
-  background: rgba(4, 9, 16, 0.68);
-  padding: 0.12rem 0.22rem;
-  color: #ecfccb;
-  font-size: clamp(0.4rem, 1.45vw, 0.52rem);
-  font-weight: 780;
-  letter-spacing: 0.025em;
+  display: block;
+  max-width: 34%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  color: #f2f6ff;
+  font-size: clamp(0.54rem, 1.8vw, 0.7rem);
+  font-weight: 700;
+  letter-spacing: 0.035em;
   line-height: 1.1;
   opacity: 0;
-  box-shadow: 0 0 7px rgba(132, 204, 22, 0.12);
+  text-shadow:
+    0 1px 7px rgba(2, 6, 23, 0.94),
+    0 0 10px rgba(190, 242, 100, 0.2);
+  box-shadow: none;
   animation: dznDiscoveryFallbackLabel 19s ease-in-out infinite;
-}
-
-.dzn-discovery-globe-fallback__label::before {
-  width: 0.34rem;
-  height: 0.34rem;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background: #bef264;
-  box-shadow: 0 0 7px rgba(190, 242, 100, 0.9);
-  content: "";
 }
 
 .dzn-discovery-globe-fallback__label--us {
@@ -8324,9 +8315,9 @@ button.dzn-header-action {
 }
 
 @keyframes dznDiscoveryFallbackLabel {
-  0%, 100% { opacity: 0; transform: translateY(3px) scale(0.94); }
-  8%, 30% { opacity: 1; transform: translateY(0) scale(1); }
-  40% { opacity: 0; transform: translateY(-2px) scale(0.96); }
+  0%, 100% { opacity: 0; transform: translateY(3px); }
+  10%, 30% { opacity: 0.94; transform: translateY(0); }
+  44% { opacity: 0; transform: translateY(-3px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
