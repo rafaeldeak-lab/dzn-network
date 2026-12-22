@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 // This exercises the actual Windows security descriptors on the current host.
@@ -12,9 +14,10 @@ if (process.platform !== "win32") {
   if (!root || !programFiles) throw new Error("Windows system paths are unavailable.");
   const powershell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const script = resolve("scripts/autodev/check-windows-host-state.ps1");
-  function check(path: string, confidential = false) {
+  function check(path: string, confidential = false, serviceReader?: "runner" | "watchdog") {
     const command = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", script, "-Path", path,
-      ...(confidential ? ["-Confidential"] : [])], { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
+      ...(confidential ? ["-Confidential"] : []), ...(serviceReader ? ["-ServiceReader", serviceReader] : [])],
+    { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
     assert.ifError(command.error);
     assert.equal(command.signal, null);
     const result = JSON.parse(command.stdout.trim()) as { ok: boolean; reason: string; confidential: boolean };
@@ -28,10 +31,34 @@ if (process.platform !== "win32") {
   const privateCheck = check(programFiles, true);
   assert.equal(privateCheck.ok, false, "The public Program Files root must not be accepted for credential storage.");
   assert.equal(privateCheck.reason, "untrusted_read_access");
+  for (const component of ["runner", "watchdog"] as const) {
+    const publicWithReader = check(programFiles, true, component);
+    assert.equal(publicWithReader.ok, false, "Allowing a service reader must not allow the public Program Files root.");
+    assert.equal(publicWithReader.reason, "untrusted_read_access");
+  }
   const relative = check(".\\credentials", true);
   assert.equal(relative.ok, false);
   assert.equal(relative.reason, "invalid_path");
   const missing = check(join(programFiles, "DZN-DOES-NOT-EXIST-ACL-TEST"), true);
   assert.equal(missing.ok, false, "An unavailable path must fail closed.");
+
+  const reporter = resolve("scripts/autodev/send-windows-service-status.ps1");
+  const reporterSource = readFileSync(reporter, "utf8");
+  const guardHash = createHash("sha256").update(readFileSync(script, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
+  assert.ok(reporterSource.includes(`$checkerHash -ne '${guardHash}'`), "The reporter must pin the actual ACL checker contents.");
+  for (const [component, serviceName, sid] of [
+    ["runner", "DznAutopilotRunner", "S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350"],
+    ["watchdog", "DznAutopilotWatchdog", "S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292"],
+  ] as const) {
+    const identity: SpawnSyncReturns<string> = spawnSync(join(root, "System32", "sc.exe"), ["showsid", serviceName], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+    assert.ifError(identity.error);
+    assert.equal(identity.status, 0);
+    assert.ok(identity.stdout.includes(sid), "The Windows-generated service SID must match the fixed credential reader.");
+    const attempt = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", reporter, "-Component", component, "-State", "ready"],
+      { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
+    assert.ifError(attempt.error);
+    assert.equal(attempt.status, 1, "A normal user must not send a service heartbeat.");
+    assert.deepEqual(JSON.parse(attempt.stdout.trim()), { ok: false });
+  }
   console.log("Windows host ACL check: real integrity, confidentiality and unavailable-path checks passed.");
 }

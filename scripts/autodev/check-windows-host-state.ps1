@@ -2,7 +2,10 @@
 param(
   [Parameter(Mandatory = $true)]
   [string] $Path,
-  [switch] $Confidential
+  [switch] $Confidential,
+  [ValidateSet('runner', 'watchdog')]
+  [string] $ServiceReader,
+  [switch] $NoExitOnFailure
 )
 
 # Read-only preflight for a host-owned file or directory and every parent.
@@ -30,6 +33,13 @@ try {
   if ($drive.DriveType -ne [IO.DriveType]::Fixed) { throw 'unsafe_drive' }
   $result.path = $full
   $trusted = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+  # A credential may additionally be readable by exactly its own virtual
+  # service account. These are fixed Windows service SIDs, never caller input.
+  $readerSid = switch ($ServiceReader) {
+    'runner' { 'S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350' }
+    'watchdog' { 'S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292' }
+    default { $null }
+  }
   # FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA, FILE_DELETE_CHILD,
   # FILE_WRITE_ATTRIBUTES, DELETE, WRITE_DAC, WRITE_OWNER, GENERIC_ALL,
   # GENERIC_WRITE and MAXIMUM_ALLOWED. Inherited generic ACEs count too.
@@ -71,7 +81,7 @@ try {
       if ($principal -notin $trusted -and (([long] $rule.AccessMask -band $mask) -ne 0)) {
         throw 'untrusted_write_access'
       }
-      if ($Confidential -and $current -eq $full -and $principal -notin $trusted -and
+      if ($Confidential -and $current -eq $full -and $principal -notin $trusted -and $principal -ne $readerSid -and
           (([long] $rule.AccessMask -band $privateMask) -ne 0)) { throw 'untrusted_read_access' }
     }
     if ($current.TrimEnd('\') -eq $root.TrimEnd('\')) { break }
@@ -86,4 +96,4 @@ try {
   $result.reason = if ($message -in $allowed) { $message } else { 'unavailable' }
 }
 $result | ConvertTo-Json -Compress
-if (-not $result.ok) { exit 1 }
+if (-not $result.ok -and -not $NoExitOnFailure) { exit 1 }
