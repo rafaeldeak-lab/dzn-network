@@ -140,7 +140,7 @@ jobs:
           DZN_PULSE_ENABLED=true DZN_DISCORD_NOTIFICATIONS_ENABLED=false npm run build
           test -s out/_worker.js
           node <<'NODE'
-          const fs = require("node:fs");
+          import { readFileSync } from "node:fs";
           const routes = JSON.parse(fs.readFileSync("out/_routes.json", "utf8"));
           const include = Array.isArray(routes.include) ? routes.include : [];
           const requiredFunctionRoutes = [
@@ -191,7 +191,7 @@ jobs:
           node <<'NODE'
           const fs = require("node:fs");
           const creatorEnvName = "DZN_PLATFORM_CREATOR_DISCORD_ID";
-          const secretsOutput = fs.readFileSync("pages-runtime-production-pages-secrets.txt", "utf8");
+          const secretsOutput = readFileSync("pages-runtime-production-pages-secrets.txt", "utf8");
           const hasCreatorSecret = secretsOutput.includes(creatorEnvName);
           const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
           const token = process.env.CLOUDFLARE_API_TOKEN;
