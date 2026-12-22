@@ -6,11 +6,11 @@ on:
       branch:
         description: Approved runtime branch to deploy
         required: true
-        default: feature/discord-control-phase-2a-ux
+        default: release/dzn-feature-artwork-20261222
       approved_commit:
         description: Exact approved runtime commit SHA
         required: true
-        default: a328aabe518590f3a8caa68be310e62fb2ff50e2
+        default: 75769d08ea4d496e1bd502a829bb3927bb45e7cb
       confirm_runtime_deploy:
         description: Must equal APPROVE_PAGES_RUNTIME_DEPLOY
         required: true
@@ -30,8 +30,8 @@ permissions:
   contents: read
 
 env:
-  APPROVED_BRANCH: feature/discord-control-phase-2a-ux
-  APPROVED_COMMIT: a328aabe518590f3a8caa68be310e62fb2ff50e2
+  APPROVED_BRANCH: release/dzn-feature-artwork-20261222
+  APPROVED_COMMIT: 75769d08ea4d496e1bd502a829bb3927bb45e7cb
   PRODUCTION_PAGES_PROJECT_NAME: dzn-network
   PRODUCTION_BASE_URL: https://dzn-network.pages.dev
   DZN_DISCORD_NOTIFICATIONS_ENABLED: "false"
@@ -236,7 +236,7 @@ jobs:
             --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" \
             --branch main \
             --commit-hash "${APPROVED_COMMIT}" \
-            --commit-message "Deploy Discord destination modal polish" \
+            --commit-message "Deploy approved DZN feature artwork" \
             | tee pages-runtime-production-deploy.txt
 
           DEPLOY_URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\.pages\.dev' pages-runtime-production-deploy.txt | head -n 1 || true)"
