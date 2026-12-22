@@ -5,6 +5,7 @@ const entryPageSource = readFileSync("app/page.tsx", "utf8");
 const networkPageSource = readFileSync("app/network/page.tsx", "utf8");
 const showcaseSource = readFileSync("components/dzn/dzn-feature-showcase.tsx", "utf8");
 const artworkSource = readFileSync("components/dzn/dzn-feature-artwork.tsx", "utf8");
+const globeSource = readFileSync("components/dzn/dzn-operational-globe.tsx", "utf8");
 const headerSource = readFileSync("components/site-header.tsx", "utf8");
 const stylesheetSource = readFileSync("app/dzn-navigation.css", "utf8");
 const packageSource = readFileSync("package.json", "utf8");
@@ -28,6 +29,12 @@ for (const [feature, artwork] of artworkPairs) {
 }
 assert.match(showcaseSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
+assert.match(artworkSource, /variant === "discovery"[\s\S]*?DznOperationalGlobe nodes=\{DISCOVERY_COUNTRY_NODES\} showcase/, "Server discovery must use the animated geographic globe.");
+assert.match(artworkSource, /"United Kingdom"[\s\S]*?"Brazil"[\s\S]*?"Argentina"[\s\S]*?"New Zealand"[\s\S]*?"Philippines"[\s\S]*?"China"/, "The discovery globe must show named country pins.");
+assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "The showcase globe must complete a continuous full 360 degree rotation.");
+assert.match(globeSource, /material\.dashOffset = -elapsed \* 0\.15/, "Country route dashes must move around the globe.");
+assert.match(globeSource, /cloudGroup\.rotation\.y \+= delta \* 0\.035/, "The cloud layer must move independently across the globe.");
+assert.match(globeSource, /depthTest: true,[\s\S]*?sizeAttenuation: true/, "Country labels must follow globe depth and scale.");
 assert.match(stylesheetSource, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dzn-feature-artwork__image[\s\S]*?animation:\s*none/, "Artwork must respect reduced-motion preferences.");
 assert.equal(showcaseSource.includes('status: "preview"'), true, "In-development items must be explicitly marked as previews.");
 assert.match(showcaseSource, /title: "Games Hub rebuild"[\s\S]*?status: "preview"/, "The under-maintenance Games Hub must be shown as a locked development preview.");
