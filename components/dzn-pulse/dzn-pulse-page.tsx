@@ -27,6 +27,7 @@ import {
 
 import { DznLogo } from "@/components/dzn/dzn-logo";
 import { DznPulseBell, DznPulseProvider } from "@/components/dzn-pulse/dzn-pulse-provider";
+import { DiscordNotificationPreference } from "@/components/dzn-pulse/discord-notification-preference";
 import { fetchJsonWithRetry } from "@/lib/client-fetch";
 
 type PulseSummary = {
@@ -197,6 +198,8 @@ function DznPulsePageContent() {
             </section>
 
             {error ? <PulseError message={error} onRetry={() => void load()} /> : null}
+
+            <DiscordNotificationPreference />
 
             <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <MetricCard icon={Radio} label="Live Events" value={metrics.live_events} />

@@ -1,5 +1,6 @@
 import { ensureMockUser, getLinkedServersForUserSummary, requireDb } from "./db";
-import { isDiscordNotificationsEnabled, isDznPulseEnabled } from "./feature-flags";
+import { isDznPulseEnabled } from "./feature-flags";
+import { dispatchPulseEventDiscord } from "./pulse-discord-delivery";
 import { rankServers, type RankedServer } from "./server-ranking";
 import { getServerCategoryLabel, normalizeServerCategory } from "./server-categories";
 import type { Env, SessionUser } from "./types";
@@ -509,7 +510,7 @@ export async function createNotification(env: Env, input: {
   const actionUrl = sanitizePulseActionUrl(input.actionUrl ?? null);
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
-  await requireDb(env)
+  const insertion = await requireDb(env)
     .prepare(
       `INSERT OR IGNORE INTO user_notifications (
         id, user_id, server_id, campaign_id, event_id, type, title, body,
@@ -534,26 +535,14 @@ export async function createNotification(env: Env, input: {
       input.expiresAt ?? null,
     )
     .run();
-  return { ok: true, id, dedupeKey: input.dedupeKey };
+  return { ok: true, id, dedupeKey: input.dedupeKey, inserted: Number(insertion.meta?.changes ?? 0) === 1 };
 }
 
 export async function dispatchPulseDiscordNotification(env: Env, notification: {
-  dedupeKey: string;
+  id: string;
   userId: string;
-  title: string;
 }) {
-  if (!isDiscordNotificationsEnabled(env)) {
-    return { ok: true, skipped: true, reason: "discord_notifications_disabled" };
-  }
-
-  return {
-    ok: true,
-    skipped: true,
-    reason: "discord_notification_dispatcher_not_configured",
-    dedupeKey: notification.dedupeKey,
-    userId: notification.userId,
-    title: notification.title,
-  };
+  return dispatchPulseEventDiscord(env, notification);
 }
 
 export async function createEventEntryNotification(env: Env, input: {
@@ -566,7 +555,7 @@ export async function createEventEntryNotification(env: Env, input: {
 }) {
   const eventName = sanitizeText(input.eventName, 140) || "DZN event";
   const serverName = sanitizeText(input.serverName, 140) || "Your server";
-  return createNotification(env, {
+  const created = await createNotification(env, {
     userId: input.userId,
     serverId: input.serverId,
     eventId: input.eventId,
@@ -578,6 +567,8 @@ export async function createEventEntryNotification(env: Env, input: {
     priority: 60,
     metadata: { eventName, serverName },
   });
+  if (created?.inserted) await dispatchPulseDiscordNotification(env, { id: created.id, userId: input.userId }).catch(() => null);
+  return created;
 }
 
 export async function listEventPopups(env: Env, user: SessionUser): Promise<{
