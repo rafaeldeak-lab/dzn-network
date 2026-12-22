@@ -320,7 +320,12 @@ jobs:
               lastStatus = response.status;
               lastLocation = response.headers.get("location") || "";
               lastText = await response.text();
-              if (response.status === 302 && lastLocation.includes("/login")) {
+              let isLocalLogin = false;
+              try {
+                const target = new URL(lastLocation, url);
+                isLocalLogin = target.origin === url.origin && target.pathname === "/login";
+              } catch { /* An invalid location must fail the protected-route check. */ }
+              if (response.status === 302 && isLocalLogin) {
                 return { status: response.status, location: lastLocation };
               }
               await new Promise((resolve) => setTimeout(resolve, 5000));
