@@ -909,10 +909,24 @@ function assertSourceGovernance() {
   ] as const) {
     const workflow = source(path);
     assertIncludes(workflow, "npx wrangler pages secret list", `${label} must inspect production Pages secret names.`);
-    assertIncludes(workflow, "grep -q \"DZN_PLATFORM_CREATOR_DISCORD_ID\"", `${label} must verify the creator env name before deployment.`);
-    assertIncludes(workflow, "DZN_PLATFORM_CREATOR_DISCORD_ID listed in production Pages secrets: true", `${label} must report creator env readiness safely.`);
+    if (path === ".github/workflows/dzn-pages-runtime-production-deploy.yml") {
+      assertIncludes(workflow, "deployment_configs?.production?.env_vars", `${label} must inspect production Pages variables without reading values into logs.`);
+      assertIncludes(workflow, "if (!hasCreatorSecret && !hasCreatorVariable)", `${label} must require the creator env as either a secret or variable.`);
+      assertIncludes(workflow, "present in production Pages", `${label} must report creator env readiness safely.`);
+    } else {
+      assertIncludes(workflow, 'grep -q "DZN_PLATFORM_CREATOR_DISCORD_ID"', `${label} must verify the creator env name before deployment.`);
+      assertIncludes(workflow, "DZN_PLATFORM_CREATOR_DISCORD_ID listed in production Pages secrets: true", `${label} must report creator env readiness safely.`);
+    }
     assert.doesNotMatch(workflow, /npx wrangler pages secret put DZN_PLATFORM_CREATOR_DISCORD_ID/, `${label} must not provision production creator env from GitHub.`);
   }
+
+  const pagesRuntimeDeployWorkflow = source(".github/workflows/dzn-pages-runtime-production-deploy.yml");
+  const importCount = pagesRuntimeDeployWorkflow.split('import { readFileSync } from "node:fs";').length - 1;
+  assert.equal(importCount, 2, "Both Node heredocs must use ESM imports under Node 24.");
+  assertIncludes(pagesRuntimeDeployWorkflow, 'readFileSync("out/_routes.json", "utf8")', "Runtime build route verification must use the imported reader.");
+  assertIncludes(pagesRuntimeDeployWorkflow, 'readFileSync("pages-runtime-production-pages-secrets.txt", "utf8")', "Creator readiness must use the imported reader.");
+  assert.equal(pagesRuntimeDeployWorkflow.includes('const fs = require("node:fs");'), false, "Runtime deployment heredocs must not mix module formats.");
+  assert.equal(pagesRuntimeDeployWorkflow.includes("fs.readFileSync"), false, "Runtime deployment heredocs must not reference an undefined fs binding.");
 
   for (const [label, path] of [
     ["protected route auth repair", ".github/workflows/dzn-protected-route-auth-repair.yml"],

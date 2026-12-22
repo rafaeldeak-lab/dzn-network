@@ -716,8 +716,9 @@ assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("echo \"${ROLLOUT_
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("echo \"$ROLLOUT_CF_TOKEN\""), false);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("npm run lint"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("npm run build"), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("npx wrangler pages functions build functions"), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("cp .pages-functions/index.js out/_worker.js"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("test -s out/_worker.js"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("npx wrangler pages functions build functions"), false);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("cp .pages-functions/index.js out/_worker.js"), false);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("Pages Functions worker, protected app pages, and owner API routes verified."), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("fetchProtectedPage"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("Logged-out protected app page redirects: passed"), true);
