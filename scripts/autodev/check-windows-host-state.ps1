@@ -18,10 +18,6 @@ $ErrorActionPreference = 'Stop'
 
 $result = [ordered]@{ ok = $false; reason = 'unavailable'; path = $null; unsafePath = $null; confidential = [bool] $Confidential }
 try {
-  # The service may inherit a PowerShell 7 module path. Load the module from
-  # this interpreter's own installation instead of resolving a user module.
-  $securityModule = Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1'
-  Import-Module -Name $securityModule -ErrorAction Stop
   if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
       $Path -notmatch '^[A-Za-z]:\\' -or $Path.Substring(2).Contains(':') -or
       $Path -match '[\x00-\x1f]' -or $Path.StartsWith('\\')) {
@@ -49,7 +45,14 @@ try {
     $result.unsafePath = $current
     $item = Get-Item -LiteralPath $current -Force
     if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'reparse_point' }
-    $acl = Get-Acl -LiteralPath $current
+    # Read descriptors through the runtime rather than loading a PowerShell
+    # module selected by the process environment. Both Windows PowerShell 5.1
+    # and PowerShell 7 support one of these native .NET entry points.
+    if ($item.PSObject.Methods['GetAccessControl']) {
+      $acl = $item.GetAccessControl()
+    } else {
+      $acl = [IO.FileSystemAclExtensions]::GetAccessControl($item)
+    }
     $descriptor = [Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(), 0)
     if (($descriptor.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclPresent) -eq 0 -or
         $null -eq $descriptor.DiscretionaryAcl) { throw 'acl_unavailable' }
