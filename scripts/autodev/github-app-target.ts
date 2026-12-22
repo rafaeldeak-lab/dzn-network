@@ -99,12 +99,16 @@ export function createGitHubAppTargetReader(options: {
       // Provider failures and malformed responses never authorize an observation.
     } finally {
       if (token) {
-        try {
-          const response = await fetcher("https://api.github.com/installation/token", {
-            method: "DELETE", headers: { ...headers, Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(10_000),
-          });
-          revoked = response.status === 204;
-        } catch { /* A failed revocation denies the observation. */ }
+        // Retry once to reduce the lifetime of a token after a transient
+        // provider or network error. Unknown revocation still fails closed.
+        for (let attempt = 0; attempt < 2 && !revoked; attempt++) {
+          try {
+            const response = await fetcher("https://api.github.com/installation/token", {
+              method: "DELETE", headers: { ...headers, Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(10_000),
+            });
+            revoked = response.status === 204;
+          } catch { /* A failed revocation denies the observation. */ }
+        }
       }
     }
     return revoked ? value : undefined;

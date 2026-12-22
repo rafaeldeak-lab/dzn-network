@@ -12,8 +12,9 @@ const protection = {
   required_conversation_resolution: { enabled: true },
 };
 
-async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean; scope?: boolean } = {}) {
+async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; revokeSequence?: Array<number | "throw">; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean; scope?: boolean } = {}) {
   const calls: Array<{ url: string; method: string }> = [];
+  let revocations = 0;
   const mocked: typeof fetch = async (input, init) => {
     const url = String(input), method = init?.method ?? "GET";
     calls.push({ url, method });
@@ -30,7 +31,11 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
         repository_selection: overrides.selection ?? "selected", expires_at: new Date(Date.now() + (overrides.expiryMs ?? 3_600_000)).toISOString() });
     }
     assert.equal(headers.get("authorization"), "Bearer synthetic-app-token");
-    if (url.endsWith("/installation/token")) return new Response(null, { status: overrides.revokeStatus ?? 204 });
+    if (url.endsWith("/installation/token")) {
+      const status = overrides.revokeSequence?.[revocations++] ?? overrides.revokeStatus ?? 204;
+      if (status === "throw") throw new Error("synthetic network error");
+      return new Response(null, { status });
+    }
     if (url.endsWith("/installation/repositories?per_page=100")) {
       const repos = overrides.repos ?? ["rafaeldeak-lab/dzn-network"];
       return Response.json({ total_count: repos.length, repositories: repos.map((full_name) => ({ full_name })) });
@@ -66,6 +71,13 @@ async function main() {
   assert.deepEqual(scope.scope, { kind: "read-only-repository-token-observation", repository: "rafaeldeak-lab/dzn-network", appId: 44, installationId: 55 });
   assert.equal(scope.calls.at(-1)?.method, "DELETE", "Scope observations require token revocation.");
   assert.equal(JSON.stringify(scope.scope).includes("synthetic-app-token"), false, "Scope observations must not expose credentials.");
+  const retriedRevocation = await scenario({ scope: true, revokeSequence: [503, 204] });
+  assert.equal(retriedRevocation.scope?.kind, "read-only-repository-token-observation", "A transient revocation failure may recover before an observation is returned.");
+  assert.equal(retriedRevocation.calls.filter((call) => call.method === "DELETE").length, 2, "A transient revocation failure must be retried once.");
+  assert.equal((await scenario({ scope: true, revokeSequence: ["throw", 204] })).scope?.kind, "read-only-repository-token-observation", "A network error must also trigger the bounded revocation retry.");
+  const failedRevocation = await scenario({ scope: true, revokeStatus: 503 });
+  assert.equal(failedRevocation.scope, undefined, "A token with unconfirmed revocation must not produce an observation.");
+  assert.equal(failedRevocation.calls.filter((call) => call.method === "DELETE").length, 2, "Revocation attempts must remain bounded.");
   for (const badScope of [
     { permissions: { ...permissions, contents: "write" } },
     { repos: ["rafaeldeak-lab/other"] },
