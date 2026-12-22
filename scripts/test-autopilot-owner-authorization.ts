@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { onRequest as ownerRequest } from "../functions/api/owner/autopilot-authorizations";
 import { onRequest as consumeRequest } from "../functions/api/autodev/owner-authorization-consume";
 import { hmacSha256 } from "../functions/_lib/crypto";
+import { consumeOwnerAuthorization } from "./autodev/host-owner-authorization";
 import type { Env, PagesContext } from "../functions/_lib/types";
 
 async function main() {
@@ -46,6 +47,9 @@ async function main() {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
+    if (url.origin === "https://dayz-network.com" && url.pathname === "/api/autodev/owner-authorization-consume") {
+      return consumeRequest(context(new Request(url, init)));
+    }
     assert.equal(url.origin, "https://api.github.com");
     assert.equal(init?.redirect, "error");
     calls++;
@@ -105,6 +109,11 @@ async function main() {
     env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET = secret;
     assert.equal((await consume({ id: fourth.authorization.id, ...target })).status, 401, "Consumer credentials must be distinct from status credentials.");
     env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET = undefined;
+    const hostInput = { id: fourth.authorization.id, ownerDiscordId: "111", ...target, consumerSecret: secret };
+    assert.equal((await consumeOwnerAuthorization({ ...hostInput, consumerSecret: "short" })).kind, "denied");
+    const hostReceipt = await consumeOwnerAuthorization(hostInput);
+    assert.equal(hostReceipt.kind, "consumed");
+    assert.equal((await consumeOwnerAuthorization(hostInput)).kind, "uncertain", "A host must not infer a safe retry after a transmitted request.");
     env.DZN_AUTOPILOT_OWNER_AUTH_ENABLED = undefined;
     assert.equal((await owner("POST", { ...target, confirm: true })).status, 503, "Authorization is disabled by default.");
     assert.equal((await consume({ id: third.authorization.id, ...target })).status, 503, "Consumption is disabled by default.");
