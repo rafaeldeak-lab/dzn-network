@@ -108,7 +108,7 @@
     "test:discord-posts-cron": "tsx scripts/test-discord-posts-cron.ts && tsx scripts/test-central-discord-stats.ts && tsx scripts/test-central-discord-stats-route.ts && tsx scripts/test-auto-update-worker.ts",
     "test:discord-server-announcements": "tsx scripts/test-discord-server-announcements.ts && tsx scripts/test-discord-announcement-receipts.ts",
     "test:cron-auth-contract": "tsx scripts/test-cron-auth-contract.ts",
-    "test:github-workflows": "tsx scripts/test-github-workflow-boundary.ts && node --test scripts/test-wait-for-cloudflare-pages.mjs",
+    "test:github-workflows": "tsx scripts/test-github-workflow-boundary.ts && tsx scripts/test-pages-runtime-verifier.ts && node --test scripts/test-wait-for-cloudflare-pages.mjs",
     "test:pages-runtime-build": "tsx scripts/test-pages-runtime-build.ts",
     "test:autodev": "tsx scripts/test-autodev-system.ts && npm run test:autodev-standing-authority && npm run test:autodev-adm-heartbeat-diagnostic && node scripts/test-prepare-adm-worker-overload-fix.mjs",
     "test:autodev-codex": "tsx scripts/test-autodev-codex-pipeline.ts",

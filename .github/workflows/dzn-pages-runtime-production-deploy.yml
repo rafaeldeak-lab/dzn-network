@@ -272,6 +272,8 @@ jobs:
           const base = process.env.PRODUCTION_BASE_URL || "https://dzn-network.pages.dev";
           const paths = [
             "/",
+            "/leaderboards",
+            "/servers",
             "/api/public/servers",
             "/api/public/home-stats",
             "/api/public/server-rail",
@@ -282,11 +284,13 @@ jobs:
           ];
 
           async function fetchWithRetry(path) {
-            const url = `${base}${path}`;
+            const url = new URL(path, base);
+            url.searchParams.set("dzn_release_probe", String(Date.now()));
             let lastStatus = 0;
             let lastText = "";
             for (let attempt = 1; attempt <= 4; attempt += 1) {
               const response = await fetch(url, {
+                redirect: "manual",
                 headers: { "cache-control": "no-cache" },
               });
               lastStatus = response.status;
@@ -303,7 +307,8 @@ jobs:
           }
 
           async function fetchProtectedPage(path) {
-            const url = `${base}${path}`;
+            const url = new URL(path, base);
+            url.searchParams.set("dzn_release_probe", String(Date.now()));
             let lastStatus = 0;
             let lastText = "";
             let lastLocation = "";
@@ -324,7 +329,8 @@ jobs:
           }
 
           async function fetchProtectedOwnerApi(path) {
-            const url = `${base}${path}`;
+            const url = new URL(path, base);
+            url.searchParams.set("dzn_release_probe", String(Date.now()));
             let lastStatus = 0;
             let lastText = "";
             for (let attempt = 1; attempt <= 8; attempt += 1) {
@@ -347,7 +353,7 @@ jobs:
             results[path] = await fetchWithRetry(path);
           }
 
-          for (const path of ["/dashboard", "/events", "/leaderboards", "/servers", "/setup", "/dzn-pulse", "/seasons"]) {
+          for (const path of ["/dashboard", "/events", "/owner", "/player", "/setup", "/dzn-pulse", "/seasons"]) {
             const result = await fetchProtectedPage(path);
             console.log(`${path}: logged-out redirect HTTP ${result.status} ${result.location}`);
           }
