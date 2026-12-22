@@ -59,6 +59,7 @@ if (process.platform !== "win32") {
   const stagerSource = readFileSync(stager, "utf8");
   const offlineLauncherSource = readFileSync(resolve("scripts/autodev/offline-proposal-launcher.ts"), "utf8");
   const protectedStoreSource = readFileSync(resolve("scripts/autodev/protected-authority-store.ts"), "utf8");
+  const watchdogServiceSource = readFileSync(resolve("scripts/autodev/windows-watchdog-service.cs"), "utf8");
   const offlineWorker = readFileSync(resolve("scripts/autodev/offline-proposal-worker.mjs"), "utf8").replace(/\r\n/g, "\n");
   const guardHash = createHash("sha256").update(readFileSync(script, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
   assert.ok(reporterSource.includes(`$checkerHash -ne '${guardHash}'`), "The reporter must pin the actual ACL checker contents.");
@@ -67,6 +68,9 @@ if (process.platform !== "win32") {
   assert.ok(stagerSource.includes(`$checkerHash -ne '${guardHash}'`), "The file stager must pin the actual ACL checker contents.");
   assert.ok(offlineLauncherSource.includes(guardHash), "The offline launcher must pin the ACL checker contents.");
   assert.ok(protectedStoreSource.includes(guardHash), "The protected journal must pin the ACL checker contents.");
+  assert.ok(watchdogServiceSource.includes(guardHash), "The watchdog service must pin the ACL checker contents.");
+  assert.ok(watchdogServiceSource.includes(createHash("sha256").update(reporterSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
+    "The watchdog service must pin the status reporter contents.");
   assert.ok(offlineLauncherSource.includes(createHash("sha256").update(offlineWorker, "utf8").digest("hex")),
     "The offline launcher must pin the worker contents.");
   // An ordinary user cannot construct the privileged layout. This test does
