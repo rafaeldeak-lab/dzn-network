@@ -166,6 +166,30 @@ async function test() {
   mutableChecks[0].appId = 99;
   assert.equal((await pendingPolicy)?.requiredChecks[0].appId, 15368, "Later changes cannot expand the host's check selection.");
 
+  const ownerPolicy = { ...requiredPolicy, required_pull_request_reviews: { required_approving_review_count: 0,
+    dismiss_stale_reviews: true, require_last_push_approval: false } };
+  const ownerPolicyFetch = (policy: unknown, rulesets: unknown = []): typeof fetch => async (input) => {
+    const url = String(input);
+    if (url.endsWith("/branches/main/protection")) return Response.json(policy);
+    if (url.endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json(rulesets);
+    if (url === `https://api.github.com/repos/${repo}`) return Response.json({ full_name: repo, owner: { login: "rafaeldeak-lab", type: "User" } });
+    throw new Error("Unexpected path");
+  };
+  const ownerObservation = await reader(ownerPolicyFetch(ownerPolicy)).inspectOwnerPublishPolicy(requiredChecks);
+  assert.deepEqual(ownerObservation, { kind: "owner-publish-policy-observation", branch: "main", requiredChecks, githubReviewRequired: false });
+  assert.equal("reviewerId" in ownerObservation!, false, "Owner policy must not invent a GitHub reviewer.");
+  assert.equal((await reader(ownerPolicyFetch(requiredPolicy)).inspectOwnerPublishPolicy(requiredChecks))?.githubReviewRequired, true,
+    "A GitHub review requirement must remain visible rather than being bypassed.");
+  for (const policy of [
+    { ...ownerPolicy, enforce_admins: { enabled: false } },
+    { ...ownerPolicy, required_conversation_resolution: { enabled: false } },
+    { ...ownerPolicy, required_status_checks: { ...ownerPolicy.required_status_checks, strict: false } },
+    { ...ownerPolicy, required_status_checks: { strict: true, checks: [{ context: requiredChecks[0].context, app_id: 99 }] } },
+    { ...ownerPolicy, required_pull_request_reviews: { required_approving_review_count: -1, require_last_push_approval: false } },
+  ]) assert.equal(await reader(ownerPolicyFetch(policy)).inspectOwnerPublishPolicy(requiredChecks), undefined);
+  assert.equal(await reader(ownerPolicyFetch(ownerPolicy, [{ id: 1 }])).inspectOwnerPublishPolicy(requiredChecks), undefined);
+  assert.equal(await reader(ownerPolicyFetch(ownerPolicy)).inspectOwnerPublishPolicy([]), undefined);
+
   const mergedAt = "2026-12-17T08:00:00Z", mergeSha = "c".repeat(40);
   const merged = { ...pull(), state: "closed", merged: true, merged_at: mergedAt, merge_commit_sha: mergeSha };
   let mergeRequests = 0;

@@ -45,6 +45,7 @@ async function main() {
         repositories: [{ full_name: wrongScope ? "rafaeldeak-lab/other" : "rafaeldeak-lab/dzn-network" }] });
       if (url.endsWith("/installation/token")) return new Response(null, { status: revoke ? 204 : 503 });
       if (url.endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
+      if (url === "https://api.github.com/repos/rafaeldeak-lab/dzn-network") return Response.json({ full_name: "rafaeldeak-lab/dzn-network", owner: { login: "rafaeldeak-lab", type: "User" } });
       if (url.endsWith("/branches/main/protection")) return Response.json({
         enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
         required_conversation_resolution: { enabled: true }, required_status_checks: { strict: true, checks: [{ context: "fixture-ci", app_id: 123 }] },
@@ -93,6 +94,8 @@ async function main() {
     assert.equal(await host.inspectRepositoryScope(), true);
     assert.throws(() => host.inspectBranchProtection(Array.from({ length: 21 }, () => ({ context: "fixture-ci", appId: 123 }))), /Invalid expected branch checks/);
     assert.equal((await host.inspectBranchProtection([{ context: "fixture-ci", appId: 123 }]))?.kind, "branch-protection-observation");
+    assert.equal((await host.inspectOwnerPublishPolicy([{ context: "fixture-ci", appId: 123 }]))?.githubReviewRequired, true,
+      "The owner lane must report a GitHub review requirement without fabricating approval.");
     assert.deepEqual(await host.inspectIndependentReview(13, head, 9, [{ context: "fixture-ci", appId: 123 }]), { reviewerId: 2, headSha: head },
       "The host must use the independently provisioned reviewer IDs captured at startup.");
     assert.equal(await host.inspectIndependentReview(13, head, 2, [{ context: "fixture-ci", appId: 123 }]), undefined,

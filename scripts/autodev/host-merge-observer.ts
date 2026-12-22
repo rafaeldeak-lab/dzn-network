@@ -95,6 +95,13 @@ export function openDznMergeObservationHost(options: {
       const expected = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId })));
       return exclusive(() => app.inspectBranchProtection(expected));
     },
+    // This policy observation is not the owner's authorization and cannot
+    // trigger or approve a merge. It only describes the GitHub-side gates.
+    inspectOwnerPublishPolicy: (checks: Parameters<typeof app.inspectOwnerPublishPolicy>[0]) => {
+      if (!Array.isArray(checks) || checks.length < 1 || checks.length > 20) throw new Error("Invalid expected branch checks.");
+      const expected = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId })));
+      return exclusive(() => app.inspectOwnerPublishPolicy(expected));
+    },
     // This remains a read-only, point-in-time observation. Only host-owned
     // configuration may choose the expected checks, implementer and humans.
     // A current approval never initiates or authorises a merge by itself.

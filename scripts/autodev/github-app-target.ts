@@ -132,6 +132,13 @@ export function createGitHubAppTargetReader(options: {
       catch { return Promise.resolve(undefined); }
       return observe((reader) => reader.inspectBranchProtection(snapshot));
     },
+    inspectOwnerPublishPolicy: (checks: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectOwnerPublishPolicy"]>[0]) => {
+      if (!Array.isArray(checks) || checks.length < 1 || checks.length > 20) return Promise.resolve(undefined);
+      let snapshot: readonly Readonly<{ context: string; appId: number }>[];
+      try { snapshot = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId }))); }
+      catch { return Promise.resolve(undefined); }
+      return observe((reader) => reader.inspectOwnerPublishPolicy(snapshot));
+    },
     readMergedPullRequest: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["readMergedPullRequest"]>) => observe((reader) => reader.readMergedPullRequest(...args)),
     inspectSquashContent: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSquashContent"]>) => observe((reader) => reader.inspectSquashContent(...args)),
     readIndependentHumanReview: (pullRequestNumber: number, expectedHeadSha: string, implementerGithubId: number,

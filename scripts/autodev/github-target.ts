@@ -25,6 +25,13 @@ export type BranchProtectionObservation = Readonly<{
   requiredChecks: readonly Readonly<{ context: string; appId: number }>[];
   minimumApprovals: number;
 }>;
+/** Policy snapshot only. An authenticated owner authorization is separate. */
+export type OwnerPublishPolicyObservation = Readonly<{
+  kind: "owner-publish-policy-observation";
+  branch: string;
+  requiredChecks: readonly Readonly<{ context: string; appId: number }>[];
+  githubReviewRequired: boolean;
+}>;
 const SHA = /^[0-9a-f]{40}$/;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$/;
 const BRANCH = /^(?!.*(?:\.\.|\/\/|@\{|\.lock(?:\/|$)))[A-Za-z0-9_./-]{1,128}$/;
@@ -196,6 +203,49 @@ export function createGitHubTargetReader(options: {
   }
 
   /**
+   * Observe the owner-controlled lane without treating the repository owner's
+   * action as a GitHub review. This is neither an approval nor merge authority.
+   * The host must separately verify and consume an authenticated authorization
+   * bound to the exact repository, pull request, base and head commits.
+   */
+  async function inspectOwnerPublishPolicy(requiredChecks: readonly Readonly<{ context: string; appId: number }>[]): Promise<OwnerPublishPolicyObservation | undefined> {
+    if (!Array.isArray(requiredChecks) || requiredChecks.length < 1 || requiredChecks.length > 20
+      || requiredChecks.some((check) => !check || typeof check.context !== "string" || !check.context.trim()
+        || check.context.length > 150 || /[\r\n]/.test(check.context) || !Number.isSafeInteger(check.appId) || check.appId < 1)
+      || new Set(requiredChecks.map((check) => check.context)).size !== requiredChecks.length) return undefined;
+    const expected = requiredChecks.map(({ context, appId }) => Object.freeze({ context, appId }));
+    try {
+      const protection = object(await get(`/branches/${encodeURIComponent(targetBranch)}/protection`));
+      const statuses = object(protection.required_status_checks), admins = object(protection.enforce_admins);
+      const forcePush = object(protection.allow_force_pushes), deletions = object(protection.allow_deletions);
+      const conversations = object(protection.required_conversation_resolution);
+      if (admins.enabled !== true || forcePush.enabled !== false || deletions.enabled !== false || conversations.enabled !== true
+        || statuses.strict !== true || !Array.isArray(statuses.checks)) return undefined;
+      const checks = statuses.checks.map(object);
+      if (!expected.every((item) => checks.some((check) => check.context === item.context && check.app_id === item.appId))) return undefined;
+      const repository = object(await get("")), ownerInfo = object(repository.owner);
+      if (typeof repository.full_name !== "string" || repository.full_name.toLowerCase() !== expectedRepo
+        || typeof ownerInfo.login !== "string" || ownerInfo.login.toLowerCase() !== owner.toLowerCase() || ownerInfo.type !== "User") return undefined;
+      const rulesets = await get("/rulesets?includes_parents=true&per_page=100");
+      if (!Array.isArray(rulesets) || rulesets.length !== 0) return undefined;
+      const rawReview = protection.required_pull_request_reviews;
+      let githubReviewRequired = false;
+      if (rawReview !== null && rawReview !== undefined) {
+        const review = object(rawReview), count = review.required_approving_review_count;
+        if (!Number.isSafeInteger(count) || (count as number) < 0 || (count as number) > 6
+          || typeof review.require_last_push_approval !== "boolean") return undefined;
+        githubReviewRequired = (count as number) > 0 || review.require_last_push_approval === true;
+        if (review.bypass_pull_request_allowances !== null && review.bypass_pull_request_allowances !== undefined) {
+          const allowances = object(review.bypass_pull_request_allowances);
+          if (["users", "teams", "apps"].some((key) => !Array.isArray(allowances[key]) || (allowances[key] as unknown[]).length !== 0)) return undefined;
+        }
+      }
+      return Object.freeze({ kind: "owner-publish-policy-observation", branch: targetBranch,
+        requiredChecks: Object.freeze(expected), githubReviewRequired });
+    } catch { return undefined; }
+  }
+
+  /**
    * Observe an already completed merge through GitHub. This does not issue a
    * merge, approve one, establish its safety, or prove current branch health.
    * Only the host may choose the expected PR and candidate, call this reader,
@@ -301,5 +351,5 @@ export function createGitHubTargetReader(options: {
       return { reviewerId: approval[0], headSha: expectedHeadSha };
     } catch { return undefined; }
   }
-  return Object.freeze({ read, inspectSingleCommitCandidate, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection });
+  return Object.freeze({ read, inspectSingleCommitCandidate, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection, inspectOwnerPublishPolicy });
 }
