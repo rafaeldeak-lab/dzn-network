@@ -707,7 +707,7 @@ assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("\n  push:"), true
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("[run-dzn-pages-runtime-production-deploy]"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("APPROVE_PAGES_RUNTIME_DEPLOY"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("release/dzn-runtime-20261222"), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("2e617c3fdfff696316d40b3b9dacc8fb0ae3884a"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("be250c5e4732565e24e1ef3dad68c121b6f11b5a"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED: \"false\""), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED must remain false."), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), true);
