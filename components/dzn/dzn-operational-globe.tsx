@@ -69,6 +69,48 @@ type PointerState = {
 
 const LAND_TOPOLOGY = land50m as unknown as LandTopology;
 const LAND_FEATURE = feature(LAND_TOPOLOGY, LAND_TOPOLOGY.objects.land) as FeatureCollection<Geometry>;
+const DZN_SHOWCASE_COUNTRIES = [
+  { name: "Canada", lat: 56, lng: -106 },
+  { name: "United States", lat: 39, lng: -98 },
+  { name: "Mexico", lat: 23, lng: -102 },
+  { name: "Brazil", lat: -10, lng: -55 },
+  { name: "Argentina", lat: -34, lng: -64 },
+  { name: "Chile", lat: -30, lng: -71 },
+  { name: "United Kingdom", lat: 54, lng: -2 },
+  { name: "France", lat: 46, lng: 2 },
+  { name: "Germany", lat: 51, lng: 10 },
+  { name: "Poland", lat: 52, lng: 19 },
+  { name: "Sweden", lat: 61, lng: 15 },
+  { name: "South Africa", lat: -30, lng: 24 },
+  { name: "Egypt", lat: 26, lng: 30 },
+  { name: "Turkey", lat: 39, lng: 35 },
+  { name: "India", lat: 22, lng: 78 },
+  { name: "Singapore", lat: 1, lng: 104 },
+  { name: "Thailand", lat: 15, lng: 101 },
+  { name: "South Korea", lat: 36, lng: 128 },
+  { name: "Japan", lat: 36, lng: 138 },
+  { name: "Australia", lat: -25, lng: 133 },
+  { name: "New Zealand", lat: -41, lng: 174 },
+] as const;
+
+const DZN_SHOWCASE_ROUTES: ReadonlyArray<readonly [string, string]> = [
+  ["CANADA", "UNITED STATES"],
+  ["UNITED STATES", "UNITED KINGDOM"],
+  ["UNITED STATES", "MEXICO"],
+  ["UNITED STATES", "BRAZIL"],
+  ["BRAZIL", "ARGENTINA"],
+  ["BRAZIL", "SOUTH AFRICA"],
+  ["UNITED KINGDOM", "FRANCE"],
+  ["GERMANY", "POLAND"],
+  ["SOUTH AFRICA", "EGYPT"],
+  ["EGYPT", "INDIA"],
+  ["INDIA", "SINGAPORE"],
+  ["SINGAPORE", "THAILAND"],
+  ["SINGAPORE", "JAPAN"],
+  ["JAPAN", "SOUTH KOREA"],
+  ["JAPAN", "AUSTRALIA"],
+  ["AUSTRALIA", "NEW ZEALAND"],
+];
 let cachedDznGlobeTextureCanvas: HTMLCanvasElement | null = null;
 let cachedDznCloudTextureCanvas: HTMLCanvasElement | null = null;
 let cachedCoastlinePositions: Float32Array | null = null;
@@ -424,8 +466,8 @@ function createThreeGlobe({
 
   addLandCoastlineOverlay(THREE, globeGroup);
   const cloudGroup = showcase ? addMovingCloudLayer(THREE, globeGroup) : null;
-  const countryRoutes = showcase ? addCountryRoutes(THREE, globeGroup, points) : [];
-  const countryLabels = showcase ? addCountryLabels(THREE, globeGroup, points) : [];
+  const countryRoutes = showcase ? addCountryRoutes(THREE, globeGroup) : [];
+  const countryLabels = showcase ? addCountryLabels(THREE, globeGroup) : [];
 
   const { targetMeshes, pulseMeshes, markerGroups } = addServerNodes(THREE, globeGroup, points, showcase);
 
@@ -894,29 +936,19 @@ function createDznCloudTextureCanvas() {
 function addCountryRoutes(
   THREE: typeof import("three"),
   group: import("three").Group,
-  points: GlobePoint[],
 ): Array<{ lineDistance: import("three").BufferAttribute; baseDistances: number[] }> {
-  const pointByCountry = new Map<string, GlobePoint>(
-    points
-      .filter((point) => point.node.country)
-      .map((point) => [String(point.node.country).toUpperCase(), point] as const),
+  const countryByName = new Map(
+    DZN_SHOWCASE_COUNTRIES.map((country) => [country.name.toUpperCase(), country] as const),
   );
-  const links: Array<[string, string]> = [
-    ["UNITED KINGDOM", "UNITED STATES"],
-    ["UNITED STATES", "BRAZIL"],
-    ["BRAZIL", "SOUTH AFRICA"],
-    ["JAPAN", "AUSTRALIA"],
-    ["AUSTRALIA", "SOUTH AFRICA"],
-  ];
   const routes: Array<{ lineDistance: import("three").BufferAttribute; baseDistances: number[] }> = [];
 
-  for (const [from, to] of links) {
-    const startPoint = pointByCountry.get(from);
-    const endPoint = pointByCountry.get(to);
-    if (!startPoint || !endPoint) continue;
+  for (const [from, to] of DZN_SHOWCASE_ROUTES) {
+    const startCountry = countryByName.get(from);
+    const endCountry = countryByName.get(to);
+    if (!startCountry || !endCountry) continue;
 
-    const start = latLngToVector(THREE, startPoint.lat, startPoint.lng, 1.035).normalize();
-    const end = latLngToVector(THREE, endPoint.lat, endPoint.lng, 1.035).normalize();
+    const start = latLngToVector(THREE, startCountry.lat, startCountry.lng, 1.035).normalize();
+    const end = latLngToVector(THREE, endCountry.lat, endCountry.lng, 1.035).normalize();
     const curvePoints: import("three").Vector3[] = [];
     for (let step = 0; step <= 64; step += 1) {
       const progress = step / 64;
@@ -929,7 +961,7 @@ function addCountryRoutes(
     const material = new THREE.LineDashedMaterial({
       color: 0xa3e635,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.48,
       dashSize: 0.055,
       gapSize: 0.04,
       scale: 1,
@@ -951,16 +983,12 @@ function addCountryRoutes(
 function addCountryLabels(
   THREE: typeof import("three"),
   group: import("three").Group,
-  points: GlobePoint[],
 ): DznShowcaseCountryLabel[] {
   const labels: DznShowcaseCountryLabel[] = [];
 
-  for (const point of points) {
-    const country = String(point.node.country || "").trim().toUpperCase();
-    if (!country) continue;
-
-    const seed = countryLabelSeed(country);
-    const texture = createCountryLabelTexture(THREE, country);
+  for (const country of DZN_SHOWCASE_COUNTRIES) {
+    const seed = countryLabelSeed(country.name.toUpperCase());
+    const texture = createCountryLabelTexture(THREE, country.name);
     const material = new THREE.SpriteMaterial({
       map: texture,
       transparent: true,
@@ -970,21 +998,32 @@ function addCountryLabels(
       sizeAttenuation: true,
     });
     const sprite = new THREE.Sprite(material);
-    const anchor = latLngToVector(THREE, point.lat, point.lng, 1.12);
+    const anchor = latLngToVector(THREE, country.lat, country.lng, 1.045);
     const normal = anchor.clone().normalize();
     const tangentUp = new THREE.Vector3(0, 1, 0)
       .sub(normal.clone().multiplyScalar(normal.y))
       .normalize();
-    sprite.position.copy(anchor).add(tangentUp.multiplyScalar(0.13));
-    sprite.scale.set(0.6, 0.125, 1);
+    const tangentRight = new THREE.Vector3(1, 0, 0)
+      .sub(normal.clone().multiplyScalar(normal.x))
+      .normalize();
+    const offsetAngle = (seed % 6283) / 1000;
+    const offset = tangentUp
+      .multiplyScalar(Math.sin(offsetAngle) * 0.07)
+      .add(tangentRight.multiplyScalar(Math.cos(offsetAngle) * 0.045));
+    const textureImage = texture.image as { width?: number; height?: number };
+    const aspect = (textureImage.width ?? 1) / (textureImage.height ?? 1);
+
+    sprite.position.copy(anchor).add(offset);
+    sprite.scale.set(clamp(aspect * 0.2, 0.28, 0.92), 0.2, 1);
     sprite.visible = false;
     group.add(sprite);
+    const period = 20 + Math.random() * 12;
     labels.push({
       sprite,
       normal,
-      period: 16 + (seed % 8000) / 1000,
-      phase: ((seed >>> 8) % 100000) / 100000 * 20,
-      visibleWindow: 5.5 + ((seed >>> 18) % 1700) / 1000,
+      period,
+      phase: Math.random() * period,
+      visibleWindow: 5.5 + Math.random() * 3,
     });
   }
 
@@ -1000,29 +1039,29 @@ function updateCountryLabels(
 ) {
   const candidates = labels.map((label) => {
     const facingNormal = label.normal.clone().applyEuler(rotation);
-    const frontOpacity = THREE.MathUtils.smoothstep(facingNormal.z, -0.12, 0.48);
+    const frontOpacity = THREE.MathUtils.smoothstep(facingNormal.z, -0.16, 0.48);
     const cyclePosition = (elapsed + label.phase) % label.period;
-    const fadeIn = 1.1;
-    const fadeOut = 1.35;
+    const fadeIn = 1.25;
+    const fadeOut = 1.55;
     let cycleOpacity = 1;
 
     if (!prefersReducedMotion) {
       if (cyclePosition < fadeIn) {
-        cycleOpacity = cyclePosition / fadeIn;
+        cycleOpacity = THREE.MathUtils.smoothstep(cyclePosition, 0, fadeIn);
       } else if (cyclePosition < label.visibleWindow - fadeOut) {
         cycleOpacity = 1;
       } else if (cyclePosition < label.visibleWindow) {
-        cycleOpacity = (label.visibleWindow - cyclePosition) / fadeOut;
+        cycleOpacity = THREE.MathUtils.smoothstep(label.visibleWindow - cyclePosition, 0, fadeOut);
       } else {
         cycleOpacity = 0;
       }
     }
 
-    return { label, opacity: cycleOpacity * frontOpacity * 0.78 };
+    return { label, opacity: cycleOpacity * frontOpacity * 0.9 };
   });
   const visible = new Set(
     candidates
-      .filter((candidate) => candidate.opacity > 0.02)
+      .filter((candidate) => candidate.opacity > 0.015)
       .sort((left, right) => right.opacity - left.opacity)
       .slice(0, 3)
       .map((candidate) => candidate.label),
@@ -1045,42 +1084,27 @@ function countryLabelSeed(country: string) {
 }
 
 function createCountryLabelTexture(THREE: typeof import("three"), country: string) {
+  const text = country.trim();
   const canvas = document.createElement("canvas");
-  canvas.width = 360;
-  canvas.height = 72;
+  canvas.width = 512;
+  canvas.height = 86;
   const ctx = canvas.getContext("2d");
   if (!ctx) return new THREE.CanvasTexture(canvas);
 
-  ctx.beginPath();
-  ctx.moveTo(14, 7);
-  ctx.lineTo(346, 7);
-  ctx.quadraticCurveTo(353, 7, 353, 14);
-  ctx.lineTo(353, 58);
-  ctx.quadraticCurveTo(353, 65, 346, 65);
-  ctx.lineTo(14, 65);
-  ctx.quadraticCurveTo(7, 65, 7, 58);
-  ctx.lineTo(7, 14);
-  ctx.quadraticCurveTo(7, 7, 14, 7);
-  ctx.closePath();
-  ctx.fillStyle = "rgba(5, 10, 22, 0.66)";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(163, 230, 53, 0.42)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  ctx.font = "700 31px Arial, Helvetica, sans-serif";
+  const textWidth = Math.ceil(ctx.measureText(text).width);
+  canvas.width = Math.max(104, textWidth + 40);
+  const labelContext = canvas.getContext("2d");
+  if (!labelContext) return new THREE.CanvasTexture(canvas);
 
-  ctx.beginPath();
-  ctx.arc(25, 36, 5.5, 0, Math.PI * 2);
-  ctx.fillStyle = "#a3e635";
-  ctx.shadowColor = "rgba(163, 230, 53, 0.8)";
-  ctx.shadowBlur = 9;
-  ctx.fill();
-  ctx.shadowBlur = 0;
-
-  ctx.fillStyle = "#f8fafc";
-  ctx.font = "700 21px Arial, Helvetica, sans-serif";
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.fillText(country, 41, 37, 300);
+  labelContext.clearRect(0, 0, canvas.width, canvas.height);
+  labelContext.font = "700 31px Arial, Helvetica, sans-serif";
+  labelContext.textAlign = "center";
+  labelContext.textBaseline = "middle";
+  labelContext.fillStyle = "#f2f6ff";
+  labelContext.shadowColor = "rgba(190, 242, 100, 0.52)";
+  labelContext.shadowBlur = 8;
+  labelContext.fillText(text, canvas.width / 2, canvas.height / 2);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
