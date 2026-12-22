@@ -366,6 +366,13 @@ const MIGRATION_PLANS: Record<string, MigrationPlan> = {
     indexes: ["idx_listing_view_totals_service", "idx_listing_view_totals_merge"],
     triggers: ["listing_view_totals_increment", "listing_view_totals_link_created", "listing_view_totals_link_updated"],
   },
+  "0118_autopilot_status.sql": {
+    migration: "0118_autopilot_status.sql",
+    predecessor: LISTING_VIEWS_MIGRATION,
+    tables: [{ name: "autopilot_status_reports", columns: ["component", "state", "received_at"], foreignKeys: [] }],
+    indexes: [],
+    triggers: [],
+  },
 };
 
 const [command, ...rest] = process.argv.slice(2);

@@ -27,6 +27,7 @@ const migrations = [
   "0115_vault_cabinets.sql",
   "0116_central_discord_stats_deliveries.sql",
   "0117_listing_view_totals.sql",
+  "0118_autopilot_status.sql",
 ];
 
 assert.match(workflow, /name: DZN Single Migration Production Rollout/);
@@ -927,6 +928,34 @@ try {
   assert.match(verify().stderr, /backfill does not cover every source and listing/);
   rows(coverage, [{ uncovered_impression_sources: 0, uncovered_listings: 1 }]);
   assert.match(verify().stderr, /backfill does not cover every source and listing/);
+
+  const statusMigration = "0118_autopilot_status.sql";
+  const statusStage = join(listingDirectory, "status-stage");
+  const statusPrepared = run(["prepare", "--migration", statusMigration, "--stage-dir", statusStage]);
+  assert.equal(statusPrepared.status, 0, statusPrepared.stderr);
+  const statusPlan = JSON.parse(readFileSync(join(statusStage, "migration-plan.json"), "utf8")) as {
+    migration: { predecessor: string }; expectedObjectSql: Record<string, string>;
+  };
+  assert.equal(statusPlan.migration.predecessor, migration);
+  assert.deepEqual(Object.keys(statusPlan.expectedObjectSql), ["autopilot_status_reports"]);
+  const statusObjects = join(statusStage, "objects.json"), statusForeignCheck = join(statusStage, "foreign-key-check.json");
+  rows(statusObjects, [{ name: "autopilot_status_reports", sql: statusPlan.expectedObjectSql.autopilot_status_reports }]);
+  rows(statusForeignCheck, []);
+  rows(join(statusStage, "table-info-autopilot_status_reports.json"), ["component", "state", "received_at"].map((name) => ({ name })));
+  rows(join(statusStage, "foreign-keys-autopilot_status_reports.json"), []);
+  rows(join(statusStage, "row-count-autopilot_status_reports.json"), [{ row_count: 0 }]);
+  const verifyStatus = () => run(["verify-schema", "--stage-dir", statusStage, "--objects", statusObjects, "--foreign-key-check", statusForeignCheck]);
+  assert.equal(verifyStatus().status, 0);
+  rows(join(statusStage, "row-count-autopilot_status_reports.json"), [{ row_count: 1 }]);
+  assert.notEqual(verifyStatus().status, 0, "An unexpected status row must fail post-migration verification.");
+  const statusIndex = migrationNames.indexOf(statusMigration);
+  assert.equal(migrationNames[statusIndex - 1], migration);
+  const statusLedger = join(listingDirectory, "status-ledger.json");
+  rows(statusLedger, migrationNames.slice(0, statusIndex).map((name) => ({ name })));
+  assert.equal(run(["verify-ledger", "--migration", statusMigration, "--ledger", statusLedger, "--phase", "before"]).status, 0);
+  rows(statusLedger, migrationNames.slice(0, statusIndex - 1).map((name) => ({ name })));
+  assert.notEqual(run(["verify-ledger", "--migration", statusMigration, "--ledger", statusLedger, "--phase", "before"]).status, 0,
+    "The status migration cannot run before 0117 is recorded.");
 
   mkdirSync(join(listingDirectory, "migrations"));
   writeFileSync(join(listingDirectory, "migrations", "0116_central_discord_stats_deliveries.sql"), "-- fixture");
