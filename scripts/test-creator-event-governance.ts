@@ -920,6 +920,14 @@ function assertSourceGovernance() {
     assert.doesNotMatch(workflow, /npx wrangler pages secret put DZN_PLATFORM_CREATOR_DISCORD_ID/, `${label} must not provision production creator env from GitHub.`);
   }
 
+  const pagesRuntimeDeployWorkflow = source(".github/workflows/dzn-pages-runtime-production-deploy.yml");
+  const importCount = pagesRuntimeDeployWorkflow.split('import { readFileSync } from "node:fs";').length - 1;
+  assert.equal(importCount, 2, "Both Node heredocs must use ESM imports under Node 24.");
+  assertIncludes(pagesRuntimeDeployWorkflow, 'readFileSync("out/_routes.json", "utf8")', "Runtime build route verification must use the imported reader.");
+  assertIncludes(pagesRuntimeDeployWorkflow, 'readFileSync("pages-runtime-production-pages-secrets.txt", "utf8")', "Creator readiness must use the imported reader.");
+  assert.equal(pagesRuntimeDeployWorkflow.includes('const fs = require("node:fs");'), false, "Runtime deployment heredocs must not mix module formats.");
+  assert.equal(pagesRuntimeDeployWorkflow.includes("fs.readFileSync"), false, "Runtime deployment heredocs must not reference an undefined fs binding.");
+
   for (const [label, path] of [
     ["protected route auth repair", ".github/workflows/dzn-protected-route-auth-repair.yml"],
     ["production Discord auth repair", ".github/workflows/dzn-production-discord-auth-repair.yml"],
