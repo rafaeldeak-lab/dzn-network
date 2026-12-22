@@ -147,7 +147,8 @@ export function createWindowsWatchdogLauncher(options: {
             : current.isDirectory() && safeRuntimeDirectory(item.resolved);
         })) return false;
       return executables.every((item) => {
-        if (realpathSync(item.path) !== item.resolved || !lstatSync(item.resolved).isFile()) return false;
+        const executable = lstatSync(item.resolved);
+        if (realpathSync(item.path) !== item.resolved || !executable.isFile() || executable.nlink !== 1) return false;
         const before = statSync(item.resolved);
         if (before.size < 1 || before.size > 512 * 1024 * 1024) return false;
         const bytes = readFileSync(item.resolved), after = statSync(item.resolved);

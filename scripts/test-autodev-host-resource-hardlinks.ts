@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
@@ -21,6 +21,7 @@ async function main() {
   const parent = mkdtempSync(join(root, "dzn-hardlink-test-"));
   const workspace = join(parent, "workspace"), runtime = join(parent, "runtime");
   const outside = join(parent, "host-only.txt"), alias = join(runtime, "linked.txt"), plain = join(runtime, "plain.txt"), extra = join(parent, "extra.txt");
+  const executable = join(parent, "synthetic-executable.exe"), workspaceLink = join(workspace, "executable-link.exe");
   try {
     mkdirSync(workspace); mkdirSync(runtime);
     writeFileSync(outside, "synthetic host-only fixture");
@@ -51,12 +52,19 @@ async function main() {
     const fileLauncher = createWindowsWatchdogLauncher({ ...options, readOnlyFiles: [plain] });
     linkSync(plain, extra);
     await assertNotLaunched(fileLauncher);
+    copyFileSync(watchdog, executable);
+    const fixtureExecutable = { path: executable, sha256: createHash("sha256").update(readFileSync(executable)).digest("hex") };
+    for (const role of ["watchdog", "sandbox", "worker"] as const) {
+      const launcher = createWindowsWatchdogLauncher({ ...options, [role]: fixtureExecutable });
+      linkSync(executable, workspaceLink);
+      try { await assertNotLaunched(launcher); } finally { unlinkSync(workspaceLink); }
+    }
     console.log("Windows runtime hard-link isolation: native fixtures passed");
   } finally {
     const resolved = realpathSync(parent);
     if (lstatSync(parent).isSymbolicLink() || dirname(resolved).toLowerCase() !== root.toLowerCase()
       || !basename(resolved).startsWith("dzn-hardlink-test-")) throw new Error("Unexpected fixture directory.");
-    for (const path of [alias, extra, plain, outside]) if (existsSync(path)) unlinkSync(path);
+    for (const path of [workspaceLink, executable, alias, extra, plain, outside]) if (existsSync(path)) unlinkSync(path);
     if (existsSync(runtime)) rmdirSync(runtime);
     if (existsSync(workspace)) rmdirSync(workspace);
     rmdirSync(parent);
