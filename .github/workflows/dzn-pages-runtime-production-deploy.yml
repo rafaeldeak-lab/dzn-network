@@ -119,7 +119,7 @@ jobs:
             echo "- Runtime branch: ${APPROVED_BRANCH}"
             echo "- Runtime commit: ${RUNTIME_COMMIT}"
             echo "- Production Pages project: ${PRODUCTION_PAGES_PROJECT_NAME}"
-            echo "- DZN_DISCORD_NOTIFICATIONS_ENABLED: false"
+            echo "- Build-time Discord notifications: false (production setting is checked after deployment)"
             echo "- D1 migration: not run"
             echo "- D1 writes: not performed"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -381,8 +381,8 @@ jobs:
           if (pulse.dznPulseEnabled !== true) {
             throw new Error("DZN Pulse is not enabled after runtime deploy.");
           }
-          if (pulse.discordNotificationsEnabled !== false) {
-            throw new Error("DZN Discord Pulse delivery is not false after runtime deploy.");
+          if (pulse.discordNotificationsEnabled !== true) {
+            throw new Error("DZN Discord notifications are not enabled after runtime deploy.");
           }
 
           console.log("Production public route verification passed.");
@@ -393,5 +393,5 @@ jobs:
             echo "- Logged-out protected app page redirects: passed"
             echo "- Owner API protected route verification: passed"
             echo "- DZN Pulse enabled: true"
-            echo "- DZN_DISCORD_NOTIFICATIONS_ENABLED: false"
+            echo "- Production Discord notifications enabled: true"
           } >> "$GITHUB_STEP_SUMMARY"
