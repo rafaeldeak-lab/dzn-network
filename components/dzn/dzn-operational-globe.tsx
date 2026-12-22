@@ -63,6 +63,7 @@ type PointerState = {
 const LAND_TOPOLOGY = land50m as unknown as LandTopology;
 const LAND_FEATURE = feature(LAND_TOPOLOGY, LAND_TOPOLOGY.objects.land) as FeatureCollection<Geometry>;
 let cachedDznGlobeTextureCanvas: HTMLCanvasElement | null = null;
+let cachedDznCloudTextureCanvas: HTMLCanvasElement | null = null;
 let cachedCoastlinePositions: Float32Array | null = null;
 const DEFAULT_GLOBE_ROTATION_X = -0.1;
 const DEFAULT_GLOBE_ROTATION_Y = -0.42;
@@ -79,7 +80,9 @@ const BASE_MARKER_SCALE = 1;
 const MIN_MARKER_SCALE = 0.56;
 const MAX_MARKER_SCALE = 1.04;
 
-function DznOperationalGlobeComponent({ nodes }: { nodes: DznOperationalGlobeNode[] }) {
+type DznOperationalGlobeProps = { nodes: DznOperationalGlobeNode[]; showcase?: boolean; };
+
+function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationalGlobeProps) {
   const router = useRouter();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const globeControlsRef = useRef<GlobeControls | null>(null);
@@ -150,6 +153,7 @@ function DznOperationalGlobeComponent({ nodes }: { nodes: DznOperationalGlobeNod
           THREE,
           stage: stageRef.current,
           points: globePoints,
+          showcase,
           controlsRef: globeControlsRef,
           rotationXRef,
           rotationYRef,
@@ -180,21 +184,25 @@ function DznOperationalGlobeComponent({ nodes }: { nodes: DznOperationalGlobeNod
       disposed = true;
       cleanup?.();
     };
-  }, [globePoints, router]);
+  }, [globePoints, router, showcase]);
 
   return (
     <div className="dzn-operational-globe-shell">
       <div
         ref={stageRef}
-        className="dzn-operational-globe-stage"
+        className={showcase ? "dzn-operational-globe-stage dzn-operational-globe-stage--showcase" : "dzn-operational-globe-stage"}
         role="img"
-        aria-label="Slow rotating DZN operational globe with linked public server nodes"
+        aria-label={showcase ? "Slowly rotating DZN server discovery globe with country pins and moving connection routes" : "Slow rotating DZN operational globe with linked public server nodes"}
       >
         {!ready && !failed ? (
           <span className="dzn-operational-globe-fallback">Loading globe telemetry</span>
         ) : null}
         {failed ? (
-          <span className="dzn-operational-globe-fallback">Globe telemetry unavailable</span>
+          showcase ? (
+            <DznDiscoveryGlobeFallback />
+          ) : (
+            <span className="dzn-operational-globe-fallback">Globe telemetry unavailable</span>
+          )
         ) : null}
         {ready && globePoints.length === 0 ? (
           <span className="dzn-operational-globe-empty">Server locations update after ADM sync</span>
@@ -214,6 +222,7 @@ function DznOperationalGlobeComponent({ nodes }: { nodes: DznOperationalGlobeNod
         <div
           className="dzn-operational-globe-controls"
           aria-label="Globe view controls"
+          hidden={showcase}
           onPointerDown={(event) => event.stopPropagation()}
         >
           <button
@@ -249,7 +258,7 @@ function DznOperationalGlobeComponent({ nodes }: { nodes: DznOperationalGlobeNod
         </div>
       </div>
       {ready && featuredNode ? (
-        <div className="dzn-operational-globe-node-status" aria-live="polite">
+        <div className="dzn-operational-globe-node-status" aria-live="polite" hidden={showcase}>
           <span>
             <i aria-hidden="true" />
             {featuredNode.active ? "Live node" : "Public node"}
@@ -262,10 +271,61 @@ function DznOperationalGlobeComponent({ nodes }: { nodes: DznOperationalGlobeNod
   );
 }
 
+
+function DznDiscoveryGlobeFallback() {
+  return (
+    <div className="dzn-discovery-globe-fallback" aria-hidden="true">
+      <div className="dzn-discovery-globe-fallback__orb">
+        <div className="dzn-discovery-globe-fallback__surface">
+          <svg viewBox="0 0 240 240" focusable="false">
+            <circle className="dzn-discovery-globe-fallback__water" cx="120" cy="120" r="106" />
+            <g className="dzn-discovery-globe-fallback__graticule">
+              <ellipse cx="120" cy="120" rx="74" ry="106" />
+              <ellipse cx="120" cy="120" rx="38" ry="106" />
+              <path d="M14 120h212M24 84h192M24 156h192" />
+              <path d="M32 57h176M32 183h176" />
+            </g>
+            <g className="dzn-discovery-globe-fallback__land">
+              <path d="M39 68 54 52l21-8 18 7 11 15-8 11 15 11-7 16-17 5-8 18-13-4-8-18-16-5-9-17z" />
+              <path d="m98 125 15 2 12 13-3 18-9 12-3 19-9 19-8-15 2-18-8-15 4-17z" />
+              <path d="m111 72 14-13 17 2 10 10 18-5 20 7 17-4 15 13-8 13-18-1-12 10-16-5-9 11-17-4-8-13-14-2z" />
+              <path d="m145 111 15-8 15 8 6 17-9 15-6 19-11-6-8-19-6-13z" />
+              <path d="m182 157 14-6 14 6 2 11-12 8-16-5-5-8z" />
+              <path d="m204 107 8-4 5 4-4 7-8 1-3-4z" />
+            </g>
+            <g className="dzn-discovery-globe-fallback__routes">
+              <path d="M63 84 Q105 45 145 82" />
+              <path d="M105 91 Q127 119 143 145" />
+              <path d="M145 82 Q176 70 195 107" />
+              <path d="M143 145 Q166 163 191 165" />
+            </g>
+            <g className="dzn-discovery-globe-fallback__pins">
+              <circle cx="63" cy="84" r="3.2" />
+              <circle cx="145" cy="82" r="3.2" />
+              <circle cx="125" cy="137" r="3.2" />
+              <circle cx="195" cy="107" r="3.2" />
+              <circle cx="191" cy="165" r="3.2" />
+              <circle cx="158" cy="164" r="3.2" />
+            </g>
+          </svg>
+        </div>
+        <div className="dzn-discovery-globe-fallback__clouds" />
+      </div>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--us">United States</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--uk">United Kingdom</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--br">Brazil</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--jp">Japan</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--au">Australia</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--za">South Africa</span>
+    </div>
+  );
+}
+
 function createThreeGlobe({
   THREE,
   stage,
   points,
+  showcase,
   controlsRef,
   rotationXRef,
   rotationYRef,
@@ -280,6 +340,7 @@ function createThreeGlobe({
   THREE: typeof import("three");
   stage: HTMLDivElement;
   points: GlobePoint[];
+  showcase: boolean;
   controlsRef: MutableRefObject<GlobeControls | null>;
   rotationXRef: MutableRefObject<number>;
   rotationYRef: MutableRefObject<number>;
@@ -292,8 +353,8 @@ function createThreeGlobe({
   onReady: () => void;
 }) {
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
-  camera.position.set(0, 0, BASE_CAMERA_Z / zoomRef.current);
+  const camera = new THREE.PerspectiveCamera(showcase ? 38 : 34, 1, 0.1, 20);
+  camera.position.set(0, 0, (showcase ? 3.05 : BASE_CAMERA_Z) / zoomRef.current);
 
   const renderer = new THREE.WebGLRenderer({
     alpha: true,
@@ -355,8 +416,11 @@ function createThreeGlobe({
   globeGroup.add(atmosphere);
 
   addLandCoastlineOverlay(THREE, globeGroup);
+  const cloudGroup = showcase ? addMovingCloudLayer(THREE, globeGroup) : null;
+  const countryRoutes = showcase ? addCountryRoutes(THREE, globeGroup, points) : [];
+  if (showcase) addCountryLabels(THREE, globeGroup, points);
 
-  const { targetMeshes, pulseMeshes, markerGroups } = addServerNodes(THREE, globeGroup, points);
+  const { targetMeshes, pulseMeshes, markerGroups } = addServerNodes(THREE, globeGroup, points, showcase);
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -429,9 +493,18 @@ function createThreeGlobe({
     animationFrame = requestAnimationFrame(animate);
     if (!visible || !pageVisible) return;
 
-    const elapsed = clock.getElapsedTime();
+    const delta = Math.min(clock.getDelta(), 0.05);
+    const elapsed = clock.elapsedTime;
     if (!prefersReducedMotion && !isDraggingRef.current) {
-      rotationYRef.current += AUTO_ROTATE_SPEED;
+      rotationYRef.current = wrapRadians(rotationYRef.current + (showcase ? delta * (Math.PI * 2 / 80) : AUTO_ROTATE_SPEED));
+      if (cloudGroup) cloudGroup.rotation.y += delta * 0.035;
+      const dashOffset = elapsed * 0.15;
+      for (const route of countryRoutes) {
+        for (let index = 0; index < route.baseDistances.length; index += 1) {
+          route.lineDistance.setX(index, route.baseDistances[index] + dashOffset);
+        }
+        route.lineDistance.needsUpdate = true;
+      }
     }
     globeGroup.rotation.set(rotationXRef.current, rotationYRef.current, 0);
 
@@ -647,7 +720,7 @@ function validLonLat(value: unknown): value is [number, number] {
     Number.isFinite(value[1]);
 }
 
-function addServerNodes(THREE: typeof import("three"), group: import("three").Group, points: GlobePoint[]) {
+function addServerNodes(THREE: typeof import("three"), group: import("three").Group, points: GlobePoint[], showcase = false) {
   const targetMeshes: import("three").Object3D[] = [];
   const markerGroups: import("three").Group[] = [];
   const pulseMeshes: Array<{
@@ -665,7 +738,7 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     markerGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
 
     const ringMaterial = new THREE.MeshBasicMaterial({
-      color: point.active ? 0x22d3ee : 0xf59e0b,
+      color: showcase ? 0xa3e635 : point.active ? 0x22d3ee : 0xf59e0b,
       transparent: true,
       opacity: point.active ? 0.58 : 0.34,
       blending: THREE.AdditiveBlending,
@@ -679,7 +752,7 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     markerGroup.add(ringMesh);
 
     const beamMaterial = new THREE.LineBasicMaterial({
-      color: point.active ? 0xc084fc : 0xf59e0b,
+      color: showcase ? 0xc084fc : point.active ? 0xc084fc : 0xf59e0b,
       transparent: true,
       opacity: point.active ? 0.42 : 0.2,
       blending: THREE.AdditiveBlending,
@@ -692,7 +765,7 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     markerGroup.add(new THREE.Line(beamGeometry, beamMaterial));
 
     const outerGlowMaterial = new THREE.MeshBasicMaterial({
-      color: point.active ? 0x67e8f9 : 0xf59e0b,
+      color: showcase ? 0xa3e635 : point.active ? 0x67e8f9 : 0xf59e0b,
       transparent: true,
       opacity: point.active ? 0.18 : 0.08,
       blending: THREE.AdditiveBlending,
@@ -706,7 +779,7 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     markerGroup.add(outerGlow);
 
     const nodeMaterial = new THREE.MeshBasicMaterial({
-      color: point.active ? 0xc084fc : 0x8b5cf6,
+      color: showcase ? 0xd9f99d : point.active ? 0xc084fc : 0x8b5cf6,
       transparent: true,
       opacity: point.active ? 0.92 : 0.58,
       blending: THREE.AdditiveBlending,
@@ -721,7 +794,7 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     markerGroup.add(nodeMesh);
 
     const pulseMaterial = new THREE.MeshBasicMaterial({
-      color: point.active ? 0xa855f7 : 0xf59e0b,
+      color: showcase ? 0xa3e635 : point.active ? 0xa855f7 : 0xf59e0b,
       transparent: true,
       opacity: point.active ? 0.22 : 0.05,
       blending: THREE.AdditiveBlending,
@@ -756,6 +829,191 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
   return { targetMeshes, pulseMeshes, markerGroups };
 }
 
+
+function addMovingCloudLayer(THREE: typeof import("three"), group: import("three").Group) {
+  const cloudGroup = new THREE.Group();
+  const cloudCanvas = cachedDznCloudTextureCanvas ?? createDznCloudTextureCanvas();
+  cachedDznCloudTextureCanvas = cloudCanvas;
+  const texture = new THREE.CanvasTexture(cloudCanvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  const clouds = new THREE.Mesh(
+    new THREE.SphereGeometry(1.012, 72, 64),
+    new THREE.MeshBasicMaterial({
+      map: texture,
+      color: 0xdbeafe,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  cloudGroup.add(clouds);
+  group.add(cloudGroup);
+  return cloudGroup;
+}
+
+function createDznCloudTextureCanvas() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return canvas;
+
+  const random = seededRandom(278451);
+  for (let index = 0; index < 150; index += 1) {
+    const x = random() * canvas.width;
+    const y = (0.1 + random() * 0.8) * canvas.height;
+    const width = 18 + random() * 68;
+    const height = 7 + random() * 22;
+    const alpha = 0.08 + random() * 0.13;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((random() - 0.5) * 0.5);
+    ctx.filter = "blur(" + (3 + random() * 6).toFixed(1) + "px)";
+    ctx.fillStyle = "rgba(219, 234, 254, " + alpha.toFixed(3) + ")";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, width, height, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  return canvas;
+}
+
+function addCountryRoutes(
+  THREE: typeof import("three"),
+  group: import("three").Group,
+  points: GlobePoint[],
+): Array<{ lineDistance: import("three").BufferAttribute; baseDistances: number[] }> {
+  const pointByCountry = new Map<string, GlobePoint>(
+    points
+      .filter((point) => point.node.country)
+      .map((point) => [String(point.node.country).toUpperCase(), point] as const),
+  );
+  const links: Array<[string, string]> = [
+    ["UNITED KINGDOM", "UNITED STATES"],
+    ["UNITED STATES", "BRAZIL"],
+    ["BRAZIL", "SOUTH AFRICA"],
+    ["JAPAN", "AUSTRALIA"],
+    ["AUSTRALIA", "SOUTH AFRICA"],
+  ];
+  const routes: Array<{ lineDistance: import("three").BufferAttribute; baseDistances: number[] }> = [];
+
+  for (const [from, to] of links) {
+    const startPoint = pointByCountry.get(from);
+    const endPoint = pointByCountry.get(to);
+    if (!startPoint || !endPoint) continue;
+
+    const start = latLngToVector(THREE, startPoint.lat, startPoint.lng, 1.035).normalize();
+    const end = latLngToVector(THREE, endPoint.lat, endPoint.lng, 1.035).normalize();
+    const curvePoints: import("three").Vector3[] = [];
+    for (let step = 0; step <= 64; step += 1) {
+      const progress = step / 64;
+      const point = start.clone().lerp(end, progress).normalize();
+      point.multiplyScalar(1.035 + Math.sin(progress * Math.PI) * 0.22);
+      curvePoints.push(point);
+    }
+
+    const geometry = new THREE.BufferGeometry().setFromPoints(curvePoints);
+    const material = new THREE.LineDashedMaterial({
+      color: 0xa3e635,
+      transparent: true,
+      opacity: 0.62,
+      dashSize: 0.055,
+      gapSize: 0.04,
+      scale: 1,
+      depthWrite: false,
+    });
+    const route = new THREE.Line(geometry, material);
+    route.computeLineDistances();
+    group.add(route);
+    const lineDistance = geometry.getAttribute("lineDistance") as import("three").BufferAttribute;
+    routes.push({
+      lineDistance,
+      baseDistances: Array.from(lineDistance.array as ArrayLike<number>),
+    });
+  }
+
+  return routes;
+}
+
+function addCountryLabels(
+  THREE: typeof import("three"),
+  group: import("three").Group,
+  points: GlobePoint[],
+) {
+  for (const point of points) {
+    const country = String(point.node.country || "").trim().toUpperCase();
+    if (!country) continue;
+
+    const texture = createCountryLabelTexture(THREE, country);
+    const material = new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 0.94,
+      depthTest: true,
+      depthWrite: false,
+      sizeAttenuation: true,
+    });
+    const sprite = new THREE.Sprite(material);
+    const anchor = latLngToVector(THREE, point.lat, point.lng, 1.12);
+    const normal = anchor.clone().normalize();
+    const tangentUp = new THREE.Vector3(0, 1, 0)
+      .sub(normal.clone().multiplyScalar(normal.y))
+      .normalize();
+    sprite.position.copy(anchor).add(tangentUp.multiplyScalar(0.13));
+    sprite.scale.set(0.92, 0.19, 1);
+    group.add(sprite);
+  }
+}
+
+function createCountryLabelTexture(THREE: typeof import("three"), country: string) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 448;
+  canvas.height = 96;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return new THREE.CanvasTexture(canvas);
+
+  ctx.beginPath();
+  ctx.moveTo(18, 10);
+  ctx.lineTo(430, 10);
+  ctx.quadraticCurveTo(438, 10, 438, 18);
+  ctx.lineTo(438, 78);
+  ctx.quadraticCurveTo(438, 86, 430, 86);
+  ctx.lineTo(18, 86);
+  ctx.quadraticCurveTo(10, 86, 10, 78);
+  ctx.lineTo(10, 18);
+  ctx.quadraticCurveTo(10, 10, 18, 10);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(5, 10, 22, 0.9)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(163, 230, 53, 0.76)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(38, 48, 8, 0, Math.PI * 2);
+  ctx.fillStyle = "#a3e635";
+  ctx.shadowColor = "rgba(163, 230, 53, 0.9)";
+  ctx.shadowBlur = 14;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "800 28px Arial, Helvetica, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(country, 60, 49, 356);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function createDznGlobeTexture(THREE: typeof import("three")) {
   const canvas = cachedDznGlobeTextureCanvas ?? createDznGlobeTextureCanvas();
   cachedDznGlobeTextureCanvas = canvas;
@@ -768,6 +1026,7 @@ function createDznGlobeTexture(THREE: typeof import("three")) {
 }
 
 export const DznOperationalGlobe = memo(DznOperationalGlobeComponent, (previous, next) => (
+  previous.showcase === next.showcase &&
   globeNodeIdentityKey(previous.nodes) === globeNodeIdentityKey(next.nodes)
 ));
 

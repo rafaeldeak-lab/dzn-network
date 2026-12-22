@@ -1,7 +1,43 @@
 "use client";
 
 import Image from "next/image";
+import dynamic from "next/dynamic";
+import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
 import type { ReactNode } from "react";
+
+const DznOperationalGlobe = dynamic(
+  () => import("./dzn-operational-globe").then((module) => module.DznOperationalGlobe),
+  { ssr: false },
+);
+
+function discoveryCountry(id: string, country: string, region: string, latitude: number, longitude: number): DznOperationalGlobeNode {
+  return {
+    id,
+    name: country + " community",
+    display_name: country,
+    slug: null,
+    mode: "Discovery preview",
+    server_type: "Console",
+    status: "active",
+    sync_status: "active",
+    region,
+    country,
+    location_label: country,
+    x: ((longitude + 180) / 360) * 100,
+    y: ((90 - latitude) / 180) * 100,
+    active: true,
+    approximate: true,
+  };
+}
+
+const DISCOVERY_COUNTRY_NODES: DznOperationalGlobeNode[] = [
+  discoveryCountry("showcase-united-states", "United States", "North America", 39, -98),
+  discoveryCountry("showcase-united-kingdom", "United Kingdom", "Europe", 55, -3),
+  discoveryCountry("showcase-brazil", "Brazil", "South America", -10, -55),
+  discoveryCountry("showcase-japan", "Japan", "Asia", 36, 138),
+  discoveryCountry("showcase-australia", "Australia", "Oceania", -25, 133),
+  discoveryCountry("showcase-south-africa", "South Africa", "Africa", -29, 24),
+];
 
 export type DznFeatureArtworkVariant =
   | "network"
@@ -112,22 +148,28 @@ export function DznFeatureArtwork({
 }: DznFeatureArtworkProps) {
   return (
     <div className={"dzn-feature-artwork dzn-feature-artwork--" + variant} aria-hidden="true">
-      <Image
-        src={src}
-        alt=""
-        fill
-        priority={priority}
-        sizes={sizes}
-        className="dzn-feature-artwork__image"
-      />
-      <svg
-        className="dzn-feature-artwork__motion"
-        viewBox="0 0 1000 560"
-        preserveAspectRatio="none"
-        focusable="false"
-      >
-        {motionArt[variant]}
-      </svg>
+      {variant === "discovery" ? (
+        <DznOperationalGlobe nodes={DISCOVERY_COUNTRY_NODES} showcase />
+      ) : (
+        <>
+          <Image
+            src={src}
+            alt=""
+            fill
+            priority={priority}
+            sizes={sizes}
+            className="dzn-feature-artwork__image"
+          />
+          <svg
+            className="dzn-feature-artwork__motion"
+            viewBox="0 0 1000 560"
+            preserveAspectRatio="none"
+            focusable="false"
+          >
+            {motionArt[variant]}
+          </svg>
+        </>
+      )}
     </div>
   );
 }
