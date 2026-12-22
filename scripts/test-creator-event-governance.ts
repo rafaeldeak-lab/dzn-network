@@ -914,7 +914,7 @@ function assertSourceGovernance() {
       assertIncludes(workflow, "if (!hasCreatorSecret && !hasCreatorVariable)", `${label} must require the creator env as either a secret or variable.`);
       assertIncludes(workflow, "present in production Pages", `${label} must report creator env readiness safely.`);
     } else {
-      assertIncludes(workflow, "grep -q \\"DZN_PLATFORM_CREATOR_DISCORD_ID\\"", `${label} must verify the creator env name before deployment.`);
+      assertIncludes(workflow, 'grep -q "DZN_PLATFORM_CREATOR_DISCORD_ID"', `${label} must verify the creator env name before deployment.`);
       assertIncludes(workflow, "DZN_PLATFORM_CREATOR_DISCORD_ID listed in production Pages secrets: true", `${label} must report creator env readiness safely.`);
     }
     assert.doesNotMatch(workflow, /npx wrangler pages secret put DZN_PLATFORM_CREATOR_DISCORD_ID/, `${label} must not provision production creator env from GitHub.`);
