@@ -9,6 +9,12 @@ export type OwnerAuthorizationAttempt = Readonly<{ kind: "denied" | "uncertain" 
 const SHA = /^[a-f0-9]{40}$/;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const consumedReceipts = new WeakSet<object>();
+
+/** Module-local identity distinguishes a live host response from caller data. */
+export function isConsumedOwnerAuthorization(value: unknown): value is ConsumedOwnerAuthorization {
+  return typeof value === "object" && value !== null && consumedReceipts.has(value);
+}
 
 async function readResponse(response: Response): Promise<unknown> {
   const length = response.headers.get("content-length");
@@ -72,8 +78,10 @@ export async function consumeOwnerAuthorization(options: {
       || !Number.isFinite(authorized) || !Number.isFinite(expires) || !Number.isFinite(consumed)
       || authorized > consumed || consumed >= expires || expires - authorized !== 15 * 60_000
       || consumed > now + 5_000 || consumed < now - 120_000) return Object.freeze({ kind: "uncertain" });
-    return Object.freeze({ kind: "consumed", receipt: Object.freeze({ id: input.id, ownerDiscordId: input.ownerDiscordId,
+    const validated = Object.freeze({ id: input.id, ownerDiscordId: input.ownerDiscordId,
       pullRequestNumber: input.pullRequestNumber, baseSha: input.baseSha, headSha: input.headSha,
-      authorizedAt: receipt.authorizedAt as string, expiresAt: receipt.expiresAt as string, consumedAt: receipt.consumedAt as string }) });
+      authorizedAt: receipt.authorizedAt as string, expiresAt: receipt.expiresAt as string, consumedAt: receipt.consumedAt as string });
+    consumedReceipts.add(validated);
+    return Object.freeze({ kind: "consumed", receipt: validated });
   } catch { return Object.freeze({ kind: "uncertain" }); }
 }

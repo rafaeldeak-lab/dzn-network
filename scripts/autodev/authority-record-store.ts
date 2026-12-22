@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
 import { makeTaskDeduplicationKey } from "./standing-authority";
 import { isCleanupProtocolReady, isNamedJobReady } from "./named-job-readiness";
+import { consumeOwnerAuthorization, isConsumedOwnerAuthorization } from "./host-owner-authorization";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
@@ -73,7 +74,14 @@ export function openAuthorityRecordStore(path: string, options?: {
       conflicting_candidate_base_sha TEXT NOT NULL, conflicting_candidate_head_sha TEXT NOT NULL,
       conflicting_merge_commit_sha TEXT NOT NULL, conflicting_merged_at TEXT NOT NULL, observed_at TEXT NOT NULL,
       FOREIGN KEY (observation_id) REFERENCES merge_observations(id),
-      UNIQUE (observation_id, conflicting_candidate_base_sha, conflicting_candidate_head_sha, conflicting_merge_commit_sha, conflicting_merged_at));`);
+      UNIQUE (observation_id, conflicting_candidate_base_sha, conflicting_candidate_head_sha, conflicting_merge_commit_sha, conflicting_merged_at));
+    CREATE TABLE IF NOT EXISTS owner_authorization_attempts (authorization_id TEXT PRIMARY KEY,
+      authority_id TEXT NOT NULL, task_id TEXT NOT NULL, pull_request_number INTEGER NOT NULL,
+      owner_discord_id TEXT NOT NULL, base_sha TEXT NOT NULL, head_sha TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('pending', 'consumed', 'uncertain')), started_at TEXT NOT NULL,
+      completed_at TEXT, authorized_at TEXT, expires_at TEXT, consumed_at TEXT,
+      UNIQUE(authority_id, task_id, base_sha, head_sha),
+      FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));`);
     // Older checkpoints are never assumed to have used the named-job protocol.
     // Serialize the local host-store schema upgrade across concurrent openers.
     db.exec("BEGIN IMMEDIATE");
@@ -237,6 +245,57 @@ export function openAuthorityRecordStore(path: string, options?: {
 
   const store = {
     records,
+    /** Journal before contacting the owner endpoint. A pending or uncertain
+     * attempt requires reconciliation; neither this journal nor a consumed
+     * decision can initiate or authorize a merge. The host must protect the
+     * database and credentials from candidate code. */
+    async consumeOwnerDecision(authorityId: string, taskId: string, input: {
+      id: string; ownerDiscordId: string; pullRequestNumber: number; baseSha: string; headSha: string; consumerSecret: string;
+    }): Promise<"denied" | "uncertain" | "consumed"> {
+      if (!checkpointFileBacked || !input || !LAUNCH_ID.test(input.id) || !/^\d{1,25}$/.test(input.ownerDiscordId)
+        || !Number.isSafeInteger(input.pullRequestNumber) || input.pullRequestNumber < 1
+        || !/^[a-f0-9]{40}$/.test(input.baseSha) || !/^[a-f0-9]{40}$/.test(input.headSha) || input.baseSha === input.headSha
+        || !/^[A-Za-z0-9_-]{32,256}$/.test(input.consumerSecret)) return "denied";
+      const request = { id: input.id, ownerDiscordId: input.ownerDiscordId, pullRequestNumber: input.pullRequestNumber,
+        baseSha: input.baseSha, headSha: input.headSha, consumerSecret: input.consumerSecret };
+      try {
+        const reserved = transaction(() => {
+          const a = authority(authorityId), t = task(authorityId, taskId);
+          if (!a || a.id !== authorityId || a.state !== "active" || a.revokedAt || a.publishMode !== "owner-exact-head"
+            || a.subscriptionOnly !== true || a.maxExtraMonthlySpendUsd !== 0
+            || a.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git" || a.targetBranch !== "main"
+            || !t || t.id !== taskId || t.authorityId !== authorityId || t.state !== "ready-to-release"
+            || t.candidate?.repositoryRemote !== a.repositoryRemote || t.candidate.baseSha !== request.baseSha || t.candidate.headSha !== request.headSha
+            || db.prepare("SELECT authorization_id FROM owner_authorization_attempts WHERE authorization_id = ? OR (authority_id = ? AND task_id = ? AND base_sha = ? AND head_sha = ?)")
+              .get(request.id, authorityId, taskId, request.baseSha, request.headSha)) return false;
+          const at = new Date().toISOString();
+          db.prepare(`INSERT INTO owner_authorization_attempts (authorization_id, authority_id, task_id, pull_request_number,
+            owner_discord_id, base_sha, head_sha, state, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
+            .run(request.id, authorityId, taskId, String(request.pullRequestNumber), request.ownerDiscordId, request.baseSha, request.headSha, at);
+          audit(authorityId, taskId, `owner_authorization_pending:${request.id}`, at);
+          return true;
+        });
+        if (!reserved) return "denied";
+      } catch { return "denied"; }
+      const attempt = await consumeOwnerAuthorization(request);
+      const receipt = attempt.kind === "consumed" && isConsumedOwnerAuthorization(attempt.receipt) ? attempt.receipt : undefined;
+      try {
+        return transaction(() => {
+          const at = new Date().toISOString(), state = receipt ? "consumed" : "uncertain";
+          const prior = db.prepare("SELECT state FROM owner_authorization_attempts WHERE authorization_id = ?").get(request.id);
+          if (prior?.state !== "pending") return "uncertain" as const;
+          db.prepare(`UPDATE owner_authorization_attempts SET state = ?, completed_at = ?, authorized_at = ?, expires_at = ?, consumed_at = ?
+            WHERE authorization_id = ? AND state = 'pending'`).run(state, at, receipt?.authorizedAt ?? "", receipt?.expiresAt ?? "", receipt?.consumedAt ?? "", request.id);
+          audit(authorityId, taskId, `owner_authorization_${state}:${request.id}`, at);
+          return state;
+        });
+      } catch { return "uncertain"; }
+    },
+    listOwnerDecisionAttempts(authorityId: string, taskId: string) {
+      return db.prepare(`SELECT authorization_id, pull_request_number, owner_discord_id, base_sha, head_sha, state,
+        started_at, completed_at, authorized_at, expires_at, consumed_at FROM owner_authorization_attempts
+        WHERE authority_id = ? AND task_id = ? ORDER BY rowid`).all(authorityId, taskId);
+    },
     // These administrative methods must only be held by the trusted host.
     // A recorded PID may be reused. This is launch intent only: it does not
     // prove that a worker started or stopped, and cannot authorize recovery.

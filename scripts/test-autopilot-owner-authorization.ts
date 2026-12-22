@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { onRequest as ownerRequest } from "../functions/api/owner/autopilot-authorizations";
 import { onRequest as consumeRequest } from "../functions/api/autodev/owner-authorization-consume";
 import { hmacSha256 } from "../functions/_lib/crypto";
 import { consumeOwnerAuthorization } from "./autodev/host-owner-authorization";
+import { openAuthorityRecordStore } from "./autodev/authority-record-store";
+import type { StandingAuthority, AuthorityTask } from "./autodev/standing-authority";
 import type { Env, PagesContext } from "../functions/_lib/types";
 
 async function main() {
@@ -114,6 +118,42 @@ async function main() {
     const hostReceipt = await consumeOwnerAuthorization(hostInput);
     assert.equal(hostReceipt.kind, "consumed");
     assert.equal((await consumeOwnerAuthorization(hostInput)).kind, "uncertain", "A host must not infer a safe retry after a transmitted request.");
+    const root = realpathSync(tmpdir()), directory = realpathSync(mkdtempSync(join(root, "dzn-owner-journal-")));
+    try {
+      const path = join(directory, "host.sqlite"), now = new Date().toISOString();
+      const authority: StandingAuthority = { id: "owner-journal", approvedGoal: "test", state: "active",
+        repositoryRemote: "https://github.com/rafaeldeak-lab/dzn-network.git", targetBranch: "main", allowedSystems: ["ui"], excludedSystems: [],
+        allowedActions: ["validate"], policyVersion: "test", maxConcurrentTasks: 1, maxAttemptsPerTask: 1, maxRuntimeMinutes: 1,
+        maxChangedFiles: 1, subscriptionOnly: true, maxExtraMonthlySpendUsd: 0, publishMode: "owner-exact-head", approvedTasks: [],
+        acceptanceCriteria: [], approvedAt: now };
+      const task = (id: string): AuthorityTask => ({ id, authorityId: authority.id, title: id, system: "ui", requestedActions: ["validate"],
+        state: "ready-to-release", attempts: 0, createdAt: now, updatedAt: now, implementerId: "host",
+        candidate: { baseSha, headSha, repositoryRemote: authority.repositoryRemote, changedFiles: [], diffSha256: "f".repeat(64) } });
+      let store = openAuthorityRecordStore(path);
+      store.initialiseAuthority(authority); store.initialiseTask(task("one")); store.initialiseTask(task("two"));
+      const fifth = await (await owner("POST", { ...target, confirm: true })).json() as { authorization: { id: string } };
+      const decision = { id: fifth.authorization.id, ownerDiscordId: "111", ...target, consumerSecret: secret };
+      assert.equal(await store.consumeOwnerDecision(authority.id, "one", decision), "consumed");
+      assert.equal(await store.consumeOwnerDecision(authority.id, "one", decision), "denied");
+      assert.equal(store.listOwnerDecisionAttempts(authority.id, "one")[0]?.state, "consumed");
+      const merge = store.records.tryRecordMergedPullRequest(authority.id, "one", () => ({ ok: true, code: "allowed", message: "test" }));
+      assert.ok("ok" in merge && !merge.ok);
+      const sixth = await (await owner("POST", { ...target, confirm: true })).json() as { authorization: { id: string } };
+      const delegate = globalThis.fetch;
+      globalThis.fetch = async (input, init) => {
+        if (String(input).startsWith("https://dayz-network.com/api/autodev/owner-authorization-consume")) throw new Error("connection lost");
+        return delegate(input, init);
+      };
+      const uncertain = { ...decision, id: sixth.authorization.id };
+      assert.equal(await store.consumeOwnerDecision(authority.id, "two", uncertain), "uncertain");
+      globalThis.fetch = delegate;
+      store.close(); store = openAuthorityRecordStore(path);
+      assert.equal(store.listOwnerDecisionAttempts(authority.id, "two")[0]?.state, "uncertain");
+      assert.equal(await store.consumeOwnerDecision(authority.id, "two", uncertain), "denied", "A restart must not retry an ambiguous request.");
+      store.close();
+    } finally {
+      if (dirname(directory) === root && basename(directory).startsWith("dzn-owner-journal-")) rmSync(directory, { recursive: true, force: true });
+    }
     env.DZN_AUTOPILOT_OWNER_AUTH_ENABLED = undefined;
     assert.equal((await owner("POST", { ...target, confirm: true })).status, 503, "Authorization is disabled by default.");
     assert.equal((await consume({ id: third.authorization.id, ...target })).status, 503, "Consumption is disabled by default.");
