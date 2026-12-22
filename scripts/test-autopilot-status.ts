@@ -45,6 +45,9 @@ async function main() {
   })));
   assert.equal((await post("runner", watchdogSecret, "ready")).status, 401);
   assert.equal((await post("watchdog", runnerSecret, "ready")).status, 401);
+  env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET = runnerSecret;
+  assert.equal((await post("runner", runnerSecret, "ready")).status, 401);
+  env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET = watchdogSecret;
   assert.equal((await post("runner", runnerSecret, "invented")).status, 400);
   assert.equal((await post("runner", runnerSecret, "ready")).status, 200);
   assert.equal((await post("watchdog", watchdogSecret, "blocked")).status, 200);
