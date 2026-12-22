@@ -34,6 +34,16 @@ async function main() {
     const hostDirectory = mkdtempSync(join(parent, "checkpoint-host-")), initialHost = realpathSync(hostDirectory);
     const storePath = join(hostDirectory, "authority.sqlite"), store = openAuthorityRecordStore(mode === "volatile" ? ":memory:" : storePath), now = new Date().toISOString();
     let storeClosed = false;
+    const originalFetch = globalThis.fetch;
+    const reports: string[] = [];
+    if (mode === "host") globalThis.fetch = async (input, init) => {
+      assert.equal(input, "https://dayz-network.com/api/owner/autopilot-status");
+      const component = new Headers(init?.headers).get("x-dzn-autopilot-component");
+      assert.ok(component === "runner" || component === "watchdog");
+      assert.deepEqual(JSON.parse(String(init?.body)), { state: "active" });
+      reports.push(component);
+      return new Response(null, { status: 200 });
+    };
     const actions = ["implement-in-branch", "validate", "retry-branch-failure"] as const;
     const authority: StandingAuthority = { id: "fixture-authority", approvedGoal: "Test launch checkpoint", state: "active",
       repositoryRemote: "https://github.com/rafaeldeak-lab/dzn-network.git", targetBranch: "main", allowedSystems: ["ui"],
@@ -83,9 +93,16 @@ async function main() {
       const selectedWatchdog = mode === "legacy" ? legacyWatchdog! : mode === "previous-protocol" ? previousWatchdog! : fakeMode ? fakeWatchdog : watchdog!;
       const selectedSha = mode === "legacy" ? legacySha! : mode === "previous-protocol" ? previousSha! : fakeMode
         ? createHash("sha256").update(readFileSync(fakeWatchdog)).digest("hex") : watchdogSha!;
+      if (mode === "host") {
+        const common = { workspaceParent: parent, workspace, watchdog: { path: selectedWatchdog, sha256: selectedSha },
+          sandbox: { path: sandbox!, sha256: sandboxSha! }, worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script] };
+        assert.throws(() => createWindowsWatchdogLauncher({ ...common, statusCredentials: { runner: "r".repeat(48), watchdog: "w".repeat(48) } }), /host checkpoint/);
+        assert.throws(() => createWindowsWatchdogLauncher({ ...common, beforePermit, statusCredentials: { runner: "r".repeat(48), watchdog: "r".repeat(48) } }), /distinct credentials/);
+      }
       const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
         watchdog: { path: selectedWatchdog, sha256: selectedSha }, sandbox: { path: sandbox!, sha256: sandboxSha! },
-        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: fakeMode ? [mode] : ["-e", script], beforePermit });
+        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: fakeMode ? [mode] : ["-e", script], beforePermit,
+        statusCredentials: mode === "host" ? { runner: "r".repeat(48), watchdog: "w".repeat(48) } : undefined });
       assert.throws(() => launcher.start(Date.now() + 5_000, performance.now()), /host-bound launch identity/);
       assert.equal(callbackCalls, 0, "An unbound launch must be denied before the host callback or process starts.");
       const controller = createAuthorityController(authority.id, store.records);
@@ -101,6 +118,7 @@ async function main() {
         const guarded = { controller, taskId: "fixture-task", get launcher() { reads++; return reads === 1 ? launcher : { ...launcher }; },
           authorizeUsage: async () => false, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000 };
         assert.equal((await runWindowsWatchdogSession(guarded)).code, "usage_not_authorized");
+        assert.deepEqual(reports, [], "A denied job must not report a connected watchdog.");
         assert.equal(reads, 1, "The checked launcher cannot be replaced through an accessor.");
         assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0);
       }
@@ -116,6 +134,8 @@ async function main() {
       } finally { if (stopTimer) clearInterval(stopTimer); }
       assert.equal(callbackCalls, hostBound ? 0 : mode === "retry" ? 2 : 1);
       if (mode === "record" || mode === "host") {
+        if (mode === "host") assert.deepEqual(reports.sort(), ["runner", "watchdog"],
+          "Only an activated checkpointed watchdog should report real host activity.");
         assert.equal(result.code, "validation_denied", "A checkpoint does not provide validation authority.");
         const expected = mode === "host" ? /^missing,denied:(?:EACCES|EPERM)$/ : /^recorded,denied:(?:EACCES|EPERM)$/;
         assert.match(readFileSync(join(workspace, "worker-observed.txt"), "utf8"), expected,
@@ -190,6 +210,7 @@ async function main() {
           "A legacy watchdog cannot be journaled as a named-job launch without its readiness handshake.");
       }
     } finally {
+      globalThis.fetch = originalFetch;
       if (!storeClosed) store.close();
       if (realpathSync(workspace) !== initial || dirname(initial) !== parent) throw new Error("Unexpected checkpoint workspace.");
       if (realpathSync(hostDirectory) !== initialHost || dirname(initialHost) !== parent) throw new Error("Unexpected checkpoint host directory.");
@@ -520,6 +541,11 @@ async function main() {
   if (process.env.DZN_TEST_NAMED_JOB_ACCESS_ONLY === "1") {
     await verifySandboxJobAccess();
     console.log("Windows named-job access fixture passed");
+    return;
+  }
+  if (process.env.DZN_TEST_STATUS_ONLY === "1") {
+    await exercise("host");
+    console.log("Windows checkpointed watchdog status reporting passed");
     return;
   }
   if (process.env.DZN_TEST_STALE_READY_ONLY === "1") {
