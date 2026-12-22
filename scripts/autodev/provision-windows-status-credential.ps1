@@ -17,6 +17,8 @@ $DebugPreference = 'SilentlyContinue'
 $WarningPreference = 'SilentlyContinue'
 $plain = $null
 $cipher = $null
+$storedCipher = $null
+$verifiedPlain = $null
 $inputValue = $null
 $success = $false
 try {
@@ -85,6 +87,26 @@ try {
   try { $file.Write($cipher, 0, $cipher.Length); $file.Flush($true) } finally { $file.Dispose() }
   $result = (& $check -Path $stagingPath -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
   if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
+  # Read the staged bytes under an exclusive handle and verify that Windows
+  # can decrypt exactly the value supplied before publishing the final name.
+  $file = [IO.FileStream]::new($stagingPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+  try {
+    if ($file.Length -ne $cipher.Length) { throw 'unavailable' }
+    $storedCipher = [byte[]]::new([int] $file.Length)
+    $offset = 0
+    while ($offset -lt $storedCipher.Length) {
+      $count = $file.Read($storedCipher, $offset, $storedCipher.Length - $offset)
+      if ($count -le 0) { throw 'unavailable' }
+      $offset += $count
+    }
+  } finally { $file.Dispose() }
+  $entropy = [Text.Encoding]::UTF8.GetBytes('DZN/autopilot/status/v1/' + $Component)
+  try { $verifiedPlain = [Security.Cryptography.ProtectedData]::Unprotect($storedCipher, $entropy, [Security.Cryptography.DataProtectionScope]::LocalMachine) }
+  finally { [Array]::Clear($entropy, 0, $entropy.Length) }
+  if ($verifiedPlain.Length -ne $plain.Length) { throw 'unavailable' }
+  $different = 0
+  for ($index = 0; $index -lt $plain.Length; $index++) { $different = $different -bor ($plain[$index] -bxor $verifiedPlain[$index]) }
+  if ($different -ne 0) { throw 'unavailable' }
   # File.Move refuses an existing destination; credentials are never silently
   # overwritten. Any abandoned staging file contains ciphertext only.
   [IO.File]::Move($stagingPath, $credentialPath)
@@ -96,6 +118,8 @@ try {
 } finally {
   if ($plain) { [Array]::Clear($plain, 0, $plain.Length) }
   if ($cipher) { [Array]::Clear($cipher, 0, $cipher.Length) }
+  if ($storedCipher) { [Array]::Clear($storedCipher, 0, $storedCipher.Length) }
+  if ($verifiedPlain) { [Array]::Clear($verifiedPlain, 0, $verifiedPlain.Length) }
   $inputValue = $null
 }
 if ($success) { Write-Output '{"ok":true}'; exit 0 }
