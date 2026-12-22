@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Activity, ArrowLeft, ExternalLink, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { auditRunLabel, isAuditRunStale, parseAutopilotAuditRun, type AutopilotAuditRun } from "@/lib/autopilot-audit";
+import { parseAutopilotStatus, reportIsFresh, type AutopilotReport, type AutopilotStatus } from "@/lib/autopilot-status";
 
 const AUDIT_API = "https://api.github.com/repos/rafaeldeak-lab/dzn-network/actions/workflows/dzn-autodev-audit.yml/runs?per_page=1";
 const AUDIT_URL = "https://github.com/rafaeldeak-lab/dzn-network/actions/workflows/dzn-autodev-audit.yml";
@@ -15,12 +16,32 @@ export function OwnerAutopilotPage() {
   const [audit, setAudit] = useState<AuditState>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState<number | null>(null);
+  const [status, setStatus] = useState<AutopilotStatus | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     const onVisible = () => { if (document.visibilityState === "visible") setNow(Date.now()); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let controller: AbortController | undefined;
+    const refresh = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const response = await fetch("/api/owner/autopilot-status", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Status unavailable");
+        const result = parseAutopilotStatus(await response.json());
+        if (!result) throw new Error("Invalid status");
+        if (active) { setNow(Date.now()); setStatus(result); }
+      } catch { if (active) { setNow(Date.now()); setStatus(null); } }
+    };
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 30_000);
+    return () => { active = false; controller?.abort(); clearInterval(timer); };
   }, []);
 
   useEffect(() => {
@@ -61,8 +82,8 @@ export function OwnerAutopilotPage() {
         </header>
 
         <section aria-label="Autopilot status" className="grid gap-4 md:grid-cols-3">
-          <StatusCard icon={<Sparkles size={19} />} title="Autopilot" label="Status not connected" detail="A live runner status feed has not been connected to this page yet." />
-          <StatusCard icon={<ShieldAlert size={19} />} title="Watchdog" label="Status not connected" detail="The watchdog has no live status feed here yet. Its current activity cannot be verified from this page." />
+          <ComponentStatus icon={<Sparkles size={19} />} title="Autopilot" report={status?.runner ?? null} now={now} />
+          <ComponentStatus icon={<ShieldAlert size={19} />} title="Watchdog" report={status?.watchdog ?? null} now={now} />
           <article className="rounded-2xl border border-white/10 bg-[#101321] p-5">
             <div className="flex items-center gap-3 text-violet-300"><Activity size={19} aria-hidden="true" /><h2 className="font-bold text-white">AutoDev audit</h2></div>
             <p className="mt-5 text-lg font-black text-white" aria-live="polite">{auditLabel}</p>
@@ -80,7 +101,7 @@ export function OwnerAutopilotPage() {
 
         <section className="rounded-2xl border border-amber-300/20 bg-amber-300/[0.06] p-5">
           <h2 className="font-bold text-amber-100">Under development</h2>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-300">Autopilot and watchdog activity will appear here once their status feed is connected. The audit can run independently, so a passed audit does not mean Autopilot is live.</p>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-300">A recent heartbeat shows that a component reported in; it does not confirm that automatic changes or releases are enabled. The audit runs independently.</p>
         </section>
 
         <section className="rounded-2xl border border-white/10 bg-[#101321] p-5">
@@ -101,4 +122,12 @@ function StatusCard({ icon, title, label, detail }: { icon: React.ReactNode; tit
       <p className="mt-2 text-sm leading-6 text-zinc-400">{detail}</p>
     </article>
   );
+}
+
+function ComponentStatus({ icon, title, report, now }: { icon: React.ReactNode; title: string; report: AutopilotReport | null; now: number | null }) {
+  const fresh = reportIsFresh(report, now ?? Number.NaN);
+  const label = !fresh ? "Status not connected" : report?.state === "blocked" ? "Blocked" : "Connected";
+  const detail = !fresh ? "No recent authenticated heartbeat is available."
+    : `Last heartbeat: ${new Date(report!.receivedAt).toLocaleString()}. ${report!.state === "active" ? "Work in progress." : report!.state === "blocked" ? "This component reports a block." : "Component reports ready."}`;
+  return <StatusCard icon={icon} title={title} label={label} detail={detail} />;
 }
