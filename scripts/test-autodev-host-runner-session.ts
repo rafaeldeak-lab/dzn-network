@@ -162,6 +162,23 @@ async function main() {
     authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 5_000 })).code, "usage_not_authorized");
   assert.equal(staleWorker.starts(), 0, "An old usage check cannot authorize a late worker launch.");
 
+  for (const lostResponse of ["throw", "invalid", "missing"] as const) {
+    const uncertain = controller(), neverLaunch = launcher("process.exit(0)");
+    const uncertainHost: HostController = { ...uncertain.host, transitionTask(taskId, nextState, runnerId) {
+      const committed = uncertain.host.transitionTask(taskId, nextState, runnerId);
+      if (nextState !== "implementing") return committed;
+      if (lostResponse === "throw") throw new Error("response lost after commit");
+      if (lostResponse === "missing") return undefined as unknown as ReturnType<HostController["transitionTask"]>;
+      return { ok: false, code: "action_denied", message: "invalid response" };
+    } };
+    const outcome = await runBoundRunnerSession({ controller: uncertainHost, taskId: "approved-task", launcher: neverLaunch.host,
+      authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 });
+    assert.equal(outcome.code, lostResponse === "throw" ? "transition_unavailable" : "transition_denied");
+    assert.deepEqual(uncertain.calls.map((call) => call.op), ["lease", "implementing", "blocked"],
+      "An uncertain committed transition must be blocked before returning.");
+    assert.equal(neverLaunch.starts(), 0);
+  }
+
   const good = controller(), worker = launcher(`console.log(JSON.stringify({taskId:'other-task',runnerId:'forged',op:'release'})); process.exit(0);`);
   const success = await runBoundRunnerSession({ controller: good.host, taskId: "approved-task", launcher: worker.host,
     authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 });
@@ -369,6 +386,23 @@ async function main() {
   assert.equal((await runBoundRunnerSession({ controller: denyHost, taskId: "approved-task", launcher: retryWorker.host,
     authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000, maxRetries: 1 })).code, "retry_denied");
   assert.equal(retryWorker.starts(), 1, "The host retry option must not override the authority's permissions.");
+
+  for (const lostResponse of ["throw", "invalid", "missing"] as const) {
+    const uncertainRetry = controller(), failedWorker = launcher("process.exit(1)");
+    const uncertainHost: HostController = { ...uncertainRetry.host, transitionTask(taskId, nextState, runnerId) {
+      const committed = uncertainRetry.host.transitionTask(taskId, nextState, runnerId);
+      if (nextState !== "authorised") return committed;
+      if (lostResponse === "throw") throw new Error("response lost after commit");
+      if (lostResponse === "missing") return undefined as unknown as ReturnType<HostController["transitionTask"]>;
+      return { ok: false, code: "action_denied", message: "invalid response" };
+    } };
+    const outcome = await runBoundRunnerSession({ controller: uncertainHost, taskId: "approved-task", launcher: failedWorker.host,
+      authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000, maxRetries: 1 });
+    assert.equal(outcome.code, lostResponse === "throw" ? "retry_unavailable" : "retry_denied");
+    assert.deepEqual(uncertainRetry.calls.map((call) => call.op), ["lease", "implementing", "blocked", "authorised", "blocked"],
+      "An uncertain committed retry must be blocked before returning.");
+    assert.equal(failedWorker.starts(), 1, "An uncertain retry must not launch a second worker.");
+  }
 
   const noRetryBudget = controller(), failedWithNoBudget = launcher("process.exit(1)");
   assert.equal((await runBoundRunnerSession({ controller: noRetryBudget.host, taskId: "approved-task", launcher: failedWithNoBudget.host,

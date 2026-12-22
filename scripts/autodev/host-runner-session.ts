@@ -143,9 +143,15 @@ export async function runBoundRunnerSession(options: SessionOptions): Promise<Se
     if (performance.now() >= deadline) return result("lease", "lease_expired");
     let retry: ReturnType<HostController["transitionTask"]>;
     try { retry = session.controller.transitionTask(session.taskId, "authorised", runnerId); }
-    catch { return result("transition", "retry_unavailable"); }
-    if (!retry.ok || retry.task?.id !== session.taskId || retry.task.state !== "authorised"
+    catch {
+      // The transition may have committed before its response was lost.
+      // Return it to blocked state rather than leaving an authorised retry.
+      try { session.controller.transitionTask(session.taskId, "blocked", runnerId); } catch { /* host reconciliation required */ }
+      return result("transition", "retry_unavailable");
+    }
+    if (!retry || !retry.ok || retry.task?.id !== session.taskId || retry.task.state !== "authorised"
       || retry.task.implementerId !== runnerId || retry.task.lease?.runnerId !== runnerId) {
+      try { session.controller.transitionTask(session.taskId, "blocked", runnerId); } catch { /* host reconciliation required */ }
       return result("transition", "retry_denied");
     }
   }
@@ -189,9 +195,9 @@ async function runBoundRunnerAttempt(options: SessionOptions, runnerId: string, 
   }
   let transition: ReturnType<HostController["transitionTask"]>;
   try { transition = controller.transitionTask(taskId, "implementing", runnerId); }
-  catch { return result("transition", "transition_unavailable"); }
-  if (!transition.ok || transition.task?.id !== taskId || transition.task.state !== "implementing"
-    || transition.task.lease?.runnerId !== runnerId) return result("transition", "transition_denied");
+  catch { blockTask(); return result("transition", "transition_unavailable"); }
+  if (!transition || !transition.ok || transition.task?.id !== taskId || transition.task.state !== "implementing"
+    || transition.task.lease?.runnerId !== runnerId) { blockTask(); return result("transition", "transition_denied"); }
   if (stopSignal.aborted) { blockTask(); return result("worker", "session_cancelled"); }
   if (performance.now() - usageCheckedAt >= 1_000) { blockTask(); return result("usage", "usage_not_authorized"); }
   if (Math.min(expiresAt, deadline, hostDeadline) <= Date.now()) {
