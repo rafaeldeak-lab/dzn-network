@@ -44,6 +44,12 @@ async function main() {
       if (url.endsWith("/installation/repositories?per_page=100")) return Response.json({ total_count: 1,
         repositories: [{ full_name: wrongScope ? "rafaeldeak-lab/other" : "rafaeldeak-lab/dzn-network" }] });
       if (url.endsWith("/installation/token")) return new Response(null, { status: revoke ? 204 : 503 });
+      if (url.endsWith("/branches/main/protection")) return Response.json({
+        enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
+        required_conversation_resolution: { enabled: true }, required_status_checks: { strict: true, checks: [{ context: "fixture-ci", app_id: 123 }] },
+        required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true,
+          bypass_pull_request_allowances: { users: [], teams: [], apps: [] } },
+      });
       if (url.endsWith("/pulls/12")) return Response.json({ number: 12, state: "closed", merged: true,
         merged_at: "2026-12-17T08:00:00Z", merge_commit_sha: merge,
         base: { ref: "main", repo: { full_name: "rafaeldeak-lab/dzn-network" } },
@@ -76,6 +82,9 @@ async function main() {
     }
     const host = openDznMergeObservationHost(options);
     assert.equal(await host.inspectRepositoryScope(), true);
+    assert.equal((await host.inspectBranchProtection([{ context: "fixture-ci", appId: 123 }]))?.kind, "branch-protection-observation");
+    assert.equal(await host.inspectBranchProtection([{ context: "fixture-ci", appId: 999 }]), undefined,
+      "A required check from the wrong app must not satisfy the host observation.");
     wrongScope = true;
     assert.equal(await host.inspectRepositoryScope(), false, "An app scoped to another repository must fail closed.");
     wrongScope = false; revoke = false;
