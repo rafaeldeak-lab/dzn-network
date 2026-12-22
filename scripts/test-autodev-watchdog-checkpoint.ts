@@ -96,13 +96,13 @@ async function main() {
       if (mode === "host") {
         const common = { workspaceParent: parent, workspace, watchdog: { path: selectedWatchdog, sha256: selectedSha },
           sandbox: { path: sandbox!, sha256: sandboxSha! }, worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", script] };
-        assert.throws(() => createWindowsWatchdogLauncher({ ...common, statusCredentials: { runner: "r".repeat(48), watchdog: "w".repeat(48) } }), /host checkpoint/);
-        assert.throws(() => createWindowsWatchdogLauncher({ ...common, beforePermit, statusCredentials: { runner: "r".repeat(48), watchdog: "r".repeat(48) } }), /distinct credentials/);
+        const legacy = { ...common, beforePermit, statusCredentials: { runner: "r".repeat(48), watchdog: "w".repeat(48) } };
+        assert.throws(() => createWindowsWatchdogLauncher(legacy), /cannot report service status/,
+          "A per-job supervisor must reject credentials for the persistent services.");
       }
       const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
         watchdog: { path: selectedWatchdog, sha256: selectedSha }, sandbox: { path: sandbox!, sha256: sandboxSha! },
-        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: fakeMode ? [mode] : ["-e", script], beforePermit,
-        statusCredentials: mode === "host" ? { runner: "r".repeat(48), watchdog: "w".repeat(48) } : undefined });
+        worker: { path: process.execPath, sha256: workerSha! }, workerArgs: fakeMode ? [mode] : ["-e", script], beforePermit });
       assert.throws(() => launcher.start(Date.now() + 5_000, performance.now()), /host-bound launch identity/);
       assert.equal(callbackCalls, 0, "An unbound launch must be denied before the host callback or process starts.");
       const controller = createAuthorityController(authority.id, store.records);
@@ -134,8 +134,8 @@ async function main() {
       } finally { if (stopTimer) clearInterval(stopTimer); }
       assert.equal(callbackCalls, hostBound ? 0 : mode === "retry" ? 2 : 1);
       if (mode === "record" || mode === "host") {
-        if (mode === "host") assert.deepEqual(reports.sort(), ["runner", "watchdog"],
-          "Only an activated checkpointed watchdog should report real host activity.");
+        if (mode === "host") assert.deepEqual(reports, [],
+          "A checkpointed job must not impersonate persistent runner or watchdog services.");
         assert.equal(result.code, "validation_denied", "A checkpoint does not provide validation authority.");
         const expected = mode === "host" ? /^missing,denied:(?:EACCES|EPERM)$/ : /^recorded,denied:(?:EACCES|EPERM)$/;
         assert.match(readFileSync(join(workspace, "worker-observed.txt"), "utf8"), expected,
@@ -545,7 +545,7 @@ async function main() {
   }
   if (process.env.DZN_TEST_STATUS_ONLY === "1") {
     await exercise("host");
-    console.log("Windows checkpointed watchdog status reporting passed");
+    console.log("Windows checkpointed job cannot impersonate service heartbeats: passed");
     return;
   }
   if (process.env.DZN_TEST_STALE_READY_ONLY === "1") {

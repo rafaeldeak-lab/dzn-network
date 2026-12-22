@@ -5,7 +5,6 @@ import { isAbsolute, join, parse, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { confirmAuthorityWatchdogCleanup, isAuthorityStoreCheckpoint } from "./authority-record-store";
 import { markCleanupProtocolReady, markNamedJobReady } from "./named-job-readiness";
-import { reportHostStatus } from "./host-status-reporter";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
 export type WatchdogLaunchBinding = Readonly<{ taskId: string; runnerId: string }>;
@@ -47,22 +46,15 @@ export function createWindowsWatchdogLauncher(options: {
   readOnlyDirectories?: readonly string[];
   /** Trusted host callback. A true result is required before the initial permit. */
   beforePermit?: (launch: WatchdogLaunchRecord) => boolean;
-  /** Host-only reporting credentials; never inherited by the sandboxed worker. */
-  statusCredentials?: Readonly<{ runner: string; watchdog: string }>;
 }) {
   if (process.platform !== "win32") throw new Error("Native Windows is required.");
+  // A per-job supervisor is not either persistent service. Reject the former
+  // telemetry option even for untyped callers so it cannot impersonate both.
+  if (Object.prototype.hasOwnProperty.call(options, "statusCredentials")) throw new Error("Job supervisors cannot report service status.");
   const readOnlyFiles = options.readOnlyFiles ?? [];
   const readOnlyDirectories = options.readOnlyDirectories ?? [];
   const beforePermit = options.beforePermit;
   const requiresHandshake = isAuthorityStoreCheckpoint(beforePermit);
-  const suppliedStatus = options.statusCredentials;
-  const statusCredentials = suppliedStatus === undefined ? undefined
-    : Object.freeze({ runner: suppliedStatus.runner, watchdog: suppliedStatus.watchdog });
-  if (statusCredentials && (!requiresHandshake || typeof statusCredentials.runner !== "string" || typeof statusCredentials.watchdog !== "string"
-    || !/^[A-Za-z0-9_-]{32,256}$/.test(statusCredentials.runner) || !/^[A-Za-z0-9_-]{32,256}$/.test(statusCredentials.watchdog)
-    || statusCredentials.runner === statusCredentials.watchdog)) {
-    throw new Error("Status reporting requires a host checkpoint and distinct credentials.");
-  }
   const safePath = (path: unknown): path is string => typeof path === "string" && /^[A-Za-z]:\\/.test(path)
     && !path.slice(2).includes(":") && !/[\x00-\x1f]/.test(path);
   const paths = [options.workspaceParent, options.workspace, options.watchdog.path, options.sandbox.path, options.worker.path];
@@ -204,21 +196,6 @@ export function createWindowsWatchdogLauncher(options: {
       const privateReady = child.stdout ?? undefined;
       let activated = false, cleanupCode: number | undefined, invalidProtocol = false;
       let checkpointRecord: WatchdogLaunchRecord | undefined;
-      let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
-      child.once("close", () => { if (heartbeatTimer) clearInterval(heartbeatTimer); });
-      function startStatusReports() {
-        if (!statusCredentials || !requiresHandshake || heartbeatTimer) return;
-        const send = () => {
-          // Reports describe a live, checkpointed per-job supervisor, not an
-          // idle service, a successful job, or authorization to release.
-          if (!activated || invalidProtocol || child.exitCode !== null || child.signalCode !== null) return;
-          void reportHostStatus("runner", "active", statusCredentials.runner);
-          void reportHostStatus("watchdog", "active", statusCredentials.watchdog);
-        };
-        send();
-        heartbeatTimer = setInterval(send, 30_000);
-        heartbeatTimer.unref();
-      }
       function sendPermit(expiry: number) {
         return !!child.stdin && !child.stdin.destroyed && child.stdin.writable && child.stdin.write(`${expiry}\n`, "ascii");
       }
@@ -253,7 +230,6 @@ export function createWindowsWatchdogLauncher(options: {
         if (!checkpointed || performance.now() - usageCheckedAt >= 1_000 || initialExpiry <= Date.now()
           || deadlineMs <= Date.now() || !sendPermit(initialExpiry)) { child.stdin?.destroy(); return; }
         activated = true;
-        startStatusReports();
       }
       if (requiresHandshake) {
         const ready = child.stdout;
