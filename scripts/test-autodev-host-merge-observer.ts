@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { openAuthorityRecordStore } from "./autodev/authority-record-store";
+import { openDznMergeObservationHost } from "./autodev/host-merge-observer";
+import { createAuthorityController, type StandingAuthority } from "./autodev/standing-authority";
+
+async function main() {
+  const tempRoot = realpathSync(tmpdir());
+  const directory = mkdtempSync(join(tempRoot, "dzn-host-observer-"));
+  try {
+    const databasePath = join(directory, "audit.sqlite"), privateKeyPath = join(directory, "fixture.pem");
+    const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+    writeFileSync(privateKeyPath, key.export({ format: "pem", type: "pkcs8" }));
+    const base = "a".repeat(40), head = "b".repeat(40), merge = "c".repeat(40), at = new Date().toISOString();
+    const authority: StandingAuthority = { id: "fixture", approvedGoal: "Test only", state: "active",
+      repositoryRemote: "https://github.com/rafaeldeak-lab/dzn-network.git", targetBranch: "main",
+      allowedSystems: ["ui"], excludedSystems: ["billing"], allowedActions: ["investigate"], policyVersion: "test",
+      maxConcurrentTasks: 1, maxAttemptsPerTask: 1, maxRuntimeMinutes: 1, maxChangedFiles: 1,
+      subscriptionOnly: true, maxExtraMonthlySpendUsd: 0, approvedTasks: [], acceptanceCriteria: [], approvedAt: at };
+    const store = openAuthorityRecordStore(databasePath);
+    store.initialiseAuthority(authority);
+    store.initialiseTask({ id: "task", authorityId: authority.id, title: "Fixture", system: "ui", requestedActions: ["investigate"],
+      state: "ready-to-release", attempts: 0, createdAt: at, updatedAt: at, implementerId: "fixture",
+      candidate: { baseSha: base, headSha: head, repositoryRemote: authority.repositoryRemote,
+        changedFiles: ["components/home/test.tsx"], diffSha256: "d".repeat(64) } });
+    store.close();
+
+    const calls: string[] = [];
+    let revoke = true, wrongScope = false;
+    const gate: { wait?: Promise<void>; started?: () => void } = {};
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = String(input), method = init?.method ?? "GET";
+      calls.push(`${method} ${url}`);
+      if (url.endsWith("/app/installations/55/access_tokens")) {
+        gate.started?.();
+        if (gate.wait) await gate.wait;
+        return Response.json({ token: "synthetic-token-only",
+          permissions: { administration: "read", checks: "read", contents: "read", metadata: "read", pull_requests: "read", statuses: "read" },
+          repository_selection: "selected", expires_at: new Date(Date.now() + 3_600_000).toISOString() });
+      }
+      if (url.endsWith("/installation/repositories?per_page=100")) return Response.json({ total_count: 1,
+        repositories: [{ full_name: wrongScope ? "rafaeldeak-lab/other" : "rafaeldeak-lab/dzn-network" }] });
+      if (url.endsWith("/installation/token")) return new Response(null, { status: revoke ? 204 : 503 });
+      if (url.endsWith("/pulls/12")) return Response.json({ number: 12, state: "closed", merged: true,
+        merged_at: "2026-12-17T08:00:00Z", merge_commit_sha: merge,
+        base: { ref: "main", repo: { full_name: "rafaeldeak-lab/dzn-network" } },
+        head: { sha: head, repo: { full_name: "rafaeldeak-lab/dzn-network" } } });
+      if (url.endsWith(`/git/commits/${merge}`)) return Response.json({ sha: merge, parents: [{ sha: base }, { sha: head }] });
+      throw new Error("Unexpected request.");
+    };
+    const options = { databasePath, privateKeyPath, appId: 44, installationId: 55, fetchImpl };
+    const host = openDznMergeObservationHost(options);
+    assert.equal(await host.inspectRepositoryScope(), true);
+    wrongScope = true;
+    assert.equal(await host.inspectRepositoryScope(), false, "An app scoped to another repository must fail closed.");
+    wrongScope = false; revoke = false;
+    assert.equal((await host.observeMergedPullRequest(authority.id, "task", 12)).ok, false,
+      "Unconfirmed token revocation cannot produce a recorded observation.");
+    revoke = true;
+    assert.equal((await host.observeMergedPullRequest(authority.id, "task", 12)).ok, true);
+    assert.ok(calls.every((call) => call.startsWith("GET ") || call === "POST https://api.github.com/app/installations/55/access_tokens"
+      || call === "DELETE https://api.github.com/installation/token"), "The connector must not issue repository writes.");
+    let releaseToken!: () => void;
+    gate.wait = new Promise<void>((resolve) => { releaseToken = resolve; });
+    const started = new Promise<void>((resolve) => { gate.started = resolve; });
+    const pending = host.inspectRepositoryScope();
+    await started;
+    assert.throws(() => host.close(), /in progress/, "Closing must not interrupt token revocation or database work.");
+    await assert.rejects(host.inspectRepositoryScope(), /unavailable/, "Concurrent host operations must be rejected.");
+    releaseToken();
+    assert.equal(await pending, true);
+    host.close();
+    await assert.rejects(host.inspectRepositoryScope(), /unavailable/);
+    const reopened = openAuthorityRecordStore(databasePath);
+    try {
+      assert.equal(reopened.listMergeObservations(authority.id, "task").length, 1);
+      assert.equal(reopened.records.getTaskRecord(authority.id, "task")?.task.state, "ready-to-release");
+      assert.equal(createAuthorityController(authority.id, reopened.records).recordTrustedMerge("task").ok, false,
+        "A recorded observation cannot authorize release.");
+    } finally { reopened.close(); }
+    console.log("Host GitHub app observation connector: passed");
+  } finally {
+    const resolved = realpathSync(directory);
+    if (lstatSync(directory).isSymbolicLink() || dirname(resolved).toLowerCase() !== tempRoot.toLowerCase()
+      || !basename(resolved).startsWith("dzn-host-observer-")) throw new Error("Unsafe fixture cleanup path.");
+    rmSync(resolved, { recursive: true, force: true });
+  }
+}
+void main().catch(() => { console.error("Host GitHub app observation connector: failed"); process.exitCode = 1; });
