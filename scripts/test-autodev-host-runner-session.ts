@@ -85,6 +85,66 @@ async function main() {
   "An unavailable usage check must not run beyond the session budget or launch a worker.");
   assert.equal(neverStart.starts(), 0, "Denied or missing spending assurance cannot start a process.");
 
+  const cancellingGate = controller(), cancelledGateWorker = launcher("process.exit(0)"), cancelGate = new AbortController();
+  let gateStarted!: () => void, gateSawAbort = false;
+  const gateReady = new Promise<void>((resolve) => { gateStarted = resolve; });
+  const cancelledGate = runBoundRunnerSession({ controller: cancellingGate.host, taskId: "approved-task", launcher: cancelledGateWorker.host,
+    authorizeUsage: (signal?: AbortSignal) => new Promise<boolean>((resolve) => {
+      gateStarted();
+      if (!signal) { resolve(false); return; }
+      signal.addEventListener("abort", () => { gateSawAbort = true; resolve(false); }, { once: true });
+    }), stopSignal: cancelGate.signal, maxRuntimeMs: 3_000 });
+  await gateReady; cancelGate.abort();
+  assert.equal((await cancelledGate).code, "session_cancelled", "Cancellation during the first usage check must stop the session.");
+  assert.equal(gateSawAbort, true, "Cancellation must signal a cooperative usage check to stop.");
+  assert.equal(cancelledGateWorker.starts(), 0); assert.equal(cancellingGate.calls.length, 0);
+
+  const ignoringGate = controller(), ignoringGateWorker = launcher("process.exit(0)"), cancelIgnoringGate = new AbortController();
+  let ignoringStarted!: () => void;
+  const ignoringReady = new Promise<void>((resolve) => { ignoringStarted = resolve; });
+  const ignoredCancellation = runBoundRunnerSession({ controller: ignoringGate.host, taskId: "approved-task", launcher: ignoringGateWorker.host,
+    authorizeUsage: () => { ignoringStarted(); return new Promise<boolean>(() => {}); },
+    stopSignal: cancelIgnoringGate.signal, maxRuntimeMs: 3_000 });
+  await ignoringReady; cancelIgnoringGate.abort();
+  let cancellationTimeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const outcome = await Promise.race([ignoredCancellation, new Promise<never>((_, reject) => { cancellationTimeout = setTimeout(() => reject(new Error("Cancelled usage check did not return")), 1_000); })]);
+    assert.equal(outcome.code, "session_cancelled", "A check that ignores cancellation cannot hold the session open.");
+  } finally { if (cancellationTimeout) clearTimeout(cancellationTimeout); }
+  assert.equal(ignoringGateWorker.starts(), 0); assert.equal(ignoringGate.calls.length, 0);
+
+  const timeoutGate = controller(), timeoutGateWorker = launcher("process.exit(0)");
+  let timedOutGateSawAbort = false;
+  const timedOutGate = await runBoundRunnerSession({ controller: timeoutGate.host, taskId: "approved-task", launcher: timeoutGateWorker.host,
+    authorizeUsage: (signal?: AbortSignal) => new Promise<boolean>((resolve) => {
+      if (!signal) { resolve(false); return; }
+      signal.addEventListener("abort", () => { timedOutGateSawAbort = true; resolve(false); }, { once: true });
+    }), stopSignal: active, maxRuntimeMs: 250 });
+  assert.equal(timedOutGate.code, "lease_expired");
+  assert.equal(timedOutGateSawAbort, true, "A timed-out usage check must receive a cancellation signal.");
+  assert.equal(timeoutGateWorker.starts(), 0); assert.equal(timeoutGate.calls.length, 0);
+
+  const refreshCancel = controller(), refreshWorker = launcher("setTimeout(() => process.exit(0), 10000)"), cancelRefresh = new AbortController();
+  let refreshStarted!: () => void, refreshSawAbort = false, refreshCalls = 0;
+  const refreshReady = new Promise<void>((resolve) => { refreshStarted = resolve; });
+  const refreshResult = runBoundRunnerSession({ controller: refreshCancel.host, taskId: "approved-task", launcher: refreshWorker.host,
+    authorizeUsage: (signal?: AbortSignal) => {
+      if (++refreshCalls === 1) return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        refreshStarted();
+        if (!signal) { resolve(false); return; }
+        signal.addEventListener("abort", () => { refreshSawAbort = true; resolve(false); }, { once: true });
+      });
+    }, stopSignal: cancelRefresh.signal, maxRuntimeMs: 5_000 });
+  let refreshTimeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([refreshReady, new Promise<never>((_, reject) => { refreshTimeout = setTimeout(() => reject(new Error("Usage refresh did not start")), 3_500); })]);
+  } finally { if (refreshTimeout) clearTimeout(refreshTimeout); }
+  cancelRefresh.abort();
+  assert.equal((await refreshResult).code, "session_cancelled");
+  assert.equal(refreshSawAbort, true, "Stopping a running worker must cancel an in-flight cooperative usage check.");
+  assert.equal(refreshWorker.stops(), 1); assert.equal(refreshCancel.calls.some((call) => call.op === "validate"), false);
+
   const slowUsage = controller(), slowUsageWorker = launcher("process.exit(0)");
   assert.equal((await runBoundRunnerSession({ controller: slowUsage.host, taskId: "approved-task", launcher: slowUsageWorker.host,
     authorizeUsage: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 1_100)),

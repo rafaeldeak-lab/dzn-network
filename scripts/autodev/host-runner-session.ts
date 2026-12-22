@@ -61,6 +61,36 @@ async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<
   } finally { if (timer) clearTimeout(timer); }
 }
 
+// A trusted provider should honor this signal and stop its own work. The host
+// still needs to contain providers that ignore cancellation; a signal alone is
+// not a process, network, or spending boundary.
+async function checkedUsage(check: (signal: AbortSignal) => Promise<boolean>, milliseconds: number,
+  stopSignal: AbortSignal): Promise<{ completed: true; value: boolean } | { completed: false; reason: "cancelled" | "timeout" | "error" }> {
+  const controller = new AbortController();
+  const deadline = performance.now() + milliseconds;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: { completed: true; value: boolean } | { completed: false; reason: "cancelled" | "timeout" | "error" }) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      stopSignal.removeEventListener("abort", onStop);
+      if (!result.completed) controller.abort();
+      resolve(result);
+    };
+    const onStop = () => finish({ completed: false, reason: "cancelled" });
+    const timer = setTimeout(() => finish({ completed: false, reason: "timeout" }), milliseconds);
+    if (stopSignal.aborted) { onStop(); return; }
+    stopSignal.addEventListener("abort", onStop, { once: true });
+    if (stopSignal.aborted) { onStop(); return; }
+    Promise.resolve().then(() => controller.signal.aborted ? false : check(controller.signal)).then((value) => {
+      if (stopSignal.aborted) finish({ completed: false, reason: "cancelled" });
+      else if (performance.now() >= deadline) finish({ completed: false, reason: "timeout" });
+      else finish({ completed: true, value });
+    }, () => finish({ completed: false, reason: "error" }));
+  });
+}
+
 /**
  * Bind one host-selected task and host-generated runner ID to one launched
  * worker. The worker receives no controller handle and cannot choose either
@@ -73,7 +103,7 @@ async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<
 type SessionOptions = {
   controller: HostController;
   taskId: string;
-  authorizeUsage?: () => Promise<boolean>;
+  authorizeUsage?: (signal: AbortSignal) => Promise<boolean>;
   launcher?: HostLauncher;
   stopSignal?: AbortSignal;
   maxRuntimeMs: number;
@@ -133,8 +163,9 @@ async function runBoundRunnerAttempt(options: SessionOptions, runnerId: string, 
     // Count the time spent waiting for it against the authorization lifetime.
     usageCheckedAt = performance.now();
     const usageBudget = Math.min(5_000, Math.max(1, Math.floor(sessionDeadline - usageCheckedAt)));
-    const gate = await bounded(Promise.resolve().then(authorizeUsage), usageBudget);
-    if (performance.now() >= sessionDeadline || (!gate.completed && usageBudget < 5_000)) return result("lease", "lease_expired");
+    const gate = await checkedUsage(authorizeUsage, usageBudget, stopSignal);
+    if (stopSignal.aborted) return result("usage", "session_cancelled");
+    if (performance.now() >= sessionDeadline || (!gate.completed && gate.reason === "timeout" && usageBudget < 5_000)) return result("lease", "lease_expired");
     if (!gate.completed || gate.value !== true || performance.now() - usageCheckedAt >= 1_000) return result("usage", "usage_not_authorized");
   } catch { return result("usage", "usage_not_authorized"); }
   if (stopSignal.aborted) return result("usage", "session_cancelled");
@@ -209,7 +240,7 @@ async function runBoundRunnerAttempt(options: SessionOptions, runnerId: string, 
       usageTimer = setTimeout(async () => {
         if (!monitoring) return;
         const checkedAt = performance.now();
-        usagePending = bounded(Promise.resolve().then(authorizeUsage), 1_000).catch(() => ({ completed: false as const }));
+        usagePending = checkedUsage(authorizeUsage, 1_000, stopSignal).catch(() => ({ completed: false as const }));
         const check = await usagePending;
         if (!monitoring) return;
         if (!check.completed || check.value !== true) { if (monitoring) resolve({ kind: "usage_lost" }); return; }
@@ -258,7 +289,7 @@ async function runBoundRunnerAttempt(options: SessionOptions, runnerId: string, 
       // represent host loss, deadline and permit expiry and are never retryable.
       blockTask(); return result("worker", finished.value.code === 1 ? "worker_failed" : "worker_failed_or_timed_out");
     }
-    const check = await bounded(Promise.resolve().then(authorizeUsage), 1_000);
+    const check = await checkedUsage(authorizeUsage, 1_000, stopSignal);
     if (!check.completed || check.value !== true || stopSignal.aborted
       || Math.min(expiresAt, deadline, hostDeadline) <= Date.now()) {
       blockTask(); return result("usage", "usage_not_authorized");
