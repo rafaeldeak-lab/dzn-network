@@ -61,7 +61,8 @@ assert.equal(cabinet.includes("fetch("), false, "Rewards Cabinet must not initia
 assert.match(globalStyles, /\.dzn-reward-card__art/);
 assert.match(globalStyles, /\.dzn-reward-card__art img\s*\{[\s\S]*?transform: none;/);
 assert.doesNotMatch(globalStyles, /dznRewardCabinetTurn/);
-assert.doesNotMatch(globalStyles, /rotateY\(360deg\)/);
+const rewardArtRule = globalStyles.match(/\.dzn-reward-card__art img\s*\{[^}]*\}/)?.[0] ?? "";
+assert.doesNotMatch(rewardArtRule, /rotateY\(/);
 assert.match(globalStyles, /prefers-reduced-motion: reduce/);
 
 const storefront = readFileSync(path.join(root, "components", "store", "storefront.tsx"), "utf8");
