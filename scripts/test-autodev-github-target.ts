@@ -345,6 +345,37 @@ async function test() {
   assert.equal(protectionReads, 2);
   assert.equal(await reader(reviewFetch([approved])).readIndependentHumanReview(12, head, 9, []), undefined,
     "Human review observation requires an explicit trusted check identity.");
+  const threadPage = (nodes: unknown[], hasNextPage = false, endCursor: string | null = null) => ({ data: {
+    repository: { nameWithOwner: repo, pullRequest: { number: 12, state: "OPEN", isDraft: false, baseRefName: "main",
+      baseRefOid: base, headRefOid: head, reviewThreads: { nodes, pageInfo: { hasNextPage, endCursor } } } },
+  } });
+  function threadFetch(pages: unknown[], moveBase = false): typeof fetch {
+    let index = 0, branchReads = 0;
+    return async (input, init) => {
+      const url = String(input);
+      if (url === "https://api.github.com/graphql") {
+        assert.equal(init?.method, "POST"); assert.equal(init?.redirect, "error");
+        const data = JSON.parse(String(init?.body));
+        assert.equal(data.variables.cursor, index ? "cursor1" : null);
+        return Response.json(pages[index++]);
+      }
+      if (url.endsWith("/pulls/12")) return Response.json(pull());
+      if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: moveBase && ++branchReads > 1 ? "c".repeat(40) : base } });
+      throw new Error("Unexpected path");
+    };
+  }
+  const resolved = await reader(threadFetch([threadPage([{ isResolved: true }], true, "cursor1"), threadPage([{ isResolved: true }])]))
+    .inspectResolvedConversations(12, head, base);
+  assert.deepEqual(resolved, { kind: "resolved-conversations-observation", pullRequestNumber: 12, baseSha: base, headSha: head });
+  assert.equal(Object.isFrozen(resolved), true);
+  for (const page of [threadPage([{ isResolved: false }]), threadPage([{}]), threadPage([], true, null),
+    { errors: [{ message: "access denied" }] }, { data: { repository: null } }]) {
+    assert.equal(await reader(threadFetch([page])).inspectResolvedConversations(12, head, base), undefined);
+  }
+  assert.equal(await reader(threadFetch([threadPage([], true, "cursor1"), threadPage([], true, "cursor1")]))
+    .inspectResolvedConversations(12, head, base), undefined, "Repeated pagination cursors must fail closed.");
+  assert.equal(await reader(threadFetch([threadPage([])], true)).inspectResolvedConversations(12, head, base), undefined,
+    "The base must still match after the conversation query.");
   assert.throws(() => createGitHubTargetReader({ owner: "evil/../x", repository: "repo", targetBranch: "main", token: credential }));
   assert.throws(() => createGitHubTargetReader({ owner: "owner", repository: "repo", targetBranch: "../main", token: credential }));
   assert.throws(() => createGitHubTargetReader({ owner: "owner", repository: "repo", targetBranch: "main", token: "x\r\ny" }));

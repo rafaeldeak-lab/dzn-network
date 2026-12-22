@@ -32,6 +32,10 @@ export type OwnerPublishPolicyObservation = Readonly<{
   requiredChecks: readonly Readonly<{ context: string; appId: number }>[];
   githubReviewRequired: boolean;
 }>;
+/** Snapshot only; GitHub must enforce conversation resolution at merge time. */
+export type ResolvedConversationsObservation = Readonly<{
+  kind: "resolved-conversations-observation"; pullRequestNumber: number; baseSha: string; headSha: string;
+}>;
 const SHA = /^[0-9a-f]{40}$/;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$/;
 const BRANCH = /^(?!.*(?:\.\.|\/\/|@\{|\.lock(?:\/|$)))[A-Za-z0-9_./-]{1,128}$/;
@@ -119,6 +123,65 @@ export function createGitHubTargetReader(options: {
   }
   async function read(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedPullRequestTarget | undefined> {
     return (await readCandidate(pullRequestNumber, expectedHeadSha))?.target;
+  }
+
+  /** Observe every review thread on the exact candidate. This is not merge
+   * authority: new discussions or branch changes can occur after the query. */
+  async function inspectResolvedConversations(pullRequestNumber: number, expectedHeadSha: string,
+    expectedBaseSha: string): Promise<ResolvedConversationsObservation | undefined> {
+    if (!Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1 || typeof expectedHeadSha !== "string"
+      || typeof expectedBaseSha !== "string" || !SHA.test(expectedHeadSha) || !SHA.test(expectedBaseSha)
+      || expectedHeadSha === expectedBaseSha) return undefined;
+    try {
+      const before = await readCandidate(pullRequestNumber, expectedHeadSha);
+      if (!before || before.target.headSha !== expectedBaseSha) return undefined;
+      const query = `query DznResolvedThreads($owner:String!, $repo:String!, $number:Int!, $cursor:String) {
+        repository(owner:$owner, name:$repo) { nameWithOwner pullRequest(number:$number) {
+          number state isDraft baseRefName baseRefOid headRefOid
+          reviewThreads(first:100, after:$cursor) { nodes { isResolved } pageInfo { hasNextPage endCursor } }
+        } }
+      }`;
+      let cursor: string | null = null;
+      const seen = new Set<string>();
+      let complete = false;
+      for (let page = 0; page < 10; page++) {
+        const response = await request("https://api.github.com/graphql", { method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
+          headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-GitHub-Api-Version": "2022-11-28" },
+          body: JSON.stringify({ query, variables: { owner, repo: repository, number: pullRequestNumber, cursor } }) });
+        if (!response.ok || !response.body) return undefined;
+        const length = response.headers.get("content-length");
+        if (length !== null && (!/^\d{1,6}$/.test(length) || Number(length) > MAX_RESPONSE_BYTES)) return undefined;
+        const reader = response.body.getReader(), chunks: Uint8Array[] = [];
+        let total = 0;
+        try {
+          while (true) {
+            const next = await reader.read();
+            if (next.done) break;
+            total += next.value.byteLength;
+            if (total > MAX_RESPONSE_BYTES) return undefined;
+            chunks.push(next.value);
+          }
+        } finally { await reader.cancel().catch(() => undefined); }
+        const bytes = new Uint8Array(total); let offset = 0;
+        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+        const payload = object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+        if (payload.errors !== undefined) return undefined;
+        const repositoryData = object(object(payload.data).repository), pull = object(repositoryData.pullRequest);
+        if (typeof repositoryData.nameWithOwner !== "string" || repositoryData.nameWithOwner.toLowerCase() !== expectedRepo
+          || pull.number !== pullRequestNumber || pull.state !== "OPEN" || pull.isDraft !== false || pull.baseRefName !== targetBranch
+          || pull.baseRefOid !== expectedBaseSha || pull.headRefOid !== expectedHeadSha) return undefined;
+        const threads = object(pull.reviewThreads), info = object(threads.pageInfo);
+        if (!Array.isArray(threads.nodes) || threads.nodes.length > 100
+          || threads.nodes.some((thread) => object(thread).isResolved !== true) || typeof info.hasNextPage !== "boolean") return undefined;
+        if (!info.hasNextPage) { complete = true; break; }
+        if (typeof info.endCursor !== "string" || !info.endCursor || info.endCursor.length > 1024 || seen.has(info.endCursor)) return undefined;
+        seen.add(info.endCursor); cursor = info.endCursor;
+      }
+      if (!complete) return undefined;
+      const after = await readCandidate(pullRequestNumber, expectedHeadSha);
+      if (!after || after.authorId !== before.authorId || after.target.headSha !== expectedBaseSha) return undefined;
+      return Object.freeze({ kind: "resolved-conversations-observation", pullRequestNumber, baseSha: expectedBaseSha, headSha: expectedHeadSha });
+    } catch { return undefined; }
   }
 
   /**
@@ -351,5 +414,5 @@ export function createGitHubTargetReader(options: {
       return { reviewerId: approval[0], headSha: expectedHeadSha };
     } catch { return undefined; }
   }
-  return Object.freeze({ read, inspectSingleCommitCandidate, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection, inspectOwnerPublishPolicy });
+  return Object.freeze({ read, inspectSingleCommitCandidate, inspectResolvedConversations, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection, inspectOwnerPublishPolicy });
 }

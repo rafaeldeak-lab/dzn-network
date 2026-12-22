@@ -123,6 +123,8 @@ export function createGitHubAppTargetReader(options: {
     })),
     read: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["read"]>) => observe((reader) => reader.read(...args)),
     inspectSingleCommitCandidate: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSingleCommitCandidate"]>) => observe((reader) => reader.inspectSingleCommitCandidate(...args)),
+    inspectResolvedConversations: (pullRequestNumber: number, expectedHeadSha: string, expectedBaseSha: string) =>
+      observe((reader) => reader.inspectResolvedConversations(pullRequestNumber, expectedHeadSha, expectedBaseSha)),
     inspectBranchProtection: (checks: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectBranchProtection"]>[0]) => {
       if (!Array.isArray(checks) || checks.length < 1 || checks.length > 20) return Promise.resolve(undefined);
       // Token issuance yields before the target reader sees its input. Never

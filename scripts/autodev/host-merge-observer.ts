@@ -86,6 +86,9 @@ export function openDznMergeObservationHost(options: {
   return Object.freeze({
     // A successful scope check is a point-in-time read-only observation.
     inspectRepositoryScope: () => exclusive(async () => Boolean(await app.inspectRepositoryReadScope())),
+    // This observation cannot replace GitHub's required conversation rule at merge time.
+    inspectResolvedConversations: (pullRequestNumber: number, expectedHeadSha: string, expectedBaseSha: string) =>
+      exclusive(() => app.inspectResolvedConversations(pullRequestNumber, expectedHeadSha, expectedBaseSha)),
     // The host supplies the expected check identities. This remains only a
     // snapshot, not proof of non-bypassable merge enforcement or a review.
     inspectBranchProtection: (checks: Parameters<typeof app.inspectBranchProtection>[0]) => {
