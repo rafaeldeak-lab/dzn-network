@@ -1,0 +1,102 @@
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory = $true)]
+  [ValidateSet('runner', 'watchdog')]
+  [string] $Component
+)
+
+# Provisioning primitive for the future elevated installer. It accepts one
+# credential over a private, redirected stdin stream; never pass a credential
+# on the command line. It does not configure Cloudflare or install services.
+# The installer must first create and verify the fixed private directories.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$VerbosePreference = 'SilentlyContinue'
+$DebugPreference = 'SilentlyContinue'
+$WarningPreference = 'SilentlyContinue'
+$plain = $null
+$cipher = $null
+$inputValue = $null
+$success = $false
+try {
+  if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8 -or
+      -not [Console]::IsInputRedirected) { throw 'unavailable' }
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  try {
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'unavailable' }
+  } finally { $identity.Dispose() }
+
+  $windows = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
+  $expectedPowerShell = Join-Path $windows 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $actualPowerShell = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+  if (-not [string]::Equals([IO.Path]::GetFullPath($actualPowerShell), [IO.Path]::GetFullPath($expectedPowerShell), [StringComparison]::OrdinalIgnoreCase)) { throw 'unavailable' }
+  $root = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'DZN-Autopilot'
+  $expectedSelf = Join-Path $root 'bin\provision-windows-status-credential.ps1'
+  if (-not [string]::Equals([IO.Path]::GetFullPath($PSCommandPath), [IO.Path]::GetFullPath($expectedSelf), [StringComparison]::OrdinalIgnoreCase)) { throw 'unavailable' }
+
+  $checkerPath = Join-Path $root 'bin\check-windows-host-state.ps1'
+  $checkerText = [IO.File]::ReadAllText($checkerPath).Replace("`r`n", "`n")
+  $checkerBytes = [Text.Encoding]::UTF8.GetBytes($checkerText)
+  $digest = [Security.Cryptography.SHA256]::Create()
+  try { $checkerHash = ([BitConverter]::ToString($digest.ComputeHash($checkerBytes))).Replace('-', '').ToLowerInvariant() }
+  finally { $digest.Dispose(); [Array]::Clear($checkerBytes, 0, $checkerBytes.Length) }
+  if ($checkerHash -ne '30c92d9ecaf45658d25beb593731611f1f8cad62d3ac9308e2692200ad8994fa') { throw 'unavailable' }
+  $check = [ScriptBlock]::Create($checkerText)
+  foreach ($target in @($expectedSelf, $checkerPath)) {
+    $result = (& $check -Path $target -NoExitOnFailure | ConvertFrom-Json)
+    if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
+  }
+  $privateDirectory = Join-Path $root ('private\' + $Component)
+  $result = (& $check -Path $privateDirectory -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
+  if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
+
+  $inputValue = [Console]::In.ReadLine()
+  if ($null -eq $inputValue -or $inputValue -notmatch '^[A-Za-z0-9_-]{32,256}$') { throw 'unavailable' }
+  $plain = [Text.Encoding]::ASCII.GetBytes($inputValue)
+  $inputValue = $null
+  Add-Type -AssemblyName System.Security
+  $entropy = [Text.Encoding]::UTF8.GetBytes('DZN/autopilot/status/v1/' + $Component)
+  try { $cipher = [Security.Cryptography.ProtectedData]::Protect($plain, $entropy, [Security.Cryptography.DataProtectionScope]::LocalMachine) }
+  finally { [Array]::Clear($entropy, 0, $entropy.Length) }
+  if ($cipher.Length -lt 1 -or $cipher.Length -gt 8192) { throw 'unavailable' }
+
+  # An explicit protected DACL is applied as part of CreateNew, so there is
+  # no interval in which an inherited, publicly readable file can exist.
+  $acl = [Security.AccessControl.FileSecurity]::new()
+  $acl.SetAccessRuleProtection($true, $false)
+  $administrators = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+  $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+  $serviceSid = if ($Component -eq 'runner') { 'S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350' }
+    else { 'S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292' }
+  $reader = [Security.Principal.SecurityIdentifier]::new($serviceSid)
+  $acl.SetOwner($administrators)
+  foreach ($sid in @($administrators, $system)) {
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, [Security.AccessControl.FileSystemRights]::FullControl, [Security.AccessControl.AccessControlType]::Allow))
+  }
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($reader, [Security.AccessControl.FileSystemRights]::Read, [Security.AccessControl.AccessControlType]::Allow))
+  $credentialPath = Join-Path $privateDirectory 'status.dpapi'
+  # Stage on the same protected volume. A crash before the rename must not
+  # leave a partial credential at the name the running service will read.
+  $stagingPath = Join-Path $privateDirectory ('status.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+  $file = [IO.FileStream]::new($stagingPath, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write,
+    [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough, $acl)
+  try { $file.Write($cipher, 0, $cipher.Length); $file.Flush($true) } finally { $file.Dispose() }
+  $result = (& $check -Path $stagingPath -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
+  if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
+  # File.Move refuses an existing destination; credentials are never silently
+  # overwritten. Any abandoned staging file contains ciphertext only.
+  [IO.File]::Move($stagingPath, $credentialPath)
+  $result = (& $check -Path $credentialPath -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
+  if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
+  $success = $true
+} catch {
+  # Never include OS, input or provider errors in output.
+} finally {
+  if ($plain) { [Array]::Clear($plain, 0, $plain.Length) }
+  if ($cipher) { [Array]::Clear($cipher, 0, $cipher.Length) }
+  $inputValue = $null
+}
+if ($success) { Write-Output '{"ok":true}'; exit 0 }
+Write-Output '{"ok":false}'; exit 1

@@ -44,8 +44,11 @@ if (process.platform !== "win32") {
 
   const reporter = resolve("scripts/autodev/send-windows-service-status.ps1");
   const reporterSource = readFileSync(reporter, "utf8");
+  const provisioner = resolve("scripts/autodev/provision-windows-status-credential.ps1");
+  const provisionerSource = readFileSync(provisioner, "utf8");
   const guardHash = createHash("sha256").update(readFileSync(script, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
   assert.ok(reporterSource.includes(`$checkerHash -ne '${guardHash}'`), "The reporter must pin the actual ACL checker contents.");
+  assert.ok(provisionerSource.includes(`$checkerHash -ne '${guardHash}'`), "The provisioner must pin the actual ACL checker contents.");
   for (const [component, serviceName, sid] of [
     ["runner", "DznAutopilotRunner", "S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350"],
     ["watchdog", "DznAutopilotWatchdog", "S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292"],
@@ -59,6 +62,11 @@ if (process.platform !== "win32") {
     assert.ifError(attempt.error);
     assert.equal(attempt.status, 1, "A normal user must not send a service heartbeat.");
     assert.deepEqual(JSON.parse(attempt.stdout.trim()), { ok: false });
+    const provisioning = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", provisioner, "-Component", component],
+      { encoding: "utf8", input: "", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
+    assert.ifError(provisioning.error);
+    assert.equal(provisioning.status, 1, "An uninstalled or unprivileged provisioner must fail without writing a credential.");
+    assert.deepEqual(JSON.parse(provisioning.stdout.trim()), { ok: false });
   }
   console.log("Windows host ACL check: real integrity, confidentiality and unavailable-path checks passed.");
 }
