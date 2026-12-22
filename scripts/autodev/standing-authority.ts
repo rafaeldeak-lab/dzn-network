@@ -37,6 +37,8 @@ export type StandingAuthority = {
   maxChangedFiles: number;
   subscriptionOnly: boolean;
   maxExtraMonthlySpendUsd: number;
+  /** Explicitly selects owner approval for the exact head; never implies approval. */
+  publishMode?: "independent-review" | "owner-exact-head";
   approvedTasks: ApprovedTaskBinding[];
   acceptanceCriteria: AuthorityAcceptanceCriterion[];
   approvedAt: string;
@@ -253,6 +255,7 @@ export type AuthorityDecision = {
 export type PullRequestAssessment = AuthorityDecision & {
   pullRequestEligible: boolean;
   requiresSeparateHumanMerge: boolean;
+  requiresOwnerAuthorization?: boolean;
   shouldPauseFurtherWork: boolean;
 };
 
@@ -322,6 +325,9 @@ function assessTaskAuthority(authority: StandingAuthority, task: AuthorityTask):
       subscriptionOnly: authority.subscriptionOnly,
       maxExtraMonthlySpendUsd: authority.maxExtraMonthlySpendUsd,
     });
+  }
+  if (authority.publishMode !== undefined && authority.publishMode !== "independent-review" && authority.publishMode !== "owner-exact-head") {
+    return deny("authority_scope_denied", "The publish authorization mode is invalid.");
   }
   if (!Number.isSafeInteger(authority.maxAttemptsPerTask) || authority.maxAttemptsPerTask < 1
     || !Number.isSafeInteger(task.attempts) || task.attempts < 0) {
@@ -609,9 +615,12 @@ function assessLowRiskPullRequestFromRecords(authority: StandingAuthority, taskI
     .map((criterion) => criterion.id);
   if (missing.length) return pullRequestDeny("Pull-request evidence is missing, failed, stale, or non-independent.", { missing, candidateHead: candidate.headSha });
   return {
-    ...allow("Candidate is eligible only for pull-request preparation. A separate human-approved merge remains mandatory."),
+    ...allow(authority.publishMode === "owner-exact-head"
+      ? "Candidate is eligible only for pull-request preparation. Exact-head owner authorization and controlled publishing remain mandatory."
+      : "Candidate is eligible only for pull-request preparation. A separate human-approved merge remains mandatory."),
     pullRequestEligible: true,
     requiresSeparateHumanMerge: true,
+    ...(authority.publishMode === "owner-exact-head" ? { requiresOwnerAuthorization: true } : {}),
     shouldPauseFurtherWork: false,
   };
 }
@@ -710,6 +719,11 @@ function verifyCandidateForControlledExecution(
 }
 
 function recordTrustedMergeFromRecords(authority: StandingAuthority, taskId: string, controllerRecords: AuthorityControllerRecords): AuthorityDecision & { task?: AuthorityTask } {
+  // The owner-mode receipt must first be bound into the protected host journal
+  // and merge provider. Until then, no adapter may record it as a release.
+  if (authority.publishMode === "owner-exact-head") {
+    return deny("release_denied", "Exact-head owner authorization and protected merge integration are not configured.");
+  }
   let mergeRecord: TrustedMergedAuthorityTaskRecord | AuthorityDecision;
   try {
     mergeRecord = controllerRecords.tryRecordMergedPullRequest(authority.id, taskId, (currentAuthority, currentTask, receipt) => {
@@ -1069,7 +1083,9 @@ function hasValidAcceptanceCriteria(criteria: AuthorityAcceptanceCriterion[]) {
 }
 
 function getRequiredAcceptanceCriteria(authority: StandingAuthority, includesUi: boolean) {
-  const criteria = [...authority.acceptanceCriteria, ...REQUIRED_RELEASE_CRITERIA];
+  const required = authority.publishMode === "owner-exact-head"
+    ? REQUIRED_RELEASE_CRITERIA.filter((criterion) => criterion.id !== "independent-review") : REQUIRED_RELEASE_CRITERIA;
+  const criteria = [...authority.acceptanceCriteria, ...required];
   if (includesUi) criteria.push(BROWSER_QA_CRITERION);
   return Array.from(new Map(criteria.map((criterion) => [criterion.id, criterion])).values());
 }

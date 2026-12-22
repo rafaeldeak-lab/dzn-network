@@ -305,6 +305,15 @@ const candidateTask = task({
 const eligible = assessFixture(authority, candidateTask, fixture);
 assert.equal(eligible.pullRequestEligible, true);
 assert.equal(eligible.requiresSeparateHumanMerge, true, "Eligibility alone must never merge a PR.");
+const ownerAuthority: StandingAuthority = { ...authority, publishMode: "owner-exact-head" };
+const withoutReview = trustedEvidenceFor(candidateTask, fixture.headSha).filter((item) => item.kind !== "independent-review");
+const ownerPreparation = assessFixture(ownerAuthority, candidateTask, fixture, "runner-a", withoutReview);
+assert.equal(ownerPreparation.pullRequestEligible, true, "Preparing a PR in owner mode must not require a second account.");
+assert.equal(ownerPreparation.requiresOwnerAuthorization, true, "An explicit exact-head owner decision remains necessary.");
+assert.equal(ownerPreparation.requiresSeparateHumanMerge, true, "Preparing a PR must not publish it.");
+assert.equal(assessFixture(authority, candidateTask, fixture, "runner-a", withoutReview).pullRequestEligible, false,
+  "Legacy independent-review authorities retain their existing requirement.");
+assert.equal(transitionFixture({ ...authority, publishMode: "unknown" as StandingAuthority["publishMode"] }, task()).code, "authority_scope_denied");
 assert.equal(assessFixture(authority, candidateTask, fixture, "runner-b").pullRequestEligible, false, "Only the runner that holds the lease can prepare the pull request.");
 assert.equal(transitionFixture(authority, candidateTask, "released").code, "invalid_transition", "A trusted merged-pull-request receipt is required to record release.");
 const invalidMergeReceipt = {
@@ -331,6 +340,8 @@ const validMergeReceipt = {
   mergedAt: now,
   source: "pull-request-provider",
 } as const;
+assert.equal(controller(ownerAuthority, candidateTask, [], { mergeReceipt: validMergeReceipt }).recordTrustedMerge(candidateTask.id).code, "release_denied",
+  "An owner-mode PR must not be recorded as released before protected owner authorization is integrated.");
 for (const badReceipt of [
   { ...validMergeReceipt, branch: "unexpected-branch" },
   { ...validMergeReceipt, repositoryRemote: "https://github.com/other/repository" },
