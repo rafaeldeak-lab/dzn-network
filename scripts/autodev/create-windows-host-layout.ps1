@@ -44,6 +44,8 @@ try {
   $directories = @(
     @{ path = $root; readers = @($runner, $watchdog); privateReader = $null },
     @{ path = (Join-Path $root 'bin'); readers = @($runner, $watchdog); privateReader = $null },
+    @{ path = (Join-Path $root 'runtime'); readers = @($runner); privateReader = $null },
+    @{ path = (Join-Path $root 'model'); readers = @($runner); privateReader = $null },
     @{ path = (Join-Path $root 'private'); readers = @($runner, $watchdog); privateReader = $null },
     @{ path = (Join-Path $root 'private\runner'); readers = @($runner); privateReader = 'runner' },
     @{ path = (Join-Path $root 'private\watchdog'); readers = @($watchdog); privateReader = 'watchdog' }

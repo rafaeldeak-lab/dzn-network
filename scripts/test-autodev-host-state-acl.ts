@@ -48,12 +48,15 @@ if (process.platform !== "win32") {
   const provisionerSource = readFileSync(provisioner, "utf8");
   const layout = resolve("scripts/autodev/create-windows-host-layout.ps1");
   const layoutSource = readFileSync(layout, "utf8");
+  const stager = resolve("scripts/autodev/stage-windows-host-file.ps1");
+  const stagerSource = readFileSync(stager, "utf8");
   const offlineLauncherSource = readFileSync(resolve("scripts/autodev/offline-proposal-launcher.ts"), "utf8");
   const offlineWorker = readFileSync(resolve("scripts/autodev/offline-proposal-worker.mjs"), "utf8").replace(/\r\n/g, "\n");
   const guardHash = createHash("sha256").update(readFileSync(script, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
   assert.ok(reporterSource.includes(`$checkerHash -ne '${guardHash}'`), "The reporter must pin the actual ACL checker contents.");
   assert.ok(provisionerSource.includes(`$checkerHash -ne '${guardHash}'`), "The provisioner must pin the actual ACL checker contents.");
   assert.ok(layoutSource.includes(`$checkerHash -ne '${guardHash}'`), "The layout builder must pin the actual ACL checker contents.");
+  assert.ok(stagerSource.includes(`$checkerHash -ne '${guardHash}'`), "The file stager must pin the actual ACL checker contents.");
   assert.ok(offlineLauncherSource.includes(guardHash), "The offline launcher must pin the ACL checker contents.");
   assert.ok(offlineLauncherSource.includes(createHash("sha256").update(offlineWorker, "utf8").digest("hex")),
     "The offline launcher must pin the worker contents.");
@@ -69,6 +72,12 @@ if (process.platform !== "win32") {
     assert.ifError(attempt.error);
     assert.equal(attempt.status, 1);
     assert.deepEqual(JSON.parse(attempt.stdout.trim()), { ok: false });
+    const stageAttempt = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", stager,
+      "-Source", join(root, "System32", "notepad.exe"), "-Target", "runtime\\llama-cli.exe", "-Sha256", "0".repeat(64), "-Size", "1"],
+    { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
+    assert.ifError(stageAttempt.error);
+    assert.equal(stageAttempt.status, 1);
+    assert.deepEqual(JSON.parse(stageAttempt.stdout.trim()), { ok: false });
   } else assert.equal(privileged.status, 0);
   for (const [component, serviceName, sid] of [
     ["runner", "DznAutopilotRunner", "S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350"],
