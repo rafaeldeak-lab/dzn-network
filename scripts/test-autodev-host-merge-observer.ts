@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
@@ -52,6 +52,16 @@ async function main() {
       throw new Error("Unexpected request.");
     };
     const options = { databasePath, privateKeyPath, appId: 44, installationId: 55, fetchImpl };
+    const alias = join(directory, "fixture-hardlink.pem");
+    linkSync(privateKeyPath, alias);
+    assert.throws(() => openDznMergeObservationHost(options), /private key file/i,
+      "A key with another hard link must not be loaded by the trusted host.");
+    unlinkSync(alias);
+    const invalidKey = join(directory, "fixture-invalid.pem");
+    writeFileSync(invalidKey, "");
+    assert.throws(() => openDznMergeObservationHost({ ...options, privateKeyPath: invalidKey }), /private key file/i);
+    writeFileSync(invalidKey, Buffer.alloc(32_769));
+    assert.throws(() => openDznMergeObservationHost({ ...options, privateKeyPath: invalidKey }), /private key file/i);
     const host = openDznMergeObservationHost(options);
     assert.equal(await host.inspectRepositoryScope(), true);
     wrongScope = true;
