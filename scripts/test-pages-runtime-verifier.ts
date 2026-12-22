@@ -28,14 +28,16 @@ function runScenario(scenario: string) {
     const scenario = ${JSON.stringify(scenario)};
     const protectedPages = new Set(${JSON.stringify(protectedPaths)});
     const seen = new Set();
+    if (scenario === 'hung-fetch') { const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => timeout(40); }
     globalThis.setTimeout = (callback) => { queueMicrotask(callback); return 0; };
     globalThis.fetch = async (input, options) => {
       const url = new URL(input); const path = url.pathname; seen.add(path);
-      if (!url.searchParams.get('dzn_release_probe') || options?.redirect !== 'manual') throw new Error('Probe must be fresh and not follow redirects');
+      if (!url.searchParams.get('dzn_release_probe') || options?.redirect !== 'manual' || !(options?.signal instanceof AbortSignal)) throw new Error('Probe must be fresh, bounded and not follow redirects');
+      if (scenario === 'hung-fetch' && path === '/') return new Promise((_, reject) => { const keeper = setInterval(() => {}, 1000); options.signal.addEventListener('abort', () => { clearInterval(keeper); reject(new Error('fixture network timeout')); }, {once:true}); });
       if (scenario === 'public-redirect' && path === '/servers') return new Response('', {status:302,headers:{location:'/login'}});
-      if (scenario === 'protected-page-open' && path === '/owner') return new Response('unexpectedly public');
+      if (scenario === 'protected-page-open' && path === '/owner') return new Response('PRIVATE-FIXTURE-DO-NOT-LOG');
       if (scenario === 'foreign-login' && path === '/owner') return new Response('', {status:302,headers:{location:'https://other.invalid/login'}});
-      if (scenario === 'owner-api-open' && path === '/api/owner/overview') return new Response('unexpectedly public');
+      if (scenario === 'owner-api-open' && path === '/api/owner/overview') return new Response('PRIVATE-FIXTURE-DO-NOT-LOG');
       if (protectedPages.has(path)) return new Response('', {status:302,headers:{location:'/login'}});
       if (path.startsWith('/api/owner/')) return new Response('', {status:401});
       if (path === '/api/dzn-pulse/config') return Response.json({dznPulseEnabled:true,discordNotificationsEnabled:scenario === 'notifications-on'});
@@ -49,9 +51,10 @@ function runScenario(scenario: string) {
 const success = runScenario("success");
 assert.equal(success.status, 0, success.stderr);
 assert.match(success.stdout, /Production public route verification passed/);
-for (const scenario of ["public-redirect", "protected-page-open", "foreign-login", "owner-api-open", "notifications-on"]) {
+for (const scenario of ["public-redirect", "protected-page-open", "foreign-login", "owner-api-open", "notifications-on", "hung-fetch"]) {
   const result = runScenario(scenario);
   assert.notEqual(result.status, 0, `${scenario} must fail the verifier.`);
-  assert.match(result.stderr, /expected login redirect|expected protected 401\/403|returned HTTP 302|Discord Pulse delivery is not false/);
+  assert.match(result.stderr, /expected a local login redirect|expected protected 401\/403|returned HTTP 302|Discord Pulse delivery is not false|fixture network timeout/);
+  assert.doesNotMatch(result.stderr, /PRIVATE-FIXTURE-DO-NOT-LOG/, "Protected response bodies must not be logged.");
 }
 console.log("Pages runtime public and protected route verifier: passed");

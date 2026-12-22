@@ -263,6 +263,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify production public routes
+        timeout-minutes: 8
         run: |
           set -euo pipefail
 
@@ -291,6 +292,7 @@ jobs:
             for (let attempt = 1; attempt <= 4; attempt += 1) {
               const response = await fetch(url, {
                 redirect: "manual",
+                signal: AbortSignal.timeout(15000),
                 headers: { "cache-control": "no-cache" },
               });
               lastStatus = response.status;
@@ -310,16 +312,16 @@ jobs:
             const url = new URL(path, base);
             url.searchParams.set("dzn_release_probe", String(Date.now()));
             let lastStatus = 0;
-            let lastText = "";
             let lastLocation = "";
             for (let attempt = 1; attempt <= 8; attempt += 1) {
               const response = await fetch(url, {
                 redirect: "manual",
+                signal: AbortSignal.timeout(15000),
                 headers: { "cache-control": "no-cache" },
               });
               lastStatus = response.status;
               lastLocation = response.headers.get("location") || "";
-              lastText = await response.text();
+              await response.body?.cancel();
               let isLocalLogin = false;
               try {
                 const target = new URL(lastLocation, url);
@@ -330,27 +332,27 @@ jobs:
               }
               await new Promise((resolve) => setTimeout(resolve, 5000));
             }
-            throw new Error(`${path} expected login redirect, got HTTP ${lastStatus} location=${lastLocation}: ${lastText.slice(0, 160)}`);
+            throw new Error(`${path} expected a local login redirect, got HTTP ${lastStatus}.`);
           }
 
           async function fetchProtectedOwnerApi(path) {
             const url = new URL(path, base);
             url.searchParams.set("dzn_release_probe", String(Date.now()));
             let lastStatus = 0;
-            let lastText = "";
             for (let attempt = 1; attempt <= 8; attempt += 1) {
               const response = await fetch(url, {
                 redirect: "manual",
+                signal: AbortSignal.timeout(15000),
                 headers: { "cache-control": "no-cache" },
               });
               lastStatus = response.status;
-              lastText = await response.text();
+              await response.body?.cancel();
               if (response.status === 401 || response.status === 403) {
-                return { status: response.status, text: lastText };
+                return { status: response.status };
               }
               await new Promise((resolve) => setTimeout(resolve, 5000));
             }
-            throw new Error(`${path} expected protected 401/403, got HTTP ${lastStatus}: ${lastText.slice(0, 160)}`);
+            throw new Error(`${path} expected protected 401/403, got HTTP ${lastStatus}.`);
           }
 
           const results = {};
