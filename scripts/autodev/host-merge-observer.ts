@@ -81,7 +81,7 @@ export function openDznMergeObservationHost(options: {
     // The host supplies the expected check identities. This remains only a
     // snapshot, not proof of non-bypassable merge enforcement or a review.
     inspectBranchProtection: (checks: Parameters<typeof app.inspectBranchProtection>[0]) => {
-      if (!Array.isArray(checks)) throw new Error("Invalid expected branch checks.");
+      if (!Array.isArray(checks) || checks.length < 1 || checks.length > 20) throw new Error("Invalid expected branch checks.");
       // The app issues a token before it reads branch policy. Capture the
       // host's check identities before that asynchronous boundary.
       const expected = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId })));

@@ -82,6 +82,7 @@ async function main() {
     }
     const host = openDznMergeObservationHost(options);
     assert.equal(await host.inspectRepositoryScope(), true);
+    assert.throws(() => host.inspectBranchProtection(Array.from({ length: 21 }, () => ({ context: "fixture-ci", appId: 123 }))), /Invalid expected branch checks/);
     assert.equal((await host.inspectBranchProtection([{ context: "fixture-ci", appId: 123 }]))?.kind, "branch-protection-observation");
     assert.equal(await host.inspectBranchProtection([{ context: "fixture-ci", appId: 999 }]), undefined,
       "A required check from the wrong app must not satisfy the host observation.");

@@ -124,7 +124,7 @@ export function createGitHubAppTargetReader(options: {
     read: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["read"]>) => observe((reader) => reader.read(...args)),
     inspectSingleCommitCandidate: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSingleCommitCandidate"]>) => observe((reader) => reader.inspectSingleCommitCandidate(...args)),
     inspectBranchProtection: (checks: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectBranchProtection"]>[0]) => {
-      if (!Array.isArray(checks)) return Promise.resolve(undefined);
+      if (!Array.isArray(checks) || checks.length < 1 || checks.length > 20) return Promise.resolve(undefined);
       // Token issuance yields before the target reader sees its input. Never
       // let a caller change the expected check identities during that wait.
       let snapshot: readonly Readonly<{ context: string; appId: number }>[];

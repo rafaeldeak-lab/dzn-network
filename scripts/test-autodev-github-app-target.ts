@@ -65,6 +65,11 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
 }
 
 async function main() {
+  let unexpectedRequest = false;
+  const boundedReader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main",
+    appId: 44, installationId: 55, privateKey, fetchImpl: async () => { unexpectedRequest = true; throw new Error("Unexpected request."); } });
+  assert.equal(await boundedReader.inspectBranchProtection(Array.from({ length: 21 }, () => ({ context: "CI", appId: 123 }))), undefined);
+  assert.equal(unexpectedRequest, false, "Oversized check lists must be rejected before requesting a token.");
   const success = await scenario();
   assert.equal(success.observed?.minimumApprovals, 1);
   assert.equal(success.calls.at(-1)?.method, "DELETE");
