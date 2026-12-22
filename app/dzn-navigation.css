@@ -1141,3 +1141,280 @@ body:has(.dzn-header-shell) .dzn-app-content {
     transition: none;
   }
 }
+
+
+/* Bespoke animated artwork for the DZN feature tour */
+.dzn-feature-artwork {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  background: #080b12;
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.dzn-feature-artwork__image {
+  object-fit: cover;
+  object-position: center;
+  transform-origin: center;
+  animation: dzn-feature-art-drift 21s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.dzn-feature-artwork__motion {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  mix-blend-mode: screen;
+}
+
+.dzn-feature-hero-shade {
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(3, 5, 10, 0.02), rgba(3, 5, 10, 0.3));
+}
+
+.dzn-feature-card-shade {
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(3, 5, 10, 0.04), rgba(3, 5, 10, 0.16) 56%, rgba(3, 5, 10, 0.44));
+}
+
+.dzn-feature-console,
+.dzn-feature-visual-caption,
+.dzn-feature-status,
+.dzn-feature-card-number,
+.dzn-feature-lock-mark {
+  z-index: 2;
+}
+
+.dzn-feature-artwork--network .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-network;
+  animation-duration: 25s;
+}
+
+.dzn-feature-artwork--leaderboards .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-rankings;
+  animation-duration: 20s;
+}
+
+.dzn-feature-artwork--discovery .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-map;
+  animation-duration: 26s;
+}
+
+.dzn-feature-artwork--player-hub .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-profile;
+  animation-duration: 22s;
+}
+
+.dzn-feature-artwork--events .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-events;
+  animation-duration: 18s;
+}
+
+.dzn-feature-artwork--owner-tools .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-controls;
+  animation-duration: 23s;
+}
+
+.dzn-feature-artwork--network-stats .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-radar;
+  animation-duration: 19s;
+}
+
+.dzn-feature-artwork--community .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-comms;
+  animation-duration: 17s;
+}
+
+.dzn-feature-artwork--games-hub .dzn-feature-artwork__image {
+  animation-name: dzn-feature-art-arcade;
+  animation-duration: 15s;
+}
+
+.dzn-art__trace {
+  fill: none;
+  stroke: #a3e635;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 42 24;
+  animation: dzn-art-flow 6s linear infinite;
+  opacity: 0.76;
+}
+
+.dzn-art__trace--violet {
+  stroke: #c084fc;
+  animation-duration: 8s;
+  animation-direction: reverse;
+}
+
+.dzn-art__trace--orange {
+  stroke: #fb923c;
+  animation-duration: 5s;
+}
+
+.dzn-art__trace--fine {
+  stroke-width: 2;
+  stroke-dasharray: 8 24;
+  opacity: 0.58;
+  animation-duration: 10s;
+}
+
+.dzn-art__trace--map {
+  stroke-width: 4;
+  stroke-dasharray: 18 22;
+  animation-duration: 7s;
+}
+
+.dzn-art__pulse,
+.dzn-art__orbit {
+  fill: none;
+  stroke: #a3e635;
+  stroke-width: 2.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dzn-art-pulse 3.2s ease-out infinite;
+}
+
+.dzn-art__pulse--late,
+.dzn-art__orbit--late {
+  animation-delay: 1.05s;
+}
+
+.dzn-art__pulse--later {
+  animation-delay: 2s;
+}
+
+.dzn-art__pulse--orange {
+  stroke: #fb923c;
+}
+
+.dzn-art__orbit {
+  stroke: rgba(192, 132, 252, 0.78);
+  stroke-dasharray: 3 15;
+  animation: dzn-art-orbit 19s linear infinite;
+}
+
+.dzn-art__wavebar {
+  fill: #a3e635;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: dzn-art-wave 760ms ease-in-out infinite alternate;
+}
+
+.dzn-art__wavebar:nth-child(2n) {
+  animation-delay: 170ms;
+}
+
+.dzn-art__wavebar:nth-child(3n) {
+  animation-delay: 330ms;
+}
+
+.dzn-art__game-tile {
+  fill: rgba(163, 230, 53, 0.08);
+  stroke: #a3e635;
+  stroke-width: 3;
+  animation: dzn-art-tile 4.2s ease-in-out infinite;
+}
+
+.dzn-art__game-tile--late {
+  animation-delay: 1.4s;
+}
+
+.dzn-art__game-tile--later {
+  animation-delay: 2.8s;
+}
+
+.dzn-feature-card:hover .dzn-feature-artwork__image {
+  animation-duration: 11s;
+}
+
+@keyframes dzn-feature-art-drift {
+  from { transform: scale(1.035) translate3d(-0.5%, 0.2%, 0); }
+  to { transform: scale(1.085) translate3d(0.5%, -0.2%, 0); }
+}
+
+@keyframes dzn-feature-art-network {
+  from { transform: scale(1.045) translate3d(-0.6%, 0.2%, 0); }
+  to { transform: scale(1.09) translate3d(0.4%, -0.5%, 0); }
+}
+
+@keyframes dzn-feature-art-rankings {
+  from { transform: scale(1.03) translate3d(-0.2%, 0, 0); }
+  to { transform: scale(1.1) translate3d(0.2%, -0.25%, 0); }
+}
+
+@keyframes dzn-feature-art-map {
+  from { transform: scale(1.08) translate3d(-0.5%, 0.2%, 0); }
+  to { transform: scale(1.03) translate3d(0.6%, -0.2%, 0); }
+}
+
+@keyframes dzn-feature-art-profile {
+  from { transform: scale(1.04) translate3d(0, 0.3%, 0); }
+  to { transform: scale(1.095) translate3d(0, -0.3%, 0); }
+}
+
+@keyframes dzn-feature-art-events {
+  from { transform: scale(1.08) translate3d(-0.4%, 0, 0); }
+  to { transform: scale(1.035) translate3d(0.4%, 0, 0); }
+}
+
+@keyframes dzn-feature-art-controls {
+  from { transform: scale(1.035) translate3d(0.35%, -0.2%, 0); }
+  to { transform: scale(1.09) translate3d(-0.35%, 0.2%, 0); }
+}
+
+@keyframes dzn-feature-art-radar {
+  from { transform: scale(1.04) translate3d(-0.3%, 0.25%, 0); }
+  to { transform: scale(1.1) translate3d(0.3%, -0.25%, 0); }
+}
+
+@keyframes dzn-feature-art-comms {
+  from { transform: scale(1.05) translate3d(-0.5%, 0.1%, 0); }
+  to { transform: scale(1.085) translate3d(0.5%, -0.1%, 0); }
+}
+
+@keyframes dzn-feature-art-arcade {
+  from { transform: scale(1.035) translate3d(0.4%, 0.2%, 0); }
+  to { transform: scale(1.1) translate3d(-0.4%, -0.2%, 0); }
+}
+
+@keyframes dzn-art-flow {
+  to { stroke-dashoffset: -240; }
+}
+
+@keyframes dzn-art-pulse {
+  0% { transform: scale(0.7); opacity: 0.72; }
+  78%, 100% { transform: scale(1.5); opacity: 0; }
+}
+
+@keyframes dzn-art-orbit {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes dzn-art-wave {
+  from { transform: scaleY(0.36); opacity: 0.65; }
+  to { transform: scaleY(1.06); opacity: 1; }
+}
+
+@keyframes dzn-art-tile {
+  0%, 100% { fill: rgba(163, 230, 53, 0.08); filter: drop-shadow(0 0 0 rgba(163, 230, 53, 0)); }
+  50% { fill: rgba(163, 230, 53, 0.48); filter: drop-shadow(0 0 8px rgba(163, 230, 53, 0.62)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dzn-feature-artwork__image,
+  .dzn-feature-artwork__motion *,
+  .dzn-feature-artwork::before,
+  .dzn-feature-artwork::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .dzn-feature-artwork__image {
+    transform: none !important;
+  }
+}
