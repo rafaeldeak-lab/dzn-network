@@ -19,16 +19,16 @@ assert.equal(showcaseSource.includes('href: "/events"'), true);
 assert.equal(showcaseSource.includes('href: "/network#stats"'), true);
 assert.equal(showcaseSource.includes('href: "/community"'), true);
 assert.equal(showcaseSource.includes('href: "/dashboard"'), true);
-const artworkPairs = [...showcaseSource.matchAll(/id: "([^"]+)"[\\s\\S]*?artwork: "([^"]+)"/g)].map((match) => [match[1], match[2]] as const);
+const artworkPairs = [...showcaseSource.matchAll(/id: "([^"]+)"[\s\S]*?artwork: "([^"]+)"/g)].map((match) => [match[1], match[2]] as const);
 assert.equal(artworkPairs.length, 8, "Every showcase feature needs a bespoke visual.");
 assert.equal(new Set(artworkPairs.map(([, artwork]) => artwork)).size, artworkPairs.length, "Showcase feature artwork must never be reused.");
 for (const [feature, artwork] of artworkPairs) {
   assert.equal(feature, artwork, "Each feature must use art made for its own page: " + feature);
   assert.equal(artworkSource.includes('"'+artwork+'"'), true, "The art renderer must support: " + artwork);
 }
-assert.match(showcaseSource, /DznFeatureArtwork[\\s\\S]*?variant="network"/, "The network entry hero needs its own artwork.");
-assert.match(artworkSource, /motionArt:[\\s\\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
-assert.match(stylesheetSource, /@media \\(prefers-reduced-motion: reduce\\)[\\s\\S]*?\.dzn-feature-artwork__image[\\s\\S]*?animation:\\s*none/, "Artwork must respect reduced-motion preferences.");
+assert.match(showcaseSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
+assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
+assert.match(stylesheetSource, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dzn-feature-artwork__image[\s\S]*?animation:\s*none/, "Artwork must respect reduced-motion preferences.");
 assert.equal(showcaseSource.includes('status: "preview"'), true, "In-development items must be explicitly marked as previews.");
 assert.match(showcaseSource, /title: "Games Hub rebuild"[\s\S]*?status: "preview"/, "The under-maintenance Games Hub must be shown as a locked development preview.");
 assert.equal(showcaseSource.includes("DEVELOPMENT PREVIEW"), true, "Preview cards must be visibly distinguished from live tools.");
