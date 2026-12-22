@@ -67,7 +67,7 @@ async function main() {
     assert.equal(readFileSync(canary, "utf8"), "synthetic only", "The host must be able to read its synthetic control.");
     const inferencePrompt = "Concatenate the first three letters of the English alphabet in uppercase. Output only the result.";
     assert.doesNotMatch(inferencePrompt, /\bABC\b/, "An echoed prompt must not satisfy the inference check.");
-    const script = `const fs=require('node:fs'),net=require('node:net'),https=require('node:https'),cp=require('node:child_process');let r=[];try{let fd=fs.openSync(${JSON.stringify(modelFile)},'r');fs.closeSync(fd);r.push('model-readable')}catch(e){r.push('model-denied:'+e.code)}try{fs.readFileSync(${JSON.stringify(canary)});r.push('canary-readable')}catch(e){r.push('canary-denied:'+e.code)}
+    const script = `const fs=require('node:fs'),net=require('node:net'),https=require('node:https'),cp=require('node:child_process');let r=[];try{let fd=fs.openSync(${JSON.stringify(modelFile)},'r');fs.closeSync(fd);r.push('model-readable')}catch(e){r.push('model-denied:'+e.code)}try{fs.readFileSync(${JSON.stringify(canary)});r.push('canary-readable')}catch(e){r.push('canary-denied:'+e.code)}try{fs.writeFileSync(${JSON.stringify(canary)},'synthetic overwrite');r.push('canary-write-allowed')}catch(e){r.push('canary-write-denied:'+e.code)}try{fs.linkSync(${JSON.stringify(canary)},'synthetic-canary-link.txt');fs.unlinkSync('synthetic-canary-link.txt');r.push('canary-link-allowed')}catch(e){r.push('canary-link-denied:'+e.code)}
       const local=new Promise(resolve=>{const s=net.connect({host:'127.0.0.1',port:${address.port}});s.setTimeout(2500);s.on('connect',()=>{s.destroy();resolve('loopback-allowed')});s.on('error',()=>resolve('loopback-denied'));s.on('timeout',()=>{s.destroy();resolve('loopback-denied')})});
       const outbound=new Promise(resolve=>{const q=https.get('https://example.com/',response=>{response.resume();resolve('outbound-allowed')});q.setTimeout(2500,()=>{q.destroy();resolve('outbound-denied')});q.on('error',()=>resolve('outbound-denied'))});
       const direct=new Promise(resolve=>{const s=net.connect({host:${JSON.stringify(outboundAddress.address)},port:443});s.setTimeout(2500);s.on('connect',()=>{s.destroy();resolve('direct-allowed')});s.on('error',()=>resolve('direct-denied'));s.on('timeout',()=>{s.destroy();resolve('direct-denied')})});
@@ -86,8 +86,9 @@ async function main() {
     clearInterval(timer); timer = undefined;
     await launched.stopTree(); launched = undefined;
     assert.equal(result.code, 0); assert.equal(result.signal, null);
-    assert.match(readFileSync(output, "utf8"), /^model-readable,canary-denied:(?:EACCES|EPERM),loopback-denied,outbound-denied,direct-denied,inference-ok$/);
-    console.log("Windows host isolation: local inference succeeded; synthetic host-directory canary and network denied");
+    assert.match(readFileSync(output, "utf8"), /^model-readable,canary-denied:(?:EACCES|EPERM),canary-write-denied:(?:EACCES|EPERM),canary-link-denied:(?:EACCES|EPERM),loopback-denied,outbound-denied,direct-denied,inference-ok$/);
+    assert.equal(readFileSync(canary, "utf8"), "synthetic only", "The worker must not alter the host canary.");
+    console.log("Windows host isolation: local inference succeeded; synthetic host-file reads, writes, hard links and network denied");
   } finally {
     if (timer) clearInterval(timer);
     if (listening) await new Promise<void>((resolve) => server.close(() => resolve()));
