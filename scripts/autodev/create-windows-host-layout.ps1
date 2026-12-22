@@ -30,7 +30,7 @@ try {
   $digest = [Security.Cryptography.SHA256]::Create()
   try { $checkerHash = ([BitConverter]::ToString($digest.ComputeHash($checkerBytes))).Replace('-', '').ToLowerInvariant() }
   finally { $digest.Dispose(); [Array]::Clear($checkerBytes, 0, $checkerBytes.Length) }
-  if ($checkerHash -ne '30c92d9ecaf45658d25beb593731611f1f8cad62d3ac9308e2692200ad8994fa') { throw 'unavailable' }
+  if ($checkerHash -ne '9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481') { throw 'unavailable' }
   $check = [ScriptBlock]::Create($checkerText)
   $programFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
   $parent = (& $check -Path $programFiles -NoExitOnFailure | ConvertFrom-Json)
@@ -46,11 +46,17 @@ try {
     @{ path = (Join-Path $root 'bin'); readers = @($runner, $watchdog); privateReader = $null },
     @{ path = (Join-Path $root 'runtime'); readers = @($runner); privateReader = $null },
     @{ path = (Join-Path $root 'model'); readers = @($runner); privateReader = $null },
+    @{ path = (Join-Path $root 'state'); readers = @($runner); privateReader = 'runner'; runnerState = $true },
     @{ path = (Join-Path $root 'private'); readers = @($runner, $watchdog); privateReader = $null },
     @{ path = (Join-Path $root 'private\runner'); readers = @($runner); privateReader = 'runner' },
     @{ path = (Join-Path $root 'private\watchdog'); readers = @($watchdog); privateReader = 'watchdog' }
   )
   foreach ($entry in $directories) {
+    $isState = $entry.ContainsKey('runnerState') -and $entry.runnerState
+    $inheritance = if ($isState) { [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit }
+      else { [Security.AccessControl.InheritanceFlags]::None }
+    $readerRights = if ($isState) { [Security.AccessControl.FileSystemRights]::Modify }
+      else { [Security.AccessControl.FileSystemRights]::ReadAndExecute }
     # Never alter a pre-existing security descriptor or follow an existing
     # reparse point. Verify it and fail closed if it is not already correct.
     if (-not [IO.Directory]::Exists($entry.path)) {
@@ -60,19 +66,20 @@ try {
       foreach ($sid in @($admin, $system)) {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
           [Security.Principal.SecurityIdentifier]::new($sid), [Security.AccessControl.FileSystemRights]::FullControl,
-          [Security.AccessControl.InheritanceFlags]::None, [Security.AccessControl.PropagationFlags]::None,
+          $inheritance, [Security.AccessControl.PropagationFlags]::None,
           [Security.AccessControl.AccessControlType]::Allow))
       }
       foreach ($sid in $entry.readers) {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-          [Security.Principal.SecurityIdentifier]::new($sid), [Security.AccessControl.FileSystemRights]::ReadAndExecute,
-          [Security.AccessControl.InheritanceFlags]::None, [Security.AccessControl.PropagationFlags]::None,
+          [Security.Principal.SecurityIdentifier]::new($sid), $readerRights,
+          $inheritance, [Security.AccessControl.PropagationFlags]::None,
           [Security.AccessControl.AccessControlType]::Allow))
       }
       $null = [IO.Directory]::CreateDirectory($entry.path, $acl)
     }
     $params = @{ Path = $entry.path; NoExitOnFailure = $true }
     if ($entry.privateReader) { $params.Confidential = $true; $params.ServiceReader = $entry.privateReader }
+    if ($isState) { $params.RunnerState = $true }
     $observed = (& $check @params | ConvertFrom-Json)
     if (-not $observed.ok -or $observed.reason -ne 'protected_acl_observed') { throw 'unavailable' }
 
@@ -82,7 +89,7 @@ try {
     $expected[$system] = [long] [Security.AccessControl.FileSystemRights]::FullControl
     # Windows adds Synchronize to allow rules when a rule is constructed.
     foreach ($sid in $entry.readers) {
-      $expected[$sid] = [long] [Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [long] [Security.AccessControl.FileSystemRights]::Synchronize
+      $expected[$sid] = [long] $readerRights -bor [long] [Security.AccessControl.FileSystemRights]::Synchronize
     }
     $seen = @{}
     foreach ($rule in $acl.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier])) {
@@ -90,7 +97,7 @@ try {
       if ($rule.IsInherited -or $rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
           -not $expected.ContainsKey($sid) -or $seen.ContainsKey($sid) -or
           [long] $rule.FileSystemRights -ne $expected[$sid] -or
-          $rule.InheritanceFlags -ne [Security.AccessControl.InheritanceFlags]::None -or
+          $rule.InheritanceFlags -ne $inheritance -or
           $rule.PropagationFlags -ne [Security.AccessControl.PropagationFlags]::None) { throw 'unavailable' }
       $seen[$sid] = $true
     }

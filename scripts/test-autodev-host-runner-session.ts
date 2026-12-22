@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 import { PassThrough } from "node:stream";
 import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
 import { createOfflineProposalLauncher } from "./autodev/offline-proposal-launcher";
+import { openProtectedAuthorityStore } from "./autodev/protected-authority-store";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, type AuthorityController, type AuthorityTask, type StandingAuthority, type VerifiedGitRange } from "./autodev/standing-authority";
 
@@ -64,6 +65,10 @@ function launcher(script: string, options?: { pipes?: boolean; unguarded?: boole
 }
 
 async function main() {
+  // Never open the real host database from a Windows test process. The real
+  // service-account boundary is verified during controlled installation.
+  if (process.platform !== "win32") assert.throws(() => openProtectedAuthorityStore(), /Protected runner state is unavailable/,
+    "A non-Windows process cannot open the production runner journal.");
   const invalidPin = { path: "C:\\invalid\\binary.exe", sha256: "0".repeat(64) };
   assert.throws(() => createOfflineProposalLauncher({ watchdog: invalidPin, sandbox: invalidPin, node: invalidPin,
     worker: invalidPin, model: invalidPin, runtimeDirectory: "C:\\invalid\\runtime", runtimeManifest: [],

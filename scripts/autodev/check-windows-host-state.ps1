@@ -5,6 +5,7 @@ param(
   [switch] $Confidential,
   [ValidateSet('runner', 'watchdog')]
   [string] $ServiceReader,
+  [switch] $RunnerState,
   [switch] $NoExitOnFailure
 )
 
@@ -29,6 +30,10 @@ try {
   $full = [IO.Path]::GetFullPath($Path)
   $root = [IO.Path]::GetPathRoot($full)
   if (-not $root -or $full.TrimEnd('\') -eq $root.TrimEnd('\')) { throw 'invalid_path' }
+  $stateRoot = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'DZN-Autopilot\state')).TrimEnd('\')
+  if ($RunnerState -and (-not $Confidential -or $ServiceReader -ne 'runner' -or
+      (-not [string]::Equals($full.TrimEnd('\'), $stateRoot, [StringComparison]::OrdinalIgnoreCase) -and
+       -not $full.StartsWith($stateRoot + '\', [StringComparison]::OrdinalIgnoreCase)))) { throw 'invalid_path' }
   $drive = [IO.DriveInfo]::new($root)
   if ($drive.DriveType -ne [IO.DriveType]::Fixed) { throw 'unsafe_drive' }
   $result.path = $full
@@ -67,7 +72,12 @@ try {
     if (($descriptor.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclPresent) -eq 0 -or
         $null -eq $descriptor.DiscretionaryAcl) { throw 'acl_unavailable' }
     $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-    if ($owner -notin $trusted) { throw 'untrusted_owner' }
+    $insideState = $RunnerState -and ([string]::Equals($current.TrimEnd('\'), $stateRoot, [StringComparison]::OrdinalIgnoreCase) -or
+      $current.StartsWith($stateRoot + '\', [StringComparison]::OrdinalIgnoreCase))
+    # Runner-created SQLite files may be owned by its virtual account; the
+    # state directory itself and every ancestor remain administrator-owned.
+    $stateChild = $insideState -and -not [string]::Equals($current.TrimEnd('\'), $stateRoot, [StringComparison]::OrdinalIgnoreCase)
+    if ($owner -notin $trusted -and -not ($stateChild -and $owner -eq $readerSid)) { throw 'untrusted_owner' }
     # Work from the raw DACL. The higher-level access-rule projection can omit
     # ACEs it cannot express; an unknown or conditional ACE must fail closed.
     foreach ($rule in $descriptor.DiscretionaryAcl) {
@@ -79,7 +89,13 @@ try {
       $principal = $rule.SecurityIdentifier.Value
       $mask = if ($current -eq $full) { $writeMask } else { $parentMask }
       if ($principal -notin $trusted -and (([long] $rule.AccessMask -band $mask) -ne 0)) {
-        throw 'untrusted_write_access'
+        # Runner state is writable only by the trusted runner account. Do not
+        # accept ACL/owner control or broad generic rights in its explicit ACE.
+        # Isolation from the worker must also be enforced by the OS sandbox;
+        # this ACL observation alone cannot establish that boundary.
+        [long] $controlMask = 0x10000000 -bor 0x40000000 -bor 0x02000000 -bor 0x00040000 -bor 0x00080000
+        if (-not ($insideState -and $principal -eq $readerSid -and
+            (([long] $rule.AccessMask -band $controlMask) -eq 0))) { throw 'untrusted_write_access' }
       }
       if ($Confidential -and $current -eq $full -and $principal -notin $trusted -and $principal -ne $readerSid -and
           (([long] $rule.AccessMask -band $privateMask) -ne 0)) { throw 'untrusted_read_access' }

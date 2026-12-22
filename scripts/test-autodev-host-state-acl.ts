@@ -14,9 +14,10 @@ if (process.platform !== "win32") {
   if (!root || !programFiles) throw new Error("Windows system paths are unavailable.");
   const powershell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const script = resolve("scripts/autodev/check-windows-host-state.ps1");
-  function check(path: string, confidential = false, serviceReader?: "runner" | "watchdog") {
+  function check(path: string, confidential = false, serviceReader?: "runner" | "watchdog", runnerState = false) {
     const command = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", script, "-Path", path,
-      ...(confidential ? ["-Confidential"] : []), ...(serviceReader ? ["-ServiceReader", serviceReader] : [])],
+      ...(confidential ? ["-Confidential"] : []), ...(serviceReader ? ["-ServiceReader", serviceReader] : []),
+      ...(runnerState ? ["-RunnerState"] : [])],
     { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
     assert.ifError(command.error);
     assert.equal(command.signal, null);
@@ -39,6 +40,12 @@ if (process.platform !== "win32") {
   const relative = check(".\\credentials", true);
   assert.equal(relative.ok, false);
   assert.equal(relative.reason, "invalid_path");
+  const misplacedState = check(programFiles, true, "runner", true);
+  assert.equal(misplacedState.ok, false, "Runner write permissions cannot be accepted outside the fixed state directory.");
+  assert.equal(misplacedState.reason, "invalid_path");
+  const wrongStateReader = check(join(programFiles, "DZN-Autopilot", "state"), true, "watchdog", true);
+  assert.equal(wrongStateReader.ok, false);
+  assert.equal(wrongStateReader.reason, "invalid_path");
   const missing = check(join(programFiles, "DZN-DOES-NOT-EXIST-ACL-TEST"), true);
   assert.equal(missing.ok, false, "An unavailable path must fail closed.");
 
@@ -51,6 +58,7 @@ if (process.platform !== "win32") {
   const stager = resolve("scripts/autodev/stage-windows-host-file.ps1");
   const stagerSource = readFileSync(stager, "utf8");
   const offlineLauncherSource = readFileSync(resolve("scripts/autodev/offline-proposal-launcher.ts"), "utf8");
+  const protectedStoreSource = readFileSync(resolve("scripts/autodev/protected-authority-store.ts"), "utf8");
   const offlineWorker = readFileSync(resolve("scripts/autodev/offline-proposal-worker.mjs"), "utf8").replace(/\r\n/g, "\n");
   const guardHash = createHash("sha256").update(readFileSync(script, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
   assert.ok(reporterSource.includes(`$checkerHash -ne '${guardHash}'`), "The reporter must pin the actual ACL checker contents.");
@@ -58,6 +66,7 @@ if (process.platform !== "win32") {
   assert.ok(layoutSource.includes(`$checkerHash -ne '${guardHash}'`), "The layout builder must pin the actual ACL checker contents.");
   assert.ok(stagerSource.includes(`$checkerHash -ne '${guardHash}'`), "The file stager must pin the actual ACL checker contents.");
   assert.ok(offlineLauncherSource.includes(guardHash), "The offline launcher must pin the ACL checker contents.");
+  assert.ok(protectedStoreSource.includes(guardHash), "The protected journal must pin the ACL checker contents.");
   assert.ok(offlineLauncherSource.includes(createHash("sha256").update(offlineWorker, "utf8").digest("hex")),
     "The offline launcher must pin the worker contents.");
   // An ordinary user cannot construct the privileged layout. This test does
