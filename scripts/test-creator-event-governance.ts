@@ -921,10 +921,12 @@ function assertSourceGovernance() {
   }
 
   const pagesRuntimeDeployWorkflow = source(".github/workflows/dzn-pages-runtime-production-deploy.yml");
-  assert.equal((pagesRuntimeDeployWorkflow.match(/import \\{ readFileSync \\} from "node:fs";/g) ?? []).length, 2, "Both Node heredocs must use ESM imports under Node 24.");
+  const importCount = pagesRuntimeDeployWorkflow.split('import { readFileSync } from "node:fs";').length - 1;
+  assert.equal(importCount, 2, "Both Node heredocs must use ESM imports under Node 24.");
   assertIncludes(pagesRuntimeDeployWorkflow, 'readFileSync("out/_routes.json", "utf8")', "Runtime build route verification must use the imported reader.");
   assertIncludes(pagesRuntimeDeployWorkflow, 'readFileSync("pages-runtime-production-pages-secrets.txt", "utf8")', "Creator readiness must use the imported reader.");
-  assert.doesNotMatch(pagesRuntimeDeployWorkflow, /const fs = require\\("node:fs"\\)|fs\\.readFileSync/, "Runtime deployment heredocs must not mix module formats or reference an undefined fs binding.");
+  assert.equal(pagesRuntimeDeployWorkflow.includes('const fs = require("node:fs");'), false, "Runtime deployment heredocs must not mix module formats.");
+  assert.equal(pagesRuntimeDeployWorkflow.includes("fs.readFileSync"), false, "Runtime deployment heredocs must not reference an undefined fs binding.");
 
   for (const [label, path] of [
     ["protected route auth repair", ".github/workflows/dzn-protected-route-auth-repair.yml"],
