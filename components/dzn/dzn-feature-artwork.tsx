@@ -31,12 +31,12 @@ function discoveryCountry(id: string, country: string, region: string, latitude:
 }
 
 const DISCOVERY_COUNTRY_NODES: DznOperationalGlobeNode[] = [
+  discoveryCountry("showcase-united-states", "United States", "North America", 39, -98),
   discoveryCountry("showcase-united-kingdom", "United Kingdom", "Europe", 55, -3),
   discoveryCountry("showcase-brazil", "Brazil", "South America", -10, -55),
-  discoveryCountry("showcase-argentina", "Argentina", "South America", -34, -64),
-  discoveryCountry("showcase-new-zealand", "New Zealand", "Oceania", -41, 174),
-  discoveryCountry("showcase-philippines", "Philippines", "Asia", 12, 122),
-  discoveryCountry("showcase-china", "China", "Asia", 35, 103),
+  discoveryCountry("showcase-japan", "Japan", "Asia", 36, 138),
+  discoveryCountry("showcase-australia", "Australia", "Oceania", -25, 133),
+  discoveryCountry("showcase-south-africa", "South Africa", "Africa", -29, 24),
 ];
 
 export type DznFeatureArtworkVariant =
