@@ -12,9 +12,12 @@ const protection = {
   required_conversation_resolution: { enabled: true },
 };
 
-async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; revokeSequence?: Array<number | "throw">; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean; scope?: boolean } = {}) {
+async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; revokeSequence?: Array<number | "throw">; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean; scope?: boolean; mutateChecks?: boolean } = {}) {
   const calls: Array<{ url: string; method: string }> = [];
   let revocations = 0;
+  let tokenStarted!: () => void, releaseToken!: () => void;
+  const started = new Promise<void>((resolve) => { tokenStarted = resolve; });
+  const release = new Promise<void>((resolve) => { releaseToken = resolve; });
   const mocked: typeof fetch = async (input, init) => {
     const url = String(input), method = init?.method ?? "GET";
     calls.push({ url, method });
@@ -27,6 +30,7 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
       assert.equal(JSON.parse(Buffer.from(payload, "base64url").toString()).iss, "44");
       assert.equal(verify("RSA-SHA256", Buffer.from(`${head}.${payload}`), publicKey, Buffer.from(signature, "base64url")), true);
       assert.deepEqual(JSON.parse(String(init?.body)), { repositories: ["dzn-network"], permissions: { administration: "read", checks: "read", contents: "read", pull_requests: "read", statuses: "read" } });
+      if (overrides.mutateChecks) { tokenStarted(); await release; }
       return Response.json({ token: "synthetic-app-token", permissions: overrides.permissions ?? permissions,
         repository_selection: overrides.selection ?? "selected", expires_at: new Date(Date.now() + (overrides.expiryMs ?? 3_600_000)).toISOString() });
     }
@@ -51,7 +55,10 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
   };
   const key = overrides.encodedKey ? Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })) : privateKey;
   const reader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", appId: 44, installationId: 55, privateKey: key, fetchImpl: mocked });
-  const observed = overrides.candidate || overrides.scope ? undefined : await reader.inspectBranchProtection(required);
+  const requestedChecks = required.map((item) => ({ ...item }));
+  const pending = overrides.candidate || overrides.scope ? undefined : reader.inspectBranchProtection(requestedChecks);
+  if (overrides.mutateChecks && pending) { await started; requestedChecks[0].appId = 999; releaseToken(); }
+  const observed = await pending;
   const candidate = overrides.candidate ? await reader.inspectSingleCommitCandidate(12, "b".repeat(40), "a".repeat(40)) : undefined;
   const scope = overrides.scope ? await reader.inspectRepositoryReadScope() : undefined;
   return { observed, candidate, scope, calls };
@@ -62,6 +69,8 @@ async function main() {
   assert.equal(success.observed?.minimumApprovals, 1);
   assert.equal(success.calls.at(-1)?.method, "DELETE");
   assert.equal((await scenario({ encodedKey: true })).observed?.minimumApprovals, 1);
+  assert.equal((await scenario({ mutateChecks: true })).observed?.minimumApprovals, 1,
+    "Check identities must not change while an installation token is issued.");
   const candidate = await scenario({ candidate: true });
   assert.equal(candidate.candidate?.kind, "single-commit-candidate-observation");
   assert.equal(candidate.calls.at(-1)?.method, "DELETE", "The read-only app token must be revoked after preflight.");

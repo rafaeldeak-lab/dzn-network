@@ -123,7 +123,15 @@ export function createGitHubAppTargetReader(options: {
     })),
     read: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["read"]>) => observe((reader) => reader.read(...args)),
     inspectSingleCommitCandidate: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSingleCommitCandidate"]>) => observe((reader) => reader.inspectSingleCommitCandidate(...args)),
-    inspectBranchProtection: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectBranchProtection"]>) => observe((reader) => reader.inspectBranchProtection(...args)),
+    inspectBranchProtection: (checks: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectBranchProtection"]>[0]) => {
+      if (!Array.isArray(checks)) return Promise.resolve(undefined);
+      // Token issuance yields before the target reader sees its input. Never
+      // let a caller change the expected check identities during that wait.
+      let snapshot: readonly Readonly<{ context: string; appId: number }>[];
+      try { snapshot = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId }))); }
+      catch { return Promise.resolve(undefined); }
+      return observe((reader) => reader.inspectBranchProtection(snapshot));
+    },
     readMergedPullRequest: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["readMergedPullRequest"]>) => observe((reader) => reader.readMergedPullRequest(...args)),
     inspectSquashContent: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSquashContent"]>) => observe((reader) => reader.inspectSquashContent(...args)),
     readIndependentHumanReview: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["readIndependentHumanReview"]>) => observe((reader) => reader.readIndependentHumanReview(...args)),

@@ -85,6 +85,17 @@ async function main() {
     assert.equal((await host.inspectBranchProtection([{ context: "fixture-ci", appId: 123 }]))?.kind, "branch-protection-observation");
     assert.equal(await host.inspectBranchProtection([{ context: "fixture-ci", appId: 999 }]), undefined,
       "A required check from the wrong app must not satisfy the host observation.");
+    let releaseProtection!: () => void;
+    gate.wait = new Promise<void>((resolve) => { releaseProtection = resolve; });
+    const protectionStarted = new Promise<void>((resolve) => { gate.started = resolve; });
+    const requestedChecks = [{ context: "fixture-ci", appId: 123 }];
+    const protectionPending = host.inspectBranchProtection(requestedChecks);
+    await protectionStarted;
+    requestedChecks[0].appId = 999;
+    releaseProtection();
+    assert.equal((await protectionPending)?.kind, "branch-protection-observation",
+      "Check identities must be captured before token issuance can yield.");
+    gate.wait = undefined; gate.started = undefined;
     wrongScope = true;
     assert.equal(await host.inspectRepositoryScope(), false, "An app scoped to another repository must fail closed.");
     wrongScope = false; revoke = false;
