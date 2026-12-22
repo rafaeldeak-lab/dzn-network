@@ -828,17 +828,16 @@ function addCountryRoutes(
   group: import("three").Group,
   points: GlobePoint[],
 ) {
-  const pointByCountry = new Map(
+  const pointByCountry = new Map<string, GlobePoint>(
     points
       .filter((point) => point.node.country)
-      .map((point) => [String(point.node.country).toUpperCase(), point]),
+      .map((point) => [String(point.node.country).toUpperCase(), point] as const),
   );
   const links: Array<[string, string]> = [
     ["UNITED KINGDOM", "BRAZIL"],
     ["BRAZIL", "ARGENTINA"],
     ["NEW ZEALAND", "PHILIPPINES"],
     ["PHILIPPINES", "CHINA"],
-    ["ARGENTINA", "CHINA"],
   ];
   const materials: import("three").LineDashedMaterial[] = [];
 
@@ -849,7 +848,7 @@ function addCountryRoutes(
 
     const start = latLngToVector(THREE, startPoint.lat, startPoint.lng, 1.035).normalize();
     const end = latLngToVector(THREE, endPoint.lat, endPoint.lng, 1.035).normalize();
-    const curvePoints = [];
+    const curvePoints: import("three").Vector3[] = [];
     for (let step = 0; step <= 64; step += 1) {
       const progress = step / 64;
       const point = start.clone().lerp(end, progress).normalize();
@@ -962,6 +961,7 @@ function createDznGlobeTexture(THREE: typeof import("three")) {
 }
 
 export const DznOperationalGlobe = memo(DznOperationalGlobeComponent, (previous, next) => (
+  previous.showcase === next.showcase &&
   globeNodeIdentityKey(previous.nodes) === globeNodeIdentityKey(next.nodes)
 ));
 
