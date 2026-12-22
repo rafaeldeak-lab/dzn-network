@@ -198,7 +198,11 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
           <span className="dzn-operational-globe-fallback">Loading globe telemetry</span>
         ) : null}
         {failed ? (
-          <span className="dzn-operational-globe-fallback">Globe telemetry unavailable</span>
+          showcase ? (
+            <DznDiscoveryGlobeFallback />
+          ) : (
+            <span className="dzn-operational-globe-fallback">Globe telemetry unavailable</span>
+          )
         ) : null}
         {ready && globePoints.length === 0 ? (
           <span className="dzn-operational-globe-empty">Server locations update after ADM sync</span>
@@ -263,6 +267,56 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
           <em>{featuredNode.region}</em>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+
+function DznDiscoveryGlobeFallback() {
+  return (
+    <div className="dzn-discovery-globe-fallback" aria-hidden="true">
+      <div className="dzn-discovery-globe-fallback__orb">
+        <div className="dzn-discovery-globe-fallback__surface">
+          <svg viewBox="0 0 240 240" focusable="false">
+            <circle className="dzn-discovery-globe-fallback__water" cx="120" cy="120" r="106" />
+            <g className="dzn-discovery-globe-fallback__graticule">
+              <ellipse cx="120" cy="120" rx="74" ry="106" />
+              <ellipse cx="120" cy="120" rx="38" ry="106" />
+              <path d="M14 120h212M24 84h192M24 156h192" />
+              <path d="M32 57h176M32 183h176" />
+            </g>
+            <g className="dzn-discovery-globe-fallback__land">
+              <path d="M39 68 54 52l21-8 18 7 11 15-8 11 15 11-7 16-17 5-8 18-13-4-8-18-16-5-9-17z" />
+              <path d="m98 125 15 2 12 13-3 18-9 12-3 19-9 19-8-15 2-18-8-15 4-17z" />
+              <path d="m111 72 14-13 17 2 10 10 18-5 20 7 17-4 15 13-8 13-18-1-12 10-16-5-9 11-17-4-8-13-14-2z" />
+              <path d="m145 111 15-8 15 8 6 17-9 15-6 19-11-6-8-19-6-13z" />
+              <path d="m182 157 14-6 14 6 2 11-12 8-16-5-5-8z" />
+              <path d="m204 107 8-4 5 4-4 7-8 1-3-4z" />
+            </g>
+            <g className="dzn-discovery-globe-fallback__routes">
+              <path d="M63 84 Q105 45 145 82" />
+              <path d="M105 91 Q127 119 143 145" />
+              <path d="M145 82 Q176 70 195 107" />
+              <path d="M143 145 Q166 163 191 165" />
+            </g>
+            <g className="dzn-discovery-globe-fallback__pins">
+              <circle cx="63" cy="84" r="3.2" />
+              <circle cx="145" cy="82" r="3.2" />
+              <circle cx="125" cy="137" r="3.2" />
+              <circle cx="195" cy="107" r="3.2" />
+              <circle cx="191" cy="165" r="3.2" />
+              <circle cx="158" cy="164" r="3.2" />
+            </g>
+          </svg>
+        </div>
+        <div className="dzn-discovery-globe-fallback__clouds" />
+      </div>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--us">United States</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--uk">United Kingdom</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--br">Brazil</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--jp">Japan</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--au">Australia</span>
+      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--za">South Africa</span>
     </div>
   );
 }
