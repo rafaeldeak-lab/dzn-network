@@ -8237,20 +8237,20 @@ button.dzn-header-action {
   z-index: 4;
   display: inline-flex;
   align-items: center;
-  gap: 0.22rem;
-  max-width: 38%;
-  border: 1px solid rgba(190, 242, 100, 0.28);
+  gap: 0.18rem;
+  max-width: 31%;
+  border: 1px solid rgba(190, 242, 100, 0.2);
   border-radius: 999px;
-  background: rgba(4, 9, 16, 0.86);
-  padding: 0.2rem 0.34rem;
+  background: rgba(4, 9, 16, 0.68);
+  padding: 0.12rem 0.22rem;
   color: #ecfccb;
-  font-size: clamp(0.42rem, 1.7vw, 0.56rem);
-  font-weight: 850;
-  letter-spacing: 0.04em;
-  line-height: 1.15;
+  font-size: clamp(0.4rem, 1.45vw, 0.52rem);
+  font-weight: 780;
+  letter-spacing: 0.025em;
+  line-height: 1.1;
   opacity: 0;
-  box-shadow: 0 0 12px rgba(132, 204, 22, 0.18);
-  animation: dznDiscoveryFallbackLabel 18s ease-in-out infinite;
+  box-shadow: 0 0 7px rgba(132, 204, 22, 0.12);
+  animation: dznDiscoveryFallbackLabel 19s ease-in-out infinite;
 }
 
 .dzn-discovery-globe-fallback__label::before {
@@ -8266,37 +8266,43 @@ button.dzn-header-action {
 .dzn-discovery-globe-fallback__label--us {
   top: 15%;
   left: 5%;
-  animation-delay: 0s;
+  animation-duration: 19s;
+  animation-delay: -2s;
 }
 
 .dzn-discovery-globe-fallback__label--uk {
   top: 14%;
   right: 4%;
-  animation-delay: -3s;
+  animation-duration: 23s;
+  animation-delay: -9s;
 }
 
 .dzn-discovery-globe-fallback__label--br {
   bottom: 14%;
   left: 5%;
-  animation-delay: -6s;
+  animation-duration: 17s;
+  animation-delay: -5s;
 }
 
 .dzn-discovery-globe-fallback__label--jp {
   top: 49%;
   right: 3%;
-  animation-delay: -9s;
+  animation-duration: 21s;
+  animation-delay: -13s;
 }
 
 .dzn-discovery-globe-fallback__label--au {
   right: 7%;
   bottom: 12%;
-  animation-delay: -12s;
+  animation-duration: 18.5s;
+  animation-delay: -4s;
 }
 
 .dzn-discovery-globe-fallback__label--za {
   bottom: 5%;
   left: 40%;
-  animation-delay: -15s;
+  animation-duration: 22s;
+  animation-delay: -16s;
 }
 
 @keyframes dznDiscoveryFallbackSpin {
@@ -8318,9 +8324,9 @@ button.dzn-header-action {
 }
 
 @keyframes dznDiscoveryFallbackLabel {
-  0%, 38% { opacity: 1; transform: translateY(0); }
-  50%, 88% { opacity: 0; transform: translateY(-3px); }
-  100% { opacity: 1; transform: translateY(0); }
+  0%, 100% { opacity: 0; transform: translateY(3px) scale(0.94); }
+  8%, 30% { opacity: 1; transform: translateY(0) scale(1); }
+  40% { opacity: 0; transform: translateY(-2px) scale(0.96); }
 }
 
 @media (prefers-reduced-motion: reduce) {
