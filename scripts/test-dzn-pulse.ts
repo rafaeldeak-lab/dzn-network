@@ -89,7 +89,7 @@ assert.equal(service.includes("export const PULSE_NO_STORE_HEADERS"), true, "Mis
 
 assert.equal(service.includes("INSERT OR IGNORE INTO user_notifications"), true, "Notifications must deduplicate by dedupe_key.");
 assert.equal(service.includes('INTERNAL_ACCOUNT_DELETION_OPERATION_NOTIFICATION_TYPE'), true, "Internal account-deletion operation markers must never be shown as Pulse notifications.");
-assert.equal(service.includes("discord_notification_dispatcher_not_configured"), true, "Discord delivery must remain an explicit disabled adapter unless a dispatcher is configured.");
+assert.equal(service.includes("dispatchPulseEventDiscord"), true, "Discord delivery must use the opt-in event adapter.");
 assert.equal(service.includes("WHERE id = ? AND user_id = ? LIMIT 1"), true, "Popup dismissals must verify server ownership.");
 assert.equal(service.includes("notification_not_found"), true, "Notification mutations must not report success for guessed or cross-user IDs.");
 assert.equal(service.includes("campaign_not_found"), true, "Popup dismissals must verify the campaign exists before writing.");
