@@ -73,20 +73,42 @@ const DZN_SHOWCASE_COUNTRIES = [
   { name: "Canada", lat: 56, lng: -106 },
   { name: "United States", lat: 39, lng: -98 },
   { name: "Mexico", lat: 23, lng: -102 },
+  { name: "Cuba", lat: 21, lng: -79 },
+  { name: "Colombia", lat: 4, lng: -74 },
+  { name: "Venezuela", lat: 7, lng: -66 },
   { name: "Brazil", lat: -10, lng: -55 },
+  { name: "Peru", lat: -9, lng: -75 },
   { name: "Argentina", lat: -34, lng: -64 },
   { name: "Chile", lat: -30, lng: -71 },
   { name: "United Kingdom", lat: 54, lng: -2 },
+  { name: "Ireland", lat: 53, lng: -8 },
   { name: "France", lat: 46, lng: 2 },
+  { name: "Spain", lat: 40, lng: -4 },
+  { name: "Portugal", lat: 39, lng: -8 },
   { name: "Germany", lat: 51, lng: 10 },
+  { name: "Italy", lat: 42, lng: 12 },
   { name: "Poland", lat: 52, lng: 19 },
+  { name: "Ukraine", lat: 49, lng: 32 },
+  { name: "Norway", lat: 61, lng: 10 },
   { name: "Sweden", lat: 61, lng: 15 },
-  { name: "South Africa", lat: -30, lng: 24 },
+  { name: "Morocco", lat: 31, lng: -6 },
+  { name: "Nigeria", lat: 9, lng: 8 },
   { name: "Egypt", lat: 26, lng: 30 },
+  { name: "Kenya", lat: -1, lng: 38 },
+  { name: "South Africa", lat: -30, lng: 24 },
+  { name: "Saudi Arabia", lat: 24, lng: 45 },
+  { name: "United Arab Emirates", lat: 24, lng: 54 },
   { name: "Turkey", lat: 39, lng: 35 },
+  { name: "Pakistan", lat: 30, lng: 69 },
   { name: "India", lat: 22, lng: 78 },
-  { name: "Singapore", lat: 1, lng: 104 },
+  { name: "China", lat: 35, lng: 103 },
   { name: "Thailand", lat: 15, lng: 101 },
+  { name: "Vietnam", lat: 16, lng: 108 },
+  { name: "Malaysia", lat: 4, lng: 102 },
+  { name: "Singapore", lat: 1, lng: 104 },
+  { name: "Indonesia", lat: -2, lng: 118 },
+  { name: "Philippines", lat: 12, lng: 122 },
+  { name: "Taiwan", lat: 24, lng: 121 },
   { name: "South Korea", lat: 36, lng: 128 },
   { name: "Japan", lat: 36, lng: 138 },
   { name: "Australia", lat: -25, lng: 133 },
@@ -97,18 +119,35 @@ const DZN_SHOWCASE_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["CANADA", "UNITED STATES"],
   ["UNITED STATES", "UNITED KINGDOM"],
   ["UNITED STATES", "MEXICO"],
+  ["UNITED STATES", "CUBA"],
   ["UNITED STATES", "BRAZIL"],
+  ["COLOMBIA", "BRAZIL"],
+  ["PERU", "CHILE"],
   ["BRAZIL", "ARGENTINA"],
   ["BRAZIL", "SOUTH AFRICA"],
   ["UNITED KINGDOM", "FRANCE"],
+  ["UNITED KINGDOM", "NORWAY"],
+  ["FRANCE", "SPAIN"],
+  ["SPAIN", "MOROCCO"],
+  ["FRANCE", "ITALY"],
   ["GERMANY", "POLAND"],
+  ["GERMANY", "UKRAINE"],
   ["SOUTH AFRICA", "EGYPT"],
+  ["NIGERIA", "KENYA"],
+  ["KENYA", "SOUTH AFRICA"],
   ["EGYPT", "INDIA"],
+  ["UNITED ARAB EMIRATES", "INDIA"],
+  ["PAKISTAN", "INDIA"],
   ["INDIA", "SINGAPORE"],
   ["SINGAPORE", "THAILAND"],
+  ["SINGAPORE", "INDONESIA"],
   ["SINGAPORE", "JAPAN"],
+  ["CHINA", "VIETNAM"],
   ["JAPAN", "SOUTH KOREA"],
+  ["JAPAN", "PHILIPPINES"],
+  ["JAPAN", "TAIWAN"],
   ["JAPAN", "AUSTRALIA"],
+  ["INDONESIA", "AUSTRALIA"],
   ["AUSTRALIA", "NEW ZEALAND"],
 ];
 let cachedDznGlobeTextureCanvas: HTMLCanvasElement | null = null;
@@ -442,7 +481,7 @@ function createThreeGlobe({
       emissiveMap: globeTexture,
       color: 0xcdd9ff,
       emissive: 0x1d0757,
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.48,
       roughness: 0.76,
       metalness: 0.08,
       transparent: true,
@@ -456,7 +495,7 @@ function createThreeGlobe({
     new THREE.MeshBasicMaterial({
       color: 0x8b5cf6,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.22,
       side: THREE.BackSide,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -1008,22 +1047,22 @@ function addCountryLabels(
       .normalize();
     const offsetAngle = (seed % 6283) / 1000;
     const offset = tangentUp
-      .multiplyScalar(Math.sin(offsetAngle) * 0.07)
-      .add(tangentRight.multiplyScalar(Math.cos(offsetAngle) * 0.045));
+      .multiplyScalar(Math.sin(offsetAngle) * 0.045)
+      .add(tangentRight.multiplyScalar(Math.cos(offsetAngle) * 0.04));
     const textureImage = texture.image as { width?: number; height?: number };
     const aspect = (textureImage.width ?? 1) / (textureImage.height ?? 1);
 
     sprite.position.copy(anchor).add(offset);
-    sprite.scale.set(clamp(aspect * 0.2, 0.28, 0.92), 0.2, 1);
+    sprite.scale.set(clamp(aspect * 0.24, 0.3, 1.02), 0.24, 1);
     sprite.visible = false;
     group.add(sprite);
-    const period = 20 + Math.random() * 12;
+    const period = 20 + Math.random() * 10;
     labels.push({
       sprite,
       normal,
       period,
       phase: Math.random() * period,
-      visibleWindow: 5.5 + Math.random() * 3,
+      visibleWindow: 8.5 + Math.random() * 2.5,
     });
   }
 
@@ -1039,10 +1078,10 @@ function updateCountryLabels(
 ) {
   const candidates = labels.map((label) => {
     const facingNormal = label.normal.clone().applyEuler(rotation);
-    const frontOpacity = THREE.MathUtils.smoothstep(facingNormal.z, -0.16, 0.48);
+    const frontOpacity = THREE.MathUtils.smoothstep(facingNormal.z, -0.13, 0.38);
     const cyclePosition = (elapsed + label.phase) % label.period;
-    const fadeIn = 1.25;
-    const fadeOut = 1.55;
+    const fadeIn = 1.05;
+    const fadeOut = 1.25;
     let cycleOpacity = 1;
 
     if (!prefersReducedMotion) {
@@ -1057,7 +1096,7 @@ function updateCountryLabels(
       }
     }
 
-    return { label, opacity: cycleOpacity * frontOpacity * 0.9 };
+    return { label, opacity: cycleOpacity * frontOpacity };
   });
   const visible = new Set<DznShowcaseCountryLabel>();
   const orderedCandidates = candidates.sort((left, right) => right.opacity - left.opacity);
@@ -1093,23 +1132,27 @@ function createCountryLabelTexture(THREE: typeof import("three"), country: strin
   const text = country.trim();
   const canvas = document.createElement("canvas");
   canvas.width = 512;
-  canvas.height = 86;
+  canvas.height = 100;
   const ctx = canvas.getContext("2d");
   if (!ctx) return new THREE.CanvasTexture(canvas);
 
-  ctx.font = "700 31px Arial, Helvetica, sans-serif";
+  ctx.font = "700 34px Arial, Helvetica, sans-serif";
   const textWidth = Math.ceil(ctx.measureText(text).width);
-  canvas.width = Math.max(104, textWidth + 40);
+  canvas.width = Math.max(120, textWidth + 28);
   const labelContext = canvas.getContext("2d");
   if (!labelContext) return new THREE.CanvasTexture(canvas);
 
   labelContext.clearRect(0, 0, canvas.width, canvas.height);
-  labelContext.font = "700 31px Arial, Helvetica, sans-serif";
+  labelContext.font = "700 34px Arial, Helvetica, sans-serif";
   labelContext.textAlign = "center";
   labelContext.textBaseline = "middle";
-  labelContext.fillStyle = "#f2f6ff";
-  labelContext.shadowColor = "rgba(190, 242, 100, 0.52)";
-  labelContext.shadowBlur = 8;
+  labelContext.lineJoin = "round";
+  labelContext.lineWidth = 5;
+  labelContext.strokeStyle = "rgba(2, 6, 18, 0.88)";
+  labelContext.strokeText(text, canvas.width / 2, canvas.height / 2);
+  labelContext.fillStyle = "#f8fbff";
+  labelContext.shadowColor = "rgba(190, 242, 100, 0.82)";
+  labelContext.shadowBlur = 10;
   labelContext.fillText(text, canvas.width / 2, canvas.height / 2);
 
   const texture = new THREE.CanvasTexture(canvas);
@@ -1143,16 +1186,16 @@ function createDznGlobeTextureCanvas() {
 
   const { width, height } = canvas;
   const ocean = ctx.createLinearGradient(0, 0, 0, height);
-  ocean.addColorStop(0, "#0a1838");
-  ocean.addColorStop(0.36, "#031027");
-  ocean.addColorStop(0.72, "#020816");
-  ocean.addColorStop(1, "#08163a");
+  ocean.addColorStop(0, "#12305c");
+  ocean.addColorStop(0.36, "#0b2043");
+  ocean.addColorStop(0.72, "#08162e");
+  ocean.addColorStop(1, "#0e2750");
   ctx.fillStyle = ocean;
   ctx.fillRect(0, 0, width, height);
 
   const oceanGlow = ctx.createRadialGradient(width * 0.54, height * 0.45, height * 0.08, width * 0.54, height * 0.45, width * 0.58);
-  oceanGlow.addColorStop(0, "rgba(59, 130, 246, 0.1)");
-  oceanGlow.addColorStop(0.52, "rgba(124, 58, 237, 0.05)");
+  oceanGlow.addColorStop(0, "rgba(59, 130, 246, 0.18)");
+  oceanGlow.addColorStop(0.52, "rgba(124, 58, 237, 0.08)");
   oceanGlow.addColorStop(1, "rgba(2, 6, 23, 0)");
   ctx.fillStyle = oceanGlow;
   ctx.fillRect(0, 0, width, height);
@@ -1178,7 +1221,7 @@ function createDznGlobeTextureCanvas() {
   const vignette = ctx.createRadialGradient(width * 0.5, height * 0.48, height * 0.12, width * 0.5, height * 0.48, width * 0.62);
   vignette.addColorStop(0, "rgba(147, 197, 253, 0.05)");
   vignette.addColorStop(0.6, "rgba(2, 7, 19, 0)");
-  vignette.addColorStop(1, "rgba(2, 7, 19, 0.34)");
+  vignette.addColorStop(1, "rgba(2, 7, 19, 0.22)");
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, width, height);
 
