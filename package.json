@@ -179,7 +179,7 @@
     "test:ctf-tournament-engine": "tsx scripts/test-ctf-tournament-engine.ts",
     "test:ctf-tournament-dashboard": "tsx scripts/test-ctf-tournament-dashboard.ts",
     "test:events": "tsx scripts/test-events-competitive-ecosystem.ts",
-    "test:dzn-pulse": "tsx scripts/test-dzn-pulse.ts",
+    "test:dzn-pulse": "tsx scripts/test-dzn-pulse.ts && tsx scripts/test-pulse-discord-delivery.ts",
     "test:nitrado-diagnostics": "tsx scripts/test-nitrado-file-read-diagnostics.ts",
     "seed:dzn-pulse-demo": "tsx scripts/seed-dzn-pulse-demo.ts",
     "test:public-profile-sync": "tsx scripts/test-public-profile-sync.ts",
