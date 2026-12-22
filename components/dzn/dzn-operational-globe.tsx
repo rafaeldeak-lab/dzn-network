@@ -834,10 +834,11 @@ function addCountryRoutes(
       .map((point) => [String(point.node.country).toUpperCase(), point] as const),
   );
   const links: Array<[string, string]> = [
-    ["UNITED KINGDOM", "BRAZIL"],
-    ["BRAZIL", "ARGENTINA"],
-    ["NEW ZEALAND", "PHILIPPINES"],
-    ["PHILIPPINES", "CHINA"],
+    ["UNITED KINGDOM", "UNITED STATES"],
+    ["UNITED STATES", "BRAZIL"],
+    ["BRAZIL", "SOUTH AFRICA"],
+    ["JAPAN", "AUSTRALIA"],
+    ["AUSTRALIA", "SOUTH AFRICA"],
   ];
   const materials: import("three").LineDashedMaterial[] = [];
 
