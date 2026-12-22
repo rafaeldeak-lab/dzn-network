@@ -1059,13 +1059,19 @@ function updateCountryLabels(
 
     return { label, opacity: cycleOpacity * frontOpacity * 0.9 };
   });
-  const visible = new Set(
-    candidates
-      .filter((candidate) => candidate.opacity > 0.015)
-      .sort((left, right) => right.opacity - left.opacity)
-      .slice(0, 3)
-      .map((candidate) => candidate.label),
-  );
+  const visible = new Set<DznShowcaseCountryLabel>();
+  const orderedCandidates = candidates.sort((left, right) => right.opacity - left.opacity);
+  for (const candidate of orderedCandidates) {
+    if (candidate.opacity <= 0.015 || visible.size >= 3) continue;
+    const staysClear = Array.from(visible).every((other) => {
+      const minimumSeparation = Math.min(
+        0.82,
+        (candidate.label.sprite.scale.x + other.sprite.scale.x) * 0.48 + 0.1,
+      );
+      return candidate.label.normal.dot(other.normal) < Math.cos(minimumSeparation);
+    });
+    if (staysClear) visible.add(candidate.label);
+  }
 
   for (const { label, opacity } of candidates) {
     const isVisible = visible.has(label);
