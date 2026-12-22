@@ -111,6 +111,12 @@ export function createGitHubAppTargetReader(options: {
   }
 
   return Object.freeze({
+    // This confirms only the short-lived read token's repository scope. It
+    // cannot attest the installation's full scope or authorize a release.
+    inspectRepositoryReadScope: () => observe(async () => Object.freeze({
+      kind: "read-only-repository-token-observation" as const,
+      repository: `${owner}/${repository}`, appId, installationId,
+    })),
     read: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["read"]>) => observe((reader) => reader.read(...args)),
     inspectSingleCommitCandidate: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectSingleCommitCandidate"]>) => observe((reader) => reader.inspectSingleCommitCandidate(...args)),
     inspectBranchProtection: (...args: Parameters<ReturnType<typeof createGitHubTargetReader>["inspectBranchProtection"]>) => observe((reader) => reader.inspectBranchProtection(...args)),

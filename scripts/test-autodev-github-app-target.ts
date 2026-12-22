@@ -12,7 +12,7 @@ const protection = {
   required_conversation_resolution: { enabled: true },
 };
 
-async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean } = {}) {
+async function scenario(overrides: { permissions?: Record<string, string>; repos?: string[]; selection?: string; expiryMs?: number; revokeStatus?: number; reviewProtection?: unknown; encodedKey?: boolean; candidate?: boolean; scope?: boolean } = {}) {
   const calls: Array<{ url: string; method: string }> = [];
   const mocked: typeof fetch = async (input, init) => {
     const url = String(input), method = init?.method ?? "GET";
@@ -46,9 +46,10 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
   };
   const key = overrides.encodedKey ? Buffer.from(privateKey.export({ type: "pkcs8", format: "pem" })) : privateKey;
   const reader = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main", appId: 44, installationId: 55, privateKey: key, fetchImpl: mocked });
-  const observed = overrides.candidate ? undefined : await reader.inspectBranchProtection(required);
+  const observed = overrides.candidate || overrides.scope ? undefined : await reader.inspectBranchProtection(required);
   const candidate = overrides.candidate ? await reader.inspectSingleCommitCandidate(12, "b".repeat(40), "a".repeat(40)) : undefined;
-  return { observed, candidate, calls };
+  const scope = overrides.scope ? await reader.inspectRepositoryReadScope() : undefined;
+  return { observed, candidate, scope, calls };
 }
 
 async function main() {
@@ -61,6 +62,22 @@ async function main() {
   assert.equal(candidate.calls.at(-1)?.method, "DELETE", "The read-only app token must be revoked after preflight.");
   assert.equal((await scenario({ candidate: true, revokeStatus: 500 })).candidate, undefined,
     "A failed token revocation cannot return a candidate observation.");
+  const scope = await scenario({ scope: true });
+  assert.deepEqual(scope.scope, { kind: "read-only-repository-token-observation", repository: "rafaeldeak-lab/dzn-network", appId: 44, installationId: 55 });
+  assert.equal(scope.calls.at(-1)?.method, "DELETE", "Scope observations require token revocation.");
+  assert.equal(JSON.stringify(scope.scope).includes("synthetic-app-token"), false, "Scope observations must not expose credentials.");
+  for (const badScope of [
+    { permissions: { ...permissions, contents: "write" } },
+    { repos: ["rafaeldeak-lab/other"] },
+    { repos: ["rafaeldeak-lab/dzn-network", "rafaeldeak-lab/other"] },
+    { selection: "all" },
+    { expiryMs: -1000 },
+    { revokeStatus: 500 },
+  ]) {
+    const outcome = await scenario({ scope: true, ...badScope });
+    assert.equal(outcome.scope, undefined, "Unsafe or unrevoked tokens must not produce a scope observation.");
+    assert.equal(outcome.calls.at(-1)?.method, "DELETE");
+  }
   for (const bad of [
     { permissions: { ...permissions, contents: "write" } },
     { permissions: { ...permissions, workflows: "write" } },
