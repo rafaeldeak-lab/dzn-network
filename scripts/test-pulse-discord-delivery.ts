@@ -32,6 +32,8 @@ async function main() {
       DISCORD_BOT_TOKEN: "synthetic-token-never-used-externally", SESSION_SECRET: "synthetic-session-secret", DB: { prepare } } as unknown as Env;
     const sessionHash = await hmacSha256("fixture-session", "synthetic-session-secret");
     sqlite.prepare("INSERT INTO sessions VALUES ('session','u1',?,'2099-01-01 00:00:00')").run(sessionHash);
+    const secondSessionHash = await hmacSha256("fixture-session-2", "synthetic-session-secret");
+    sqlite.prepare("INSERT INTO sessions VALUES ('session-2','u2',?,'2099-01-01 00:00:00')").run(secondSessionHash);
     const call = (method: "GET" | "POST", body?: unknown, origin = "https://dayz-network.com", cookie = "dzn_session=fixture-session") => {
       const request = new Request("https://dayz-network.com/api/dzn-pulse/preferences", { method,
         headers: { cookie, ...(method === "POST" ? { origin, "content-type": "application/json" } : {}) },
@@ -103,7 +105,9 @@ async function main() {
     assert.equal((await call("POST", { discord_enabled: true })).status, 200);
     assert.equal(sqlite.prepare("SELECT events_enabled FROM notification_preferences WHERE user_id='u1'").get()?.events_enabled, 0,
       "The Discord switch must not overwrite event preferences.");
-    sqlite.prepare("UPDATE notification_preferences SET events_enabled=1 WHERE user_id='u1'").run();
+    assert.equal((await call("POST", { events_enabled: true })).status, 200);
+    assert.equal(sqlite.prepare("SELECT discord_enabled FROM notification_preferences WHERE user_id='u1'").get()?.discord_enabled, 1,
+      "The event switch must not overwrite Discord consent.");
     sqlite.prepare(`INSERT INTO user_notifications(id,user_id,type,title,body,dedupe_key,metadata)
       VALUES ('race','u1','event_entry_confirmed','event','event','race','{}')`).run();
     revokeAfterChannel = false;
@@ -127,6 +131,9 @@ async function main() {
     assert.equal(requests.length, beforeReenable, "Events created while delivery was off must not be sent later by a duplicate request.");
     env.DISCORD_BOT_TOKEN = "";
     assert.equal((await call("POST", { discord_enabled: true })).status, 409, "The setting must not claim delivery is available without a bot token.");
+    assert.equal((await call("POST", { events_enabled: false }, "https://dayz-network.com", "dzn_session=fixture-session-2")).status, 200);
+    assert.equal(sqlite.prepare("SELECT discord_enabled FROM notification_preferences WHERE user_id='u2'").get()?.discord_enabled, 0,
+      "Changing event preferences must never opt a different user into Discord messages.");
     console.log("Pulse Discord opt-in delivery: passed");
   } finally { globalThis.fetch = originalFetch; sqlite.close(); }
 }
