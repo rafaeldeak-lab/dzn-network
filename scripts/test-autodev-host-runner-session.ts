@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { performance } from "node:perf_hooks";
 import { PassThrough } from "node:stream";
 import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
+import { createOfflineProposalLauncher } from "./autodev/offline-proposal-launcher";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, type AuthorityController, type AuthorityTask, type StandingAuthority, type VerifiedGitRange } from "./autodev/standing-authority";
 
@@ -63,6 +64,12 @@ function launcher(script: string, options?: { pipes?: boolean; unguarded?: boole
 }
 
 async function main() {
+  const invalidPin = { path: "C:\\invalid\\binary.exe", sha256: "0".repeat(64) };
+  assert.throws(() => createOfflineProposalLauncher({ watchdog: invalidPin, sandbox: invalidPin, node: invalidPin,
+    worker: invalidPin, model: invalidPin, runtimeDirectory: "C:\\invalid\\runtime", runtimeManifest: [],
+    workspaceParent: "C:\\invalid", workspace: "C:\\invalid\\workspace", inputName: "input.txt", outputName: "output.txt",
+    beforePermit: () => true }), /Offline host configuration is unavailable/,
+  "An arbitrary callback must not stand in for a durable host checkpoint.");
   const active = new AbortController().signal;
   const unknown = controller(), unknownLauncher = launcher("process.exit(0)");
   assert.deepEqual(await runWindowsWatchdogSession({ controller: unknown.host, taskId: "approved-task", launcher: unknownLauncher.host,

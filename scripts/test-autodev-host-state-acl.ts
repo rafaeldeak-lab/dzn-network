@@ -48,10 +48,15 @@ if (process.platform !== "win32") {
   const provisionerSource = readFileSync(provisioner, "utf8");
   const layout = resolve("scripts/autodev/create-windows-host-layout.ps1");
   const layoutSource = readFileSync(layout, "utf8");
+  const offlineLauncherSource = readFileSync(resolve("scripts/autodev/offline-proposal-launcher.ts"), "utf8");
+  const offlineWorker = readFileSync(resolve("scripts/autodev/offline-proposal-worker.mjs"), "utf8").replace(/\r\n/g, "\n");
   const guardHash = createHash("sha256").update(readFileSync(script, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
   assert.ok(reporterSource.includes(`$checkerHash -ne '${guardHash}'`), "The reporter must pin the actual ACL checker contents.");
   assert.ok(provisionerSource.includes(`$checkerHash -ne '${guardHash}'`), "The provisioner must pin the actual ACL checker contents.");
   assert.ok(layoutSource.includes(`$checkerHash -ne '${guardHash}'`), "The layout builder must pin the actual ACL checker contents.");
+  assert.ok(offlineLauncherSource.includes(guardHash), "The offline launcher must pin the ACL checker contents.");
+  assert.ok(offlineLauncherSource.includes(createHash("sha256").update(offlineWorker, "utf8").digest("hex")),
+    "The offline launcher must pin the worker contents.");
   // An ordinary user cannot construct the privileged layout. This test does
   // not create the directory or stand in for an elevated installation test.
   const privileged = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-Command",
