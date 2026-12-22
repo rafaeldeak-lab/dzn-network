@@ -569,8 +569,8 @@ function createThreeGlobe({
     if (!prefersReducedMotion && !isDraggingRef.current) {
       rotationYRef.current = wrapRadians(rotationYRef.current + (showcase ? delta * (Math.PI * 2 / 80) : AUTO_ROTATE_SPEED));
       if (cloudGroup) cloudGroup.rotation.y += delta * 0.035;
-      updateCountryRoutes(THREE, countryRoutes, elapsed, false);
     }
+    updateCountryRoutes(THREE, countryRoutes, elapsed, prefersReducedMotion);
     globeGroup.rotation.set(rotationXRef.current, rotationYRef.current, 0);
     updateCountryLabels(THREE, countryLabels, elapsed, globeGroup.rotation, prefersReducedMotion, camera, stage.clientWidth, stage.clientHeight);
 
