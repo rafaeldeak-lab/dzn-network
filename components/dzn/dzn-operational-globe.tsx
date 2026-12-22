@@ -184,7 +184,7 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
       disposed = true;
       cleanup?.();
     };
-  }, [globePoints, router]);
+  }, [globePoints, router, showcase]);
 
   return (
     <div className="dzn-operational-globe-shell">
@@ -363,7 +363,7 @@ function createThreeGlobe({
 
   addLandCoastlineOverlay(THREE, globeGroup);
   const cloudGroup = showcase ? addMovingCloudLayer(THREE, globeGroup) : null;
-  const routeMaterials = showcase ? addCountryRoutes(THREE, globeGroup, points) : [];
+  const countryRoutes = showcase ? addCountryRoutes(THREE, globeGroup, points) : [];
   if (showcase) addCountryLabels(THREE, globeGroup, points);
 
   const { targetMeshes, pulseMeshes, markerGroups } = addServerNodes(THREE, globeGroup, points, showcase);
@@ -444,7 +444,13 @@ function createThreeGlobe({
     if (!prefersReducedMotion && !isDraggingRef.current) {
       rotationYRef.current = wrapRadians(rotationYRef.current + (showcase ? delta * (Math.PI * 2 / 80) : AUTO_ROTATE_SPEED));
       if (cloudGroup) cloudGroup.rotation.y += delta * 0.035;
-      for (const material of routeMaterials) material.dashOffset = -elapsed * 0.15;
+      const dashOffset = elapsed * 0.15;
+      for (const route of countryRoutes) {
+        for (let index = 0; index < route.baseDistances.length; index += 1) {
+          route.lineDistance.setX(index, route.baseDistances[index] + dashOffset);
+        }
+        route.lineDistance.needsUpdate = true;
+      }
     }
     globeGroup.rotation.set(rotationXRef.current, rotationYRef.current, 0);
 
@@ -827,7 +833,7 @@ function addCountryRoutes(
   THREE: typeof import("three"),
   group: import("three").Group,
   points: GlobePoint[],
-) {
+): Array<{ lineDistance: import("three").BufferAttribute; baseDistances: number[] }> {
   const pointByCountry = new Map<string, GlobePoint>(
     points
       .filter((point) => point.node.country)
@@ -840,7 +846,7 @@ function addCountryRoutes(
     ["JAPAN", "AUSTRALIA"],
     ["AUSTRALIA", "SOUTH AFRICA"],
   ];
-  const materials: import("three").LineDashedMaterial[] = [];
+  const routes: Array<{ lineDistance: import("three").BufferAttribute; baseDistances: number[] }> = [];
 
   for (const [from, to] of links) {
     const startPoint = pointByCountry.get(from);
@@ -870,10 +876,14 @@ function addCountryRoutes(
     const route = new THREE.Line(geometry, material);
     route.computeLineDistances();
     group.add(route);
-    materials.push(material);
+    const lineDistance = geometry.getAttribute("lineDistance") as import("three").BufferAttribute;
+    routes.push({
+      lineDistance,
+      baseDistances: Array.from(lineDistance.array as ArrayLike<number>),
+    });
   }
 
-  return materials;
+  return routes;
 }
 
 function addCountryLabels(
