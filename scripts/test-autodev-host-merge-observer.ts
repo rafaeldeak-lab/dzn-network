@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { linkSync, lstatSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
@@ -57,11 +57,23 @@ async function main() {
     assert.throws(() => openDznMergeObservationHost(options), /private key file/i,
       "A key with another hard link must not be loaded by the trusted host.");
     unlinkSync(alias);
+    const databaseAlias = join(directory, "fixture-audit-hardlink.sqlite");
+    linkSync(databasePath, databaseAlias);
+    assert.throws(() => openDznMergeObservationHost(options), /database file/i,
+      "A host database with another hard link must not be opened.");
+    unlinkSync(databaseAlias);
     const invalidKey = join(directory, "fixture-invalid.pem");
     writeFileSync(invalidKey, "");
     assert.throws(() => openDznMergeObservationHost({ ...options, privateKeyPath: invalidKey }), /private key file/i);
     writeFileSync(invalidKey, Buffer.alloc(32_769));
     assert.throws(() => openDznMergeObservationHost({ ...options, privateKeyPath: invalidKey }), /private key file/i);
+    assert.throws(() => openDznMergeObservationHost({ ...options, databasePath: privateKeyPath }), /separate files/i,
+      "The private key must never be opened as a SQLite database.");
+    if (process.platform === "win32" && process.env.USERPROFILE) {
+      const worktrees = join(process.env.USERPROFILE, ".codex", "worktrees");
+      if (existsSync(worktrees)) assert.throws(() => openDznMergeObservationHost({ ...options, databasePath: join(worktrees, "dzn-fixture-should-not-open.sqlite") }), /worktrees/i,
+        "Host state must not be created in worker worktrees.");
+    }
     const host = openDznMergeObservationHost(options);
     assert.equal(await host.inspectRepositoryScope(), true);
     wrongScope = true;

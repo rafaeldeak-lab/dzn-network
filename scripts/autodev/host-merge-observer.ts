@@ -1,5 +1,5 @@
-import { closeSync, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { openAuthorityRecordStore } from "./authority-record-store";
 import { createGitHubAppTargetReader } from "./github-app-target";
 
@@ -20,6 +20,29 @@ function readHostPrivateKey(path: string): Buffer {
   } finally { closeSync(descriptor); }
 }
 
+/** Reject obvious worker-accessible aliases; host-owned ACLs remain required. */
+function validateHostDatabasePath(path: string) {
+  if (process.platform === "win32" && (!/^[A-Za-z]:\\/.test(path) || path.slice(2).includes(":"))) {
+    throw new Error("Invalid host database path.");
+  }
+  const parent = realpathSync(dirname(path));
+  const resolved = join(parent, basename(path));
+  if (process.platform === "win32") {
+    const profile = process.env.USERPROFILE;
+    if (!profile || !isAbsolute(profile)) throw new Error("Host worktree root is unavailable.");
+    const rootPath = join(profile, ".codex", "worktrees");
+    const root = existsSync(rootPath) ? realpathSync(rootPath) : rootPath;
+    const part = relative(root, resolved);
+    if (!part || (part !== ".." && !part.startsWith(`..${sep}`) && !isAbsolute(part))) {
+      throw new Error("Host database must not be inside worker worktrees.");
+    }
+  }
+  let file: ReturnType<typeof lstatSync> | undefined;
+  try { file = lstatSync(path); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  if (file && (!file.isFile() || file.nlink !== 1)) throw new Error("Invalid host database file.");
+}
+
 /**
  * Trusted-host-only audit connector for the DZN repository. Its key, database,
  * fetch implementation and task selection must never be supplied by a worker.
@@ -35,6 +58,10 @@ export function openDznMergeObservationHost(options: {
 }) {
   if (!options || !isAbsolute(options.databasePath) || !isAbsolute(options.privateKeyPath)
     || !lstatSync(options.privateKeyPath).isFile()) throw new Error("Invalid host observation configuration.");
+  validateHostDatabasePath(options.databasePath);
+  if (existsSync(options.databasePath) && realpathSync(options.databasePath).toLowerCase() === realpathSync(options.privateKeyPath).toLowerCase()) {
+    throw new Error("Host database and private key must be separate files.");
+  }
   const key = readHostPrivateKey(options.privateKeyPath);
   let app: ReturnType<typeof createGitHubAppTargetReader>;
   try {
