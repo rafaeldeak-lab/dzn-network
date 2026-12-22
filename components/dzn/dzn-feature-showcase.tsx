@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import {
   Activity,
@@ -18,6 +17,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useState } from "react";
+import { DznFeatureArtwork, type DznFeatureArtworkVariant } from "./dzn-feature-artwork";
 
 type FeatureStatus = "live" | "preview";
 type FeatureFilter = "all" | FeatureStatus;
@@ -28,7 +28,8 @@ type FeatureCard = {
   category: string;
   title: string;
   description: string;
-  image: string;
+  artworkSrc: string;
+  artwork: DznFeatureArtworkVariant;
   icon: LucideIcon;
   status: FeatureStatus;
   href?: string;
@@ -43,7 +44,8 @@ const featureCards: FeatureCard[] = [
     category: "COMPETITION",
     title: "Global leaderboards",
     description: "Compare connected servers and player records using activity verified through DZN.",
-    image: "/leaderboards/leaderboard-hero-battlefield.png",
+    artworkSrc: "/media/feature-artwork/leaderboards.webp",
+    artwork: "leaderboards",
     icon: Trophy,
     status: "live",
     href: "/leaderboards",
@@ -55,7 +57,8 @@ const featureCards: FeatureCard[] = [
     category: "FIND YOUR COMMUNITY",
     title: "Server discovery",
     description: "Browse DayZ communities, open server profiles and see the activity each community shares.",
-    image: "/maps/dzn-chernarusplus-grid.webp",
+    artworkSrc: "/media/feature-artwork/discovery.webp",
+    artwork: "discovery",
     icon: Compass,
     status: "live",
     href: "/servers",
@@ -67,7 +70,8 @@ const featureCards: FeatureCard[] = [
     category: "PLAYER HUB",
     title: "Your player profile",
     description: "Follow your DZN profile, records and connected communities in one place.",
-    image: "/media/player-hub/command-centre.webp",
+    artworkSrc: "/media/feature-artwork/player-hub.webp",
+    artwork: "player-hub",
     icon: UserRound,
     status: "live",
     href: "/player",
@@ -80,7 +84,8 @@ const featureCards: FeatureCard[] = [
     category: "SERVER VS SERVER",
     title: "Events and Server Wars",
     description: "Follow network events and the server-versus-server competition tools built around them.",
-    image: "/media/competition-centre/competition-centre-hero-v1.png",
+    artworkSrc: "/media/feature-artwork/events.webp",
+    artwork: "events",
     icon: CalendarDays,
     status: "live",
     href: "/events",
@@ -93,7 +98,8 @@ const featureCards: FeatureCard[] = [
     category: "FOR SERVER OWNERS",
     title: "Owner tools",
     description: "Link a DayZ server, manage its public profile and work with the tools available to your plan.",
-    image: "/media/pricing/dzn-pricing-intelligence-v1.webp",
+    artworkSrc: "/media/feature-artwork/owner-tools.webp",
+    artwork: "owner-tools",
     icon: Wrench,
     status: "live",
     href: "/dashboard",
@@ -106,7 +112,8 @@ const featureCards: FeatureCard[] = [
     category: "LIVE NETWORK INTELLIGENCE",
     title: "Live network stats",
     description: "Open the network overview for connected server activity, verified totals and recent DZN signals.",
-    image: "/media/pricing/dzn-pricing-intelligence-v1.webp",
+    artworkSrc: "/media/feature-artwork/network-stats.webp",
+    artwork: "network-stats",
     icon: Activity,
     status: "live",
     href: "/network#stats",
@@ -118,7 +125,8 @@ const featureCards: FeatureCard[] = [
     category: "DZN COMMS",
     title: "Community and help",
     description: "Open moderated global chat, official updates and practical guidance for players and server owners.",
-    image: "/media/player-hub/network-events.webp",
+    artworkSrc: "/media/feature-artwork/community.webp",
+    artwork: "community",
     icon: MessageCircle,
     status: "live",
     href: "/community",
@@ -130,7 +138,8 @@ const featureCards: FeatureCard[] = [
     category: "IN DEVELOPMENT",
     title: "Games Hub rebuild",
     description: "The arcade is being rebuilt into deeper, more polished releases. Verified player records stay protected, and new games will open when they are ready.",
-    image: "/media/player-hub/network-events.webp",
+    artworkSrc: "/media/feature-artwork/games-hub.webp",
+    artwork: "games-hub",
     icon: Gamepad2,
     status: "preview",
   },
@@ -174,14 +183,12 @@ export function DznFeatureShowcase() {
           </div>
         </div>
 
-        <div className="dzn-feature-hero-visual" role="img" aria-label="DZN network feature preview">
-          <Image
-            src="/media/dzn-cinematic-survivor-home.webp"
-            alt=""
-            fill
+        <div className="dzn-feature-hero-visual" role="img" aria-label="DZN network map with linked server hubs">
+          <DznFeatureArtwork
+            variant="network"
+            src="/media/feature-artwork/network-hero.webp"
             priority
             sizes="(max-width: 900px) 100vw, 48vw"
-            className="dzn-feature-hero-image"
           />
           <div className="dzn-feature-hero-shade" aria-hidden="true" />
           <div className="dzn-feature-console">
@@ -236,12 +243,10 @@ export function DznFeatureShowcase() {
                 aria-labelledby={"dzn-feature-" + feature.id}
               >
                 <div className="dzn-feature-card-visual">
-                  <Image
-                    src={feature.image}
-                    alt=""
-                    fill
+                  <DznFeatureArtwork
+                    variant={feature.artwork}
+                    src={feature.artworkSrc}
                     sizes="(max-width: 720px) 100vw, (max-width: 1100px) 50vw, 33vw"
-                    className="dzn-feature-card-image"
                   />
                   <div className="dzn-feature-card-shade" aria-hidden="true" />
                   <span className={feature.status === "live" ? "dzn-feature-status dzn-feature-status--live" : "dzn-feature-status dzn-feature-status--preview"}>

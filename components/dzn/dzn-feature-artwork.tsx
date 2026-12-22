@@ -1,0 +1,133 @@
+"use client";
+
+import Image from "next/image";
+import type { ReactNode } from "react";
+
+export type DznFeatureArtworkVariant =
+  | "network"
+  | "leaderboards"
+  | "discovery"
+  | "player-hub"
+  | "events"
+  | "owner-tools"
+  | "network-stats"
+  | "community"
+  | "games-hub";
+
+type DznFeatureArtworkProps = {
+  variant: DznFeatureArtworkVariant;
+  src: string;
+  sizes: string;
+  priority?: boolean;
+};
+
+const motionArt: Record<DznFeatureArtworkVariant, ReactNode> = {
+  network: (
+    <>
+      <path className="dzn-art__trace" d="M35 424 C160 390 191 273 309 277 S473 119 612 147 823 264 968 175" />
+      <path className="dzn-art__trace dzn-art__trace--violet" d="M91 128 C226 195 261 367 434 388 S687 305 907 398" />
+      <circle className="dzn-art__pulse" cx="309" cy="277" r="20" />
+      <circle className="dzn-art__pulse" cx="612" cy="147" r="24" />
+      <circle className="dzn-art__pulse" cx="823" cy="264" r="17" />
+    </>
+  ),
+  leaderboards: (
+    <>
+      <path className="dzn-art__trace dzn-art__trace--orange" d="M97 418 C225 395 287 342 386 364 S561 275 646 291 800 211 924 198" />
+      <circle className="dzn-art__pulse dzn-art__pulse--orange" cx="386" cy="364" r="15" />
+      <circle className="dzn-art__pulse" cx="646" cy="291" r="18" />
+      <path className="dzn-art__trace dzn-art__trace--fine" d="M120 96 H884" />
+    </>
+  ),
+  discovery: (
+    <>
+      <path className="dzn-art__trace dzn-art__trace--map" d="M131 390 C218 337 235 259 342 260 S469 180 575 205 748 309 876 162" />
+      <circle className="dzn-art__pulse" cx="342" cy="260" r="21" />
+      <circle className="dzn-art__pulse dzn-art__pulse--late" cx="575" cy="205" r="17" />
+      <circle className="dzn-art__pulse dzn-art__pulse--later" cx="876" cy="162" r="20" />
+    </>
+  ),
+  "player-hub": (
+    <>
+      <circle className="dzn-art__orbit" cx="245" cy="274" r="115" />
+      <circle className="dzn-art__orbit dzn-art__orbit--late" cx="245" cy="274" r="146" />
+      <circle className="dzn-art__pulse dzn-art__pulse--orange" cx="572" cy="159" r="25" />
+      <path className="dzn-art__trace dzn-art__trace--fine" d="M527 432 H905" />
+    </>
+  ),
+  events: (
+    <>
+      <path className="dzn-art__trace dzn-art__trace--orange" d="M96 142 H295 V275 H418 M904 142 H705 V275 H582" />
+      <path className="dzn-art__trace" d="M96 422 H295 V289 H418 M904 422 H705 V289 H582" />
+      <circle className="dzn-art__pulse dzn-art__pulse--orange" cx="500" cy="282" r="46" />
+    </>
+  ),
+  "owner-tools": (
+    <>
+      <path className="dzn-art__trace dzn-art__trace--fine" d="M321 160 H884 M321 216 H884 M321 272 H884" />
+      <circle className="dzn-art__pulse" cx="776" cy="325" r="14" />
+      <circle className="dzn-art__pulse dzn-art__pulse--late" cx="838" cy="325" r="14" />
+      <circle className="dzn-art__pulse dzn-art__pulse--later dzn-art__pulse--orange" cx="900" cy="325" r="14" />
+    </>
+  ),
+  "network-stats": (
+    <>
+      <circle className="dzn-art__orbit" cx="520" cy="260" r="127" />
+      <circle className="dzn-art__orbit dzn-art__orbit--late" cx="520" cy="260" r="176" />
+      <path className="dzn-art__trace" d="M520 260 L650 164 M520 260 L394 333 M520 260 L703 312" />
+      <circle className="dzn-art__pulse" cx="650" cy="164" r="16" />
+      <circle className="dzn-art__pulse dzn-art__pulse--late" cx="394" cy="333" r="16" />
+    </>
+  ),
+  community: (
+    <>
+      <path className="dzn-art__trace dzn-art__trace--fine" d="M480 413 C575 366 667 366 762 413 S886 460 962 413" />
+      <g className="dzn-art__wave">
+        <rect className="dzn-art__wavebar" x="454" y="355" width="11" height="26" rx="5" />
+        <rect className="dzn-art__wavebar" x="475" y="342" width="11" height="52" rx="5" />
+        <rect className="dzn-art__wavebar" x="496" y="330" width="11" height="76" rx="5" />
+        <rect className="dzn-art__wavebar" x="517" y="345" width="11" height="46" rx="5" />
+        <rect className="dzn-art__wavebar" x="538" y="322" width="11" height="91" rx="5" />
+        <rect className="dzn-art__wavebar" x="559" y="342" width="11" height="52" rx="5" />
+        <rect className="dzn-art__wavebar" x="580" y="356" width="11" height="25" rx="5" />
+      </g>
+    </>
+  ),
+  "games-hub": (
+    <>
+      <rect className="dzn-art__game-tile" x="157" y="187" width="46" height="46" rx="8" />
+      <rect className="dzn-art__game-tile dzn-art__game-tile--late" x="226" y="256" width="46" height="46" rx="8" />
+      <rect className="dzn-art__game-tile dzn-art__game-tile--later" x="296" y="326" width="46" height="46" rx="8" />
+      <path className="dzn-art__trace dzn-art__trace--fine" d="M430 180 H847 M430 253 H847 M430 326 H847" />
+      <circle className="dzn-art__pulse dzn-art__pulse--orange" cx="854" cy="147" r="18" />
+    </>
+  ),
+};
+
+export function DznFeatureArtwork({
+  variant,
+  src,
+  sizes,
+  priority = false,
+}: DznFeatureArtworkProps) {
+  return (
+    <div className={"dzn-feature-artwork dzn-feature-artwork--" + variant} aria-hidden="true">
+      <Image
+        src={src}
+        alt=""
+        fill
+        priority={priority}
+        sizes={sizes}
+        className="dzn-feature-artwork__image"
+      />
+      <svg
+        className="dzn-feature-artwork__motion"
+        viewBox="0 0 1000 560"
+        preserveAspectRatio="none"
+        focusable="false"
+      >
+        {motionArt[variant]}
+      </svg>
+    </div>
+  );
+}
