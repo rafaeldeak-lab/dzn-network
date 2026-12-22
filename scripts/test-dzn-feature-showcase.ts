@@ -32,7 +32,7 @@ assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Cu
 assert.match(artworkSource, /variant === "discovery"[\s\S]*?DznOperationalGlobe nodes=\{DISCOVERY_COUNTRY_NODES\} showcase/, "Server discovery must use the animated geographic globe.");
 assert.match(artworkSource, /"United States"[\s\S]*?"United Kingdom"[\s\S]*?"Brazil"[\s\S]*?"Japan"[\s\S]*?"Australia"[\s\S]*?"South Africa"/, "The discovery globe must show named country pins.");
 assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "The showcase globe must complete a continuous full 360 degree rotation.");
-assert.match(globeSource, /material\.dashOffset = -elapsed \* 0\.15/, "Country route dashes must move around the globe.");
+assert.match(globeSource, /route\.lineDistance\.setX\(index, route\.baseDistances\[index\] \+ dashOffset\)/, "Country route dashes must move around the globe.");
 assert.match(globeSource, /cloudGroup\.rotation\.y \+= delta \* 0\.035/, "The cloud layer must move independently across the globe.");
 assert.match(globeSource, /depthTest: true,[\s\S]*?sizeAttenuation: true/, "Country labels must follow globe depth and scale.");
 assert.match(stylesheetSource, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dzn-feature-artwork__image[\s\S]*?animation:\s*none/, "Artwork must respect reduced-motion preferences.");
