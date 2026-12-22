@@ -241,7 +241,7 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
         ref={stageRef}
         className={showcase ? "dzn-operational-globe-stage dzn-operational-globe-stage--showcase" : "dzn-operational-globe-stage"}
         role="img"
-        aria-label={showcase ? "Slowly rotating DZN server discovery globe with country pins and moving connection routes" : "Slow rotating DZN operational globe with linked public server nodes"}
+        aria-label={showcase ? "Slowly rotating DZN server discovery globe with floating country names and moving connection routes" : "Slow rotating DZN operational globe with linked public server nodes"}
       >
         {!ready && !failed ? (
           <span className="dzn-operational-globe-fallback">Loading globe telemetry</span>
@@ -253,7 +253,7 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
             <span className="dzn-operational-globe-fallback">Globe telemetry unavailable</span>
           )
         ) : null}
-        {ready && globePoints.length === 0 ? (
+        {ready && !showcase && globePoints.length === 0 ? (
           <span className="dzn-operational-globe-empty">Server locations update after ADM sync</span>
         ) : null}
         {tooltip ? (
