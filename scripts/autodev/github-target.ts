@@ -181,6 +181,12 @@ export function createGitHubTargetReader(options: {
       }
       const checks = statuses.checks.map(object);
       if (!expected.every((expectedCheck) => checks.some((check) => check.context === expectedCheck.context && check.app_id === expectedCheck.appId))) return undefined;
+      // Classic branch protection is not the only policy that can govern a
+      // merge. Until ruleset targeting and bypass actors are verified by a
+      // trusted provider, reject every repository with any visible ruleset.
+      // An unavailable or paginated response also fails closed in get().
+      const rulesets = await get("/rulesets?includes_parents=true&per_page=100");
+      if (!Array.isArray(rulesets) || rulesets.length !== 0) return undefined;
       return Object.freeze({ kind: "branch-protection-observation", branch: targetBranch,
         requiredChecks: Object.freeze(expected), minimumApprovals: reviews.required_approving_review_count as number });
     } catch {

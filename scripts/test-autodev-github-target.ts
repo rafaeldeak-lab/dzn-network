@@ -102,6 +102,7 @@ async function test() {
     required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true,
       bypass_pull_request_allowances: { users: [], teams: [], apps: [] } } };
   const protectionReader = (policy: unknown) => reader(async (input, init) => {
+    if (String(input).endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
     assert.equal(String(input), `https://api.github.com/repos/${repo}/branches/main/protection`);
     assert.equal(init?.method, "GET");
     return Response.json(policy);
@@ -112,6 +113,16 @@ async function test() {
   assert.equal(Object.isFrozen(observedProtection?.requiredChecks), true);
   assert.equal(Object.isFrozen(observedProtection?.requiredChecks[0]), true);
   assert.equal("source" in observedProtection!, false, "A policy snapshot must not masquerade as a merge receipt.");
+  const rulesetReader = (response: Response) => reader(async (input) => String(input).endsWith("/branches/main/protection")
+    ? Response.json(requiredPolicy) : response);
+  assert.equal(await rulesetReader(Response.json([{ id: 1, enforcement: "active" }])).inspectBranchProtection(requiredChecks), undefined,
+    "An unverified ruleset must block the policy observation.");
+  assert.equal(await rulesetReader(Response.json({})).inspectBranchProtection(requiredChecks), undefined,
+    "Malformed ruleset responses must fail closed.");
+  assert.equal(await rulesetReader(new Response("forbidden", { status: 403 })).inspectBranchProtection(requiredChecks), undefined,
+    "Unavailable rulesets must fail closed.");
+  assert.equal(await rulesetReader(Response.json([], { headers: { link: '<https://api.github.com/next>; rel="next"' } })).inspectBranchProtection(requiredChecks), undefined,
+    "Partial ruleset listings must fail closed.");
   for (const policy of [
     { ...requiredPolicy, enforce_admins: { enabled: false } },
     { ...requiredPolicy, allow_force_pushes: { enabled: true } },
@@ -136,6 +147,7 @@ async function test() {
     dismiss_stale_reviews: true, require_last_push_approval: true } };
   const personalPolicy = (ownerType: string, fullName = repo): typeof fetch => async (input) => {
     const url = String(input);
+    if (url.endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
     if (url.endsWith("/branches/main/protection")) return Response.json(withoutAllowances);
     if (url === `https://api.github.com/repos/${repo}`) return Response.json({ full_name: fullName, owner: { login: "rafaeldeak-lab", type: ownerType } });
     throw new Error("Unexpected path");
@@ -253,6 +265,7 @@ async function test() {
   function reviewFetch(reviews: unknown, link?: string): typeof fetch {
     return async (input) => {
       const url = String(input);
+      if (url.endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
       if (url.includes("/reviews?")) return Response.json(reviews, { headers: link ? { link } : {} });
       if (url.endsWith("/branches/main/protection")) return Response.json(requiredPolicy);
       return Response.json(url.endsWith("/pulls/12") ? pull() : { name: "main", commit: { sha: base } });
@@ -286,6 +299,7 @@ async function test() {
   let branchReads = 0;
   const movingBase: typeof fetch = async (input) => {
     const url = String(input);
+    if (url.endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
     if (url.includes("/reviews?")) return Response.json([approved]);
     if (url.endsWith("/branches/main/protection")) return Response.json(requiredPolicy);
     if (url.endsWith("/pulls/12")) return Response.json(pull());
@@ -295,6 +309,7 @@ async function test() {
   let protectionReads = 0;
   const weakeningPolicy: typeof fetch = async (input) => {
     const url = String(input);
+    if (url.endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
     if (url.endsWith("/branches/main/protection")) {
       return Response.json(++protectionReads === 1 ? requiredPolicy : { ...requiredPolicy, enforce_admins: { enabled: false } });
     }

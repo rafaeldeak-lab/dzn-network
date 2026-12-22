@@ -45,6 +45,7 @@ async function scenario(overrides: { permissions?: Record<string, string>; repos
       return Response.json({ total_count: repos.length, repositories: repos.map((full_name) => ({ full_name })) });
     }
     if (url.endsWith("/branches/main/protection")) return Response.json(overrides.reviewProtection ?? protection);
+    if (url.endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
     if (url === "https://api.github.com/repos/rafaeldeak-lab/dzn-network") return Response.json({ full_name: "rafaeldeak-lab/dzn-network", owner: { login: "rafaeldeak-lab", type: "User" } });
     if (url.endsWith("/pulls/12")) return Response.json({ number: 12, state: "open", draft: false, merged: false, user: { id: 1 },
       base: { ref: "main", sha: "a".repeat(40), repo: { full_name: "rafaeldeak-lab/dzn-network" } },

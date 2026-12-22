@@ -44,6 +44,7 @@ async function main() {
       if (url.endsWith("/installation/repositories?per_page=100")) return Response.json({ total_count: 1,
         repositories: [{ full_name: wrongScope ? "rafaeldeak-lab/other" : "rafaeldeak-lab/dzn-network" }] });
       if (url.endsWith("/installation/token")) return new Response(null, { status: revoke ? 204 : 503 });
+      if (url.endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
       if (url.endsWith("/branches/main/protection")) return Response.json({
         enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
         required_conversation_resolution: { enabled: true }, required_status_checks: { strict: true, checks: [{ context: "fixture-ci", app_id: 123 }] },
