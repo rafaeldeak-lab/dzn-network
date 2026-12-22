@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { onRequest as ownerRequest } from "../functions/api/owner/autopilot-authorizations";
+import { onRequest as consumeRequest } from "../functions/api/autodev/owner-authorization-consume";
+import { hmacSha256 } from "../functions/_lib/crypto";
+import type { Env, PagesContext } from "../functions/_lib/types";
+
+async function main() {
+  const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)("node:sqlite") as {
+    DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void; prepare(sql: string): {
+      run(...args: (string | number | null)[]): unknown; get(...args: (string | number | null)[]): unknown;
+      all(...args: (string | number | null)[]): unknown[];
+    } };
+  };
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(readFileSync("migrations/0119_autopilot_owner_authorizations.sql", "utf8"));
+  sqlite.exec("CREATE TABLE users (id TEXT, discord_id TEXT, username TEXT, avatar TEXT); CREATE TABLE sessions (user_id TEXT, session_token_hash TEXT, expires_at TEXT);");
+  sqlite.prepare("INSERT INTO users VALUES (?, ?, ?, ?)").run("owner", "111", "owner", null);
+  sqlite.prepare("INSERT INTO users VALUES (?, ?, ?, ?)").run("other", "222", "other", null);
+  sqlite.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run("owner", await hmacSha256("owner-session", "session-secret"), "2999-01-01 00:00:00");
+  sqlite.prepare("INSERT INTO sessions VALUES (?, ?, ?)").run("other", await hmacSha256("other-session", "session-secret"), "2999-01-01 00:00:00");
+  const db = { prepare(query: string) {
+    const statement = sqlite.prepare(query);
+    let args: (string | number | null)[] = [];
+    const bound = {
+      bind(...values: (string | number | null)[]) { args = values; return bound; },
+      async first() { return statement.get(...args) ?? null; },
+      async all() { return { success: true, results: statement.all(...args), meta: {} }; },
+      async run() { statement.run(...args); return { success: true, meta: {} }; },
+    };
+    return bound;
+  } };
+  const secret = "z".repeat(48), baseSha = "a".repeat(40), headSha = "b".repeat(40);
+  const target = { pullRequestNumber: 613, baseSha, headSha };
+  const env = { DB: db, SESSION_SECRET: "session-secret", DZN_PLATFORM_OWNER_DISCORD_IDS: "111",
+    DZN_AUTOPILOT_OWNER_AUTH_ENABLED: "true", DZN_AUTOPILOT_OWNER_AUTH_CONSUMER_SECRET: secret } as unknown as Env;
+  const context = (request: Request): PagesContext => ({ request, env, params: {}, data: {}, waitUntil() {}, next: async () => new Response() });
+  const owner = (method: string, body?: unknown, cookie = "dzn_session=owner-session", origin = "https://dayz-network.com") => ownerRequest(context(new Request("https://dayz-network.com/api/owner/autopilot-authorizations", {
+    method, headers: { cookie, origin, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  })));
+  const consume = (body: unknown, token = secret) => consumeRequest(context(new Request("https://dayz-network.com/api/autodev/owner-authorization-consume", {
+    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body),
+  })));
+  let head = headSha, checkedHead = headSha, branchHead = baseSha, conclusion = "success", calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://api.github.com");
+    assert.equal(init?.redirect, "error");
+    calls++;
+    if (url.pathname.endsWith("/pulls/613")) return Response.json({ number: 613, state: "open", draft: false, merged: false,
+      base: { ref: "main", sha: baseSha, repo: { full_name: "rafaeldeak-lab/dzn-network" } },
+      head: { sha: head, repo: { full_name: "rafaeldeak-lab/dzn-network" } } });
+    if (url.pathname.endsWith(`/commits/${headSha}/check-runs`)) return Response.json({ check_runs: [
+      { name: "Local performance foundation checks", app: { id: 15368 }, head_sha: checkedHead, status: "completed", conclusion },
+    ] });
+    if (url.pathname.endsWith("/git/ref/heads/main")) return Response.json({ ref: "refs/heads/main", object: { type: "commit", sha: branchHead } });
+    throw new Error("Unexpected provider request");
+  };
+  try {
+    assert.equal((await owner("POST", { ...target, confirm: true }, "")).status, 401);
+    assert.equal((await owner("POST", { ...target, confirm: true }, "dzn_session=other-session")).status, 403);
+    assert.equal((await owner("POST", { ...target, confirm: true }, "dzn_session=owner-session", "https://elsewhere.test")).status, 403);
+    assert.equal((await owner("POST", { ...target, confirm: false })).status, 400);
+    assert.equal((await owner("POST", { ...target, confirm: true, extra: "unexpected" })).status, 400);
+    assert.equal(calls, 0, "Rejected requests must not contact GitHub.");
+    head = "c".repeat(40);
+    assert.equal((await owner("POST", { ...target, confirm: true })).status, 409);
+    head = headSha; conclusion = "failure";
+    assert.equal((await owner("POST", { ...target, confirm: true })).status, 409);
+    conclusion = "success";
+    checkedHead = "c".repeat(40);
+    assert.equal((await owner("POST", { ...target, confirm: true })).status, 409, "A check from a different head is rejected.");
+    checkedHead = headSha; branchHead = "c".repeat(40);
+    assert.equal((await owner("POST", { ...target, confirm: true })).status, 409, "A moved main branch is rejected.");
+    branchHead = baseSha;
+    const approved = await owner("POST", { ...target, confirm: true });
+    assert.equal(approved.status, 200);
+    const record = await approved.json() as { authorization: { id: string }; published: boolean };
+    assert.equal(record.published, false);
+    assert.equal((await owner("POST", { ...target, confirm: true })).status, 409, "Duplicate active authorizations are denied.");
+    assert.equal((await consume({ id: record.authorization.id, ...target }, "x".repeat(48))).status, 401);
+    assert.equal((await consume({ id: record.authorization.id, ...target, headSha: "c".repeat(40) })).status, 409);
+    const used = await consume({ id: record.authorization.id, ...target });
+    assert.equal(used.status, 200);
+    const receipt = await used.json() as { receipt: { headSha: string; baseSha: string }; published: boolean };
+    assert.equal(receipt.receipt.headSha, headSha);
+    assert.equal(receipt.receipt.baseSha, baseSha);
+    assert.equal(receipt.published, false);
+    assert.equal((await consume({ id: record.authorization.id, ...target })).status, 409, "A receipt can only be consumed once.");
+    const race = await (await owner("POST", { ...target, confirm: true })).json() as { authorization: { id: string } };
+    const simultaneous = await Promise.all([consume({ id: race.authorization.id, ...target }), consume({ id: race.authorization.id, ...target })]);
+    assert.deepEqual(simultaneous.map((response) => response.status).sort(), [200, 409], "Concurrent consumption must grant exactly one receipt.");
+    const second = await (await owner("POST", { ...target, confirm: true })).json() as { authorization: { id: string } };
+    assert.equal((await owner("DELETE", { id: second.authorization.id })).status, 200);
+    assert.equal((await consume({ id: second.authorization.id, ...target })).status, 409, "Revoked authorizations are denied.");
+    const third = await (await owner("POST", { ...target, confirm: true })).json() as { authorization: { id: string } };
+    sqlite.prepare("UPDATE autopilot_owner_authorizations SET expires_at = ? WHERE id = ?").run("2000-01-01T00:00:00.000Z", third.authorization.id);
+    assert.equal((await consume({ id: third.authorization.id, ...target })).status, 409, "Expired authorizations are denied.");
+    const fourth = await (await owner("POST", { ...target, confirm: true })).json() as { authorization: { id: string } };
+    env.DZN_PLATFORM_OWNER_DISCORD_IDS = "222";
+    assert.equal((await consume({ id: fourth.authorization.id, ...target })).status, 409, "A removed owner cannot authorize later consumption.");
+    env.DZN_PLATFORM_OWNER_DISCORD_IDS = "111";
+    env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET = secret;
+    assert.equal((await consume({ id: fourth.authorization.id, ...target })).status, 401, "Consumer credentials must be distinct from status credentials.");
+    env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET = undefined;
+    env.DZN_AUTOPILOT_OWNER_AUTH_ENABLED = undefined;
+    assert.equal((await owner("POST", { ...target, confirm: true })).status, 503, "Authorization is disabled by default.");
+    assert.equal((await consume({ id: third.authorization.id, ...target })).status, 503, "Consumption is disabled by default.");
+    console.log("Owner authorization: exact candidate, owner access, CI, revocation and one-time consumption passed.");
+  } finally { globalThis.fetch = originalFetch; sqlite.close(); }
+}
+void main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
