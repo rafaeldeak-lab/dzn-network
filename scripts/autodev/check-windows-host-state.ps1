@@ -10,6 +10,9 @@ param(
 # granting a write-like right to an untrusted principal fails, even when some
 # other ACE might deny it. It is not a replacement for an exclusive file handle,
 # secure installation, worker isolation, or checks immediately before use.
+# Confidential applies to the exact target only. Windows can allow traversal
+# without listing a parent, so every credential file must be checked itself;
+# checking its containing directory does not prove its descendants are private.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
