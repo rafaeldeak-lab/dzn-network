@@ -754,6 +754,8 @@ assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("/api/public/home-
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("/api/public/leaderboards/advanced"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("/api/public/server-wars"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("/api/dzn-pulse/config"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("pulse.discordNotificationsEnabled !== true"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("pulse.discordNotificationsEnabled !== false"), false);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("Minified React error #"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("Error 1102"), true);
 
