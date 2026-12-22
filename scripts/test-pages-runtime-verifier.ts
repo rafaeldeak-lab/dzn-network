@@ -40,7 +40,7 @@ function runScenario(scenario: string) {
       if (scenario === 'owner-api-open' && path === '/api/owner/overview') return new Response('PRIVATE-FIXTURE-DO-NOT-LOG');
       if (protectedPages.has(path)) return new Response('', {status:302,headers:{location:'/login'}});
       if (path.startsWith('/api/owner/')) return new Response('', {status:401});
-      if (path === '/api/dzn-pulse/config') return Response.json({dznPulseEnabled:true,discordNotificationsEnabled:scenario === 'notifications-on'});
+      if (path === '/api/dzn-pulse/config') return Response.json({dznPulseEnabled:true,discordNotificationsEnabled:scenario === 'notifications-missing' ? undefined : scenario !== 'notifications-off'});
       return new Response('fixture');
     };
     process.on('exit', () => { if (scenario === 'success' && !['/servers','/leaderboards','/owner','/player'].every(p => seen.has(p))) process.exitCode = 9; });
@@ -51,10 +51,10 @@ function runScenario(scenario: string) {
 const success = runScenario("success");
 assert.equal(success.status, 0, success.stderr);
 assert.match(success.stdout, /Production public route verification passed/);
-for (const scenario of ["public-redirect", "protected-page-open", "foreign-login", "owner-api-open", "notifications-on", "hung-fetch"]) {
+for (const scenario of ["public-redirect", "protected-page-open", "foreign-login", "owner-api-open", "notifications-off", "notifications-missing", "hung-fetch"]) {
   const result = runScenario(scenario);
   assert.notEqual(result.status, 0, `${scenario} must fail the verifier.`);
-  assert.match(result.stderr, /expected a local login redirect|expected protected 401\/403|returned HTTP 302|Discord Pulse delivery is not false|fixture network timeout/);
+  assert.match(result.stderr, /expected a local login redirect|expected protected 401\/403|returned HTTP 302|Discord notifications are not enabled|fixture network timeout/);
   assert.doesNotMatch(result.stderr, /PRIVATE-FIXTURE-DO-NOT-LOG/, "Protected response bodies must not be logged.");
 }
 console.log("Pages runtime public and protected route verifier: passed");
