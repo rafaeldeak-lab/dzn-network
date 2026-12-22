@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)]
-  [string] $Path
+  [string] $Path,
+  [switch] $Confidential
 )
 
 # Read-only preflight for a host-owned file or directory and every parent.
@@ -12,8 +13,12 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$result = [ordered]@{ ok = $false; reason = 'unavailable'; path = $null; unsafePath = $null }
+$result = [ordered]@{ ok = $false; reason = 'unavailable'; path = $null; unsafePath = $null; confidential = [bool] $Confidential }
 try {
+  # The service may inherit a PowerShell 7 module path. Load the module from
+  # this interpreter's own installation instead of resolving a user module.
+  $securityModule = Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1'
+  Import-Module -Name $securityModule -ErrorAction Stop
   if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
       $Path -notmatch '^[A-Za-z]:\\' -or $Path.Substring(2).Contains(':') -or
       $Path -match '[\x00-\x1f]' -or $Path.StartsWith('\\')) {
@@ -33,6 +38,9 @@ try {
   # Parents may allow creation of unrelated siblings, but must not allow an
   # untrusted principal to remove children, alter attributes or change ACLs.
   [long] $parentMask = 0x10000000 -bor 0x40000000 -bor 0x02000000 -bor 0x00010000 -bor 0x00040000 -bor 0x00080000 -bor 0x00000100 -bor 0x00000040
+  # For a credential file or its private directory, untrusted users must not
+  # be able to read data, inspect extended attributes, or execute its contents.
+  [long] $privateMask = [long] 2147483648 -bor 0x20000000 -bor 0x00000001 -bor 0x00000008 -bor 0x00000020 -bor 0x00000080
   $current = $full
   while ($true) {
     $result.unsafePath = $current
@@ -44,16 +52,21 @@ try {
         $null -eq $descriptor.DiscretionaryAcl) { throw 'acl_unavailable' }
     $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
     if ($owner -notin $trusted) { throw 'untrusted_owner' }
-    $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
-    if ($null -eq $rules) { throw 'acl_unavailable' }
-    foreach ($rule in $rules) {
-      if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow -or
-          ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
-      $principal = $rule.IdentityReference.Value
+    # Work from the raw DACL. The higher-level access-rule projection can omit
+    # ACEs it cannot express; an unknown or conditional ACE must fail closed.
+    foreach ($rule in $descriptor.DiscretionaryAcl) {
+      if ($rule -isnot [Security.AccessControl.CommonAce] -or $rule.IsCallback -or
+          $rule.AceQualifier -notin @([Security.AccessControl.AceQualifier]::AccessAllowed,
+                                      [Security.AccessControl.AceQualifier]::AccessDenied)) { throw 'unsupported_ace' }
+      if ($rule.AceQualifier -ne [Security.AccessControl.AceQualifier]::AccessAllowed -or
+          (([int] $rule.AceFlags -band [int] [Security.AccessControl.AceFlags]::InheritOnly) -ne 0)) { continue }
+      $principal = $rule.SecurityIdentifier.Value
       $mask = if ($current -eq $full) { $writeMask } else { $parentMask }
-      if ($principal -notin $trusted -and (([long] $rule.FileSystemRights -band $mask) -ne 0)) {
+      if ($principal -notin $trusted -and (([long] $rule.AccessMask -band $mask) -ne 0)) {
         throw 'untrusted_write_access'
       }
+      if ($Confidential -and $current -eq $full -and $principal -notin $trusted -and
+          (([long] $rule.AccessMask -band $privateMask) -ne 0)) { throw 'untrusted_read_access' }
     }
     if ($current.TrimEnd('\') -eq $root.TrimEnd('\')) { break }
     $parent = [IO.Directory]::GetParent($current)
@@ -62,7 +75,7 @@ try {
   }
   $result.ok = $true; $result.reason = 'protected_acl_observed'; $result.unsafePath = $null
 } catch {
-  $allowed = @('invalid_path', 'unsafe_drive', 'reparse_point', 'untrusted_owner', 'acl_unavailable', 'untrusted_write_access', 'invalid_parent')
+  $allowed = @('invalid_path', 'unsafe_drive', 'reparse_point', 'untrusted_owner', 'acl_unavailable', 'unsupported_ace', 'untrusted_write_access', 'untrusted_read_access', 'invalid_parent')
   $message = $_.Exception.Message
   $result.reason = if ($message -in $allowed) { $message } else { 'unavailable' }
 }
