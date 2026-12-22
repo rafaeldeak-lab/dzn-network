@@ -117,7 +117,7 @@
     "test:autodev-mxc-syntax-validation": "tsx scripts/test-autodev-mxc-syntax-validation.ts",
     "test:autodev-github-target": "tsx scripts/test-autodev-github-target.ts && tsx scripts/test-autodev-github-app-target.ts && tsx scripts/test-autodev-host-merge-observer.ts",
     "test:autodev-host-runner-session": "tsx scripts/test-autodev-host-runner-session.ts",
-    "test:autodev-windows-watchdog-launcher": "tsx scripts/test-autodev-windows-watchdog-launcher.ts && tsx scripts/test-autodev-watchdog-checkpoint.ts && tsx scripts/test-autodev-host-process-boundary.ts && tsx scripts/test-autodev-host-credential-boundary.ts && tsx scripts/test-autodev-host-keyfile-boundary.ts",
+    "test:autodev-windows-watchdog-launcher": "tsx scripts/test-autodev-windows-watchdog-launcher.ts && tsx scripts/test-autodev-host-resource-hardlinks.ts && tsx scripts/test-autodev-watchdog-checkpoint.ts && tsx scripts/test-autodev-host-process-boundary.ts && tsx scripts/test-autodev-host-credential-boundary.ts && tsx scripts/test-autodev-host-keyfile-boundary.ts",
     "test:autodev-adm-heartbeat-diagnostic": "tsx scripts/test-autodev-adm-heartbeat-diagnostic.ts && tsx scripts/test-autodev-adm-retired-evidence.ts && tsx scripts/test-autodev-adm-retired-integration.ts",
     "test:agent-foundation": "tsx scripts/test-agent-foundation.ts",
     "test:automation-plans": "tsx scripts/test-automation-plans.ts",

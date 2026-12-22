@@ -82,7 +82,8 @@ export function createWindowsWatchdogLauncher(options: {
     }
   }
   const resources: Array<Readonly<{ path: string; resolved: string; kind: "file" | "directory" }>> = readOnlyFiles.map((path) => {
-    if (!lstatSync(path).isFile()) throw new Error("Read-only resources must be regular files.");
+    const file = lstatSync(path);
+    if (!file.isFile() || file.nlink !== 1) throw new Error("Read-only resources must be regular files without additional hard links.");
     const resolved = realpathSync(path);
     const inside = relative(workspace, resolved);
     if (inside === "" || (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))) {
@@ -126,7 +127,10 @@ export function createWindowsWatchdogLauncher(options: {
         const path = join(current.path, name), item = lstatSync(path);
         if (item.isSymbolicLink() || !contains(root, realpathSync(path))) return false;
         if (item.isDirectory()) pending.push({ path, depth: current.depth + 1 });
-        else if (!item.isFile()) return false;
+        // A hard link inside an otherwise allowed runtime directory can expose
+        // a host file outside that directory. This check is defense in depth;
+        // host ownership and protection against replacement remain necessary.
+        else if (!item.isFile() || item.nlink !== 1) return false;
       }
     }
     return true;
@@ -136,9 +140,12 @@ export function createWindowsWatchdogLauncher(options: {
     try {
       if (realpathSync(worktreesPath) !== worktrees || realpathSync(options.workspace) !== workspace || realpathSync(options.workspaceParent) !== parent
         || existsSync(join(workspace, ".codex", "config.toml"))
-        || !resources.every((item) => realpathSync(item.path) === item.resolved
-          && (item.kind === "file" ? lstatSync(item.path).isFile()
-            : lstatSync(item.path).isDirectory() && safeRuntimeDirectory(item.resolved)))) return false;
+        || !resources.every((item) => {
+          if (realpathSync(item.path) !== item.resolved) return false;
+          const current = lstatSync(item.path);
+          return item.kind === "file" ? current.isFile() && current.nlink === 1
+            : current.isDirectory() && safeRuntimeDirectory(item.resolved);
+        })) return false;
       return executables.every((item) => {
         if (realpathSync(item.path) !== item.resolved || !lstatSync(item.resolved).isFile()) return false;
         const before = statSync(item.resolved);
