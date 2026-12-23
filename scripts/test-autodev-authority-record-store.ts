@@ -72,10 +72,15 @@ async function main() {
     store.initialiseAuthority(authority);
     store.initialiseTask(makeTask("one"));
     store.initialiseTask(makeTask("two"));
-    assert.equal(store.reserveFixedRequest("status", "persistent-job"), true);
+    assert.equal(store.reserveFixedRequest("owner-authorization", "persistent-job"), true);
+    assert.equal(store.reserveFixedRequest("snapshot", "persistent-snapshot"), true);
     store.close();
     store = openAuthorityRecordStore(path);
-    assert.equal(store.reserveFixedRequest("status", "persistent-job"), false, "A restart must not erase a prior reservation.");
+    assert.equal(store.reserveFixedRequest("owner-authorization", "persistent-job"), false, "A restart must not erase a job reservation.");
+    assert.equal(store.reserveFixedRequest("snapshot", "persistent-snapshot"), true, "A single retry remains available after restart.");
+    store.close();
+    store = openAuthorityRecordStore(path);
+    assert.equal(store.reserveFixedRequest("snapshot", "persistent-snapshot"), false, "A restart must not reset snapshot retries.");
     assert.deepEqual(store.nextDispatchableTask(authority.id), { status: "empty" }, "Proposed jobs must not be dispatched.");
     store.initialiseAuthority({ ...authority, id: "paused-queue", state: "paused" });
     assert.deepEqual(store.nextDispatchableTask("paused-queue"), { status: "unavailable" }, "A paused authority must not expose runnable jobs.");

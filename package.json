@@ -113,6 +113,7 @@
     "test:autodev": "tsx scripts/test-autodev-system.ts && npm run test:autodev-standing-authority && npm run test:autodev-authority-record-store && npm run test:autodev-cloudflare-capacity && npm run test:autodev-fixed-request-budget && npm run test:autodev-adm-heartbeat-diagnostic && npm run test:autodev-mxc-syntax-validation && npm run test:autodev-github-target && npm run test:autodev-host-runner-session && npm run test:autodev-host-state-acl && npm run test:autodev-local-status-broker && npm run test:autodev-windows-watchdog-launcher && node scripts/test-prepare-adm-worker-overload-fix.mjs",
     "test:autodev-codex": "tsx scripts/test-autodev-codex-pipeline.ts",
     "test:autodev-local-status-broker": "tsx scripts/test-autodev-local-status-broker.ts",
+    "profile:autopilot-snapshot": "node scripts/profile-autopilot-snapshot.mjs",
     "test:autodev-standing-authority": "tsx scripts/test-autodev-standing-authority.ts",
     "test:autodev-authority-record-store": "tsx scripts/test-autodev-authority-record-store.ts",
     "test:autodev-cloudflare-capacity": "tsx scripts/test-autodev-cloudflare-capacity.ts",
