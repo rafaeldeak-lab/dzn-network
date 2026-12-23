@@ -1,16 +1,16 @@
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isAuthorityStoreCheckpoint } from "./authority-record-store";
 import { createWindowsWatchdogLauncher, type WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import { serviceWorkspaceIsProtected } from "./protected-service-workspace";
+import { pathsAreProtected } from "./protected-install-paths";
+import { readInstalledOfflineManifest } from "./installed-offline-manifest";
 
 type Pin = Readonly<{ path: string; sha256: string }>;
 type RuntimePin = Readonly<{ relativePath: string; sha256: string }>;
 const HASH = /^[a-f0-9]{64}$/;
 const FILE = /^[a-z][a-z0-9-]{0,63}\.txt$/;
-const GUARD_HASH = "8a0777c1c23cf9345195dd1053c0b84a5244085c21c1d749e04c88a8c661dc7f";
 const WORKER_HASH = "74a253a01c8759add9b1dfcb0679e3324e4b6cb16f4fb0e408d10e5ee070cdea";
 const ROOT = "C:\\Program Files\\DZN-Autopilot";
 const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
@@ -85,22 +85,6 @@ function runtimeFiles(directory: string, pins: readonly RuntimePin[]): Pin[] {
   return actual;
 }
 
-/** Run a pinned in-memory copy of the existing Windows ACL-chain verifier. */
-function pathsAreProtected(targets: readonly string[]): boolean {
-  try {
-    const guard = readFileSync(join(ROOT, "bin", "check-windows-host-state.ps1"), "utf8").replace(/\r\n/g, "\n");
-    if (createHash("sha256").update(guard, "utf8").digest("hex") !== GUARD_HASH) return false;
-    const guard64 = Buffer.from(guard, "utf8").toString("base64"), paths64 = Buffer.from(JSON.stringify(targets), "utf8").toString("base64");
-    const command = `$ErrorActionPreference='Stop';$g=[ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${guard64}')));`
-      + `$p=([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${paths64}'))|ConvertFrom-Json);`
-      + `foreach($t in $p){$r=(&$g -Path $t -NoExitOnFailure|ConvertFrom-Json);if(-not $r.ok -or $r.reason -ne 'protected_acl_observed'){exit 1}};[Console]::Write('ok')`;
-    const result = spawnSync(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", "-"],
-      { input: command, encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 32_768,
-        env: { NODE_ENV: "production", SystemRoot: "C:\\Windows", WINDIR: "C:\\Windows", PATH: "C:\\Windows\\System32;C:\\Windows" } });
-    return !result.error && result.status === 0 && result.stdout === "ok";
-  } catch { return false; }
-}
-
 /**
  * Connect a pinned local inference worker to the existing job watchdog and
  * no-network sandbox. This is a host-only adapter, not a persistent service,
@@ -116,6 +100,12 @@ export function createOfflineProposalLauncher(options: {
   if (process.platform !== "win32" || !options || !isAuthorityStoreCheckpoint(options.beforePermit)
     || !FILE.test(options.inputName) || !FILE.test(options.outputName) || options.inputName === options.outputName
     || [options.inputName, options.outputName].some((name) => /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\.txt$/.test(name))) {
+    throw new Error("Offline host configuration is unavailable.");
+  }
+  const installed = readInstalledOfflineManifest();
+  const runtimePins = (items: readonly RuntimePin[]) => items.map((item) => `${item.relativePath.toLowerCase()}:${item.sha256}`).sort();
+  if (options.model?.sha256 !== installed.modelSha256 || !Array.isArray(options.runtimeManifest)
+    || JSON.stringify(runtimePins(options.runtimeManifest)) !== JSON.stringify(runtimePins(installed.runtime))) {
     throw new Error("Offline host configuration is unavailable.");
   }
   const samePath = (value: unknown, expected: string) => typeof value === "string" && isAbsolute(value)

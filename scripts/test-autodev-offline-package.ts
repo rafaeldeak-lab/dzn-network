@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { parseOfflineManifest } from "./autodev/installed-offline-manifest";
 
 if (process.platform !== "win32") {
   console.log("Offline package validation: Windows is required.");
@@ -27,6 +28,12 @@ if (process.platform !== "win32") {
   const entry = (name: string, value: string) => ({ name, size: Buffer.byteLength(value), sha256: hash(value) });
   const valid = { version: 1, model: entry("model.gguf", modelContents),
     runtime: [entry("llama-cli.exe", exeContents), entry("runtime.dll", dllContents)] };
+  const validBytes = Buffer.from(JSON.stringify(valid));
+  const validPin = createHash("sha256").update(validBytes).digest("hex");
+  assert.equal(parseOfflineManifest(validBytes, validPin).modelSha256, valid.model.sha256);
+  assert.throws(() => parseOfflineManifest(validBytes, "0".repeat(64)), /unavailable/, "Changed manifest digest must fail closed.");
+  const duplicate = Buffer.from(JSON.stringify({ ...valid, runtime: [...valid.runtime, entry("RUNTIME.dll", dllContents)] }));
+  assert.throws(() => parseOfflineManifest(duplicate, createHash("sha256").update(duplicate).digest("hex")), /unavailable/);
   function check(manifest: unknown, expected?: string) {
     const json = JSON.stringify(manifest);
     writeFileSync(manifestFile, json);
