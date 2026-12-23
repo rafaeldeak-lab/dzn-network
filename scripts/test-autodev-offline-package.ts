@@ -58,6 +58,13 @@ if (process.platform !== "win32") {
       assert.equal(denied.status, 1, "A non-administrator must not stage the package.");
       assert.deepEqual(JSON.parse(denied.stdout.trim()), { ok: false });
     }
+    for (const script of ["test-windows-signed-release.ps1", "test-windows-outer-installer.ps1"]) {
+      const test = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts", script)],
+        { encoding: "utf8", windowsHide: true, timeout: 30_000, maxBuffer: 8_192 });
+      assert.ifError(test.error);
+      assert.equal(test.status, 0, `${script} failed: ${test.stderr || test.stdout}`);
+      console.log(test.stdout.trim());
+    }
     console.log("Offline package: pinned manifest and file validation passed; no installation was performed.");
   } finally {
     const actual = realpathSync(directory);

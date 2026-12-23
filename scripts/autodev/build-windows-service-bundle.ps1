@@ -15,6 +15,7 @@ if ([IO.Directory]::Exists($output) -or [IO.File]::Exists($output)) { throw 'Out
 $parent = [IO.Path]::GetDirectoryName($output)
 if (-not [IO.Directory]::Exists($parent)) { throw 'Output parent does not exist.' }
 $windows = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
+$env:PSModulePath = Join-Path $windows 'System32\WindowsPowerShell\v1.0\Modules'
 $compiler = Join-Path $windows 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $powershell = Join-Path $windows 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $signature = Get-AuthenticodeSignature -LiteralPath $compiler
@@ -76,7 +77,8 @@ foreach ($program in $programs) {
 }
 $helpers = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 'get-windows-broker-credential.ps1',
   'provision-windows-status-credential.ps1', 'get-windows-github-app-key.ps1', 'create-windows-host-layout.ps1',
-  'stage-windows-host-file.ps1', 'read-windows-offline-package.ps1', 'stage-windows-offline-package.ps1', 'offline-proposal-worker.mjs')
+  'stage-windows-host-file.ps1', 'read-windows-offline-package.ps1', 'stage-windows-offline-package.ps1',
+  'read-windows-signed-release.ps1', 'install-windows-offline-package.template.ps1', 'build-windows-outer-installer.ps1', 'offline-proposal-worker.mjs')
 foreach ($helper in $helpers) {
   [IO.File]::Copy((Join-Path $PSScriptRoot $helper), (Join-Path $output $helper), $false)
 }
