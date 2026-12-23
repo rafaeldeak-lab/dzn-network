@@ -1,5 +1,5 @@
 // Local workerd sampling only. This is neither Cloudflare billing data nor an
-// upper bound on production CPU or D1 usage, and it performs no network calls.
+// upper bound on production CPU or D1 usage, and it performs no external network calls.
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import { readFileSync } from "node:fs";
