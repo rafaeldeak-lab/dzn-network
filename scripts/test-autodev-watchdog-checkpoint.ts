@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
 import { createAuthorityController, type StandingAuthority } from "./autodev/standing-authority";
-import { createWindowsWatchdogLauncher, type WatchdogLaunchRecord } from "./autodev/windows-watchdog-launcher";
+import { createWindowsWatchdogLauncher, hasBoundAuthorityStoreCheckpoint, type WatchdogLaunchRecord } from "./autodev/windows-watchdog-launcher";
 
 if (process.platform !== "win32" || process.env.DZN_RUN_WATCHDOG_INTEGRATION !== "1") {
   console.log("Windows watchdog checkpoint: native integration is opt-in");
@@ -103,6 +103,12 @@ async function main() {
       const launcher = createWindowsWatchdogLauncher({ workspaceParent: parent, workspace,
         watchdog: { path: selectedWatchdog, sha256: selectedSha }, sandbox: { path: sandbox!, sha256: sandboxSha! },
         worker: { path: process.execPath, sha256: workerSha! }, workerArgs: fakeMode ? [mode] : ["-e", script], beforePermit });
+      if (hostBound) {
+        assert.equal(hasBoundAuthorityStoreCheckpoint(launcher, store, authority.id), true);
+        assert.equal(hasBoundAuthorityStoreCheckpoint(launcher, store, "different-authority"), false);
+        assert.equal(hasBoundAuthorityStoreCheckpoint(launcher, {}, authority.id), false);
+        assert.equal(hasBoundAuthorityStoreCheckpoint({ ...launcher }, store, authority.id), false);
+      }
       assert.throws(() => launcher.start(Date.now() + 5_000, performance.now()), /host-bound launch identity/);
       assert.equal(callbackCalls, 0, "An unbound launch must be denied before the host callback or process starts.");
       const controller = createAuthorityController(authority.id, store.records);

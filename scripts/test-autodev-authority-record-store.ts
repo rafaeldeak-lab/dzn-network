@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createAuthorityController, type AuthorityTask, type StandingAuthority, type TrustedMergedPullRequestReceipt } from "./autodev/standing-authority";
-import { confirmAuthorityWatchdogCleanup, isAuthorityStoreCheckpoint, openAuthorityRecordStore } from "./autodev/authority-record-store";
+import { confirmAuthorityWatchdogCleanup, isAuthorityStoreCheckpoint, isAuthorityStoreCheckpointBoundTo, openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { markCleanupProtocolReady, markNamedJobReady } from "./autodev/named-job-readiness";
 import { createGitHubTargetReader } from "./autodev/github-target";
 
@@ -178,6 +178,10 @@ async function main() {
     assert.equal(isAuthorityStoreCheckpoint(checkpointWriter), true);
     assert.equal(isAuthorityStoreCheckpoint(() => true), false);
     assert.equal(isAuthorityStoreCheckpoint(checkpointWriter.bind(null)), false);
+    assert.equal(isAuthorityStoreCheckpointBoundTo(checkpointWriter, store, "checkpoint-authority"), true);
+    assert.equal(isAuthorityStoreCheckpointBoundTo(checkpointWriter, store, "another-authority"), false);
+    assert.equal(isAuthorityStoreCheckpointBoundTo(checkpointWriter, {}, "checkpoint-authority"), false);
+    assert.equal(isAuthorityStoreCheckpointBoundTo(checkpointWriter.bind(null), store, "checkpoint-authority"), false);
     assert.equal(Object.isFrozen(store), true, "The trusted store API cannot be replaced after checkpoint creation.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, runnerId: `host-${randomUUID()}` }), false,
       "Another runner cannot record a launch against the task lease.");

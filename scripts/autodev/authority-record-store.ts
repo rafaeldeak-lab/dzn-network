@@ -32,11 +32,19 @@ const PUBLISH_INTENTS_SCHEMA = `CREATE TABLE IF NOT EXISTS owner_publish_intents
       FOREIGN KEY (authorization_id) REFERENCES owner_authorization_attempts(authorization_id),
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id))`;
 const storeCheckpoints = new WeakSet<object>();
+const checkpointBindings = new WeakMap<object, Readonly<{ store: object; authorityId: string }>>();
 const cleanupConfirmers = new WeakMap<object, (launch: WatchdogLaunchRecord, outcome: number) => boolean>();
 
 /** Process-local provenance only; host storage and ACLs still need validation. */
 export function isAuthorityStoreCheckpoint(value: unknown): boolean {
   return typeof value === "function" && storeCheckpoints.has(value);
+}
+
+/** Bind launch checkpoints to the exact journal instance and authority. */
+export function isAuthorityStoreCheckpointBoundTo(value: unknown, store: unknown, authorityId: unknown): boolean {
+  if (typeof value !== "function" || typeof store !== "object" || store === null || typeof authorityId !== "string") return false;
+  const binding = checkpointBindings.get(value);
+  return binding?.store === store && binding.authorityId === authorityId;
 }
 
 /** Host-only acknowledgement, bound to the exact launch object accepted by this store.
@@ -424,6 +432,7 @@ export function openAuthorityRecordStore(path: string, options?: {
         return recorded;
       };
       storeCheckpoints.add(checkpoint);
+      checkpointBindings.set(checkpoint, Object.freeze({ store, authorityId }));
       cleanupConfirmers.set(checkpoint, (launch, outcome) => {
         if (!launch || !accepted.has(launch) || !isCleanupProtocolReady(launch)) return false;
         const saved = transaction(() => {

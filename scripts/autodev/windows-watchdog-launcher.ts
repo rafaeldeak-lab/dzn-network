@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, parse, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
-import { confirmAuthorityWatchdogCleanup, isAuthorityStoreCheckpoint } from "./authority-record-store";
+import { confirmAuthorityWatchdogCleanup, isAuthorityStoreCheckpoint, isAuthorityStoreCheckpointBoundTo } from "./authority-record-store";
 import { markCleanupProtocolReady, markNamedJobReady } from "./named-job-readiness";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
@@ -17,6 +17,7 @@ const HOST_RUNNER = /^host-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3
 // from being mistaken for this factory's host-provisioned launcher.
 const factoryLaunchers = new WeakSet<object>();
 const checkpointedLaunchers = new WeakSet<object>();
+const launcherCheckpoints = new WeakMap<object, object>();
 
 export function isWindowsWatchdogLauncher(value: unknown): boolean {
   return typeof value === "object" && value !== null && factoryLaunchers.has(value);
@@ -25,6 +26,12 @@ export function isWindowsWatchdogLauncher(value: unknown): boolean {
 /** The launcher has a store-created callback, not proof that the host is safe. */
 export function hasAuthorityStoreCheckpoint(value: unknown): boolean {
   return typeof value === "object" && value !== null && checkpointedLaunchers.has(value);
+}
+
+/** Confirm that this launcher's journal belongs to the selected host authority. */
+export function hasBoundAuthorityStoreCheckpoint(value: unknown, store: unknown, authorityId: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  return isAuthorityStoreCheckpointBoundTo(launcherCheckpoints.get(value), store, authorityId);
 }
 
 /**
@@ -286,6 +293,9 @@ export function createWindowsWatchdogLauncher(options: {
     },
   });
   factoryLaunchers.add(launcher);
-  if (isAuthorityStoreCheckpoint(beforePermit)) checkpointedLaunchers.add(launcher);
+  if (isAuthorityStoreCheckpoint(beforePermit) && beforePermit) {
+    checkpointedLaunchers.add(launcher);
+    launcherCheckpoints.set(launcher, beforePermit);
+  }
   return launcher;
 }
