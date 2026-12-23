@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+
+if (process.platform !== "win32") {
+  console.log("Offline package validation: Windows is required.");
+} else {
+  const windows = process.env.SystemRoot;
+  assert.ok(windows);
+  const powershell = join(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const root = realpathSync(tmpdir()), directory = mkdtempSync(join(root, "dzn-offline-package-test-"));
+  const modelDir = join(directory, "model"), runtimeDir = join(directory, "runtime");
+  const model = join(modelDir, "model.gguf"), executable = join(runtimeDir, "llama-cli.exe"), dll = join(runtimeDir, "runtime.dll");
+  const extra = join(runtimeDir, "extra.dll"), manifestFile = join(directory, "offline-runtime-manifest.json");
+  const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+  const sourceHash = (file: string) => hash(readFileSync(resolve("scripts/autodev", file), "utf8").replace(/\r\n/g, "\n"));
+  const stager = readFileSync(resolve("scripts/autodev/stage-windows-offline-package.ps1"), "utf8");
+  assert.ok(stager.includes(sourceHash("read-windows-offline-package.ps1")), "The installer must pin its validator.");
+  assert.ok(stager.includes(sourceHash("stage-windows-host-file.ps1")), "The installer must pin its file stager.");
+  assert.ok(stager.includes(sourceHash("create-windows-host-layout.ps1")), "The installer must pin its protected layout builder.");
+  mkdirSync(modelDir); mkdirSync(runtimeDir);
+  const modelContents = "synthetic model", exeContents = "synthetic executable", dllContents = "synthetic library";
+  writeFileSync(model, modelContents); writeFileSync(executable, exeContents); writeFileSync(dll, dllContents);
+  const entry = (name: string, value: string) => ({ name, size: Buffer.byteLength(value), sha256: hash(value) });
+  const valid = { version: 1, model: entry("model.gguf", modelContents),
+    runtime: [entry("llama-cli.exe", exeContents), entry("runtime.dll", dllContents)] };
+  function check(manifest: unknown, expected?: string) {
+    const json = JSON.stringify(manifest);
+    writeFileSync(manifestFile, json);
+    return spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/test-windows-offline-package.ps1"),
+      "-PackageDirectory", directory, "-ExpectedManifestSha256", expected ?? hash(json)],
+    { encoding: "utf8", windowsHide: true, timeout: 15_000, maxBuffer: 8_192 });
+  }
+  try {
+    const accepted = check(valid);
+    assert.ifError(accepted.error);
+    assert.equal(accepted.status, 0, `Valid package was rejected: ${accepted.stderr || accepted.stdout}`);
+    assert.deepEqual(JSON.parse(accepted.stdout).targets, ["model\\model.gguf", "runtime\\llama-cli.exe", "runtime\\runtime.dll", "bin\\offline-runtime-manifest.json"]);
+    assert.equal(check(valid, "0".repeat(64)).status, 1, "A wrong manifest pin must be denied.");
+    writeFileSync(model, "malicious model");
+    assert.equal(check(valid).status, 1, "Changed model bytes must be denied.");
+    writeFileSync(model, modelContents);
+    writeFileSync(extra, "unexpected");
+    assert.equal(check(valid).status, 1, "Unexpected runtime files must be denied.");
+    unlinkSync(extra);
+    assert.equal(check({ ...valid, runtime: [entry("../bad.dll", dllContents)] }).status, 1, "Traversal must be denied.");
+    assert.equal(check({ ...valid, runtime: [...valid.runtime, entry("RUNTIME.dll", dllContents)] }).status, 1, "Case-insensitive duplicate names must be denied.");
+    assert.equal(check({ ...valid, runtime: [entry("runtime.dll", dllContents)] }).status, 1, "The executable is mandatory.");
+    const admin = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-Command",
+      "if (([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 } else { exit 1 }"],
+    { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+    if (admin.status === 1) {
+      const denied = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/autodev/stage-windows-offline-package.ps1"),
+        "-PackageDirectory", directory, "-ExpectedManifestSha256", "0".repeat(64)], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+      assert.equal(denied.status, 1, "A non-administrator must not stage the package.");
+      assert.deepEqual(JSON.parse(denied.stdout.trim()), { ok: false });
+    }
+    console.log("Offline package: pinned manifest and file validation passed; no installation was performed.");
+  } finally {
+    const actual = realpathSync(directory);
+    if (lstatSync(directory).isSymbolicLink() || dirname(actual).toLowerCase() !== root.toLowerCase()
+      || !basename(actual).startsWith("dzn-offline-package-test-")) throw new Error("Unexpected fixture directory");
+    for (const path of [manifestFile, model, executable, dll, extra]) if (existsSync(path)) unlinkSync(path);
+    rmdirSync(modelDir); rmdirSync(runtimeDir); rmdirSync(actual);
+  }
+}
