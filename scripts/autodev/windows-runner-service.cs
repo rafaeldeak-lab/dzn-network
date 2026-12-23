@@ -1,6 +1,7 @@
 // Persistent Windows SCM entry point for the DZN runner. Until the protected
 // job controller, spending boundary and publishing adapter are connected, it
-// reports blocked and deliberately does not acquire or execute any task.
+// stays blocked and deliberately does not acquire or execute any task. It
+// also sends no status requests while the spending boundary is unavailable.
 // The installer must use the dedicated NT SERVICE\DznAutopilotRunner identity.
 using System;
 using System.Diagnostics;
@@ -96,9 +97,13 @@ internal sealed class DznRunnerService : ServiceBase {
         } catch { }
     }
 
+    // Cloudflare requests can be metered. A blocked service must not send even
+    // a status report until a real no-extra-spend boundary is established.
+    static bool StatusSpendingBoundaryVerified() { return false; }
+
     void Monitor() {
         do {
-            if (!stopping.WaitOne(0)) ReportBlocked();
+            if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified()) ReportBlocked();
         } while (!stopping.WaitOne(TimeSpan.FromSeconds(30)));
     }
 

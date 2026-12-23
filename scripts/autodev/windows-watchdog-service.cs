@@ -106,6 +106,10 @@ internal sealed class DznWatchdogService : ServiceBase {
     // verify those prerequisites and its live health protocol.
     static bool RunnerSafetyVerified() { return false; }
 
+    // Status requests can consume metered Cloudflare resources too. Do not
+    // send them while the host's no-extra-spend boundary is unavailable.
+    static bool StatusSpendingBoundaryVerified() { return false; }
+
     static void ReportBlocked() {
         try {
             if (!GuardPaths(false) || HashText(File.ReadAllText(Reporter)) != ReporterHash) return;
@@ -128,8 +132,9 @@ internal sealed class DznWatchdogService : ServiceBase {
                 }
             } catch { }
             // SCM status alone does not prove a responsive runner or safe
-            // worker cleanup. Remain blocked until the health protocol exists.
-            if (!stopping.WaitOne(0)) ReportBlocked();
+            // worker cleanup. Remain blocked until the health protocol exists;
+            // do not generate metered traffic without spending assurance.
+            if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified()) ReportBlocked();
         } while (!stopping.WaitOne(TimeSpan.FromSeconds(30)));
     }
 
