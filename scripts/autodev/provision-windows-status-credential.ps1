@@ -2,11 +2,13 @@
 param(
   [Parameter(Mandatory = $true)]
   [ValidateSet('runner', 'watchdog')]
-  [string] $Component
+  [string] $Component,
+  [ValidateSet('status', 'github-app')]
+  [string] $CredentialKind = 'status'
 )
 
 # Provisioning primitive for the future elevated installer. It accepts one
-# credential over a private, redirected stdin stream; never pass a credential
+# status token or runner-only GitHub app key over private, redirected stdin; never pass a credential
 # on the command line. It does not configure Cloudflare or install services.
 # The installer must first create and verify the fixed private directories.
 Set-StrictMode -Version Latest
@@ -24,6 +26,7 @@ $success = $false
 try {
   if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8 -or
       -not [Console]::IsInputRedirected) { throw 'unavailable' }
+  if ($CredentialKind -eq 'github-app' -and $Component -ne 'runner') { throw 'unavailable' }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   try {
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -54,15 +57,34 @@ try {
   $result = (& $check -Path $privateDirectory -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
   if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
 
-  $inputValue = [Console]::In.ReadLine()
-  if ($null -eq $inputValue -or $inputValue -notmatch '^[A-Za-z0-9_-]{32,256}$') { throw 'unavailable' }
+  if ($CredentialKind -eq 'status') {
+    $inputValue = [Console]::In.ReadLine()
+    if ($null -eq $inputValue -or $inputValue -notmatch '^[A-Za-z0-9_-]{32,256}$') { throw 'unavailable' }
+    $entropyLabel = 'DZN/autopilot/status/v1/' + $Component
+    $credentialName = 'status.dpapi'
+    $stagingPrefix = 'status.'
+  } else {
+    # Bound input while reading, before allocating an untrusted-length string.
+    $builder = [Text.StringBuilder]::new()
+    while (($value = [Console]::In.Read()) -ne -1) {
+      if ($builder.Length -ge 32768 -or $value -gt 127) { throw 'unavailable' }
+      $null = $builder.Append([char] $value)
+    }
+    $inputValue = $builder.ToString()
+    $null = $builder.Clear()
+    if ($inputValue -notmatch '\A-----BEGIN (?:RSA )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END (?:RSA )?PRIVATE KEY-----\r?\n?\z') { throw 'unavailable' }
+    $entropyLabel = 'DZN/autopilot/github-app-key/v1'
+    $credentialName = 'github-app-key.dpapi'
+    $stagingPrefix = 'github-app-key.'
+  }
   $plain = [Text.Encoding]::ASCII.GetBytes($inputValue)
   $inputValue = $null
   Add-Type -AssemblyName System.Security
-  $entropy = [Text.Encoding]::UTF8.GetBytes('DZN/autopilot/status/v1/' + $Component)
+  $entropy = [Text.Encoding]::UTF8.GetBytes($entropyLabel)
   try { $cipher = [Security.Cryptography.ProtectedData]::Protect($plain, $entropy, [Security.Cryptography.DataProtectionScope]::LocalMachine) }
   finally { [Array]::Clear($entropy, 0, $entropy.Length) }
-  if ($cipher.Length -lt 1 -or $cipher.Length -gt 8192) { throw 'unavailable' }
+  $maximumCipher = if ($CredentialKind -eq 'status') { 8192 } else { 65536 }
+  if ($cipher.Length -lt 1 -or $cipher.Length -gt $maximumCipher) { throw 'unavailable' }
 
   # An explicit protected DACL is applied as part of CreateNew, so there is
   # no interval in which an inherited, publicly readable file can exist.
@@ -78,10 +100,10 @@ try {
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid, [Security.AccessControl.FileSystemRights]::FullControl, [Security.AccessControl.AccessControlType]::Allow))
   }
   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($reader, [Security.AccessControl.FileSystemRights]::Read, [Security.AccessControl.AccessControlType]::Allow))
-  $credentialPath = Join-Path $privateDirectory 'status.dpapi'
+  $credentialPath = Join-Path $privateDirectory $credentialName
   # Stage on the same protected volume. A crash before the rename must not
   # leave a partial credential at the name the running service will read.
-  $stagingPath = Join-Path $privateDirectory ('status.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+  $stagingPath = Join-Path $privateDirectory ($stagingPrefix + [Guid]::NewGuid().ToString('N') + '.tmp')
   $file = [IO.FileStream]::new($stagingPath, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write,
     [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough, $acl)
   try { $file.Write($cipher, 0, $cipher.Length); $file.Flush($true) } finally { $file.Dispose() }
@@ -100,7 +122,7 @@ try {
       $offset += $count
     }
   } finally { $file.Dispose() }
-  $entropy = [Text.Encoding]::UTF8.GetBytes('DZN/autopilot/status/v1/' + $Component)
+  $entropy = [Text.Encoding]::UTF8.GetBytes($entropyLabel)
   try { $verifiedPlain = [Security.Cryptography.ProtectedData]::Unprotect($storedCipher, $entropy, [Security.Cryptography.DataProtectionScope]::LocalMachine) }
   finally { [Array]::Clear($entropy, 0, $entropy.Length) }
   if ($verifiedPlain.Length -ne $plain.Length) { throw 'unavailable' }

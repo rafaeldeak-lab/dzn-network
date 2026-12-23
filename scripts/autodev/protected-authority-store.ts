@@ -49,7 +49,7 @@ function regularSingleLink(path: string): boolean {
  * the service must keep the state path inaccessible to the isolated worker.
  * SQLite sidecars inherit the state ACL and are checked whenever present.
  */
-export function openProtectedAuthorityStore() {
+export function openProtectedAuthorityStore(options?: Parameters<typeof openAuthorityRecordStore>[1]) {
   if (process.platform !== "win32" || !privateRunnerPaths([STATE])) throw new Error("Protected runner state is unavailable.");
   try {
     // CreateNew avoids following or replacing an existing path. SQLite can
@@ -71,7 +71,7 @@ export function openProtectedAuthorityStore() {
     } catch { return false; }
   };
   if (!checkPresent()) throw new Error("Protected runner state is unavailable.");
-  const store = openAuthorityRecordStore(DATABASE);
+  const store = openAuthorityRecordStore(DATABASE, options);
   if (!checkPresent()) {
     store.close();
     throw new Error("Protected runner state is unavailable.");

@@ -2,6 +2,8 @@ import { closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, re
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { openAuthorityRecordStore } from "./authority-record-store";
 import { createGitHubAppTargetReader } from "./github-app-target";
+import { readProtectedGitHubAppKey } from "./protected-github-app-key";
+import { openProtectedAuthorityStore } from "./protected-authority-store";
 
 /** Defence in depth only: the host still must protect this file and its parents. */
 function readHostPrivateKey(path: string): Buffer {
@@ -77,6 +79,27 @@ export function openDznMergeObservationHost(options: {
       approvedHumanReviewerIds, fetchImpl: options.fetchImpl });
   } finally { key.fill(0); }
   const store = openAuthorityRecordStore(options.databasePath, { mergeObserver: app });
+  return createObservationHost(app, store);
+}
+
+/**
+ * Dedicated service path. Credentials and journal are opened only through
+ * their fixed, protected Windows locations. This connector is still read-only;
+ * it is not a merge provider or a zero-spend authorization.
+ */
+export function openProtectedDznMergeObservationHost(options: { appId: number; installationId: number }) {
+  if (!options || !Number.isSafeInteger(options.appId) || options.appId < 1
+    || !Number.isSafeInteger(options.installationId) || options.installationId < 1) throw new Error("Invalid host observation configuration.");
+  const key = readProtectedGitHubAppKey();
+  let app: ReturnType<typeof createGitHubAppTargetReader>;
+  try {
+    app = createGitHubAppTargetReader({ owner: "rafaeldeak-lab", repository: "dzn-network", targetBranch: "main",
+      appId: options.appId, installationId: options.installationId, privateKey: key });
+  } finally { key.fill(0); }
+  return createObservationHost(app, openProtectedAuthorityStore({ mergeObserver: app }));
+}
+
+function createObservationHost(app: ReturnType<typeof createGitHubAppTargetReader>, store: ReturnType<typeof openAuthorityRecordStore>) {
   let closed = false, busy = false;
   async function exclusive<T>(operation: () => Promise<T>): Promise<T> {
     if (closed || busy) throw new Error("Host observation is unavailable.");
