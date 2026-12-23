@@ -381,13 +381,13 @@ function DznDiscoveryGlobeFallback() {
           </svg>
         </div>
         <div className="dzn-discovery-globe-fallback__clouds" />
+        <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--us">United States</span>
+        <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--uk">United Kingdom</span>
+        <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--br">Brazil</span>
+        <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--jp">Japan</span>
+        <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--au">Australia</span>
+        <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--za">South Africa</span>
       </div>
-      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--us">United States</span>
-      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--uk">United Kingdom</span>
-      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--br">Brazil</span>
-      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--jp">Japan</span>
-      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--au">Australia</span>
-      <span className="dzn-discovery-globe-fallback__label dzn-discovery-globe-fallback__label--za">South Africa</span>
     </div>
   );
 }
