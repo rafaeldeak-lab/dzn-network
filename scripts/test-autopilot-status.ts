@@ -5,7 +5,7 @@ import { onRequestGet, onRequestPost } from "../functions/api/owner/autopilot-st
 import { hmacSha256 } from "../functions/_lib/crypto";
 import type { Env, PagesContext } from "../functions/_lib/types";
 import { parseAutopilotStatus, reportIsFresh } from "../lib/autopilot-status";
-import { reportHostStatus } from "./autodev/host-status-reporter";
+import { reportHostSnapshot, reportHostStatus } from "./autodev/host-status-reporter";
 
 async function main() {
   const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)("node:sqlite") as {
@@ -86,6 +86,13 @@ async function main() {
     assert.equal(sent, false, "Status must not send without the protected reservation store.");
     assert.equal(await reportHostStatus("runner", "ready", runnerSecret, { reserveFixedRequest: () => true }), false);
     assert.equal(sent, false, "A caller-supplied reservation callback cannot authorize a request.");
+    const snapshot = { runner: new Date(Date.now() - 1_000).toISOString(), watchdog: null };
+    assert.equal(await reportHostSnapshot(snapshot, runnerSecret, { reserveFixedRequest: () => true }), false);
+    assert.equal(sent, false, "A caller-supplied snapshot reservation cannot authorize a request.");
+    assert.equal(await reportHostSnapshot({ runner: new Date(Date.now() - 121_000).toISOString(), watchdog: null }, runnerSecret), false);
+    assert.equal(await reportHostSnapshot({ runner: new Date(Date.now() + 60_000).toISOString(), watchdog: null }, runnerSecret), false);
+    assert.equal(await reportHostSnapshot({ runner: null, watchdog: null }, runnerSecret), false);
+    assert.equal(sent, false, "Stale, future and empty snapshots must not send.");
   } finally { globalThis.fetch = originalFetch; }
   sqlite.close();
   console.log("Autopilot component status authorization, storage and freshness passed.");

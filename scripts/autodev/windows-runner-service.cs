@@ -5,6 +5,7 @@
 // The installer must use the dedicated NT SERVICE\DznAutopilotRunner identity.
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -45,6 +46,9 @@ internal sealed class DznRunnerService : ServiceBase {
     static string PowerShell { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"); } }
     static string Guard { get { return Path.Combine(Root, "bin", "check-windows-host-state.ps1"); } }
     static string Reporter { get { return Path.Combine(Root, "bin", "send-windows-service-status.ps1"); } }
+    static string Node { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"); } }
+    static string SnapshotBridge { get { return Path.Combine(Root, "bin", "runner-snapshot.cjs"); } }
+    static string BrokerCredentialReader { get { return Path.Combine(Root, "bin", "get-windows-broker-credential.ps1"); } }
 
     static string HashText(string text) {
         byte[] bytes = Encoding.UTF8.GetBytes(text.Replace("\r\n", "\n"));
@@ -77,12 +81,14 @@ internal sealed class DznRunnerService : ServiceBase {
 
     // The script is checked and executed from the in-memory copy; the fixed
     // files and every parent must satisfy the guard's protected ACL policy.
-    static bool GuardPaths() {
+    static bool GuardPaths(params string[] additionalPaths) {
         try {
             string source = File.ReadAllText(Guard);
             if (HashText(source) != GuardHash) return false;
             string source64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(source));
-            string paths64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(PowerShell + "\n" + Guard + "\n" + Reporter));
+            string paths = PowerShell + "\n" + Guard + "\n" + Reporter;
+            foreach (string path in additionalPaths) paths += "\n" + path;
+            string paths64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(paths));
             string command = "$ErrorActionPreference='Stop';$g=[ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + source64 + "')));"
                 + "$p=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + paths64 + "')).Split([char]10);"
                 + "foreach($t in $p){$r=(&$g -Path $t -NoExitOnFailure|ConvertFrom-Json);"
@@ -101,6 +107,42 @@ internal sealed class DznRunnerService : ServiceBase {
         } catch { }
     }
 
+    static string HashFile(string path) {
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (SHA256 hash = SHA256.Create()) return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+    }
+
+    static string Observation(DateTime? at) {
+        return at.HasValue ? "\"" + at.Value.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture) + "\"" : "null";
+    }
+
+    // Only the runner launches this pinned host bridge. Observations travel on
+    // its private stdin; neither credentials nor worker-controlled arguments do.
+    static bool SendCombinedSnapshot(DateTime? runner, DateTime? watchdog) {
+        try {
+            if ((!runner.HasValue && !watchdog.HasValue) || !GuardPaths(Node, SnapshotBridge, BrokerCredentialReader)
+                || HashFile(Node) != DznSnapshotPins.NodeSha256 || HashFile(SnapshotBridge) != DznSnapshotPins.BridgeSha256) return false;
+            ProcessStartInfo start = new ProcessStartInfo(Node, "\"" + SnapshotBridge + "\"") {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Root,
+                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            start.EnvironmentVariables.Clear();
+            string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            start.EnvironmentVariables["SystemRoot"] = windows;
+            start.EnvironmentVariables["WINDIR"] = windows;
+            start.EnvironmentVariables["PATH"] = Path.Combine(windows, "System32") + ";" + windows;
+            using (Process child = Process.Start(start)) {
+                if (child == null) return false;
+                Task<string> stdout = child.StandardOutput.ReadToEndAsync(), stderr = child.StandardError.ReadToEndAsync();
+                child.StandardInput.Write("{\"runner\":" + Observation(runner) + ",\"watchdog\":" + Observation(watchdog) + "}");
+                child.StandardInput.Close();
+                if (!child.WaitForExit(20000)) { try { child.Kill(); } catch { } return false; }
+                return Task.WaitAll(new Task[] { stdout, stderr }, 2000) && child.ExitCode == 0
+                    && stdout.Result.Length == 0 && stderr.Result.Length == 0;
+            }
+        } catch { return false; }
+    }
+
     // Cloudflare requests can be metered. A blocked service must not send even
     // a status report until a real no-extra-spend boundary is established.
     static bool StatusSpendingBoundaryVerified() { return false; }
@@ -108,7 +150,10 @@ internal sealed class DznRunnerService : ServiceBase {
     void Monitor() {
         do {
             if (!stopping.WaitOne(0) && localBroker != null) localBroker.RecordRunnerBlocked();
-            if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified()) ReportBlocked();
+            if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified() && localBroker != null) {
+                DateTime? runner, watchdog;
+                if (localBroker.TryGetBlockedObservations(out runner, out watchdog)) SendCombinedSnapshot(runner, watchdog);
+            }
         } while (!stopping.WaitOne(TimeSpan.FromSeconds(60)));
     }
 

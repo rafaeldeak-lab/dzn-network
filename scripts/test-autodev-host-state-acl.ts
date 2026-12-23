@@ -64,6 +64,9 @@ if (process.platform !== "win32") {
   const appKeyReader = resolve("scripts/autodev/get-windows-github-app-key.ps1");
   const appKeyReaderSource = readFileSync(appKeyReader, "utf8");
   const appKeyHostSource = readFileSync(resolve("scripts/autodev/protected-github-app-key.ts"), "utf8");
+  const brokerReader = resolve("scripts/autodev/get-windows-broker-credential.ps1");
+  const brokerReaderSource = readFileSync(brokerReader, "utf8");
+  const brokerHostSource = readFileSync(resolve("scripts/autodev/protected-broker-credential.ts"), "utf8");
   const offlineWorker = readFileSync(resolve("scripts/autodev/offline-proposal-worker.mjs"), "utf8").replace(/\r\n/g, "\n");
   const guardHash = createHash("sha256").update(readFileSync(script, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
   assert.ok(reporterSource.includes(`$checkerHash -ne '${guardHash}'`), "The reporter must pin the actual ACL checker contents.");
@@ -76,6 +79,10 @@ if (process.platform !== "win32") {
   assert.ok(runnerServiceSource.includes(guardHash), "The runner service must pin the ACL checker contents.");
   assert.ok(appKeyReaderSource.includes(guardHash), "The GitHub key reader must pin the ACL checker contents.");
   assert.ok(appKeyHostSource.includes(guardHash), "The GitHub host must pin the ACL checker contents.");
+  assert.ok(brokerReaderSource.includes(guardHash), "The broker credential reader must pin the ACL checker contents.");
+  assert.ok(brokerHostSource.includes(guardHash), "The broker host must pin the ACL checker contents.");
+  assert.ok(brokerHostSource.includes(createHash("sha256").update(brokerReaderSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
+    "The broker host must pin the actual credential reader.");
   assert.ok(appKeyHostSource.includes(createHash("sha256").update(appKeyReaderSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
     "The GitHub host must pin the actual key reader.");
   assert.ok(watchdogServiceSource.includes(createHash("sha256").update(reporterSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
@@ -109,6 +116,12 @@ if (process.platform !== "win32") {
   assert.equal(keyRead.status, 1, "An ordinary user must not read the service's GitHub key.");
   assert.equal(keyRead.stdout, "", "A denied key read must not print data.");
   assert.equal(keyRead.stderr, "", "A denied key read must not print errors.");
+  const brokerRead = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", brokerReader],
+    { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
+  assert.ifError(brokerRead.error);
+  assert.equal(brokerRead.status, 1, "An ordinary user must not read the broker credential.");
+  assert.equal(brokerRead.stdout, "");
+  assert.equal(brokerRead.stderr, "");
   for (const [component, serviceName, sid] of [
     ["runner", "DznAutopilotRunner", "S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350"],
     ["watchdog", "DznAutopilotWatchdog", "S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292"],
@@ -127,6 +140,12 @@ if (process.platform !== "win32") {
     assert.ifError(provisioning.error);
     assert.equal(provisioning.status, 1, "An uninstalled or unprivileged provisioner must fail without writing a credential.");
     assert.deepEqual(JSON.parse(provisioning.stdout.trim()), { ok: false });
+    const brokerProvision = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", provisioner,
+      "-Component", component, "-CredentialKind", "broker-status"],
+    { encoding: "utf8", input: "", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
+    assert.ifError(brokerProvision.error);
+    assert.equal(brokerProvision.status, 1, "Unprivileged or watchdog broker provisioning must be rejected.");
+    assert.deepEqual(JSON.parse(brokerProvision.stdout.trim()), { ok: false });
   }
   console.log("Windows host ACL check: real integrity, confidentiality and unavailable-path checks passed.");
 }

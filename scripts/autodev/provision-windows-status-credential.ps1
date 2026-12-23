@@ -3,7 +3,7 @@ param(
   [Parameter(Mandatory = $true)]
   [ValidateSet('runner', 'watchdog')]
   [string] $Component,
-  [ValidateSet('status', 'github-app')]
+  [ValidateSet('status', 'broker-status', 'github-app')]
   [string] $CredentialKind = 'status'
 )
 
@@ -26,7 +26,7 @@ $success = $false
 try {
   if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8 -or
       -not [Console]::IsInputRedirected) { throw 'unavailable' }
-  if ($CredentialKind -eq 'github-app' -and $Component -ne 'runner') { throw 'unavailable' }
+  if ($CredentialKind -in @('github-app', 'broker-status') -and $Component -ne 'runner') { throw 'unavailable' }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   try {
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -57,12 +57,18 @@ try {
   $result = (& $check -Path $privateDirectory -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
   if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
 
-  if ($CredentialKind -eq 'status') {
+  if ($CredentialKind -in @('status', 'broker-status')) {
     $inputValue = [Console]::In.ReadLine()
     if ($null -eq $inputValue -or $inputValue -notmatch '^[A-Za-z0-9_-]{32,256}$') { throw 'unavailable' }
-    $entropyLabel = 'DZN/autopilot/status/v1/' + $Component
-    $credentialName = 'status.dpapi'
-    $stagingPrefix = 'status.'
+    if ($CredentialKind -eq 'broker-status') {
+      $entropyLabel = 'DZN/autopilot/broker-status/v1'
+      $credentialName = 'broker-status.dpapi'
+      $stagingPrefix = 'broker-status.'
+    } else {
+      $entropyLabel = 'DZN/autopilot/status/v1/' + $Component
+      $credentialName = 'status.dpapi'
+      $stagingPrefix = 'status.'
+    }
   } else {
     # Bound input while reading, before allocating an untrusted-length string.
     $builder = [Text.StringBuilder]::new()
@@ -83,7 +89,7 @@ try {
   $entropy = [Text.Encoding]::UTF8.GetBytes($entropyLabel)
   try { $cipher = [Security.Cryptography.ProtectedData]::Protect($plain, $entropy, [Security.Cryptography.DataProtectionScope]::LocalMachine) }
   finally { [Array]::Clear($entropy, 0, $entropy.Length) }
-  $maximumCipher = if ($CredentialKind -eq 'status') { 8192 } else { 65536 }
+  $maximumCipher = if ($CredentialKind -in @('status', 'broker-status')) { 8192 } else { 65536 }
   if ($cipher.Length -lt 1 -or $cipher.Length -gt $maximumCipher) { throw 'unavailable' }
 
   # An explicit protected DACL is applied as part of CreateNew, so there is

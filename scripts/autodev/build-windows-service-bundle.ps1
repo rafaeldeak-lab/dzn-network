@@ -23,6 +23,27 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 
 # Never replace an existing bundle or remove files when a build fails.
 $null = New-Item -ItemType Directory -Path $output -ErrorAction Stop
+$programFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+$node = Join-Path $programFiles 'nodejs\node.exe'
+$nodeSignature = Get-AuthenticodeSignature -LiteralPath $node
+if ($nodeSignature.Status -ne 'Valid' -or $nodeSignature.SignerCertificate.Subject -notmatch '(^|,\s*)O=OpenJS Foundation(,|$)') {
+  throw 'The installed Node runtime signature is unavailable or invalid.'
+}
+$nodeVersion = & $node -p 'process.versions.node'
+if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^24\.\d+\.\d+$') { throw 'The host requires Node 24.' }
+$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$bridge = Join-Path $output 'runner-snapshot.cjs'
+$entry = Join-Path $PSScriptRoot 'windows-snapshot-bridge.ts'
+Push-Location -LiteralPath $repo
+try {
+  & $node -e "require('esbuild').buildSync({entryPoints:[process.argv[1]],outfile:process.argv[2],bundle:true,platform:'node',format:'cjs',target:'node24',logLevel:'silent'})" $entry $bridge
+  if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($bridge)) { throw 'Snapshot bridge compilation failed.' }
+} finally { Pop-Location }
+$nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
+$bridgeHash = (Get-FileHash -LiteralPath $bridge -Algorithm SHA256).Hash.ToLowerInvariant()
+$pinsPath = Join-Path $output 'runner-bundle-pins.cs'
+$pins = 'internal static class DznSnapshotPins { public const string NodeSha256 = "' + $nodeHash + '"; public const string BridgeSha256 = "' + $bridgeHash + '"; }'
+[IO.File]::WriteAllText($pinsPath, $pins, [Text.UTF8Encoding]::new($false))
 $programs = @(
   @{ source = 'windows-runner-service.cs'; target = 'dzn-autopilot-runner.exe'; reference = 'System.ServiceProcess.dll' },
   @{ source = 'windows-watchdog-service.cs'; target = 'dzn-autopilot-watchdog.exe'; reference = 'System.ServiceProcess.dll' },
@@ -37,16 +58,17 @@ foreach ($program in $programs) {
   if ($program.source -in @('windows-runner-service.cs', 'windows-watchdog-service.cs')) {
     $arguments += (Join-Path $PSScriptRoot 'windows-local-status-broker.cs')
   }
+  if ($program.source -eq 'windows-runner-service.cs') { $arguments += $pinsPath }
   & $compiler @arguments
   if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($target)) { throw 'Windows service compilation failed.' }
 }
-$helpers = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1',
+$helpers = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 'get-windows-broker-credential.ps1',
   'provision-windows-status-credential.ps1', 'get-windows-github-app-key.ps1', 'create-windows-host-layout.ps1',
   'stage-windows-host-file.ps1', 'offline-proposal-worker.mjs')
 foreach ($helper in $helpers) {
   [IO.File]::Copy((Join-Path $PSScriptRoot $helper), (Join-Path $output $helper), $false)
 }
-$files = @($programs | ForEach-Object { $_.target }) + $helpers
+$files = @($programs | ForEach-Object { $_.target }) + $helpers + @('runner-snapshot.cjs')
 $entries = foreach ($name in $files) {
   $file = Get-Item -LiteralPath (Join-Path $output $name)
   [ordered]@{ name = $name; size = $file.Length; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
