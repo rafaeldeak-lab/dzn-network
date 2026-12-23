@@ -85,10 +85,12 @@ if (process.platform !== "win32") {
     "The broker host must pin the actual credential reader.");
   assert.ok(appKeyHostSource.includes(createHash("sha256").update(appKeyReaderSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
     "The GitHub host must pin the actual key reader.");
-  assert.ok(watchdogServiceSource.includes(createHash("sha256").update(reporterSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
-    "The watchdog service must pin the status reporter contents.");
-  assert.ok(runnerServiceSource.includes(createHash("sha256").update(reporterSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
-    "The runner service must pin the status reporter contents.");
+  assert.ok(watchdogServiceSource.includes("DznContainedProcess.Run"), "Watchdog helper processes must use containment.");
+  assert.ok(runnerServiceSource.includes("DznContainedProcess.Run"), "Runner helper processes must use containment.");
+  assert.ok(watchdogServiceSource.includes("DznSnapshotPins.PowerShellSha256"), "The watchdog must pin PowerShell.");
+  for (const name of ["PowerShellSha256", "NodeSha256", "BridgeSha256"]) {
+    assert.ok(runnerServiceSource.includes(`DznSnapshotPins.${name}`), `The runner must pin ${name}.`);
+  }
   assert.ok(offlineLauncherSource.includes(createHash("sha256").update(offlineWorker, "utf8").digest("hex")),
     "The offline launcher must pin the worker contents.");
   // An ordinary user cannot construct the privileged layout. This test does

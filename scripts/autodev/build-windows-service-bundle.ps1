@@ -16,9 +16,14 @@ $parent = [IO.Path]::GetDirectoryName($output)
 if (-not [IO.Directory]::Exists($parent)) { throw 'Output parent does not exist.' }
 $windows = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
 $compiler = Join-Path $windows 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$powershell = Join-Path $windows 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $signature = Get-AuthenticodeSignature -LiteralPath $compiler
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
   throw 'The Windows compiler signature is unavailable or invalid.'
+}
+$powershellSignature = Get-AuthenticodeSignature -LiteralPath $powershell
+if ($powershellSignature.Status -ne 'Valid' -or $powershellSignature.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+  throw 'The Windows PowerShell signature is unavailable or invalid.'
 }
 
 # Never replace an existing bundle or remove files when a build fails.
@@ -41,8 +46,9 @@ try {
 } finally { Pop-Location }
 $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
 $bridgeHash = (Get-FileHash -LiteralPath $bridge -Algorithm SHA256).Hash.ToLowerInvariant()
+$powershellHash = (Get-FileHash -LiteralPath $powershell -Algorithm SHA256).Hash.ToLowerInvariant()
 $pinsPath = Join-Path $output 'runner-bundle-pins.cs'
-$pins = 'internal static class DznSnapshotPins { public const string NodeSha256 = "' + $nodeHash + '"; public const string BridgeSha256 = "' + $bridgeHash + '"; }'
+$pins = 'internal static class DznSnapshotPins { public const string NodeSha256 = "' + $nodeHash + '"; public const string BridgeSha256 = "' + $bridgeHash + '"; public const string PowerShellSha256 = "' + $powershellHash + '"; }'
 [IO.File]::WriteAllText($pinsPath, $pins, [Text.UTF8Encoding]::new($false))
 $programs = @(
   @{ source = 'windows-runner-service.cs'; target = 'dzn-autopilot-runner.exe'; reference = 'System.ServiceProcess.dll' },
@@ -57,8 +63,9 @@ foreach ($program in $programs) {
   $arguments += $source
   if ($program.source -in @('windows-runner-service.cs', 'windows-watchdog-service.cs')) {
     $arguments += (Join-Path $PSScriptRoot 'windows-local-status-broker.cs')
+    $arguments += (Join-Path $PSScriptRoot 'windows-contained-process.cs')
   }
-  if ($program.source -eq 'windows-runner-service.cs') { $arguments += $pinsPath }
+  if ($program.source -in @('windows-runner-service.cs', 'windows-watchdog-service.cs')) { $arguments += $pinsPath }
   & $compiler @arguments
   if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($target)) { throw 'Windows service compilation failed.' }
 }
