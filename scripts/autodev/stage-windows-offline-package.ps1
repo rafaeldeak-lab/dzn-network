@@ -25,7 +25,7 @@ try {
   # staging completes; the outer installer must authenticate this script too.
   $scripts = @(
     @{ Name = 'read-windows-offline-package.ps1'; Hash = '755cf0497d2a65fd5eeee7ab8e5b4842a024c3eedf2a2d94aea4fd8d2a88997c' },
-    @{ Name = 'stage-windows-host-file.ps1'; Hash = '2288283ace0f3e5fbd9ac7405eb3f34d4b4f734c32c7decfe80cbf40ed9f076e' },
+    @{ Name = 'stage-windows-host-file.ps1'; Hash = '9f476e27072daa356b38e15019d1b96dc7596cbf73d04cefc4169871f5f1f856' },
     @{ Name = 'create-windows-host-layout.ps1'; Hash = '152cf71b75cb316016058a5ff35a00d8e7a1546732142d1659809ba1ce4edf94' }
   )
   $validatorText = $null
@@ -64,7 +64,7 @@ try {
   if ($bundle.version -ne 1 -or $bundle.readyToInstall -ne $true -or $bundle.kind -cne 'release-service-bundle' -or
       $bundle.files -isnot [array] -or $bundle.files.Count -lt 1 -or $bundle.files.Count -gt 256) { throw 'unavailable' }
   $required = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 'provision-windows-status-credential.ps1', 'provision-windows-credential-bundle.ps1', 'register-windows-services.ps1',
-    'get-windows-github-app-key.ps1', 'get-windows-broker-credential.ps1', 'offline-proposal-worker.mjs', 'job-watchdog.exe',
+    'get-windows-github-app-key.ps1', 'get-windows-broker-credential.ps1', 'get-windows-owner-credential.ps1', 'offline-proposal-worker.mjs', 'job-watchdog.exe',
     'dzn-autopilot-runner.exe', 'dzn-autopilot-watchdog.exe', 'runner-snapshot.cjs', 'runner-dispatch.cjs')
   $servicePlan = [Collections.Generic.List[object]]::new()
   foreach ($name in $required) {

@@ -75,6 +75,9 @@ if (process.platform !== "win32") {
   const brokerReader = resolve("scripts/autodev/get-windows-broker-credential.ps1");
   const brokerReaderSource = readFileSync(brokerReader, "utf8");
   const brokerHostSource = readFileSync(resolve("scripts/autodev/protected-broker-credential.ts"), "utf8");
+  const ownerReader = resolve("scripts/autodev/get-windows-owner-credential.ps1");
+  const ownerReaderSource = readFileSync(ownerReader, "utf8");
+  const ownerHostSource = readFileSync(resolve("scripts/autodev/protected-owner-credential.ts"), "utf8");
   const offlineWorker = readFileSync(resolve("scripts/autodev/offline-proposal-worker.mjs"), "utf8").replace(/\r\n/g, "\n");
   const guardHash = createHash("sha256").update(readFileSync(script, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
   assert.ok(reporterSource.includes(`$checkerHash -ne '${guardHash}'`), "The reporter must pin the actual ACL checker contents.");
@@ -94,6 +97,9 @@ if (process.platform !== "win32") {
   assert.ok(brokerHostSource.includes(guardHash), "The broker host must pin the ACL checker contents.");
   assert.ok(brokerHostSource.includes(createHash("sha256").update(brokerReaderSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
     "The broker host must pin the actual credential reader.");
+  assert.ok(ownerReaderSource.includes(guardHash) && ownerHostSource.includes(guardHash), "The owner credential path must pin its ACL checker.");
+  assert.ok(ownerHostSource.includes(createHash("sha256").update(ownerReaderSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
+    "The owner host must pin the actual credential reader.");
   assert.ok(appKeyHostSource.includes(createHash("sha256").update(appKeyReaderSource.replace(/\r\n/g, "\n"), "utf8").digest("hex")),
     "The GitHub host must pin the actual key reader.");
   assert.ok(watchdogServiceSource.includes("DznContainedProcess.Run"), "Watchdog helper processes must use containment.");
@@ -135,6 +141,12 @@ if (process.platform !== "win32") {
   assert.equal(brokerRead.status, 1, "An ordinary user must not read the broker credential.");
   assert.equal(brokerRead.stdout, "");
   assert.equal(brokerRead.stderr, "");
+  const ownerRead = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", ownerReader],
+    { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
+  assert.ifError(ownerRead.error);
+  assert.equal(ownerRead.status, 1, "An ordinary user must not read the owner authorization credential.");
+  assert.equal(ownerRead.stdout, "");
+  assert.equal(ownerRead.stderr, "");
   for (const helper of ["provision-windows-credential-bundle.ps1", "register-windows-services.ps1"]) {
     const attempt = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/autodev", helper)],
       { encoding: "utf8", input: "", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });

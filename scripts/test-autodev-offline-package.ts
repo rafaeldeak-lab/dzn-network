@@ -28,6 +28,10 @@ if (process.platform !== "win32") {
   assert.ok(stager.includes(sourceHash("read-windows-offline-package.ps1")), "The installer must pin its validator.");
   assert.ok(stager.includes(sourceHash("stage-windows-host-file.ps1")), "The installer must pin its file stager.");
   assert.ok(stager.includes(sourceHash("create-windows-host-layout.ps1")), "The installer must pin its protected layout builder.");
+  for (const file of ["build-windows-service-bundle.ps1", "stage-windows-offline-package.ps1", "stage-windows-host-file.ps1"]) {
+    assert.ok(readFileSync(resolve("scripts/autodev", file), "utf8").includes("get-windows-owner-credential.ps1"),
+      `${file} must include the fixed owner credential reader.`);
+  }
   mkdirSync(modelDir); mkdirSync(runtimeDir);
   const modelContents = "synthetic model", exeContents = "synthetic executable", dllContents = "synthetic library";
   writeFileSync(model, modelContents); writeFileSync(executable, exeContents); writeFileSync(dll, dllContents);
