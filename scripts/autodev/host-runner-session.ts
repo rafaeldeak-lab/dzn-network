@@ -26,6 +26,10 @@ type SessionResult = Readonly<{
   code: string;
 }>;
 
+// The protected host and its no-network isolation are not yet verified on an
+// installed service. Reservations alone must never open this gate.
+export function windowsOfflineDispatchEnabled(): boolean { return false; }
+
 function result(stage: SessionResult["stage"], code: string, ok = false): SessionResult {
   return Object.freeze({ ok, stage, code });
 }

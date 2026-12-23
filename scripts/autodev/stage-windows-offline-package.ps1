@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param([Parameter(Mandatory = $true)] [string] $PackageDirectory,
-      [Parameter(Mandatory = $true)] [ValidatePattern('^[a-f0-9]{64}$')] [string] $ExpectedManifestSha256)
+      [Parameter(Mandatory = $true)] [ValidatePattern('^[a-f0-9]{64}$')] [string] $ExpectedManifestSha256,
+      [Parameter(Mandatory = $true)] [ValidatePattern('^[a-f0-9]{64}$')] [string] $ExpectedBundleManifestSha256)
 
 # Called only by an authenticated elevated installer. The expected manifest
 # digest must come from trusted release metadata, not from the package itself.
@@ -10,7 +11,6 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $success = $false
 $locks = [Collections.Generic.List[IDisposable]]::new()
-$pinSource = $null
 try {
   if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8) { throw 'unavailable' }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -25,7 +25,7 @@ try {
   # staging completes; the outer installer must authenticate this script too.
   $scripts = @(
     @{ Name = 'read-windows-offline-package.ps1'; Hash = 'ef97010278d7332d0d89befa450407633bd47b9dbac95828d1134e9df0445ebb' },
-    @{ Name = 'stage-windows-host-file.ps1'; Hash = 'cfbe28c989cc6cb59c4bac4245f277b6946a44f8c198d517b14693295d5d66d8' },
+    @{ Name = 'stage-windows-host-file.ps1'; Hash = '115fadc781af2d84f6a76b3b60340bc8db569d428095d876ccf0251d36287ee8' },
     @{ Name = 'create-windows-host-layout.ps1'; Hash = '152cf71b75cb316016058a5ff35a00d8e7a1546732142d1659809ba1ce4edf94' }
   )
   $validatorText = $null
@@ -45,6 +45,37 @@ try {
   . ([ScriptBlock]::Create($validatorText))
   $plan = @(Get-DznOfflineStagePlan -PackageDirectory $PackageDirectory -ExpectedManifestSha256 $ExpectedManifestSha256)
   if ($plan.Count -lt 3 -or $plan.Count -gt 130 -or $plan[-1].Target -cne 'bin\offline-runtime-manifest.json') { throw 'unavailable' }
+  # Authenticate the actual service-bundle manifest again before making any
+  # host changes. The digest is supplied by the signed release metadata.
+  $bundlePath = Join-Path $PSScriptRoot 'manifest.json'
+  $bundleStream = [IO.FileStream]::new($bundlePath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+  $locks.Add($bundleStream)
+  if ($bundleStream.Length -lt 2 -or $bundleStream.Length -gt 131072) { throw 'unavailable' }
+  $bundleBytes = [byte[]]::new([int] $bundleStream.Length); $offset = 0
+  while ($offset -lt $bundleBytes.Length) {
+    $count = $bundleStream.Read($bundleBytes, $offset, $bundleBytes.Length - $offset)
+    if ($count -le 0) { throw 'unavailable' }; $offset += $count
+  }
+  $bundleDigest = [Security.Cryptography.SHA256]::Create()
+  try { $bundleHash = ([BitConverter]::ToString($bundleDigest.ComputeHash($bundleBytes))).Replace('-', '').ToLowerInvariant() }
+  finally { $bundleDigest.Dispose() }
+  if ($bundleHash -cne $ExpectedBundleManifestSha256) { throw 'unavailable' }
+  $bundle = ConvertFrom-Json -InputObject ([Text.UTF8Encoding]::new($false, $true).GetString($bundleBytes))
+  if ($bundle.version -ne 1 -or $bundle.readyToInstall -ne $true -or $bundle.kind -cne 'release-service-bundle' -or
+      $bundle.files -isnot [array] -or $bundle.files.Count -lt 1 -or $bundle.files.Count -gt 256) { throw 'unavailable' }
+  $required = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 'provision-windows-status-credential.ps1',
+    'get-windows-github-app-key.ps1', 'get-windows-broker-credential.ps1', 'offline-proposal-worker.mjs', 'job-watchdog.exe',
+    'dzn-autopilot-runner.exe', 'dzn-autopilot-watchdog.exe', 'runner-snapshot.cjs', 'runner-dispatch.cjs')
+  $servicePlan = [Collections.Generic.List[object]]::new()
+  foreach ($name in $required) {
+    $matchedEntries = @($bundle.files | Where-Object { $_.name -ieq $name })
+    if ($matchedEntries.Count -ne 1 -or $matchedEntries[0].name -cne $name -or $matchedEntries[0].sha256 -isnot [string] -or
+        $matchedEntries[0].sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+        ($matchedEntries[0].size -isnot [int] -and $matchedEntries[0].size -isnot [long]) -or
+        $matchedEntries[0].size -lt 1 -or $matchedEntries[0].size -gt 536870912) { throw 'unavailable' }
+    $servicePlan.Add([pscustomobject]@{ Source = (Join-Path $PSScriptRoot $name); Target = ('bin\' + $name);
+      Sha256 = $matchedEntries[0].sha256; Size = [long] $matchedEntries[0].size })
+  }
   $layout = Join-Path $PSScriptRoot 'create-windows-host-layout.ps1'
   $created = & $powershell -NoProfile -NonInteractive -File $layout
   if ($LASTEXITCODE -ne 0 -or -not ($created | ConvertFrom-Json).ok) { throw 'unavailable' }
@@ -53,25 +84,36 @@ try {
     $result = & $powershell -NoProfile -NonInteractive -File $stager -Source $entry.Source -Target $entry.Target -Sha256 $entry.Sha256 -Size $entry.Size
     if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
   }
-  # Persist the digest supplied by authenticated release metadata separately
-  # from the manifest. The same protected, non-overwriting staging primitive
-  # installs the pin last, so interruption leaves an unusable partial package.
-  $bin = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'DZN-Autopilot\bin'
-  $pinCandidate = Join-Path $bin ('manifest-pin.' + [Guid]::NewGuid().ToString('N') + '.tmp')
-  $pinBytes = [Text.Encoding]::ASCII.GetBytes($ExpectedManifestSha256)
-  $pinStream = [IO.FileStream]::new($pinCandidate, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-  $pinSource = $pinCandidate
-  try { $pinStream.Write($pinBytes, 0, $pinBytes.Length); $pinStream.Flush($true) } finally { $pinStream.Dispose() }
-  $pinDigest = [Security.Cryptography.SHA256]::Create()
-  try { $pinHash = ([BitConverter]::ToString($pinDigest.ComputeHash($pinBytes))).Replace('-', '').ToLowerInvariant() }
-  finally { $pinDigest.Dispose() }
-  $result = & $powershell -NoProfile -NonInteractive -File $stager -Source $pinSource -Target 'bin\offline-runtime-manifest.sha256' -Sha256 $pinHash -Size $pinBytes.Length
+  foreach ($entry in $servicePlan) {
+    $result = & $powershell -NoProfile -NonInteractive -File $stager -Source $entry.Source -Target $entry.Target -Sha256 $entry.Sha256 -Size $entry.Size
+    if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
+  }
+  $result = & $powershell -NoProfile -NonInteractive -File $stager -Source $bundlePath -Target 'bin\service-bundle-manifest.json' -Sha256 $bundleHash -Size $bundleBytes.Length
   if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
+  # Install both authenticated pins last. Missing pins leave a partial install
+  # unusable; an existing different pin is never silently overwritten.
+  $bin = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'DZN-Autopilot\bin'
+  function Install-ManifestPin([string] $Value, [string] $Target) {
+    $source = $null
+    try {
+      $candidate = Join-Path $bin ('manifest-pin.' + [Guid]::NewGuid().ToString('N') + '.tmp')
+      $bytes = [Text.Encoding]::ASCII.GetBytes($Value)
+      $stream = [IO.FileStream]::new($candidate, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+      $source = $candidate
+      try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+      $digest = [Security.Cryptography.SHA256]::Create()
+      try { $hash = ([BitConverter]::ToString($digest.ComputeHash($bytes))).Replace('-', '').ToLowerInvariant() }
+      finally { $digest.Dispose() }
+      $result = & $powershell -NoProfile -NonInteractive -File $stager -Source $source -Target $Target -Sha256 $hash -Size $bytes.Length
+      if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
+    } finally { if ($source -and [IO.File]::Exists($source)) { try { [IO.File]::Delete($source) } catch { } } }
+  }
+  Install-ManifestPin $ExpectedManifestSha256 'bin\offline-runtime-manifest.sha256'
+  Install-ManifestPin $ExpectedBundleManifestSha256 'bin\service-bundle-manifest.sha256'
   $success = $true
 } catch {
   # Never disclose package paths, model contents, or host details.
 } finally {
-  if ($pinSource -and [IO.File]::Exists($pinSource)) { try { [IO.File]::Delete($pinSource) } catch { } }
   foreach ($lock in $locks) { $lock.Dispose() }
 }
 if ($success) { Write-Output '{"ok":true}'; exit 0 }

@@ -62,7 +62,7 @@ try {
   $stagePath = Join-Path $PSScriptRoot 'stage-windows-offline-package.ps1'
   $stageBytes = Read-Locked $stagePath 131072
   if (-not (Test-DznSignedReleaseArtifacts -Release $release -BundleManifest $bundleBytes -StageScript $stageBytes)) { throw 'unavailable' }
-  $result = & $powershell -NoProfile -NonInteractive -File $stagePath -PackageDirectory $PackageDirectory -ExpectedManifestSha256 $release.OfflineManifestSha256
+  $result = & $powershell -NoProfile -NonInteractive -File $stagePath -PackageDirectory $PackageDirectory -ExpectedManifestSha256 $release.OfflineManifestSha256 -ExpectedBundleManifestSha256 $release.BundleManifestSha256
   if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
   $success = $true
 } catch {

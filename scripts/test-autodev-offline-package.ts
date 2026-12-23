@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { parseOfflineManifest } from "./autodev/installed-offline-manifest";
+import { parseOfflineManifest, parseServiceBundle } from "./autodev/installed-offline-manifest";
 
 if (process.platform !== "win32") {
   console.log("Offline package validation: Windows is required.");
@@ -34,6 +34,17 @@ if (process.platform !== "win32") {
   assert.throws(() => parseOfflineManifest(validBytes, "0".repeat(64)), /unavailable/, "Changed manifest digest must fail closed.");
   const duplicate = Buffer.from(JSON.stringify({ ...valid, runtime: [...valid.runtime, entry("RUNTIME.dll", dllContents)] }));
   assert.throws(() => parseOfflineManifest(duplicate, createHash("sha256").update(duplicate).digest("hex")), /unavailable/);
+  const serviceBundle = { version: 1, kind: "release-service-bundle", readyToInstall: true,
+    files: [entry("job-watchdog.exe", exeContents), entry("offline-proposal-worker.mjs", dllContents)],
+    hostExecutables: { node: { path: "C:\\Program Files\\nodejs\\node.exe", sha256: hash(exeContents) },
+      sandbox: { path: "C:\\Program Files\\DZN\\codex.exe", sha256: hash(exeContents) } } };
+  const serviceBytes = Buffer.from(JSON.stringify(serviceBundle));
+  const servicePin = createHash("sha256").update(serviceBytes).digest("hex");
+  assert.equal(parseServiceBundle(serviceBytes, servicePin).watchdog.sha256, hash(exeContents));
+  assert.throws(() => parseServiceBundle(serviceBytes, "0".repeat(64)), /unavailable/, "A changed service manifest must be rejected.");
+  const wrongSandbox = Buffer.from(JSON.stringify({ ...serviceBundle, hostExecutables: { ...serviceBundle.hostExecutables,
+    sandbox: { path: "C:\\Program Files\\DZN\\other.exe", sha256: hash(exeContents) } } }));
+  assert.throws(() => parseServiceBundle(wrongSandbox, createHash("sha256").update(wrongSandbox).digest("hex")), /unavailable/);
   function check(manifest: unknown, expected?: string) {
     const json = JSON.stringify(manifest);
     writeFileSync(manifestFile, json);
@@ -61,7 +72,7 @@ if (process.platform !== "win32") {
     { encoding: "utf8", windowsHide: true, timeout: 10_000 });
     if (admin.status === 1) {
       const denied = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/autodev/stage-windows-offline-package.ps1"),
-        "-PackageDirectory", directory, "-ExpectedManifestSha256", "0".repeat(64)], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+        "-PackageDirectory", directory, "-ExpectedManifestSha256", "0".repeat(64), "-ExpectedBundleManifestSha256", "0".repeat(64)], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
       assert.equal(denied.status, 1, "A non-administrator must not stage the package.");
       assert.deepEqual(JSON.parse(denied.stdout.trim()), { ok: false });
     }

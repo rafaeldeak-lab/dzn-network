@@ -5,7 +5,7 @@ import { assessDispatchCandidate, makeTaskDeduplicationKey } from "./standing-au
 import { isCleanupProtocolReady, isNamedJobReady } from "./named-job-readiness";
 import { consumeOwnerAuthorization, isConsumedOwnerAuthorization } from "./host-owner-authorization";
 import { initialiseCloudflareReservations } from "./cloudflare-capacity-reservations";
-import { initialiseFixedRequestBudget, reserveFixedRequest, type FixedRequestKind } from "./fixed-request-budget";
+import { initialiseFixedRequestBudget, reserveFixedRequest, reserveOfflineDispatch, type FixedRequestKind } from "./fixed-request-budget";
 import { isProtectedAuthorityStore } from "./protected-authority-store";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
@@ -674,6 +674,10 @@ export function openAuthorityRecordStore(path: string, options?: {
     /** Fixed local reservations only. This does not prove account headroom or remote bounds. */
     reserveFixedRequest(kind: FixedRequestKind, jobId: string): boolean {
       return checkpointFileBacked && reserveFixedRequest(db, kind, jobId);
+    },
+    /** Durable start count only; this is not authorization to incur Cloudflare charges. */
+    reserveOfflineDispatch(authorityId: string, taskId: string): boolean {
+      return checkpointFileBacked && isProtectedAuthorityStore(store) && reserveOfflineDispatch(db, authorityId, taskId);
     },
     listOwnerPublishIntents(authorityId: string, taskId: string) {
       return db.prepare(`SELECT authorization_id, pull_request_number, base_sha, head_sha, state, started_at, completed_at

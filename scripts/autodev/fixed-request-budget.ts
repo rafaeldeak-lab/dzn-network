@@ -34,6 +34,9 @@ const SNAPSHOT_TABLE = `CREATE TABLE IF NOT EXISTS autopilot_snapshot_requests (
   UNIQUE(snapshot_id, attempt))`;
 const SNAPSHOT_TIME_INDEX = "CREATE INDEX IF NOT EXISTS autopilot_snapshot_requests_time ON autopilot_snapshot_requests(reserved_at)";
 const SNAPSHOT_MINUTE_INDEX = "CREATE UNIQUE INDEX IF NOT EXISTS autopilot_snapshot_requests_minute ON autopilot_snapshot_requests((reserved_at / 60000)) WHERE attempt = 1";
+const OFFLINE_DISPATCH_TABLE = `CREATE TABLE IF NOT EXISTS autopilot_offline_dispatches (
+  authority_id TEXT NOT NULL, task_id TEXT NOT NULL, reserved_at INTEGER NOT NULL CHECK(reserved_at >= 0),
+  PRIMARY KEY(authority_id, task_id))`;
 const KEYS = ["requests", "cpuMs", "queries", "rowsRead", "rowsWritten"] as const;
 type Counts = Record<(typeof KEYS)[number], number>;
 const JOB = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -59,12 +62,37 @@ export function initialiseFixedRequestBudget(db: Database): void {
   db.exec(SNAPSHOT_TABLE);
   db.exec(SNAPSHOT_TIME_INDEX);
   db.exec(SNAPSHOT_MINUTE_INDEX);
+  db.exec(OFFLINE_DISPATCH_TABLE);
   const normalise = (sql: string) => sql.replace(/\bIF NOT EXISTS\b/i, "").replace(/\s+/g, " ").trim().toLowerCase();
   for (const [name, expected] of [["autopilot_snapshot_requests", SNAPSHOT_TABLE],
-    ["autopilot_snapshot_requests_time", SNAPSHOT_TIME_INDEX], ["autopilot_snapshot_requests_minute", SNAPSHOT_MINUTE_INDEX]]) {
+    ["autopilot_snapshot_requests_time", SNAPSHOT_TIME_INDEX], ["autopilot_snapshot_requests_minute", SNAPSHOT_MINUTE_INDEX],
+    ["autopilot_offline_dispatches", OFFLINE_DISPATCH_TABLE]]) {
     const actual = db.prepare("SELECT sql FROM sqlite_master WHERE name = ?").all(name)[0]?.sql;
     if (typeof actual !== "string" || normalise(actual) !== normalise(expected)) throw new Error("Unexpected snapshot budget schema");
   }
+}
+
+/** At most one attempt per task and 20 offline starts in any 32-day period.
+ * This is a local start limit, not a Cloudflare or billing guarantee. */
+export function reserveOfflineDispatch(db: Database, authorityId: string, taskId: string): boolean {
+  try {
+    if (![authorityId, taskId].every((id) => typeof id === "string" && id.length > 0 && id.length <= 200 && !/[\x00-\x1f]/.test(id))) return false;
+    const now = Date.now();
+    if (!Number.isSafeInteger(now) || now < 0) return false;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const invalid = db.prepare(`SELECT COUNT(*) AS count FROM autopilot_offline_dispatches
+        WHERE typeof(authority_id) <> 'text' OR length(authority_id) < 1 OR length(authority_id) > 200
+        OR typeof(task_id) <> 'text' OR length(task_id) < 1 OR length(task_id) > 200
+        OR typeof(reserved_at) <> 'integer' OR reserved_at < 0 OR reserved_at > ?`).all(String(now))[0]?.count;
+      const count = db.prepare("SELECT COUNT(*) AS count FROM autopilot_offline_dispatches WHERE reserved_at > ?").all(String(now - WINDOW_MS))[0]?.count;
+      if (invalid !== 0 || typeof count !== "number" || !Number.isSafeInteger(count) || count >= 20) throw new Error("offline budget unavailable");
+      db.prepare("INSERT INTO autopilot_offline_dispatches (authority_id, task_id, reserved_at) VALUES (?, ?, ?)")
+        .run(authorityId, taskId, String(now));
+      db.exec("COMMIT");
+      return true;
+    } catch { db.exec("ROLLBACK"); return false; }
+  } catch { return false; }
 }
 
 // Separate durable status ledger: each unique snapshot can be attempted once

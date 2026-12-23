@@ -5,7 +5,7 @@ import { performance } from "node:perf_hooks";
 import { PassThrough } from "node:stream";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
+import { runBoundRunnerSession, runWindowsWatchdogSession, windowsOfflineDispatchEnabled } from "./autodev/host-runner-session";
 import { createOfflineProposalLauncher, isOfflineProposalLauncher } from "./autodev/offline-proposal-launcher";
 import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
 import { openProtectedAuthorityStore } from "./autodev/protected-authority-store";
@@ -69,6 +69,7 @@ function launcher(script: string, options?: { pipes?: boolean; unguarded?: boole
 }
 
 async function main() {
+  assert.equal(windowsOfflineDispatchEnabled(), false, "Local reservations alone must not activate the installed host.");
   // Never open the real host database from a Windows test process. The real
   // service-account boundary is verified during controlled installation.
   if (process.platform !== "win32") assert.throws(() => openProtectedAuthorityStore(), /Protected runner state is unavailable/,

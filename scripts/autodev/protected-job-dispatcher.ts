@@ -1,6 +1,6 @@
 import { isProtectedAuthorityStore, type openProtectedAuthorityStore } from "./protected-authority-store";
 import { createAuthorityController } from "./standing-authority";
-import { runWindowsWatchdogSession } from "./host-runner-session";
+import { runWindowsWatchdogSession, windowsOfflineDispatchEnabled } from "./host-runner-session";
 import { hasBoundAuthorityStoreCheckpoint } from "./windows-watchdog-launcher";
 import { isOfflineProposalLauncher } from "./offline-proposal-launcher";
 
@@ -34,6 +34,8 @@ export async function dispatchNextProtectedJob(options: {
     if (next.status === "empty") return denied("lease", "no_approved_job");
     if (next.status !== "ready") return denied("lease", "queue_unavailable");
     if (!isOfflineProposalLauncher(launcher) || !hasBoundAuthorityStoreCheckpoint(launcher, store, authorityId, next.taskId)) return denied("launch", "checkpoint_required");
+    if (!windowsOfflineDispatchEnabled()) return denied("usage", "spending_boundary_unavailable");
+    if (!store.reserveOfflineDispatch(authorityId, next.taskId)) return denied("usage", "dispatch_reservation_unavailable");
     return await runWindowsWatchdogSession({ controller: createAuthorityController(authorityId, store.records),
       taskId: next.taskId, launcher, stopSignal, maxRuntimeMs });
   } catch { return denied("lease", "queue_unavailable"); }

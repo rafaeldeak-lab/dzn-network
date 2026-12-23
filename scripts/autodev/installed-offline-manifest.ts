@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { pathsAreProtected } from "./protected-install-paths";
 
 const BIN = "C:\\Program Files\\DZN-Autopilot\\bin";
 const MANIFEST = join(BIN, "offline-runtime-manifest.json");
 const PIN = join(BIN, "offline-runtime-manifest.sha256");
+const BUNDLE = join(BIN, "service-bundle-manifest.json");
+const BUNDLE_PIN = join(BIN, "service-bundle-manifest.sha256");
 const HASH = /^[a-f0-9]{64}$/;
 
 function readProtectedFile(path: string, maximum: number): Buffer {
@@ -67,4 +69,50 @@ export function readInstalledOfflineManifest(): ReturnType<typeof parseOfflineMa
     const pin = new TextDecoder("utf-8", { fatal: true }).decode(readProtectedFile(PIN, 64));
     return parseOfflineManifest(readProtectedFile(MANIFEST, 65_536), pin);
   } catch { throw new Error("Installed offline manifest unavailable."); }
+}
+
+type ExecutablePin = Readonly<{ path: string; sha256: string }>;
+
+/** Parsing and hashing do not establish trust in a caller-supplied pin. */
+export function parseServiceBundle(bytes: Uint8Array, pin: string): Readonly<{ watchdog: ExecutablePin; node: ExecutablePin; sandbox: ExecutablePin; worker: ExecutablePin }> {
+  try {
+    if (!(bytes instanceof Uint8Array) || bytes.length < 2 || bytes.length > 131_072 || typeof pin !== "string"
+      || !HASH.test(pin) || createHash("sha256").update(bytes).digest("hex") !== pin) throw new Error("unavailable");
+    const manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as {
+      version?: unknown; kind?: unknown; readyToInstall?: unknown; files?: unknown; hostExecutables?: unknown;
+    };
+    if (!manifest || manifest.version !== 1 || manifest.kind !== "release-service-bundle" || manifest.readyToInstall !== true
+      || !Array.isArray(manifest.files) || manifest.files.length < 1 || manifest.files.length > 256
+      || !manifest.hostExecutables || typeof manifest.hostExecutables !== "object" || Array.isArray(manifest.hostExecutables)
+      || Object.keys(manifest.hostExecutables).sort().join(",") !== "node,sandbox") throw new Error("unavailable");
+    function hostPin(value: unknown, expectedName: string): ExecutablePin {
+      if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).sort().join(",") !== "path,sha256") throw new Error("unavailable");
+      const item = value as { path?: unknown; sha256?: unknown };
+      if (typeof item.path !== "string" || !/^[A-Za-z]:\\/.test(item.path) || !isAbsolute(item.path)
+        || item.path.slice(2).includes(":") || /[\x00-\x1f]/.test(item.path) || basename(item.path).toLowerCase() !== expectedName
+        || typeof item.sha256 !== "string" || !HASH.test(item.sha256)) throw new Error("unavailable");
+      return Object.freeze({ path: item.path, sha256: item.sha256 });
+    }
+    function bundlePin(name: string): ExecutablePin {
+      const matches = (manifest.files as unknown[]).filter((value) => value && typeof value === "object"
+        && typeof (value as { name?: unknown }).name === "string" && (value as { name: string }).name.toLowerCase() === name);
+      if (matches.length !== 1) throw new Error("unavailable");
+      const item = matches[0] as { name: string; sha256?: unknown; size?: unknown };
+      if (item.name !== name || typeof item.sha256 !== "string" || !HASH.test(item.sha256)
+        || !Number.isSafeInteger(item.size) || (item.size as number) < 1 || (item.size as number) > 536_870_912) throw new Error("unavailable");
+      return Object.freeze({ path: join(BIN, name), sha256: item.sha256 });
+    }
+    const host = manifest.hostExecutables as { node: unknown; sandbox: unknown };
+    return Object.freeze({ watchdog: bundlePin("job-watchdog.exe"), worker: bundlePin("offline-proposal-worker.mjs"),
+      node: hostPin(host.node, "node.exe"), sandbox: hostPin(host.sandbox, "codex.exe") });
+  } catch { throw new Error("Installed service bundle unavailable."); }
+}
+
+/** Read only configuration authenticated by the signed release installer. */
+export function readInstalledServiceBundle(): ReturnType<typeof parseServiceBundle> {
+  if (process.platform !== "win32" || !pathsAreProtected([BIN, BUNDLE_PIN, BUNDLE])) throw new Error("Installed service bundle unavailable.");
+  try {
+    const pin = new TextDecoder("utf-8", { fatal: true }).decode(readProtectedFile(BUNDLE_PIN, 64));
+    return parseServiceBundle(readProtectedFile(BUNDLE, 131_072), pin);
+  } catch { throw new Error("Installed service bundle unavailable."); }
 }

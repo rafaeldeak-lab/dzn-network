@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { heartbeatBudgetReadiness, initialiseFixedRequestBudget, reserveFixedRequest } from "./autodev/fixed-request-budget";
+import { heartbeatBudgetReadiness, initialiseFixedRequestBudget, reserveFixedRequest, reserveOfflineDispatch } from "./autodev/fixed-request-budget";
 import { AUTOPILOT_STATUS_STALE_MS } from "../lib/autopilot-status";
 import { readFileSync } from "node:fs";
 
@@ -26,6 +26,13 @@ const oldClock = Date.now;
 let now = Date.parse("2026-12-23T12:00:00.000Z");
 Date.now = () => now;
 try {
+  assert.equal(reserveOfflineDispatch(db, "owner", "offline-0"), true);
+  assert.equal(reserveOfflineDispatch(db, "owner", "offline-0"), false, "One task cannot reserve a second start.");
+  for (let i = 1; i < 20; i++) assert.equal(reserveOfflineDispatch(db, "owner", `offline-${i}`), true);
+  assert.equal(reserveOfflineDispatch(db, "owner", "offline-overflow"), false, "Offline starts have their own rolling cap.");
+  now -= 1;
+  assert.equal(reserveOfflineDispatch(db, "owner", "clock-rollback"), false);
+  now += 1;
   assert.equal(reserveFixedRequest(db, "status", "job-a"), false, "Individual status requests are disabled.");
   assert.equal(reserveFixedRequest(db, "snapshot", "snapshot-a"), true);
   assert.equal(reserveFixedRequest(db, "snapshot", "snapshot-a"), true, "One retry is reserved separately.");

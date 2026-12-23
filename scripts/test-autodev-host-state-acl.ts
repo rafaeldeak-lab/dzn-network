@@ -64,6 +64,7 @@ if (process.platform !== "win32") {
   const stager = resolve("scripts/autodev/stage-windows-host-file.ps1");
   const stagerSource = readFileSync(stager, "utf8");
   const offlineLauncherSource = readFileSync(resolve("scripts/autodev/offline-proposal-launcher.ts"), "utf8");
+  const protectedInstallSource = readFileSync(resolve("scripts/autodev/protected-install-paths.ts"), "utf8");
   const protectedStoreSource = readFileSync(resolve("scripts/autodev/protected-authority-store.ts"), "utf8");
   const protectedWorkspaceSource = readFileSync(resolve("scripts/autodev/protected-service-workspace.ts"), "utf8");
   const watchdogServiceSource = readFileSync(resolve("scripts/autodev/windows-watchdog-service.cs"), "utf8");
@@ -80,7 +81,9 @@ if (process.platform !== "win32") {
   assert.ok(provisionerSource.includes(`$checkerHash -ne '${guardHash}'`), "The provisioner must pin the actual ACL checker contents.");
   assert.ok(layoutSource.includes(`$checkerHash -ne '${guardHash}'`), "The layout builder must pin the actual ACL checker contents.");
   assert.ok(stagerSource.includes(`$checkerHash -ne '${guardHash}'`), "The file stager must pin the actual ACL checker contents.");
-  assert.ok(offlineLauncherSource.includes(guardHash), "The offline launcher must pin the ACL checker contents.");
+  assert.ok(offlineLauncherSource.includes('from "./protected-install-paths"') && offlineLauncherSource.includes("pathsAreProtected("),
+    "The offline launcher must use the protected-path verifier.");
+  assert.ok(protectedInstallSource.includes(guardHash), "The protected-path verifier must pin the ACL checker contents.");
   assert.ok(protectedStoreSource.includes(guardHash), "The protected journal must pin the ACL checker contents.");
   assert.ok(protectedWorkspaceSource.includes(guardHash), "The service workspace must pin the ACL checker contents.");
   assert.ok(watchdogServiceSource.includes(guardHash), "The watchdog service must pin the ACL checker contents.");

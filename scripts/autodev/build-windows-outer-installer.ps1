@@ -42,7 +42,7 @@ $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install-windows-off
 $templateHash = [Security.Cryptography.SHA256]::Create()
 try { $actualTemplate = ([BitConverter]::ToString($templateHash.ComputeHash([Text.Encoding]::UTF8.GetBytes($template)))).Replace('-', '').ToLowerInvariant() }
 finally { $templateHash.Dispose() }
-if ($actualTemplate -cne 'b7e91fee13a7ea6482ad38e0ba462037b17c547f63fc9d34a915a8f3f4c326b9') { throw 'Installer template has changed.' }
+if ($actualTemplate -cne '652d3964a4b12b262cea4d6b58f65a8d4aefdbcffc89c6a36bfbb9650b416c81') { throw 'Installer template has changed.' }
 $signerToken = '__DZN_RELEASE_SIGNER_SHA256__'; $commitToken = '__DZN_RELEASE_COMMIT__'
 if ($template.Split(@($signerToken), [StringSplitOptions]::None).Count -ne 2 -or
     $template.Split(@($commitToken), [StringSplitOptions]::None).Count -ne 2) { throw 'Invalid installer template.' }

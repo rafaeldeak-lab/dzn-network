@@ -37,6 +37,12 @@ if ($nodeSignature.Status -ne 'Valid' -or $nodeSignature.SignerCertificate.Subje
 }
 $nodeVersion = & $node -p 'process.versions.node'
 if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^24\.\d+\.\d+$') { throw 'The host requires Node 24.' }
+$codex = (Get-Command -Name 'codex.exe' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+if (-not [IO.Path]::IsPathRooted($codex) -or [IO.Path]::GetFileName($codex) -ine 'codex.exe') { throw 'The sandbox executable is unavailable.' }
+$codexSignature = Get-AuthenticodeSignature -LiteralPath $codex
+if ($codexSignature.Status -ne 'Valid' -or $codexSignature.SignerCertificate.Subject -notmatch '(^|,\s*)O="?OpenAI OpCo, LLC"?(,|$)') {
+  throw 'The sandbox executable signature is unavailable or invalid.'
+}
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $bridge = Join-Path $output 'runner-snapshot.cjs'
 $entry = Join-Path $PSScriptRoot 'windows-snapshot-bridge.ts'
@@ -88,7 +94,10 @@ $entries = foreach ($name in $files) {
   $file = Get-Item -LiteralPath (Join-Path $output $name)
   [ordered]@{ name = $name; size = $file.Length; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
 }
-$manifest = [ordered]@{ version = 1; readyToInstall = $false; kind = 'development-service-bundle'; files = @($entries) }
+$manifest = [ordered]@{ version = 1; readyToInstall = $false; kind = 'development-service-bundle';
+  hostExecutables = [ordered]@{ node = [ordered]@{ path = $node; sha256 = $nodeHash };
+    sandbox = [ordered]@{ path = $codex; sha256 = (Get-FileHash -LiteralPath $codex -Algorithm SHA256).Hash.ToLowerInvariant() } };
+  files = @($entries) }
 $manifestPath = Join-Path $output 'manifest.json'
 [IO.File]::WriteAllText($manifestPath, (($manifest | ConvertTo-Json -Depth 5) + "`n"), [Text.UTF8Encoding]::new($false))
 Write-Output ($manifest | ConvertTo-Json -Depth 5 -Compress)
