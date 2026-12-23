@@ -10,6 +10,7 @@ import { createOfflineProposalLauncher, isOfflineProposalLauncher } from "./auto
 import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
 import { openProtectedAuthorityStore } from "./autodev/protected-authority-store";
 import { dispatchNextProtectedJob } from "./autodev/protected-job-dispatcher";
+import { prepareProtectedJobWorkspace } from "./autodev/prepare-protected-job-workspace";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, type AuthorityController, type AuthorityTask, type StandingAuthority, type VerifiedGitRange } from "./autodev/standing-authority";
 
@@ -102,6 +103,7 @@ async function main() {
   const active = new AbortController().signal;
   let untrustedQueueRead = false;
   const untrustedStore = { nextDispatchableTask() { untrustedQueueRead = true; return { status: "ready", taskId: "approved-task" }; } };
+  assert.equal(prepareProtectedJobWorkspace(untrustedStore as unknown as ReturnType<typeof openProtectedAuthorityStore>, "authority", "approved-task"), undefined);
   assert.deepEqual(await dispatchNextProtectedJob({ store: untrustedStore as unknown as ReturnType<typeof openProtectedAuthorityStore>,
     authorityId: "authority", launcher: undefined, stopSignal: active, maxRuntimeMs: 3_000 }),
   { ok: false, stage: "lease", code: "protected_store_required" });
