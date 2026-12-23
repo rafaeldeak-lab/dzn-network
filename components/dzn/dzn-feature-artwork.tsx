@@ -3,6 +3,7 @@
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
+import { UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 
 const DznOperationalGlobe = dynamic(
@@ -209,6 +210,85 @@ function LeaderboardFeaturePreview() {
   );
 }
 
+
+function PlayerHubFeaturePreview() {
+  return (
+    <div className="dzn-player-preview">
+      <div className="dzn-player-preview__panel">
+        <header className="dzn-player-preview__header">
+          <div className="dzn-player-preview__brand">
+            <span className="dzn-player-preview__crest">DZN</span>
+            <span className="dzn-player-preview__brand-copy">
+              <span>PLAYER HUB / IDENTITY</span>
+              <strong>PROFILE LINK</strong>
+            </span>
+          </div>
+          <span className="dzn-player-preview__sample">SAMPLE PROFILE</span>
+        </header>
+
+        <div className="dzn-player-preview__main">
+          <div className="dzn-player-preview__identity">
+            <div className="dzn-player-preview__avatar">
+              <span className="dzn-player-preview__avatar-ring" />
+              <UserRound aria-hidden="true" />
+            </div>
+            <div className="dzn-player-preview__identity-copy">
+              <span className="dzn-player-preview__eyebrow">PLAYER ID</span>
+              <strong>RAVEN_07</strong>
+              <span className="dzn-player-preview__connected"><i /> CONNECTED</span>
+            </div>
+          </div>
+
+          <div className="dzn-player-preview__records">
+            <div className="dzn-player-preview__records-heading">
+              <span>PLAYER RECORDS</span>
+              <span>TRACKED</span>
+            </div>
+            <div className="dzn-player-preview__record">
+              <span>COMBAT</span>
+              <span className="dzn-player-preview__meter"><i className="dzn-player-preview__fill--one" /></span>
+            </div>
+            <div className="dzn-player-preview__record">
+              <span>SURVIVAL</span>
+              <span className="dzn-player-preview__meter"><i className="dzn-player-preview__fill--two" /></span>
+            </div>
+            <div className="dzn-player-preview__record">
+              <span>BUILD</span>
+              <span className="dzn-player-preview__meter"><i className="dzn-player-preview__fill--three" /></span>
+            </div>
+          </div>
+        </div>
+
+        <div className="dzn-player-preview__communities">
+          <div className="dzn-player-preview__communities-heading">
+            <span>CONNECTED COMMUNITIES</span>
+            <span>PROFILE NETWORK</span>
+          </div>
+          <div className="dzn-player-preview__community-map">
+            <svg viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true">
+              <path className="dzn-player-preview__route-base" d="M500 9 V27 H166 V45 M500 27 V45 M500 27 H833 V45" />
+              <path className="dzn-player-preview__route-flow" d="M500 9 V27 H166 V45 M500 27 V45 M500 27 H833 V45" />
+            </svg>
+            <span className="dzn-player-preview__hub"><UserRound aria-hidden="true" /></span>
+            <div className="dzn-player-preview__community-nodes">
+              <span className="dzn-player-preview__community-node dzn-player-preview__community-node--one">
+                <i>01</i><small>COMMUNITY</small>
+              </span>
+              <span className="dzn-player-preview__community-node dzn-player-preview__community-node--two">
+                <i>02</i><small>COMMUNITY</small>
+              </span>
+              <span className="dzn-player-preview__community-node dzn-player-preview__community-node--three">
+                <i>03</i><small>COMMUNITY</small>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
 export function DznFeatureArtwork({
   variant,
   src,
@@ -221,6 +301,8 @@ export function DznFeatureArtwork({
         <DznOperationalGlobe nodes={DISCOVERY_COUNTRY_NODES} showcase />
       ) : variant === "leaderboards" ? (
         <LeaderboardFeaturePreview />
+      ) : variant === "player-hub" ? (
+        <PlayerHubFeaturePreview />
       ) : (
         <>
           <Image
