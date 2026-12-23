@@ -3,6 +3,7 @@ import { isAbsolute } from "node:path";
 import { assessDispatchCandidate, makeTaskDeduplicationKey } from "./standing-authority";
 import { isCleanupProtocolReady, isNamedJobReady } from "./named-job-readiness";
 import { consumeOwnerAuthorization, isConsumedOwnerAuthorization } from "./host-owner-authorization";
+import { initialiseCloudflareReservations, reserveCloudflareCapacity } from "./cloudflare-capacity-reservations";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
@@ -98,6 +99,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       UNIQUE(authority_id, task_id, base_sha, head_sha),
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
     ${PUBLISH_INTENTS_SCHEMA};`);
+    initialiseCloudflareReservations(db);
     // Older checkpoints are never assumed to have used the named-job protocol.
     // Serialize the local host-store schema upgrade across concurrent openers.
     db.exec("BEGIN IMMEDIATE");
@@ -592,6 +594,12 @@ export function openAuthorityRecordStore(path: string, options?: {
           return true;
         });
       } catch { return false; }
+    },
+    // A durable reservation is only accounting; it does not authorize a job or
+    // heartbeat until authenticated usage and host-enforced operation bounds
+    // are wired in. The public service entry remains closed in the meantime.
+    reserveCloudflareEstimate(input: Parameters<typeof reserveCloudflareCapacity>[1]): boolean {
+      return checkpointFileBacked && reserveCloudflareCapacity(db, input);
     },
     listOwnerPublishIntents(authorityId: string, taskId: string) {
       return db.prepare(`SELECT authorization_id, pull_request_number, base_sha, head_sha, state, started_at, completed_at

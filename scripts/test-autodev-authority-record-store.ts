@@ -72,6 +72,20 @@ async function main() {
     store.initialiseAuthority(authority);
     store.initialiseTask(makeTask("one"));
     store.initialiseTask(makeTask("two"));
+    const quotaNow = new Date();
+    const quotaStart = new Date(Date.UTC(quotaNow.getUTCFullYear(), quotaNow.getUTCMonth(), 1));
+    const quotaEnd = new Date(Date.UTC(quotaNow.getUTCFullYear(), quotaNow.getUTCMonth() + 1, 1));
+    const capacity = { reservationId: "persistent-test", jobId: "job-one",
+      upperBound: { requests: 1, cpuMs: 1, d1Queries: 1, rowsRead: 1, rowsWritten: 1 },
+      observation: { periodStart: quotaStart.toISOString(), periodEnd: quotaEnd.toISOString(), observedAt: quotaNow.toISOString(),
+        requests: 0, cpuMs: 0, rowsRead: 0, rowsWritten: 0 } };
+    // The last 15 minutes of a billing cycle deliberately cannot reserve.
+    if (quotaEnd.getTime() - quotaNow.getTime() > 15 * 60_000) {
+      assert.equal(store.reserveCloudflareEstimate(capacity), true);
+      store.close();
+      store = openAuthorityRecordStore(path);
+      assert.equal(store.reserveCloudflareEstimate(capacity), false, "A restart must not erase a prior reservation.");
+    }
     assert.deepEqual(store.nextDispatchableTask(authority.id), { status: "empty" }, "Proposed jobs must not be dispatched.");
     store.initialiseAuthority({ ...authority, id: "paused-queue", state: "paused" });
     assert.deepEqual(store.nextDispatchableTask("paused-queue"), { status: "unavailable" }, "A paused authority must not expose runnable jobs.");
