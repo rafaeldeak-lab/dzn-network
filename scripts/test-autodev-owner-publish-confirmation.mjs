@@ -39,6 +39,25 @@ try {
   globalThis.__dznConfirmation = { store, proof: null };
   store.initialiseAuthority(authority);
   store.initialiseTask(task("one", head));
+  assert.equal(store.hasFreshOwnerDecisionProbe("owner", "one", base, head), false);
+  assert.equal(store.reserveOwnerDecisionProbe("owner", "one", base, head), true);
+  assert.equal(store.reserveOwnerDecisionProbe("owner", "one", base, head), false, "A candidate cannot probe more than once per five minutes.");
+  store.recordOwnerDecisionProbe("owner", "one", base, head, true);
+  assert.equal(store.hasFreshOwnerDecisionProbe("owner", "one", base, head), true);
+  assert.equal(store.hasFreshOwnerDecisionProbe("owner", "one", base, secondHead), false, "A signal is bound to the exact candidate.");
+  store.close();
+  store = openAuthorityRecordStore(database); globalThis.__dznConfirmation.store = store;
+  assert.equal(store.hasFreshOwnerDecisionProbe("owner", "one", base, head), true, "A signal and rate limit survive a service restart.");
+  assert.equal(store.reserveOwnerDecisionProbe("owner", "one", base, head), false);
+  const originalClock = Date.now;
+  try {
+    Date.now = () => now + 301_000;
+    assert.equal(store.hasFreshOwnerDecisionProbe("owner", "one", base, head), false, "Old signals expire.");
+    assert.equal(store.reserveOwnerDecisionProbe("owner", "one", base, head), true);
+    assert.equal(store.hasFreshOwnerDecisionProbe("owner", "one", base, head), false, "A new attempt clears the previous signal before network work.");
+    Date.now = () => now;
+    assert.equal(store.reserveOwnerDecisionProbe("owner", "one", base, head), false, "Clock rollback fails closed.");
+  } finally { Date.now = originalClock; }
   const seed = new DatabaseSync(database);
   try { seed.prepare(`INSERT INTO owner_authorization_attempts (authorization_id, authority_id, task_id, pull_request_number,
     owner_discord_id, base_sha, head_sha, state, started_at, completed_at, authorized_at, expires_at, consumed_at)

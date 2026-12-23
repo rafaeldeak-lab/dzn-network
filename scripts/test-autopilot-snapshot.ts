@@ -11,7 +11,10 @@ async function main() {
   try {
     const db = await mf.getD1Database("DB");
     await db.prepare(readFileSync("migrations/0118_autopilot_status.sql", "utf8").replace(/^--.*$/gm, "")).run();
+    await db.prepare("CREATE TABLE autopilot_owner_authorizations (id TEXT, state TEXT, base_sha TEXT, head_sha TEXT, expires_at TEXT)").run();
+    await db.prepare(readFileSync("migrations/0120_autopilot_owner_decision_lookup.sql", "utf8").replace(/^--.*$/gm, "")).run();
     const costs: Array<{ rowsRead: number; rowsWritten: number }> = [];
+    const probeCosts: Array<{ rowsRead: number; rowsWritten: number }> = [];
     let statements = 0;
     const traced = { prepare(sql: string) {
       statements++;
@@ -22,15 +25,19 @@ async function main() {
           const result = await bound.run();
           costs.push({ rowsRead: Number(result.meta.rows_read), rowsWritten: Number(result.meta.rows_written) });
           return result;
+        }, async all() {
+          const result = await bound.all();
+          probeCosts.push({ rowsRead: Number(result.meta.rows_read), rowsWritten: Number(result.meta.rows_written) });
+          return result;
         } };
       } };
     } };
     const broker = "b".repeat(48), runnerSecret = "r".repeat(48), watchdogSecret = "w".repeat(48);
     const env = { DB: traced, DZN_AUTOPILOT_BROKER_STATUS_SECRET: broker, DZN_AUTOPILOT_RUNNER_STATUS_SECRET: runnerSecret,
       DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET: watchdogSecret } as unknown as Env;
-    const post = (body: unknown, secret = broker) => onRequestPost({ env, params: {}, data: {}, waitUntil() {},
+    const post = (body: unknown, secret = broker, ownerSecret?: string) => onRequestPost({ env, params: {}, data: {}, waitUntil() {},
       next: async () => new Response(), request: new Request("https://dzn.test/api/owner/autopilot-snapshot", {
-        method: "POST", headers: { authorization: `Bearer ${secret}` }, body: JSON.stringify(body),
+        method: "POST", headers: { authorization: `Bearer ${secret}`, ...(ownerSecret ? { "x-dzn-owner-consumer": ownerSecret } : {}) }, body: JSON.stringify(body),
       }) } as PagesContext);
     const now = Date.now();
     const first = { runner: { state: "ready", observedAt: new Date(now - 20_000).toISOString() },
@@ -75,6 +82,26 @@ async function main() {
     assert.equal(costs[3].rowsWritten, 0, "An older snapshot must not rewrite status rows.");
     assert.equal(costs[4].rowsWritten, 0, "A same-time snapshot must not rewrite status rows.");
     console.log(`Local workerd/D1 snapshot statement measurements: ${JSON.stringify(costs)}; not production usage.`);
+    const ownerSecret = "o".repeat(48), baseSha = "a".repeat(40), headSha = "c".repeat(40);
+    const probe = { ...full, candidate: { baseSha, headSha } };
+    env.DZN_AUTOPILOT_OWNER_AUTH_ENABLED = "true";
+    env.DZN_AUTOPILOT_OWNER_AUTH_CONSUMER_SECRET = ownerSecret;
+    const beforeProbe = statements;
+    assert.equal((await post(probe)).status, 401, "Status credentials alone cannot probe owner decisions.");
+    assert.equal((await post(probe, broker, broker)).status, 401);
+    assert.equal(statements, beforeProbe, "An unauthenticated probe cannot write status or query decisions.");
+    assert.deepEqual(await (await post(probe, broker, ownerSecret)).json(), { ok: true, ownerDecisionAvailable: false });
+    await db.prepare("INSERT INTO autopilot_owner_authorizations VALUES (?, 'authorized', ?, ?, ?)")
+      .bind("first", baseSha, headSha, new Date(now + 60_000).toISOString()).run();
+    assert.deepEqual(await (await post(probe, broker, ownerSecret)).json(), { ok: true, ownerDecisionAvailable: true });
+    await db.prepare("INSERT INTO autopilot_owner_authorizations VALUES (?, 'authorized', ?, ?, ?)")
+      .bind("duplicate", baseSha, headSha, new Date(now + 60_000).toISOString()).run();
+    assert.equal((await post(probe, broker, ownerSecret)).status, 503, "Ambiguous decisions fail closed.");
+    env.DZN_AUTOPILOT_OWNER_AUTH_ENABLED = "false";
+    assert.equal((await post(probe, broker, ownerSecret)).status, 401);
+    assert.equal(probeCosts.length, 3);
+    assert.ok(probeCosts.every((cost) => Number.isFinite(cost.rowsRead) && cost.rowsWritten === 0));
+    console.log(`Local workerd/D1 decision-probe measurements: ${JSON.stringify(probeCosts)}; not production usage.`);
   } finally { await mf.dispose(); }
 }
 void main().catch((error: unknown) => { console.error(error); process.exitCode = 1; });

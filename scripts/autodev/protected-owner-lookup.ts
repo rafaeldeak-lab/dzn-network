@@ -25,6 +25,7 @@ export async function lookupProtectedOwnerDecision(options: {
     }
     const selected = store.nextOwnerPublishCandidate(authorityId);
     if (!selected || selected.taskId !== taskId || selected.baseSha !== baseSha || selected.headSha !== headSha) return { kind: "unavailable" };
+    if (!store.hasFreshOwnerDecisionProbe(authorityId, taskId, baseSha, headSha)) return { kind: "unavailable" };
     credential = readProtectedOwnerCredential();
     const secret = credential.toString("ascii");
     if (!/^[A-Za-z0-9_-]{32,256}$/.test(secret)) return { kind: "unavailable" };

@@ -1,4 +1,4 @@
-import { boundedJson } from "../../_lib/autopilot-owner-authorization";
+import { boundedJson, consumerTokenAuthorized, ownerAuthorizationEnabled } from "../../_lib/autopilot-owner-authorization";
 import { json } from "../../_lib/http";
 import type { PagesFunction } from "../../_lib/types";
 import type { AutopilotReportState } from "../../../lib/autopilot-status";
@@ -19,7 +19,7 @@ function report(value: unknown, now: number): SnapshotReport | null | undefined 
   return { state: item.state, observedAt: item.observedAt };
 }
 
-/** One host snapshot, one bounded SQL statement. Status is not authorization. */
+/** Status is not authorization. An optional decision probe requires a second credential. */
 export const onRequestPost: PagesFunction = async ({ env, request }) => {
   const expected = env.DZN_AUTOPILOT_BROKER_STATUS_SECRET;
   const supplied = request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
@@ -36,7 +36,20 @@ export const onRequestPost: PagesFunction = async ({ env, request }) => {
   try { value = await boundedJson(request, 512); } catch { return json({ ok: false }, { status: 400 }); }
   if (!value || typeof value !== "object" || Array.isArray(value)) return json({ ok: false }, { status: 400 });
   const snapshot = value as Record<string, unknown>;
-  if (Object.keys(snapshot).length !== 2 || !("runner" in snapshot) || !("watchdog" in snapshot)) return json({ ok: false }, { status: 400 });
+  const keys = Object.keys(snapshot).sort().join(",");
+  if (!(keys === "runner,watchdog" || keys === "candidate,runner,watchdog")) return json({ ok: false }, { status: 400 });
+  let candidate: { baseSha: string; headSha: string } | undefined;
+  if (keys === "candidate,runner,watchdog") {
+    if (!ownerAuthorizationEnabled(env) || !consumerTokenAuthorized(request.headers.get("x-dzn-owner-consumer") ?? undefined, env))
+      return json({ ok: false }, { status: 401 });
+    const item = snapshot.candidate;
+    if (!item || typeof item !== "object" || Array.isArray(item)) return json({ ok: false }, { status: 400 });
+    const value = item as Record<string, unknown>;
+    if (Object.keys(value).sort().join(",") !== "baseSha,headSha" || typeof value.baseSha !== "string"
+      || typeof value.headSha !== "string" || !/^[a-f0-9]{40}$/.test(value.baseSha)
+      || !/^[a-f0-9]{40}$/.test(value.headSha) || value.baseSha === value.headSha) return json({ ok: false }, { status: 400 });
+    candidate = { baseSha: value.baseSha, headSha: value.headSha };
+  }
   const now = Date.now(), runner = report(snapshot.runner, now), watchdog = report(snapshot.watchdog, now);
   if (runner === undefined || watchdog === undefined || (!runner && !watchdog)) return json({ ok: false }, { status: 400 });
   try {
@@ -50,6 +63,11 @@ export const onRequestPost: PagesFunction = async ({ env, request }) => {
       .bind(runner?.state ?? null, runner?.observedAt ?? null, runner?.state ?? null,
         watchdog?.state ?? null, watchdog?.observedAt ?? null, watchdog?.state ?? null).run();
     if (!saved.success) throw new Error("snapshot unavailable");
-    return json({ ok: true }, { headers: { "cache-control": "no-store" } });
+    if (!candidate) return json({ ok: true }, { headers: { "cache-control": "no-store" } });
+    const decisions = await env.DB.prepare(`SELECT id FROM autopilot_owner_authorizations
+      WHERE state = 'authorized' AND base_sha = ? AND head_sha = ? AND expires_at > ? LIMIT 2`)
+      .bind(candidate.baseSha, candidate.headSha, new Date(now).toISOString()).all();
+    if (!decisions.success || !Array.isArray(decisions.results) || decisions.results.length > 1) throw new Error("decision unavailable");
+    return json({ ok: true, ownerDecisionAvailable: decisions.results.length === 1 }, { headers: { "cache-control": "no-store" } });
   } catch { return json({ ok: false }, { status: 503, headers: { "cache-control": "no-store" } }); }
 };

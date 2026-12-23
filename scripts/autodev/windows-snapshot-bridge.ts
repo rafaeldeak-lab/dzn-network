@@ -3,6 +3,9 @@ import { heartbeatBudgetReadiness } from "./fixed-request-budget";
 import { reportHostSnapshot } from "./host-status-reporter";
 import { openProtectedAuthorityStore } from "./protected-authority-store";
 import { readProtectedBrokerCredential } from "./protected-broker-credential";
+import { readProtectedOwnerCredential } from "./protected-owner-credential";
+import { ownerPublishEnabled } from "./protected-publisher-readiness";
+import { windowsOfflineDispatchEnabled } from "./host-runner-session";
 
 // The Windows runner starts this exact host program with a private stdin pipe.
 // The broker owns the observations; workers never receive this pipe or the
@@ -25,15 +28,25 @@ async function main(): Promise<boolean> {
       || !(item.runner === null || typeof item.runner === "string")
       || !(item.watchdog === null || typeof item.watchdog === "string")) return false;
     const store = openProtectedAuthorityStore();
-    let credential: Buffer | undefined;
+    let credential: Buffer | undefined, ownerCredential: Buffer | undefined;
     try {
       credential = readProtectedBrokerCredential();
       const secret = credential.toString("ascii");
       const snapshot = { runner: item.runner, watchdog: item.watchdog };
+      let probe: Parameters<typeof reportHostSnapshot>[3];
+      if (ownerPublishEnabled() && windowsOfflineDispatchEnabled()) {
+        const authorityId = store.singleDispatchAuthority();
+        const candidate = authorityId && store.nextOwnerPublishCandidate(authorityId);
+        if (authorityId && candidate && store.reserveOwnerDecisionProbe(authorityId, candidate.taskId, candidate.baseSha, candidate.headSha)) {
+          ownerCredential = readProtectedOwnerCredential();
+          probe = { baseSha: candidate.baseSha, headSha: candidate.headSha, secret: ownerCredential.toString("ascii"),
+            record: (available) => store.recordOwnerDecisionProbe(authorityId, candidate.taskId, candidate.baseSha, candidate.headSha, available) };
+        }
+      }
       // The reporter derives the same reservation identity for this exact
       // payload. Each attempt reserves separately, including failed requests.
-      return await reportHostSnapshot(snapshot, secret, store) || await reportHostSnapshot(snapshot, secret, store);
-    } finally { credential?.fill(0); store.close(); }
+      return await reportHostSnapshot(snapshot, secret, store, probe) || await reportHostSnapshot(snapshot, secret, store, probe);
+    } finally { ownerCredential?.fill(0); credential?.fill(0); store.close(); }
   } catch { return false; }
   finally { input.fill(0); }
 }

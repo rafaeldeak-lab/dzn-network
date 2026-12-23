@@ -39,6 +39,9 @@ const PUBLISH_INTENTS_SCHEMA = `CREATE TABLE IF NOT EXISTS owner_publish_intents
 const PUBLISH_CONFIRMATIONS_SCHEMA = `CREATE TABLE IF NOT EXISTS owner_publish_confirmations (authorization_id TEXT PRIMARY KEY,
       pull_request_number INTEGER NOT NULL, base_sha TEXT NOT NULL, head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
       confirmed_at TEXT NOT NULL, FOREIGN KEY (authorization_id) REFERENCES owner_publish_intents(authorization_id))`;
+const OWNER_PROBE_SCHEMA = `CREATE TABLE IF NOT EXISTS owner_decision_probes (authority_id TEXT NOT NULL, task_id TEXT NOT NULL,
+      base_sha TEXT NOT NULL, head_sha TEXT NOT NULL, probed_at INTEGER NOT NULL, available INTEGER NOT NULL CHECK(available IN (0, 1)),
+      PRIMARY KEY(authority_id, task_id, base_sha, head_sha))`;
 const UNRESOLVED_PUBLISH_INTENTS = `SELECT p.authorization_id FROM owner_publish_intents p
   WHERE p.state IN ('reserved', 'uncertain') AND NOT EXISTS
   (SELECT 1 FROM owner_publish_confirmations c WHERE c.authorization_id = p.authorization_id)`;
@@ -108,7 +111,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       completed_at TEXT, authorized_at TEXT, expires_at TEXT, consumed_at TEXT,
       UNIQUE(authority_id, task_id, base_sha, head_sha),
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
-    ${PUBLISH_INTENTS_SCHEMA}; ${PUBLISH_CONFIRMATIONS_SCHEMA};`);
+    ${PUBLISH_INTENTS_SCHEMA}; ${PUBLISH_CONFIRMATIONS_SCHEMA}; ${OWNER_PROBE_SCHEMA};`);
     initialiseCloudflareReservations(db);
     initialiseFixedRequestBudget(db);
     // Older checkpoints are never assumed to have used the named-job protocol.
@@ -117,6 +120,8 @@ export function openAuthorityRecordStore(path: string, options?: {
     try {
       const publishedSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get("owner_publish_intents");
       const normalizeSchema = (value: string) => value.replace(/\bIF NOT EXISTS\b/i, "").replace(/\s+/g, " ").trim().toLowerCase();
+      const probeSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get("owner_decision_probes");
+      if (typeof probeSchema?.sql !== "string" || normalizeSchema(probeSchema.sql) !== normalizeSchema(OWNER_PROBE_SCHEMA)) throw new Error("Unexpected owner probe schema.");
       if (typeof publishedSchema?.sql !== "string" || normalizeSchema(publishedSchema.sql) !== normalizeSchema(PUBLISH_INTENTS_SCHEMA)) {
         throw new Error("Unexpected owner publish intent schema.");
       }
@@ -339,6 +344,42 @@ export function openAuthorityRecordStore(path: string, options?: {
   }
   const store = {
     records,
+    // Only the protected service store may schedule or record a probe. A probe
+    // is marked unavailable before the request so a crash cannot reuse it.
+    reserveOwnerDecisionProbe(authorityId: string, taskId: string, baseSha: string, headSha: string): boolean {
+      if (!isProtectedAuthorityStore(store)) return false;
+      try {
+        const selected = store.nextOwnerPublishCandidate(authorityId), now = Date.now();
+        if (!selected || selected.taskId !== taskId || selected.baseSha !== baseSha || selected.headSha !== headSha
+          || !Number.isSafeInteger(now) || now < 0) return false;
+        return transaction(() => {
+          const row = db.prepare("SELECT MAX(probed_at) AS last FROM owner_decision_probes").get();
+          const last = row?.last;
+          if (last !== null && (typeof last !== "number" || !Number.isSafeInteger(last) || last < 0 || now - last < 300_000)) return false;
+          db.prepare(`INSERT INTO owner_decision_probes (authority_id, task_id, base_sha, head_sha, probed_at, available)
+            VALUES (?, ?, ?, ?, ?, '0') ON CONFLICT(authority_id, task_id, base_sha, head_sha)
+            DO UPDATE SET probed_at = excluded.probed_at, available = 0`).run(authorityId, taskId, baseSha, headSha, String(now));
+          return true;
+        });
+      } catch { return false; }
+    },
+    recordOwnerDecisionProbe(authorityId: string, taskId: string, baseSha: string, headSha: string, available: boolean): void {
+      if (!isProtectedAuthorityStore(store) || typeof available !== "boolean") return;
+      try {
+        const selected = store.nextOwnerPublishCandidate(authorityId), now = Date.now();
+        if (!selected || selected.taskId !== taskId || selected.baseSha !== baseSha || selected.headSha !== headSha) return;
+        db.prepare(`UPDATE owner_decision_probes SET available = ? WHERE authority_id = ? AND task_id = ? AND base_sha = ? AND head_sha = ?
+          AND probed_at <= ? AND probed_at >= ?`).run(available ? "1" : "0", authorityId, taskId, baseSha, headSha, String(now), String(now - 60_000));
+      } catch { /* A missing signal must never enable a lookup. */ }
+    },
+    hasFreshOwnerDecisionProbe(authorityId: string, taskId: string, baseSha: string, headSha: string): boolean {
+      if (!isProtectedAuthorityStore(store)) return false;
+      try {
+        const now = Date.now();
+        return !!db.prepare(`SELECT 1 FROM owner_decision_probes WHERE authority_id = ? AND task_id = ? AND base_sha = ? AND head_sha = ?
+          AND available = 1 AND probed_at <= ? AND probed_at >= ?`).get(authorityId, taskId, baseSha, headSha, String(now), String(now - 300_000));
+      } catch { return false; }
+    },
     /** Select only an unambiguous host-owned authority; never accept it from a task. */
     singleDispatchAuthority(): string | undefined {
       if (!checkpointFileBacked) return undefined;

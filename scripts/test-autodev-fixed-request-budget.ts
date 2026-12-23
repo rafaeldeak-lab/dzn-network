@@ -14,7 +14,7 @@ const readiness = heartbeatBudgetReadiness();
 assert.equal(readiness.intervalMs, AUTOPILOT_STATUS_STALE_MS / 2);
 assert.equal(readiness.requests, 46_080, "Both services share one snapshot per minute.");
 assert.equal(readiness.retryAllowance, 4_608);
-assert.deepEqual(readiness.required, { requests: 50_688, cpuMs: 1_267_200, queries: 50_688, rowsRead: 608_256, rowsWritten: 405_504 });
+assert.deepEqual(readiness.required, { requests: 50_688, cpuMs: 1_267_200, queries: 101_376, rowsRead: 709_632, rowsWritten: 405_504 });
 assert.equal(readiness.adequate, true, "The status budget plans for the full cadence and retries.");
 assert.equal(readiness.networkEnabled, false, "Planning figures must not authorize network traffic.");
 for (const component of ["runner", "watchdog"]) {

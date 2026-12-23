@@ -25,7 +25,10 @@ export const HEARTBEAT_INTERVAL_MS = AUTOPILOT_STATUS_STALE_MS / 2;
 // Planning figures only: local workerd CPU profiles averaged about 2.2 ms over
 // 500 snapshots, and local D1 statements reported at most 6 reads/4 writes.
 // These margins are not provider-enforced limits or account-wide headroom.
-const SNAPSHOT_PLAN = Object.freeze({ cpuMs: 25, rowsRead: 12, rowsWritten: 8, queries: 1 });
+// A candidate probe adds an indexed read to some snapshots. The CPU figure
+// above was measured for status only, not this new query. These are planning
+// weights, not enforced provider-side CPU or D1 limits.
+const SNAPSHOT_PLAN = Object.freeze({ cpuMs: 25, rowsRead: 14, rowsWritten: 8, queries: 2 });
 const SNAPSHOT_REGULAR = 46_080;
 const SNAPSHOT_RETRIES = 4_608; // 10% of the planned 32-day cadence.
 const SNAPSHOT_TOTAL = SNAPSHOT_REGULAR + SNAPSHOT_RETRIES;

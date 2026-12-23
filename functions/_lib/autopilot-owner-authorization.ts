@@ -24,8 +24,10 @@ export function sameOrigin(request: Request): boolean {
   try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; }
 }
 export function consumerAuthorized(request: Request, env: Env): boolean {
+  return consumerTokenAuthorized(request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1], env);
+}
+export function consumerTokenAuthorized(supplied: string | undefined, env: Env): boolean {
   const expected = env.DZN_AUTOPILOT_OWNER_AUTH_CONSUMER_SECRET;
-  const supplied = request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
   if (!expected || !/^[A-Za-z0-9_-]{32,256}$/.test(expected) || !supplied || supplied.length !== expected.length
     || expected === env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET || expected === env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET
     || expected === env.DZN_AUTOPILOT_BROKER_STATUS_SECRET

@@ -21,7 +21,8 @@ const { lookupProtectedOwnerDecision } = fixtureModule.exports;
 const originalFetch = globalThis.fetch, baseSha = "a".repeat(40), headSha = "b".repeat(40);
 
 async function scenario(variant = {}) {
-  const calls = [], store = { nextOwnerPublishCandidate: () => ({ taskId: "task", baseSha, headSha: variant.changedCandidate ? "c".repeat(40) : headSha }) };
+  const calls = [], store = { nextOwnerPublishCandidate: () => ({ taskId: "task", baseSha, headSha: variant.changedCandidate ? "c".repeat(40) : headSha }),
+    hasFreshOwnerDecisionProbe: () => !variant.noSignal };
   globalThis.__dznLookup = { enabled: !variant.disabled, store, reserve: (actualStore, kind, job) => {
     assert.equal(actualStore, store); assert.equal(kind, "owner-lookup"); assert.match(job, /^owner-lookup:[a-f0-9]{64}$/);
     return !variant.exhausted;
@@ -44,7 +45,7 @@ async function scenario(variant = {}) {
 try {
   assert.equal((await scenario()).result.kind, "pending");
   assert.equal((await scenario({ none: true })).result.kind, "none");
-  for (const variant of [{ disabled: true }, { fakeStore: true }, { changedCandidate: true }, { exhausted: true }]) {
+  for (const variant of [{ disabled: true }, { fakeStore: true }, { changedCandidate: true }, { exhausted: true }, { noSignal: true }]) {
     const result = await scenario(variant);
     assert.equal(result.result.kind, "unavailable");
     assert.equal(result.calls.length, 0, "A blocked host must not contact the endpoint.");
