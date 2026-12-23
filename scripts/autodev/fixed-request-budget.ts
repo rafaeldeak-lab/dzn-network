@@ -4,7 +4,7 @@ import { AUTOPILOT_STATUS_STALE_MS } from "../../lib/autopilot-status";
 type Database = { exec(sql: string): void; prepare(sql: string): {
   run(...params: string[]): unknown; all(...params: string[]): Record<string, unknown>[];
 } };
-export type FixedRequestKind = "status" | "owner-authorization";
+export type FixedRequestKind = "status" | "snapshot" | "owner-authorization";
 
 // These are reservations, not measurements of actual remote execution. The
 // remote runtime and schema must enforce and prove the bounds before use.
@@ -13,6 +13,9 @@ const LIMITS = Object.freeze({ requests: 2_000, cpuMs: 6_000_000, queries: 2_000
 const PER_JOB = Object.freeze({ requests: 20, cpuMs: 3_000_000, queries: 20, rowsRead: 10_000, rowsWritten: 1_000 });
 const WEIGHTS = Object.freeze({
   status: Object.freeze({ requests: 1, cpuMs: 300_000, queries: 1, rowsRead: 10_000, rowsWritten: 1_000 }),
+  // Until an endpoint-specific CPU and D1 ceiling is proven, do not replace
+  // these conservative weights with the lower local measurement.
+  snapshot: Object.freeze({ requests: 1, cpuMs: 300_000, queries: 1, rowsRead: 10_000, rowsWritten: 1_000 }),
   "owner-authorization": Object.freeze({ requests: 1, cpuMs: 300_000, queries: 2, rowsRead: 10_000, rowsWritten: 1_000 }),
 });
 const WINDOW_MS = 32 * 24 * 60 * 60 * 1_000;
@@ -23,8 +26,9 @@ const JOB = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 /** No retries are assumed; a real system needs additional capacity for them. */
 export function heartbeatBudgetReadiness() {
-  const requests = Math.ceil(WINDOW_MS / HEARTBEAT_INTERVAL_MS) * 2;
-  const required = Object.fromEntries(KEYS.map((key) => [key, requests * WEIGHTS.status[key]])) as Counts;
+  // One combined snapshot reports both services, once per interval.
+  const requests = Math.ceil(WINDOW_MS / HEARTBEAT_INTERVAL_MS);
+  const required = Object.fromEntries(KEYS.map((key) => [key, requests * WEIGHTS.snapshot[key]])) as Counts;
   return Object.freeze({ intervalMs: HEARTBEAT_INTERVAL_MS, requests, required: Object.freeze(required),
     adequate: KEYS.every((key) => required[key] <= LIMITS[key]) });
 }

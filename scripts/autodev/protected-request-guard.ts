@@ -8,7 +8,7 @@ import { heartbeatBudgetReadiness, type FixedRequestKind } from "./fixed-request
  */
 export function reserveProtectedRequest(store: unknown, kind: FixedRequestKind, jobId: string): boolean {
   try {
-    if (kind === "status" && !heartbeatBudgetReadiness().adequate) return false;
+    if ((kind === "status" || kind === "snapshot") && !heartbeatBudgetReadiness().adequate) return false;
     return isProtectedAuthorityStore(store) && store.reserveFixedRequest(kind, jobId) === true;
   } catch { return false; }
 }

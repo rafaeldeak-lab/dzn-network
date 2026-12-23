@@ -12,7 +12,7 @@ const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)("node:sq
 const db = new DatabaseSync(":memory:");
 const readiness = heartbeatBudgetReadiness();
 assert.equal(readiness.intervalMs, AUTOPILOT_STATUS_STALE_MS / 2);
-assert.equal(readiness.requests, 92_160);
+assert.equal(readiness.requests, 46_080, "Both services share one snapshot per minute.");
 assert.equal(readiness.adequate, false, "Inadequate current reservations must never authorize heartbeats.");
 for (const component of ["runner", "watchdog"]) {
   const source = readFileSync(`scripts/autodev/windows-${component}-service.cs`, "utf8");
@@ -24,6 +24,7 @@ let now = Date.parse("2026-12-23T12:00:00.000Z");
 Date.now = () => now;
 try {
   assert.equal(reserveFixedRequest(db, "status", "job-a"), true);
+  assert.equal(reserveFixedRequest(db, "snapshot", "job-a"), false, "Snapshot and status consume the same per-job budget.");
   assert.equal(reserveFixedRequest(db, "status", "job-a"), false, "a job cannot exceed its fixed row reservation");
   for (let i = 1; i < 20; i++) assert.equal(reserveFixedRequest(db, "status", `job-${i}`), true);
   assert.equal(reserveFixedRequest(db, "status", "job-overflow"), false, "rolling CPU budget must be enforced");
