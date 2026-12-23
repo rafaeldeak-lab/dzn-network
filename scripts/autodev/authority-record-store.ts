@@ -324,7 +324,7 @@ export function openAuthorityRecordStore(path: string, options?: {
     if (!a || a.id !== authorityId || a.state !== "active" || a.revokedAt || a.publishMode !== "owner-exact-head"
       || a.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git" || a.targetBranch !== "main"
       || a.subscriptionOnly !== true || a.maxExtraMonthlySpendUsd !== 0 || !t || t.id !== taskId || t.authorityId !== authorityId
-      || t.state !== "ready-to-release" || t.candidate?.repositoryRemote !== a.repositoryRemote
+      || !assessOwnerPublishCandidate(a, t).ok || t.state !== "ready-to-release" || t.candidate?.repositoryRemote !== a.repositoryRemote
       || !intent || intent.authority_id !== authorityId || intent.task_id !== taskId || intent.state !== "reserved"
       || !Number.isSafeInteger(number) || number < 1 || typeof base !== "string" || !/^[a-f0-9]{40}$/.test(base)
       || typeof head !== "string" || !/^[a-f0-9]{40}$/.test(head) || base === head
@@ -456,6 +456,7 @@ export function openAuthorityRecordStore(path: string, options?: {
             || a.subscriptionOnly !== true || a.maxExtraMonthlySpendUsd !== 0
             || a.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git" || a.targetBranch !== "main"
             || !t || t.id !== taskId || t.authorityId !== authorityId || t.state !== "ready-to-release"
+            || !assessOwnerPublishCandidate(a, t).ok
             || t.candidate?.repositoryRemote !== a.repositoryRemote || t.candidate.baseSha !== request.baseSha || t.candidate.headSha !== request.headSha
             || db.prepare("SELECT authorization_id FROM owner_authorization_attempts WHERE authorization_id = ? OR (authority_id = ? AND task_id = ? AND base_sha = ? AND head_sha = ?)")
               .get(request.id, authorityId, taskId, request.baseSha, request.headSha)) return false;
@@ -662,6 +663,7 @@ export function openAuthorityRecordStore(path: string, options?: {
             || currentAuthority.publishMode !== "owner-exact-head" || currentAuthority.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git"
             || currentAuthority.targetBranch !== "main" || currentAuthority.subscriptionOnly !== true || currentAuthority.maxExtraMonthlySpendUsd !== 0
             || !currentTask || currentTask.id !== taskId || currentTask.authorityId !== authorityId || currentTask.state !== "ready-to-release"
+            || !assessOwnerPublishCandidate(currentAuthority, currentTask).ok
             || currentTask.candidate?.repositoryRemote !== currentAuthority.repositoryRemote || typeof base !== "string" || !/^[a-f0-9]{40}$/.test(base)
             || typeof head !== "string" || !/^[a-f0-9]{40}$/.test(head) || head === base || !decision || decision.state !== "consumed"
             || decision.authority_id !== authorityId || decision.task_id !== taskId || decision.base_sha !== base || decision.head_sha !== head

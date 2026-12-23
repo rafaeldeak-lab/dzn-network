@@ -674,6 +674,9 @@ async function main() {
       updateAuthority.run(JSON.stringify({ ...ownerAuthority, state: "paused" }), ownerAuthority.id);
       assert.equal(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
         "A paused authority cannot publish an already reserved candidate.");
+      updateAuthority.run(JSON.stringify({ ...ownerAuthority, approvedTasks: [] }), ownerAuthority.id);
+      assert.equal(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
+        "A task removed from the approved scope cannot publish an already reserved candidate.");
       updateAuthority.run(JSON.stringify(ownerAuthority), ownerAuthority.id);
     } finally { recheckFixture.close(); }
     assert.ok(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization));
