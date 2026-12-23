@@ -983,12 +983,12 @@ function addCountryRoutes(
     const angle = start.angleTo(end);
     const axis = start.clone().cross(end).normalize();
     const curvePoints: import("three").Vector3[] = [];
-    const arcHeight = 0.12 + Math.min(angle * 0.105, 0.22);
+    const arcHeight = 0.035 + Math.min(angle * 0.02, 0.065);
 
     for (let step = 0; step <= 72; step += 1) {
       const progress = step / 72;
       const point = start.clone().applyAxisAngle(axis, angle * progress);
-      point.multiplyScalar(1.055 + Math.sin(progress * Math.PI) * arcHeight);
+      point.multiplyScalar(1.008 + Math.sin(progress * Math.PI) * arcHeight);
       curvePoints.push(point);
     }
 
@@ -1076,7 +1076,7 @@ function addCountryLabels(
       sizeAttenuation: true,
     });
     const sprite = new THREE.Sprite(material);
-    const anchor = latLngToVector(THREE, country.lat, country.lng, 1.075);
+    const anchor = latLngToVector(THREE, country.lat, country.lng, 1.035);
     const normal = anchor.clone().normalize();
     const tangentUp = new THREE.Vector3(0, 1, 0)
       .sub(normal.clone().multiplyScalar(normal.y))
@@ -1086,8 +1086,8 @@ function addCountryLabels(
       .normalize();
     const offsetAngle = (seed % 6283) / 1000;
     const offset = tangentUp
-      .multiplyScalar(Math.sin(offsetAngle) * 0.07)
-      .add(tangentRight.multiplyScalar(Math.cos(offsetAngle) * 0.07));
+      .multiplyScalar(Math.sin(offsetAngle) * 0.045)
+      .add(tangentRight.multiplyScalar(Math.cos(offsetAngle) * 0.045));
     const textureImage = texture.image as { width?: number; height?: number };
     const aspect = (textureImage.width ?? 1) / (textureImage.height ?? 1);
 
@@ -1118,6 +1118,14 @@ function updateCountryLabels(
   stageWidth: number,
   stageHeight: number,
 ) {
+  const focalLengthPixels = stageHeight / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  const cameraDistance = Math.abs(camera.position.z);
+  const globeRadiusPixels =
+    focalLengthPixels / Math.sqrt(Math.max(cameraDistance * cameraDistance - 1, 0.01));
+  const safeGlobeRadius = Math.max(globeRadiusPixels - 14, 0);
+  const stageCenterX = stageWidth * 0.5;
+  const stageCenterY = stageHeight * 0.5;
+
   const candidates = labels.map((label) => {
     const facingNormal = label.normal.clone().applyEuler(rotation);
     const frontOpacity = THREE.MathUtils.smoothstep(facingNormal.z, -0.08, 0.5);
@@ -1156,18 +1164,27 @@ function updateCountryLabels(
       bottom: centerY + height * 0.5,
     };
     const fitsStage =
+      depth > 0.01 &&
       bounds.left >= 8 &&
       bounds.right <= stageWidth - 8 &&
       bounds.top >= 8 &&
       bounds.bottom <= stageHeight - 8;
+    const fitsGlobe = [
+      { x: bounds.left, y: bounds.top },
+      { x: bounds.right, y: bounds.top },
+      { x: bounds.left, y: bounds.bottom },
+      { x: bounds.right, y: bounds.bottom },
+    ].every((corner) => (
+      Math.hypot(corner.x - stageCenterX, corner.y - stageCenterY) <= safeGlobeRadius
+    ));
 
-    return { label, opacity: cycleOpacity * frontOpacity, bounds, fitsStage };
+    return { label, opacity: cycleOpacity * frontOpacity, bounds, fitsStage, fitsGlobe };
   });
 
   const visible: typeof candidates = [];
   const orderedCandidates = candidates.sort((left, right) => right.opacity - left.opacity);
   for (const candidate of orderedCandidates) {
-    if (!candidate.fitsStage || candidate.opacity <= 0.015 || visible.length >= 2) continue;
+    if (!candidate.fitsStage || !candidate.fitsGlobe || candidate.opacity <= 0.015 || visible.length >= 2) continue;
     const staysClear = visible.every((other) => (
       candidate.bounds.right + 10 < other.bounds.left ||
       other.bounds.right + 10 < candidate.bounds.left ||
