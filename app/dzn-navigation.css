@@ -2109,7 +2109,7 @@ body:has(.dzn-header-shell) .dzn-app-content {
 .dzn-player-preview__main {
   display: grid;
   min-height: 40px;
-  grid-template-columns: minmax(0, 1fr minmax(0, 1.1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
   align-items: center;
   gap: 8px;
   margin-top: 4px;
