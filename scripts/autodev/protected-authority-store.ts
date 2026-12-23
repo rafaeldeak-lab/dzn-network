@@ -11,6 +11,12 @@ const GUARD = join(ROOT, "bin", "check-windows-host-state.ps1");
 const GUARD_HASH = "9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481";
 const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const RUNNER_SID = "S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350";
+const protectedStores = new WeakSet<object>();
+
+/** Process-local provenance; callers still need worker isolation and a spend boundary. */
+export function isProtectedAuthorityStore(value: unknown): value is ReturnType<typeof openProtectedAuthorityStore> {
+  return typeof value === "object" && value !== null && protectedStores.has(value);
+}
 
 /** Use only the pinned verifier and the fixed runner-state ACL policy. */
 function privateRunnerPaths(paths: readonly string[]): boolean {
@@ -76,5 +82,6 @@ export function openProtectedAuthorityStore(options?: Parameters<typeof openAuth
     store.close();
     throw new Error("Protected runner state is unavailable.");
   }
+  protectedStores.add(store);
   return store;
 }

@@ -6,6 +6,7 @@ import { PassThrough } from "node:stream";
 import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
 import { createOfflineProposalLauncher } from "./autodev/offline-proposal-launcher";
 import { openProtectedAuthorityStore } from "./autodev/protected-authority-store";
+import { dispatchNextProtectedJob } from "./autodev/protected-job-dispatcher";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
 import { createAuthorityController, type AuthorityController, type AuthorityTask, type StandingAuthority, type VerifiedGitRange } from "./autodev/standing-authority";
 
@@ -76,6 +77,12 @@ async function main() {
     beforePermit: () => true }), /Offline host configuration is unavailable/,
   "An arbitrary callback must not stand in for a durable host checkpoint.");
   const active = new AbortController().signal;
+  let untrustedQueueRead = false;
+  const untrustedStore = { nextDispatchableTask() { untrustedQueueRead = true; return { status: "ready", taskId: "approved-task" }; } };
+  assert.deepEqual(await dispatchNextProtectedJob({ store: untrustedStore as unknown as ReturnType<typeof openProtectedAuthorityStore>,
+    authorityId: "authority", launcher: undefined, stopSignal: active, maxRuntimeMs: 3_000 }),
+  { ok: false, stage: "lease", code: "protected_store_required" });
+  assert.equal(untrustedQueueRead, false, "A task-supplied store must never select a production job.");
   const unknown = controller(), unknownLauncher = launcher("process.exit(0)");
   assert.deepEqual(await runWindowsWatchdogSession({ controller: unknown.host, taskId: "approved-task", launcher: unknownLauncher.host,
     authorizeUsage: async () => true, stopSignal: active, maxRuntimeMs: 3_000 }),

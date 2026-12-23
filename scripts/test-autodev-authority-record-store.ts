@@ -72,6 +72,16 @@ async function main() {
     store.initialiseAuthority(authority);
     store.initialiseTask(makeTask("one"));
     store.initialiseTask(makeTask("two"));
+    assert.deepEqual(store.nextDispatchableTask(authority.id), { status: "empty" }, "Proposed jobs must not be dispatched.");
+    store.initialiseAuthority({ ...authority, id: "paused-queue", state: "paused" });
+    assert.deepEqual(store.nextDispatchableTask("paused-queue"), { status: "unavailable" }, "A paused authority must not expose runnable jobs.");
+    store.initialiseAuthority({ ...authority, id: "foreign-queue", repositoryRemote: "https://github.com/other/project.git" });
+    assert.deepEqual(store.nextDispatchableTask("foreign-queue"), { status: "unavailable" }, "Other repositories must not enter the DZN dispatcher.");
+    store.initialiseAuthority({ ...authority, id: "paid-queue", maxExtraMonthlySpendUsd: 1 });
+    assert.deepEqual(store.nextDispatchableTask("paid-queue"), { status: "unavailable" }, "A nonzero spending policy must block dispatch.");
+    const volatileQueue = openAuthorityRecordStore(":memory:");
+    try { assert.deepEqual(volatileQueue.nextDispatchableTask(authority.id), { status: "unavailable" }); }
+    finally { volatileQueue.close(); }
     store.initialiseAuthority({ ...authority, id: "legacy" });
     const acquiredAt = new Date(Date.now() - 4 * 60_000).toISOString();
     const expiresAt = new Date(Date.now() + 60_000).toISOString();
@@ -97,11 +107,13 @@ async function main() {
     let controller = createAuthorityController(authority.id, store.records);
     assert.equal(controller.transitionTask("one", "authorised", "first").ok, true);
     assert.equal(controller.transitionTask("two", "authorised", "second").ok, true);
+    assert.deepEqual(store.nextDispatchableTask(authority.id), { status: "ready", taskId: "one" }, "The oldest approved job must be selected first.");
     assert.equal(controller.acquireTaskLease("one", "  ").code, "task_locked");
     assert.equal(store.records.getTaskRecord(authority.id, "one")?.task.lease, undefined, "A rejected runner ID must not consume capacity.");
     store.close();
     store = openAuthorityRecordStore(path);
     assert.equal(store.records.getTaskRecord(authority.id, "one")?.task.state, "authorised", "Task state survives a restart.");
+    assert.deepEqual(store.nextDispatchableTask(authority.id), { status: "ready", taskId: "one" }, "The queue must survive a restart without claiming a job.");
     store.close();
 
     function initialise(taskId: string) {
@@ -133,6 +145,7 @@ async function main() {
 
     store = openAuthorityRecordStore(path);
     controller = createAuthorityController(authority.id, store.records);
+    assert.deepEqual(store.nextDispatchableTask(authority.id), { status: "busy" }, "A live lease must occupy the dispatch limit.");
     const winner = results[0].ok ? "one" : "two";
     const runner = results[0].ok ? "first" : "second";
     assert.equal(controller.transitionTask(winner, "implementing", "impostor").code, "task_locked");
@@ -311,6 +324,8 @@ async function main() {
     const twoSlotTask = store.records.getTaskRecord("crash-capacity-two", "one")!.task;
     assert.equal(store.recordWatchdogLaunch("crash-capacity-two", { taskId: "one", runnerId: twoSlotRunner,
       launchId: randomUUID(), watchdogPid: 12346, deadlineMs: Math.min(Date.now() + 20_000, Date.parse(twoSlotTask.lease!.expiresAt)) }), true);
+    assert.deepEqual(store.nextDispatchableTask("crash-capacity-two"), { status: "ready", taskId: "two" },
+      "A lease and its unconfirmed watchdog count as one slot while another approved job is available.");
     assert.equal(twoSlotController.acquireTaskLease("two", `host-${randomUUID()}`).ok, true,
       "A live lease and its recorded watchdog occupy one slot, not two.");
     store.initialiseAuthority({ ...authority, id: "expired-without-launch" });

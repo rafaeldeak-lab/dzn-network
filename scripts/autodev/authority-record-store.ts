@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
-import { makeTaskDeduplicationKey } from "./standing-authority";
+import { assessDispatchCandidate, makeTaskDeduplicationKey } from "./standing-authority";
 import { isCleanupProtocolReady, isNamedJobReady } from "./named-job-readiness";
 import { consumeOwnerAuthorization, isConsumedOwnerAuthorization } from "./host-owner-authorization";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
@@ -273,6 +273,59 @@ export function openAuthorityRecordStore(path: string, options?: {
 
   const store = {
     records,
+    /**
+     * Inspect the durable DZN queue in creation order. This never claims a
+     * lease, starts a process, or provides spend or publish authorization.
+     * The eventual dispatcher must recheck through the controller transaction.
+     */
+    nextDispatchableTask(authorityId: string): Readonly<{ status: "ready"; taskId: string }> | Readonly<{ status: "empty" | "busy" | "unavailable" }> {
+      if (!checkpointFileBacked || typeof authorityId !== "string" || !authorityId.trim() || authorityId.length > 200 || /[\x00-\x1f]/.test(authorityId)) {
+        return Object.freeze({ status: "unavailable" });
+      }
+      try {
+        return transaction(() => {
+          const currentAuthority = authority(authorityId);
+          if (!currentAuthority || currentAuthority.id !== authorityId || currentAuthority.state !== "active" || currentAuthority.revokedAt
+            || currentAuthority.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git" || currentAuthority.targetBranch !== "main"
+            || currentAuthority.subscriptionOnly !== true || currentAuthority.maxExtraMonthlySpendUsd !== 0
+            || !Number.isSafeInteger(currentAuthority.maxConcurrentTasks) || currentAuthority.maxConcurrentTasks < 1
+            || !Number.isSafeInteger(currentAuthority.maxRuntimeMinutes) || currentAuthority.maxRuntimeMinutes < 1
+            || db.prepare("SELECT authorization_id FROM owner_publish_intents WHERE state IN ('reserved', 'uncertain') LIMIT 1").get()) {
+            return Object.freeze({ status: "unavailable" as const });
+          }
+          const rows = db.prepare("SELECT id, value FROM tasks WHERE authority_id = ? ORDER BY rowid LIMIT 1001").all(authorityId);
+          if (rows.length > 1000) return Object.freeze({ status: "unavailable" as const });
+          const pendingRows = db.prepare("SELECT task_id FROM watchdog_launches WHERE authority_id = ? AND cleanup_confirmed_at IS NULL LIMIT 1001").all(authorityId);
+          if (pendingRows.length > 1000 || pendingRows.some((row) => typeof row.task_id !== "string")) return Object.freeze({ status: "unavailable" as const });
+          const unresolvedTaskIds = new Set(pendingRows.map((row) => String(row.task_id)));
+          const pending = new Set(unresolvedTaskIds), tasks: AuthorityTask[] = [], now = Date.now();
+          let occupied = 0;
+          for (const row of rows) {
+            if (typeof row.id !== "string" || typeof row.value !== "string") return Object.freeze({ status: "unavailable" as const });
+            const candidate = JSON.parse(row.value) as AuthorityTask;
+            if (!candidate || candidate.id !== row.id || candidate.authorityId !== authorityId || typeof candidate.implementerId !== "string"
+              || !["proposed", "authorised", "implementing", "validating", "ready-to-release", "released", "blocked", "reverted"].includes(candidate.state)) {
+              return Object.freeze({ status: "unavailable" as const });
+            }
+            const unconfirmed = pending.delete(candidate.id);
+            if (unconfirmed) occupied++;
+            else if (candidate.lease) {
+              const expires = Date.parse(candidate.lease.expiresAt), deadline = Date.parse(candidate.lease.runtimeDeadline ?? candidate.lease.expiresAt);
+              if (!Number.isFinite(expires) || !Number.isFinite(deadline) || (expires > now && deadline > now)) occupied++;
+            }
+            tasks.push(candidate);
+          }
+          if (pending.size) return Object.freeze({ status: "unavailable" as const });
+          if (occupied >= currentAuthority.maxConcurrentTasks) return Object.freeze({ status: "busy" as const });
+          for (const candidate of tasks) {
+            if (candidate.state !== "authorised" || candidate.lease || candidate.implementerId || unresolvedTaskIds.has(candidate.id)) continue;
+            if (!assessDispatchCandidate(currentAuthority, candidate).ok) return Object.freeze({ status: "unavailable" as const });
+            return Object.freeze({ status: "ready" as const, taskId: candidate.id });
+          }
+          return Object.freeze({ status: "empty" as const });
+        });
+      } catch { return Object.freeze({ status: "unavailable" }); }
+    },
     /** Journal before contacting the owner endpoint. A pending or uncertain
      * attempt requires reconciliation; neither this journal nor a consumed
      * decision can initiate or authorize a merge. The host must protect the

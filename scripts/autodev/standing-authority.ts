@@ -342,6 +342,18 @@ function assessTaskAuthority(authority: StandingAuthority, task: AuthorityTask):
   return allow("Task is within the active authority scope.");
 }
 
+/** Queue inspection only. A later transactional lease and spend gate are mandatory. */
+export function assessDispatchCandidate(authority: StandingAuthority, task: AuthorityTask): AuthorityDecision {
+  try {
+    if (!authority || !task || typeof task.id !== "string" || !task.id.trim() || task.id.length > 200 || /[\x00-\x1f]/.test(task.id)
+      || typeof task.implementerId !== "string"
+      || task.state !== "authorised" || task.lease || task.implementerId
+      || !Array.isArray(task.requestedActions) || !task.requestedActions.includes("implement-in-branch")
+      || !task.requestedActions.includes("validate")) return deny("invalid_transition", "Task is not an unclaimed implementation job.");
+    return assessTaskAuthority(authority, task);
+  } catch { return deny("authority_scope_denied", "The job or authority record is invalid."); }
+}
+
 function transitionTaskFromRecords(authorityId: string, taskId: string, nextState: AuthorityTaskState, runnerId: string, controllerRecords: AuthorityControllerRecords): AuthorityDecision & { task?: AuthorityTask } {
   let transitionRecord: TrustedAuthorityTaskRecord | AuthorityDecision;
   try {
