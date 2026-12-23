@@ -576,6 +576,56 @@ async function main() {
     assert.ok(auditEvents.some((entry) => String(entry.event).startsWith("merge_observation_conflict_unresolved:")));
     assert.equal(JSON.stringify({ auditEvents, observations }).includes("test-only-token"), false, "Audit data must not contain provider credentials.");
     store.close();
+
+    // Exercise only the durable journal: these synthetic rows are not real
+    // owner approvals and this test never contacts or writes to GitHub.
+    const publishPath = join(directory, "owner-publish-journal.sqlite");
+    store = openAuthorityRecordStore(publishPath);
+    const ownerAuthority: StandingAuthority = { ...authority, id: "owner-publish", publishMode: "owner-exact-head" };
+    store.initialiseAuthority(ownerAuthority);
+    const candidate = { baseSha: base, headSha: head, repositoryRemote: ownerAuthority.repositoryRemote,
+      changedFiles: ["components/home/test.mjs"], diffSha256: "d".repeat(64) };
+    store.initialiseTask({ ...makeTask("one"), authorityId: ownerAuthority.id, state: "ready-to-release", candidate });
+    store.initialiseTask({ ...makeTask("two"), authorityId: ownerAuthority.id, state: "ready-to-release",
+      candidate: { ...candidate, headSha: "e".repeat(40) } });
+    const firstAuthorization = randomUUID(), secondAuthorization = randomUUID();
+    const authorisedAt = new Date(Date.now() - 2_000).toISOString();
+    const consumedAt = new Date(Date.now() - 1_000).toISOString();
+    const publishExpiresAt = new Date(Date.parse(authorisedAt) + 15 * 60_000).toISOString();
+    const seed = new DatabaseSync(publishPath);
+    try {
+      const insert = seed.prepare(`INSERT INTO owner_authorization_attempts (authorization_id, authority_id, task_id, pull_request_number,
+        owner_discord_id, base_sha, head_sha, state, started_at, completed_at, authorized_at, expires_at, consumed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'consumed', ?, ?, ?, ?, ?)`);
+      insert.run(firstAuthorization, ownerAuthority.id, "one", "12", "12345", base, head,
+        authorisedAt, consumedAt, authorisedAt, publishExpiresAt, consumedAt);
+      insert.run(secondAuthorization, ownerAuthority.id, "two", "13", "12345", base, "e".repeat(40),
+        authorisedAt, consumedAt, authorisedAt, publishExpiresAt, consumedAt);
+    } finally { seed.close(); }
+    assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "one", randomUUID()), false, "An absent owner decision cannot be reserved.");
+    assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), true);
+    assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), false, "An owner decision cannot be reused.");
+    assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "two", secondAuthorization), false,
+      "An unresolved write blocks other publication attempts.");
+    assert.equal(store.markOwnerPublishUncertain(ownerAuthority.id, "one", firstAuthorization), true);
+    assert.equal(store.markOwnerPublishUncertain(ownerAuthority.id, "one", firstAuthorization), false);
+    store.close();
+    store = openAuthorityRecordStore(publishPath);
+    assert.equal(store.listOwnerPublishIntents(ownerAuthority.id, "one")[0].state, "uncertain", "An uncertain write survives a host restart.");
+    assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "two", secondAuthorization), false,
+      "An uncertain write must not be silently retried after restart.");
+    store.close();
+    const invalidIntent = new DatabaseSync(publishPath);
+    try { invalidIntent.exec("PRAGMA ignore_check_constraints=ON; UPDATE owner_publish_intents SET state = 'invalid'"); }
+    finally { invalidIntent.close(); }
+    assert.throws(() => openAuthorityRecordStore(publishPath), /Invalid owner publish intent/,
+      "A corrupt journal must not silently allow a later publication.");
+
+    const malformedPublishPath = join(directory, "malformed-owner-publish.sqlite");
+    const malformedPublish = new DatabaseSync(malformedPublishPath);
+    try { malformedPublish.exec("CREATE TABLE owner_publish_intents (authorization_id TEXT)"); } finally { malformedPublish.close(); }
+    assert.throws(() => openAuthorityRecordStore(malformedPublishPath), /Unexpected owner publish intent schema/,
+      "An incompatible publish journal must fail closed.");
     console.log("Persistent authority records: passed");
   } finally {
     if (realpathSync(directory) !== expectedDirectory || dirname(expectedDirectory) !== temporaryRoot) {

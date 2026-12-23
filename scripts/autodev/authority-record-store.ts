@@ -24,6 +24,13 @@ const transitions: Record<AuthorityTaskState, AuthorityTaskState[]> = {
 };
 const HOST_RUNNER = /^host-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const LAUNCH_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const PUBLISH_INTENTS_SCHEMA = `CREATE TABLE IF NOT EXISTS owner_publish_intents (authorization_id TEXT PRIMARY KEY,
+      authority_id TEXT NOT NULL, task_id TEXT NOT NULL, pull_request_number INTEGER NOT NULL,
+      base_sha TEXT NOT NULL, head_sha TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('reserved', 'uncertain')), started_at TEXT NOT NULL, completed_at TEXT,
+      UNIQUE(authority_id, task_id, base_sha, head_sha),
+      FOREIGN KEY (authorization_id) REFERENCES owner_authorization_attempts(authorization_id),
+      FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id))`;
 const storeCheckpoints = new WeakSet<object>();
 const cleanupConfirmers = new WeakMap<object, (launch: WatchdogLaunchRecord, outcome: number) => boolean>();
 
@@ -81,11 +88,32 @@ export function openAuthorityRecordStore(path: string, options?: {
       state TEXT NOT NULL CHECK(state IN ('pending', 'consumed', 'uncertain')), started_at TEXT NOT NULL,
       completed_at TEXT, authorized_at TEXT, expires_at TEXT, consumed_at TEXT,
       UNIQUE(authority_id, task_id, base_sha, head_sha),
-      FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));`);
+      FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
+    ${PUBLISH_INTENTS_SCHEMA};`);
     // Older checkpoints are never assumed to have used the named-job protocol.
     // Serialize the local host-store schema upgrade across concurrent openers.
     db.exec("BEGIN IMMEDIATE");
     try {
+      const publishedSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get("owner_publish_intents");
+      const normalizeSchema = (value: string) => value.replace(/\bIF NOT EXISTS\b/i, "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (typeof publishedSchema?.sql !== "string" || normalizeSchema(publishedSchema.sql) !== normalizeSchema(PUBLISH_INTENTS_SCHEMA)) {
+        throw new Error("Unexpected owner publish intent schema.");
+      }
+      const invalidPublishIntent = db.prepare(`SELECT p.authorization_id FROM owner_publish_intents p
+        LEFT JOIN owner_authorization_attempts a ON a.authorization_id = p.authorization_id
+        WHERE typeof(p.authorization_id) <> 'text' OR length(p.authorization_id) <> 36
+          OR typeof(p.pull_request_number) <> 'integer' OR p.pull_request_number < 1
+          OR typeof(p.base_sha) <> 'text' OR length(p.base_sha) <> 40 OR p.base_sha GLOB '*[^0-9a-f]*'
+          OR typeof(p.head_sha) <> 'text' OR length(p.head_sha) <> 40 OR p.head_sha GLOB '*[^0-9a-f]*' OR p.base_sha = p.head_sha
+          OR typeof(p.state) <> 'text' OR p.state NOT IN ('reserved', 'uncertain')
+          OR typeof(p.started_at) <> 'text' OR length(p.started_at) <> 24
+          OR strftime('%Y-%m-%dT%H:%M:%fZ', p.started_at) IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', p.started_at) <> p.started_at
+          OR (p.state = 'reserved' AND p.completed_at IS NOT NULL)
+          OR (p.state = 'uncertain' AND (typeof(p.completed_at) <> 'text' OR length(p.completed_at) <> 24
+            OR strftime('%Y-%m-%dT%H:%M:%fZ', p.completed_at) IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', p.completed_at) <> p.completed_at))
+          OR a.authorization_id IS NULL OR a.state IS NOT 'consumed' OR a.authority_id IS NOT p.authority_id OR a.task_id IS NOT p.task_id
+          OR a.pull_request_number IS NOT p.pull_request_number OR a.base_sha IS NOT p.base_sha OR a.head_sha IS NOT p.head_sha LIMIT 1`).get();
+      if (invalidPublishIntent) throw new Error("Invalid owner publish intent.");
       const columns = db.prepare("PRAGMA table_info(watchdog_launches)").all();
       if (!columns.some((column) => column.name === "job_protocol")) {
         db.exec("ALTER TABLE watchdog_launches ADD COLUMN job_protocol TEXT NOT NULL DEFAULT 'legacy' CHECK(job_protocol IN ('legacy', 'named-job-v1'))");
@@ -443,6 +471,69 @@ export function openAuthorityRecordStore(path: string, options?: {
       return db.prepare(`SELECT id, pull_request_number, candidate_base_sha, candidate_head_sha, merge_commit_sha, repository_remote,
         target_branch, merged_at, observed_at FROM merge_observations WHERE authority_id = ? AND task_id = ? ORDER BY rowid`)
         .all(authorityId, taskId);
+    },
+    /**
+     * Journal a single exact-candidate publish attempt before any provider
+     * write. This is only a durable reservation: it is not CI, review,
+     * spending, isolation, provider or merge authorization. A reserved or
+     * uncertain attempt must never be retried blindly after a crash.
+     */
+    reserveOwnerPublishIntent(authorityId: string, taskId: string, authorizationId: string): boolean {
+      if (!checkpointFileBacked || typeof authorityId !== "string" || !authorityId || typeof taskId !== "string" || !taskId
+        || typeof authorizationId !== "string" || !LAUNCH_ID.test(authorizationId)) return false;
+      try {
+        return transaction(() => {
+          const currentAuthority = authority(authorityId), currentTask = task(authorityId, taskId);
+          const decision = db.prepare(`SELECT authority_id, task_id, pull_request_number, base_sha, head_sha, state,
+            authorized_at, expires_at, consumed_at FROM owner_authorization_attempts WHERE authorization_id = ?`).get(authorizationId);
+          const base = currentTask?.candidate?.baseSha, head = currentTask?.candidate?.headSha, now = Date.now();
+          const authorised = Date.parse(String(decision?.authorized_at ?? ""));
+          const expires = Date.parse(String(decision?.expires_at ?? ""));
+          const consumed = Date.parse(String(decision?.consumed_at ?? ""));
+          if (!currentAuthority || currentAuthority.id !== authorityId || currentAuthority.state !== "active" || currentAuthority.revokedAt
+            || currentAuthority.publishMode !== "owner-exact-head" || currentAuthority.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git"
+            || currentAuthority.targetBranch !== "main" || currentAuthority.subscriptionOnly !== true || currentAuthority.maxExtraMonthlySpendUsd !== 0
+            || !currentTask || currentTask.id !== taskId || currentTask.authorityId !== authorityId || currentTask.state !== "ready-to-release"
+            || currentTask.candidate?.repositoryRemote !== currentAuthority.repositoryRemote || typeof base !== "string" || !/^[a-f0-9]{40}$/.test(base)
+            || typeof head !== "string" || !/^[a-f0-9]{40}$/.test(head) || head === base || !decision || decision.state !== "consumed"
+            || decision.authority_id !== authorityId || decision.task_id !== taskId || decision.base_sha !== base || decision.head_sha !== head
+            || !Number.isSafeInteger(Number(decision.pull_request_number)) || Number(decision.pull_request_number) < 1
+            || !Number.isFinite(authorised) || !Number.isFinite(consumed) || !Number.isFinite(expires)
+            || authorised > consumed || consumed >= expires || consumed > now + 5_000 || expires <= now || expires - authorised !== 15 * 60_000
+            || db.prepare("SELECT launch_id FROM watchdog_launches WHERE authority_id = ? AND cleanup_confirmed_at IS NULL LIMIT 1").get(authorityId)
+            // Until provider reconciliation exists, any outstanding attempt
+            // blocks all further publication attempts, even across tasks.
+            || db.prepare("SELECT authorization_id FROM owner_publish_intents WHERE state IN ('reserved', 'uncertain') LIMIT 1").get()
+            || db.prepare("SELECT authorization_id FROM owner_publish_intents WHERE authorization_id = ? OR (authority_id = ? AND task_id = ? AND base_sha = ? AND head_sha = ?)")
+              .get(authorizationId, authorityId, taskId, base, head)) return false;
+          const at = new Date(now).toISOString();
+          db.prepare(`INSERT INTO owner_publish_intents (authorization_id, authority_id, task_id, pull_request_number, base_sha, head_sha, state, started_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'reserved', ?)`).run(authorizationId, authorityId, taskId, String(decision.pull_request_number), base, head, at);
+          audit(authorityId, taskId, `owner_publish_reserved:${authorizationId}`, at);
+          return true;
+        });
+      } catch { return false; }
+    },
+    /** Unknown provider outcomes remain blocked and are never retried here. */
+    markOwnerPublishUncertain(authorityId: string, taskId: string, authorizationId: string): boolean {
+      if (!checkpointFileBacked || typeof authorityId !== "string" || !authorityId || typeof taskId !== "string" || !taskId
+        || typeof authorizationId !== "string" || !LAUNCH_ID.test(authorizationId)) return false;
+      try {
+        return transaction(() => {
+          const prior = db.prepare("SELECT state FROM owner_publish_intents WHERE authorization_id = ? AND authority_id = ? AND task_id = ?")
+            .get(authorizationId, authorityId, taskId);
+          if (!prior || prior.state !== "reserved") return false;
+          const at = new Date().toISOString();
+          db.prepare("UPDATE owner_publish_intents SET state = 'uncertain', completed_at = ? WHERE authorization_id = ? AND state = 'reserved'")
+            .run(at, authorizationId);
+          audit(authorityId, taskId, `owner_publish_uncertain:${authorizationId}`, at);
+          return true;
+        });
+      } catch { return false; }
+    },
+    listOwnerPublishIntents(authorityId: string, taskId: string) {
+      return db.prepare(`SELECT authorization_id, pull_request_number, base_sha, head_sha, state, started_at, completed_at
+        FROM owner_publish_intents WHERE authority_id = ? AND task_id = ? ORDER BY rowid`).all(authorityId, taskId);
     },
     listMergeObservationConflicts(authorityId: string, taskId: string) {
       return db.prepare(`SELECT c.id, c.observation_id, c.conflicting_candidate_base_sha, c.conflicting_candidate_head_sha,
