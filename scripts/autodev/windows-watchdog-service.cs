@@ -135,7 +135,7 @@ internal sealed class DznWatchdogService : ServiceBase {
             // worker cleanup. Remain blocked until the health protocol exists;
             // do not generate metered traffic without spending assurance.
             if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified()) ReportBlocked();
-        } while (!stopping.WaitOne(TimeSpan.FromSeconds(30)));
+        } while (!stopping.WaitOne(TimeSpan.FromSeconds(60)));
     }
 
     static int Main() {

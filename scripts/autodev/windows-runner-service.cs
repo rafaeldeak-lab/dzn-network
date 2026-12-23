@@ -104,7 +104,7 @@ internal sealed class DznRunnerService : ServiceBase {
     void Monitor() {
         do {
             if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified()) ReportBlocked();
-        } while (!stopping.WaitOne(TimeSpan.FromSeconds(30)));
+        } while (!stopping.WaitOne(TimeSpan.FromSeconds(60)));
     }
 
     static int Main() {

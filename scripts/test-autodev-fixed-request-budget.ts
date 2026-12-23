@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { initialiseFixedRequestBudget, reserveFixedRequest } from "./autodev/fixed-request-budget";
+import { heartbeatBudgetReadiness, initialiseFixedRequestBudget, reserveFixedRequest } from "./autodev/fixed-request-budget";
+import { AUTOPILOT_STATUS_STALE_MS } from "../lib/autopilot-status";
+import { readFileSync } from "node:fs";
 
 const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)("node:sqlite") as {
   DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void; prepare(sql: string): {
@@ -8,6 +10,14 @@ const { DatabaseSync } = createRequire(`${process.cwd()}/package.json`)("node:sq
   } };
 };
 const db = new DatabaseSync(":memory:");
+const readiness = heartbeatBudgetReadiness();
+assert.equal(readiness.intervalMs, AUTOPILOT_STATUS_STALE_MS / 2);
+assert.equal(readiness.requests, 92_160);
+assert.equal(readiness.adequate, false, "Inadequate current reservations must never authorize heartbeats.");
+for (const component of ["runner", "watchdog"]) {
+  const source = readFileSync(`scripts/autodev/windows-${component}-service.cs`, "utf8");
+  assert.ok(source.includes(`TimeSpan.FromSeconds(${readiness.intervalMs / 1_000})`), "Service cadence must match the budget plan.");
+}
 initialiseFixedRequestBudget(db);
 const oldClock = Date.now;
 let now = Date.parse("2026-12-23T12:00:00.000Z");

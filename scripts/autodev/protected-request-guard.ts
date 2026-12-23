@@ -1,5 +1,5 @@
 import { isProtectedAuthorityStore } from "./protected-authority-store";
-import type { FixedRequestKind } from "./fixed-request-budget";
+import { heartbeatBudgetReadiness, type FixedRequestKind } from "./fixed-request-budget";
 
 /**
  * Host-only accounting gate. A successful reservation does not prove that the
@@ -8,6 +8,7 @@ import type { FixedRequestKind } from "./fixed-request-budget";
  */
 export function reserveProtectedRequest(store: unknown, kind: FixedRequestKind, jobId: string): boolean {
   try {
+    if (kind === "status" && !heartbeatBudgetReadiness().adequate) return false;
     return isProtectedAuthorityStore(store) && store.reserveFixedRequest(kind, jobId) === true;
   } catch { return false; }
 }

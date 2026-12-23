@@ -2,6 +2,7 @@ export type AutopilotComponent = "runner" | "watchdog";
 export type AutopilotReportState = "ready" | "active" | "blocked";
 export type AutopilotReport = { state: AutopilotReportState; receivedAt: string };
 export type AutopilotStatus = Record<AutopilotComponent, AutopilotReport | null>;
+export const AUTOPILOT_STATUS_STALE_MS = 120_000;
 
 export function parseAutopilotStatus(input: unknown): AutopilotStatus | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
@@ -22,5 +23,5 @@ export function parseAutopilotStatus(input: unknown): AutopilotStatus | null {
 export function reportIsFresh(report: AutopilotReport | null, now: number): boolean {
   if (!report || !Number.isFinite(now)) return false;
   const received = Date.parse(report.receivedAt);
-  return Number.isFinite(received) && received <= now && now - received <= 120_000;
+  return Number.isFinite(received) && received <= now && now - received <= AUTOPILOT_STATUS_STALE_MS;
 }

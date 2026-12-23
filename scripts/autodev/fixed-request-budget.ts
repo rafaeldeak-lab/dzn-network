@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { AUTOPILOT_STATUS_STALE_MS } from "../../lib/autopilot-status";
 
 type Database = { exec(sql: string): void; prepare(sql: string): {
   run(...params: string[]): unknown; all(...params: string[]): Record<string, unknown>[];
@@ -15,9 +16,18 @@ const WEIGHTS = Object.freeze({
   "owner-authorization": Object.freeze({ requests: 1, cpuMs: 300_000, queries: 2, rowsRead: 10_000, rowsWritten: 1_000 }),
 });
 const WINDOW_MS = 32 * 24 * 60 * 60 * 1_000;
+export const HEARTBEAT_INTERVAL_MS = AUTOPILOT_STATUS_STALE_MS / 2;
 const KEYS = ["requests", "cpuMs", "queries", "rowsRead", "rowsWritten"] as const;
 type Counts = Record<(typeof KEYS)[number], number>;
 const JOB = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+/** No retries are assumed; a real system needs additional capacity for them. */
+export function heartbeatBudgetReadiness() {
+  const requests = Math.ceil(WINDOW_MS / HEARTBEAT_INTERVAL_MS) * 2;
+  const required = Object.fromEntries(KEYS.map((key) => [key, requests * WEIGHTS.status[key]])) as Counts;
+  return Object.freeze({ intervalMs: HEARTBEAT_INTERVAL_MS, requests, required: Object.freeze(required),
+    adequate: KEYS.every((key) => required[key] <= LIMITS[key]) });
+}
 
 export function initialiseFixedRequestBudget(db: Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS autopilot_fixed_requests (
