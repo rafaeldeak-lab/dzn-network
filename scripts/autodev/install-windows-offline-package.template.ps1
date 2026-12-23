@@ -4,7 +4,8 @@ param([Parameter(Mandatory = $true)] [string] $PackageDirectory)
 # Release generation replaces both pins, then the installer receives a
 # detached signature by that certificate. A separately authenticated bootstrap
 # must verify its exact bytes before executing it; self-checks cannot do that.
-# This stage provisions files only; it does not create or activate services.
+# The authenticated path stages files, provisions credentials through private
+# stdin, and registers demand-start services. It never starts either service.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -14,7 +15,7 @@ $VerifierSha256 = 'e364fb40dd706dbc98ab9c71fd72bef409f8335eb3d47e36cf5f995cda7ef
 $locks = [Collections.Generic.List[IDisposable]]::new()
 $success = $false
 try {
-  if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8 -or
+  if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8 -or -not [Console]::IsInputRedirected -or
       $PinnedSignerSha256 -cnotmatch '^[a-f0-9]{64}$' -or $PinnedCommit -cnotmatch '^[a-f0-9]{40}$') { throw 'unavailable' }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   try {
@@ -63,6 +64,20 @@ try {
   $stageBytes = Read-Locked $stagePath 131072
   if (-not (Test-DznSignedReleaseArtifacts -Release $release -BundleManifest $bundleBytes -StageScript $stageBytes)) { throw 'unavailable' }
   $result = & $powershell -NoProfile -NonInteractive -File $stagePath -PackageDirectory $PackageDirectory -ExpectedManifestSha256 $release.OfflineManifestSha256 -ExpectedBundleManifestSha256 $release.BundleManifestSha256
+  if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
+  # Keep both signed, installed helpers locked while they run. The first
+  # consumes private stdin; neither helper starts the services or enables work.
+  $installedBin = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'DZN-Autopilot\bin'
+  $bundle = ConvertFrom-Json -InputObject ([Text.UTF8Encoding]::new($false, $true).GetString($bundleBytes))
+  foreach ($name in @('provision-windows-credential-bundle.ps1', 'register-windows-services.ps1')) {
+    $entries = @($bundle.files | Where-Object { $_.name -ieq $name })
+    $helperBytes = Read-Locked (Join-Path $installedBin $name) 131072
+    if ($entries.Count -ne 1 -or $entries[0].name -cne $name -or $entries[0].size -ne $helperBytes.Length -or
+        $entries[0].sha256 -cne (Hash-Bytes $helperBytes)) { throw 'unavailable' }
+  }
+  $result = & $powershell -NoProfile -NonInteractive -File (Join-Path $installedBin 'provision-windows-credential-bundle.ps1')
+  if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
+  $result = & $powershell -NoProfile -NonInteractive -File (Join-Path $installedBin 'register-windows-services.ps1')
   if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
   $success = $true
 } catch {

@@ -3,7 +3,7 @@ param(
   [Parameter(Mandatory = $true)]
   [ValidateSet('runner', 'watchdog')]
   [string] $Component,
-  [ValidateSet('status', 'broker-status', 'github-app')]
+  [ValidateSet('status', 'broker-status', 'owner-authorization', 'github-app')]
   [string] $CredentialKind = 'status'
 )
 
@@ -26,7 +26,7 @@ $success = $false
 try {
   if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8 -or
       -not [Console]::IsInputRedirected) { throw 'unavailable' }
-  if ($CredentialKind -in @('github-app', 'broker-status') -and $Component -ne 'runner') { throw 'unavailable' }
+  if ($CredentialKind -in @('github-app', 'broker-status', 'owner-authorization') -and $Component -ne 'runner') { throw 'unavailable' }
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
   try {
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -57,10 +57,14 @@ try {
   $result = (& $check -Path $privateDirectory -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
   if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
 
-  if ($CredentialKind -in @('status', 'broker-status')) {
+  if ($CredentialKind -in @('status', 'broker-status', 'owner-authorization')) {
     $inputValue = [Console]::In.ReadLine()
     if ($null -eq $inputValue -or $inputValue -notmatch '^[A-Za-z0-9_-]{32,256}$') { throw 'unavailable' }
-    if ($CredentialKind -eq 'broker-status') {
+    if ($CredentialKind -eq 'owner-authorization') {
+      $entropyLabel = 'DZN/autopilot/owner-authorization/v1'
+      $credentialName = 'owner-authorization.dpapi'
+      $stagingPrefix = 'owner-authorization.'
+    } elseif ($CredentialKind -eq 'broker-status') {
       $entropyLabel = 'DZN/autopilot/broker-status/v1'
       $credentialName = 'broker-status.dpapi'
       $stagingPrefix = 'broker-status.'
@@ -89,7 +93,7 @@ try {
   $entropy = [Text.Encoding]::UTF8.GetBytes($entropyLabel)
   try { $cipher = [Security.Cryptography.ProtectedData]::Protect($plain, $entropy, [Security.Cryptography.DataProtectionScope]::LocalMachine) }
   finally { [Array]::Clear($entropy, 0, $entropy.Length) }
-  $maximumCipher = if ($CredentialKind -in @('status', 'broker-status')) { 8192 } else { 65536 }
+  $maximumCipher = if ($CredentialKind -in @('status', 'broker-status', 'owner-authorization')) { 8192 } else { 65536 }
   if ($cipher.Length -lt 1 -or $cipher.Length -gt $maximumCipher) { throw 'unavailable' }
 
   # An explicit protected DACL is applied as part of CreateNew, so there is
@@ -107,19 +111,26 @@ try {
   }
   $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($reader, [Security.AccessControl.FileSystemRights]::Read, [Security.AccessControl.AccessControlType]::Allow))
   $credentialPath = Join-Path $privateDirectory $credentialName
-  # Stage on the same protected volume. A crash before the rename must not
-  # leave a partial credential at the name the running service will read.
-  $stagingPath = Join-Path $privateDirectory ($stagingPrefix + [Guid]::NewGuid().ToString('N') + '.tmp')
-  $file = [IO.FileStream]::new($stagingPath, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write,
-    [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough, $acl)
-  try { $file.Write($cipher, 0, $cipher.Length); $file.Flush($true) } finally { $file.Dispose() }
-  $result = (& $check -Path $stagingPath -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
+  # A retry may reuse an existing credential only after verifying its ACL and
+  # decrypting exactly the supplied value. A different value is never replaced.
+  $existing = [IO.File]::Exists($credentialPath)
+  if ($existing) {
+    $verifyPath = $credentialPath
+  } else {
+    # Stage on the same protected volume. A crash before the rename must not
+    # leave a partial credential at the name the running service will read.
+    $stagingPath = Join-Path $privateDirectory ($stagingPrefix + [Guid]::NewGuid().ToString('N') + '.tmp')
+    $file = [IO.FileStream]::new($stagingPath, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write,
+      [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough, $acl)
+    try { $file.Write($cipher, 0, $cipher.Length); $file.Flush($true) } finally { $file.Dispose() }
+    $verifyPath = $stagingPath
+  }
+  $result = (& $check -Path $verifyPath -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
   if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
-  # Read the staged bytes under an exclusive handle and verify that Windows
-  # can decrypt exactly the value supplied before publishing the final name.
-  $file = [IO.FileStream]::new($stagingPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+  # Read under an exclusive handle and verify the exact plaintext before use.
+  $file = [IO.FileStream]::new($verifyPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
   try {
-    if ($file.Length -ne $cipher.Length) { throw 'unavailable' }
+    if ($file.Length -lt 1 -or $file.Length -gt $maximumCipher -or (-not $existing -and $file.Length -ne $cipher.Length)) { throw 'unavailable' }
     $storedCipher = [byte[]]::new([int] $file.Length)
     $offset = 0
     while ($offset -lt $storedCipher.Length) {
@@ -137,7 +148,7 @@ try {
   if ($different -ne 0) { throw 'unavailable' }
   # File.Move refuses an existing destination; credentials are never silently
   # overwritten. Any abandoned staging file contains ciphertext only.
-  [IO.File]::Move($stagingPath, $credentialPath)
+  if (-not $existing) { [IO.File]::Move($stagingPath, $credentialPath) }
   $result = (& $check -Path $credentialPath -Confidential -ServiceReader $Component -NoExitOnFailure | ConvertFrom-Json)
   if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }
   $success = $true

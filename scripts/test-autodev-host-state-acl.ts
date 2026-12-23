@@ -135,6 +135,14 @@ if (process.platform !== "win32") {
   assert.equal(brokerRead.status, 1, "An ordinary user must not read the broker credential.");
   assert.equal(brokerRead.stdout, "");
   assert.equal(brokerRead.stderr, "");
+  for (const helper of ["provision-windows-credential-bundle.ps1", "register-windows-services.ps1"]) {
+    const attempt = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/autodev", helper)],
+      { encoding: "utf8", input: "", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
+    assert.ifError(attempt.error);
+    assert.equal(attempt.status, 1, "An uninstalled or unprivileged installer helper must fail closed.");
+    assert.deepEqual(JSON.parse(attempt.stdout.trim()), { ok: false });
+    assert.equal(attempt.stderr, "");
+  }
   for (const [component, serviceName, sid] of [
     ["runner", "DznAutopilotRunner", "S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350"],
     ["watchdog", "DznAutopilotWatchdog", "S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292"],
