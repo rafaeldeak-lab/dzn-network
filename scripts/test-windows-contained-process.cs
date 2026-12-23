@@ -182,8 +182,8 @@ internal static class ContainmentTest {
                 using (ManualResetEvent stop = new ManualResetEvent(false))
                     return DznContainedProcess.Run(Self, new string[] { "child", args[1] }, args[1], Payload, 20000, stop) ? 0 : 1;
             }
-            Require(args.Length == 3 && args[0] == "suite" && Path.IsPathRooted(args[1]) && Path.IsPathRooted(args[2]), "Private test paths are required.");
-            string root = args[1], bridge = args[2];
+            Require(args.Length == 4 && args[0] == "suite" && Path.IsPathRooted(args[1]) && Path.IsPathRooted(args[2]) && Path.IsPathRooted(args[3]), "Private test paths are required.");
+            string root = args[1], bridge = args[2], dispatch = args[3];
             string stopDirectory = Path.Combine(root, "stop"), crashDirectory = Path.Combine(root, "crash"), timeoutDirectory = Path.Combine(root, "timeout"), completedDirectory = Path.Combine(root, "completed");
             Directory.CreateDirectory(stopDirectory); Directory.CreateDirectory(crashDirectory); Directory.CreateDirectory(timeoutDirectory); Directory.CreateDirectory(completedDirectory);
             string synthetic = Path.Combine(root, "synthetic-handle.txt");
@@ -205,6 +205,7 @@ internal static class ContainmentTest {
                 string node = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe");
                 byte[] snapshot = Encoding.UTF8.GetBytes("{\"runner\":\"2026-01-01T00:00:00.000Z\",\"watchdog\":null}");
                 Require(!DznContainedProcess.Run(node, new string[] { bridge }, stopDirectory, snapshot, 8000, stop), "An unverified host must not send a snapshot.");
+                Require(!DznContainedProcess.Run(node, new string[] { dispatch }, stopDirectory, new byte[0], 15000, stop), "An unverified host must not dispatch a job.");
                 SecurityAttributes security = new SecurityAttributes { Length = Marshal.SizeOf(typeof(SecurityAttributes)), Inherit = true };
                 using (SafeFileHandle handle = CreateFile(synthetic, 0x80000000, 3, ref security, 3, 0x80, IntPtr.Zero)) {
                     Require(handle != null && !handle.IsInvalid, "Synthetic inheritable file could not be opened.");

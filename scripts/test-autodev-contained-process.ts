@@ -11,6 +11,7 @@ if (process.platform !== "win32") {
   const root = realpathSync(tmpdir()), directory = mkdtempSync(join(root, "dzn-contained-process-test-"));
   const executable = join(directory, "containment-test.exe");
   const bridge = join(directory, "runner-snapshot.cjs");
+  const dispatch = join(directory, "runner-dispatch.cjs");
   let passed = false;
   try {
     const windows = process.env.SystemRoot;
@@ -18,12 +19,14 @@ if (process.platform !== "win32") {
     const compiler = join(windows, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
     buildSync({ entryPoints: ["scripts/autodev/windows-snapshot-bridge.ts"], bundle: true, outfile: bridge,
       platform: "node", format: "cjs", target: "node24", logLevel: "silent" });
+    buildSync({ entryPoints: ["scripts/autodev/windows-dispatch-bridge.ts"], bundle: true, outfile: dispatch,
+      platform: "node", format: "cjs", target: "node24", logLevel: "silent" });
     const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/platform:x64", `/out:${executable}`,
       resolve("scripts/autodev/windows-contained-process.cs"), resolve("scripts/test-windows-contained-process.cs")],
     { encoding: "utf8", windowsHide: true, timeout: 30_000 });
     assert.ifError(compiled.error);
     assert.equal(compiled.status, 0, `Containment test compilation failed: ${compiled.stderr || compiled.stdout}`);
-    const test = spawnSync(executable, ["suite", directory, bridge], { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 8_192 });
+    const test = spawnSync(executable, ["suite", directory, bridge, dispatch], { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 8_192 });
     assert.ifError(test.error);
     assert.equal(test.status, 0, `Native containment test failed: ${test.stderr || test.stdout}`);
     assert.match(test.stdout, /normal execution, stop, timeout, completed parent and crash cleanup; environment and handles isolated; breakaway denied/);
@@ -54,6 +57,8 @@ if (process.platform !== "win32") {
       unlinkSync(executable);
       if (dirname(realpathSync(bridge)).toLowerCase() !== actual.toLowerCase()) throw new Error("Unexpected containment test bridge");
       unlinkSync(bridge);
+      if (dirname(realpathSync(dispatch)).toLowerCase() !== actual.toLowerCase()) throw new Error("Unexpected dispatch bridge test file");
+      unlinkSync(dispatch);
       rmdirSync(actual);
     }
   }

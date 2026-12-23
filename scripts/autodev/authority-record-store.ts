@@ -290,6 +290,22 @@ export function openAuthorityRecordStore(path: string, options?: {
   const freshOwnerPublishIntents = new Set<string>();
   const store = {
     records,
+    /** Select only an unambiguous host-owned authority; never accept it from a task. */
+    singleDispatchAuthority(): string | undefined {
+      if (!checkpointFileBacked) return undefined;
+      try {
+        return transaction(() => {
+          const rows = db.prepare("SELECT id, value FROM authorities LIMIT 2").all();
+          if (rows.length !== 1 || typeof rows[0]?.id !== "string" || typeof rows[0]?.value !== "string") return undefined;
+          const id = rows[0].id;
+          const value = JSON.parse(rows[0].value) as StandingAuthority;
+          if (!id.trim() || id.length > 200 || /[\x00-\x1f]/.test(id) || !value || value.id !== id
+            || value.state !== "active" || value.revokedAt || value.subscriptionOnly !== true || value.maxExtraMonthlySpendUsd !== 0
+            || value.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git" || value.targetBranch !== "main") return undefined;
+          return id;
+        });
+      } catch { return undefined; }
+    },
     /**
      * Inspect the durable DZN queue in creation order. This never claims a
      * lease, starts a process, or provides spend or publish authorization.

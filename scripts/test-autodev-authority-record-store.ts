@@ -69,7 +69,9 @@ async function main() {
   const path = join(directory, "test.sqlite");
   try {
     let store = openAuthorityRecordStore(path);
+    assert.equal(store.singleDispatchAuthority(), undefined, "An empty journal cannot choose an authority.");
     store.initialiseAuthority(authority);
+    assert.equal(store.singleDispatchAuthority(), authority.id, "The only active DZN authority may be selected.");
     store.initialiseTask(makeTask("one"));
     store.initialiseTask(makeTask("two"));
     assert.equal(store.reserveFixedRequest("owner-authorization", "persistent-job"), true);
@@ -83,14 +85,24 @@ async function main() {
     assert.equal(store.reserveFixedRequest("snapshot", "persistent-snapshot"), false, "A restart must not reset snapshot retries.");
     assert.deepEqual(store.nextDispatchableTask(authority.id), { status: "empty" }, "Proposed jobs must not be dispatched.");
     store.initialiseAuthority({ ...authority, id: "paused-queue", state: "paused" });
+    assert.equal(store.singleDispatchAuthority(), undefined, "Multiple authorities require explicit host configuration.");
     assert.deepEqual(store.nextDispatchableTask("paused-queue"), { status: "unavailable" }, "A paused authority must not expose runnable jobs.");
     store.initialiseAuthority({ ...authority, id: "foreign-queue", repositoryRemote: "https://github.com/other/project.git" });
     assert.deepEqual(store.nextDispatchableTask("foreign-queue"), { status: "unavailable" }, "Other repositories must not enter the DZN dispatcher.");
     store.initialiseAuthority({ ...authority, id: "paid-queue", maxExtraMonthlySpendUsd: 1 });
     assert.deepEqual(store.nextDispatchableTask("paid-queue"), { status: "unavailable" }, "A nonzero spending policy must block dispatch.");
     const volatileQueue = openAuthorityRecordStore(":memory:");
-    try { assert.deepEqual(volatileQueue.nextDispatchableTask(authority.id), { status: "unavailable" }); }
+    try {
+      volatileQueue.initialiseAuthority(authority);
+      assert.equal(volatileQueue.singleDispatchAuthority(), undefined, "An in-memory journal cannot select host authority.");
+      assert.deepEqual(volatileQueue.nextDispatchableTask(authority.id), { status: "unavailable" });
+    }
     finally { volatileQueue.close(); }
+    const pausedOnly = openAuthorityRecordStore(join(directory, "paused-only.sqlite"));
+    try {
+      pausedOnly.initialiseAuthority({ ...authority, state: "paused" });
+      assert.equal(pausedOnly.singleDispatchAuthority(), undefined, "A paused authority cannot be selected.");
+    } finally { pausedOnly.close(); }
     store.initialiseAuthority({ ...authority, id: "legacy" });
     const acquiredAt = new Date(Date.now() - 4 * 60_000).toISOString();
     const expiresAt = new Date(Date.now() + 60_000).toISOString();

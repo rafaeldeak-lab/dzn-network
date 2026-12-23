@@ -44,6 +44,7 @@ internal sealed class DznRunnerService : ServiceBase {
     static string Guard { get { return Path.Combine(Root, "bin", "check-windows-host-state.ps1"); } }
     static string Node { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"); } }
     static string SnapshotBridge { get { return Path.Combine(Root, "bin", "runner-snapshot.cjs"); } }
+    static string DispatchBridge { get { return Path.Combine(Root, "bin", "runner-dispatch.cjs"); } }
     static string BrokerCredentialReader { get { return Path.Combine(Root, "bin", "get-windows-broker-credential.ps1"); } }
 
     static string HashText(string text) {
@@ -103,9 +104,24 @@ internal sealed class DznRunnerService : ServiceBase {
     // a status report until a real no-extra-spend boundary is established.
     static bool StatusSpendingBoundaryVerified() { return false; }
 
+    // No task or configuration is supplied on stdin or the command line.
+    // The dispatcher remains blocked until a protected launcher and spend
+    // boundary are actually connected; this call does not assert readiness.
+    bool PollProtectedDispatcher() {
+        try {
+            if (!GuardPaths(Node, DispatchBridge)) return false;
+            using (FileStream node = new FileStream(Node, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (FileStream bridge = new FileStream(DispatchBridge, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                if (HashFile(node) != DznSnapshotPins.NodeSha256 || HashFile(bridge) != DznSnapshotPins.DispatchBridgeSha256) return false;
+                return DznContainedProcess.Run(Node, new string[] { DispatchBridge }, Root, new byte[0], 20000, stopping);
+            }
+        } catch { return false; }
+    }
+
     void Monitor() {
         do {
             if (!stopping.WaitOne(0) && localBroker != null) localBroker.RecordRunnerBlocked();
+            if (!stopping.WaitOne(0)) PollProtectedDispatcher();
             if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified() && localBroker != null) {
                 DateTime? runner, watchdog;
                 if (localBroker.TryGetBlockedObservations(out runner, out watchdog)) SendCombinedSnapshot(runner, watchdog);
