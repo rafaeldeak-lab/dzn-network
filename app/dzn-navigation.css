@@ -1880,14 +1880,14 @@ body:has(.dzn-header-shell) .dzn-app-content {
   }
 
   .dzn-rank-board__row {
-    grid-template-columns: 22px minmax(0, 1fr) 49px;
+    grid-template-columns: 20px minmax(0, 1fr) 49px;
     gap: 5px;
-    padding-inline: 4px;
+    padding: 2px 4px;
   }
 
   .dzn-rank-board__rank {
-    width: 21px;
-    height: 21px;
+    width: 18px;
+    height: 18px;
   }
 
   .dzn-rank-board__meter {
