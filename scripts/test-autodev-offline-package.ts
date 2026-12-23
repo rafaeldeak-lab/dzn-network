@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, X509Certificate } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -18,6 +18,12 @@ if (process.platform !== "win32") {
   const extra = join(runtimeDir, "extra.dll"), manifestFile = join(directory, "offline-runtime-manifest.json");
   const hash = (value: string) => createHash("sha256").update(value).digest("hex");
   const sourceHash = (file: string) => hash(readFileSync(resolve("scripts/autodev", file), "utf8").replace(/\r\n/g, "\n"));
+  const publicCertificate = readFileSync(resolve("scripts/autodev/dzn-autopilot-release-public.cer"));
+  const signer = new X509Certificate(publicCertificate);
+  assert.equal(createHash("sha256").update(publicCertificate).digest("hex"), "b0370b1104e18ad31e0225806889b977a2db251ddb37cf21b91e04179ec48ec1");
+  assert.equal(signer.subject, "CN=DZN Autopilot Release Signing");
+  assert.equal(signer.ca, false);
+  assert.ok(signer.keyUsage?.includes("1.3.6.1.5.5.7.3.3"), "The published identity is restricted to code signing.");
   const stager = readFileSync(resolve("scripts/autodev/stage-windows-offline-package.ps1"), "utf8");
   assert.ok(stager.includes(sourceHash("read-windows-offline-package.ps1")), "The installer must pin its validator.");
   assert.ok(stager.includes(sourceHash("stage-windows-host-file.ps1")), "The installer must pin its file stager.");
