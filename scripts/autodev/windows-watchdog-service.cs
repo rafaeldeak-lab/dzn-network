@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 internal sealed class DznWatchdogService : ServiceBase {
     const string WatchdogSid = "S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292";
     const string GuardHash = "9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481";
-    const string ReporterHash = "3e29cc74f80cf6b81fc022b8d746f31da7c3a2e86b8ebea7abf6620dbc77d2ca";
+    const string ReporterHash = "4d9e1cfc8adc6975bb56062b3264501fad100815030914c5c7d887a02683ce40";
     const string PermitContents = "DZN_AUTOPILOT_RUNNER_RECOVERY_V1";
     readonly ManualResetEvent stopping = new ManualResetEvent(false);
     Thread monitor;

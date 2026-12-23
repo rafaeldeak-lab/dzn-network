@@ -1,9 +1,12 @@
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { assessDispatchCandidate, makeTaskDeduplicationKey } from "./standing-authority";
 import { isCleanupProtocolReady, isNamedJobReady } from "./named-job-readiness";
 import { consumeOwnerAuthorization, isConsumedOwnerAuthorization } from "./host-owner-authorization";
-import { initialiseCloudflareReservations, reserveCloudflareCapacity } from "./cloudflare-capacity-reservations";
+import { initialiseCloudflareReservations } from "./cloudflare-capacity-reservations";
+import { initialiseFixedRequestBudget, reserveFixedRequest, type FixedRequestKind } from "./fixed-request-budget";
+import { isProtectedAuthorityStore } from "./protected-authority-store";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
@@ -100,6 +103,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
     ${PUBLISH_INTENTS_SCHEMA};`);
     initialiseCloudflareReservations(db);
+    initialiseFixedRequestBudget(db);
     // Older checkpoints are never assumed to have used the named-job protocol.
     // Serialize the local host-store schema upgrade across concurrent openers.
     db.exec("BEGIN IMMEDIATE");
@@ -343,7 +347,7 @@ export function openAuthorityRecordStore(path: string, options?: {
     async consumeOwnerDecision(authorityId: string, taskId: string, input: {
       id: string; ownerDiscordId: string; pullRequestNumber: number; baseSha: string; headSha: string; consumerSecret: string;
     }): Promise<"denied" | "uncertain" | "consumed"> {
-      if (!checkpointFileBacked || !input || !LAUNCH_ID.test(input.id) || !/^\d{1,25}$/.test(input.ownerDiscordId)
+      if (!checkpointFileBacked || !isProtectedAuthorityStore(store) || !input || !LAUNCH_ID.test(input.id) || !/^\d{1,25}$/.test(input.ownerDiscordId)
         || !Number.isSafeInteger(input.pullRequestNumber) || input.pullRequestNumber < 1
         || !/^[a-f0-9]{40}$/.test(input.baseSha) || !/^[a-f0-9]{40}$/.test(input.headSha) || input.baseSha === input.headSha
         || !/^[A-Za-z0-9_-]{32,256}$/.test(input.consumerSecret)) return "denied";
@@ -368,7 +372,9 @@ export function openAuthorityRecordStore(path: string, options?: {
         });
         if (!reserved) return "denied";
       } catch { return "denied"; }
-      const attempt = await consumeOwnerAuthorization(request);
+      // Keep the same per-job key across distinct authorization IDs and retries.
+      const jobKey = `owner:${createHash("sha256").update(JSON.stringify([authorityId, taskId])).digest("hex")}`;
+      const attempt = await consumeOwnerAuthorization(request, store, jobKey);
       const receipt = attempt.kind === "consumed" && isConsumedOwnerAuthorization(attempt.receipt) ? attempt.receipt : undefined;
       try {
         return transaction(() => {
@@ -595,11 +601,9 @@ export function openAuthorityRecordStore(path: string, options?: {
         });
       } catch { return false; }
     },
-    // A durable reservation is only accounting; it does not authorize a job or
-    // heartbeat until authenticated usage and host-enforced operation bounds
-    // are wired in. The public service entry remains closed in the meantime.
-    reserveCloudflareEstimate(input: Parameters<typeof reserveCloudflareCapacity>[1]): boolean {
-      return checkpointFileBacked && reserveCloudflareCapacity(db, input);
+    /** Fixed local reservations only. This does not prove account headroom or remote bounds. */
+    reserveFixedRequest(kind: FixedRequestKind, jobId: string): boolean {
+      return checkpointFileBacked && reserveFixedRequest(db, kind, jobId);
     },
     listOwnerPublishIntents(authorityId: string, taskId: string) {
       return db.prepare(`SELECT authorization_id, pull_request_number, base_sha, head_sha, state, started_at, completed_at

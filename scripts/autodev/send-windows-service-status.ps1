@@ -25,6 +25,10 @@ $response = $null
 $success = $false
 try {
   if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8) { throw 'unavailable' }
+  # This legacy script cannot access the runner-owned reservation journal as
+  # both service identities. Never send an unreserved request: a protected
+  # cross-service reservation broker is required before it can be enabled.
+  throw 'reservation broker unavailable'
   $serviceName = if ($Component -eq 'runner') { 'DznAutopilotRunner' } else { 'DznAutopilotWatchdog' }
   $serviceSid = if ($Component -eq 'runner') { 'S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350' }
     else { 'S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292' }

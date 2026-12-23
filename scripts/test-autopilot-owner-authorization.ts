@@ -116,8 +116,10 @@ async function main() {
     const hostInput = { id: fourth.authorization.id, ownerDiscordId: "111", ...target, consumerSecret: secret };
     assert.equal((await consumeOwnerAuthorization({ ...hostInput, consumerSecret: "short" })).kind, "denied");
     const hostReceipt = await consumeOwnerAuthorization(hostInput);
-    assert.equal(hostReceipt.kind, "consumed");
-    assert.equal((await consumeOwnerAuthorization(hostInput)).kind, "uncertain", "A host must not infer a safe retry after a transmitted request.");
+    assert.equal(hostReceipt.kind, "denied", "An unprotected host must not send an authorization request.");
+    assert.equal((await consumeOwnerAuthorization(hostInput, { reserveFixedRequest: () => true }, `owner:${"a".repeat(64)}`)).kind,
+      "denied", "A caller-supplied reservation callback must not authorize a request.");
+    assert.equal((await consume({ id: fourth.authorization.id, ...target })).status, 200, "Server consumption remains independently testable.");
     const root = realpathSync(tmpdir()), directory = realpathSync(mkdtempSync(join(root, "dzn-owner-journal-")));
     try {
       const path = join(directory, "host.sqlite"), now = new Date().toISOString();
@@ -133,11 +135,12 @@ async function main() {
       store.initialiseAuthority(authority); store.initialiseTask(task("one")); store.initialiseTask(task("two"));
       const fifth = await (await owner("POST", { ...target, confirm: true })).json() as { authorization: { id: string } };
       const decision = { id: fifth.authorization.id, ownerDiscordId: "111", ...target, consumerSecret: secret };
-      assert.equal(await store.consumeOwnerDecision(authority.id, "one", decision), "consumed");
       assert.equal(await store.consumeOwnerDecision(authority.id, "one", decision), "denied");
-      assert.equal(store.listOwnerDecisionAttempts(authority.id, "one")[0]?.state, "consumed");
+      assert.equal(await store.consumeOwnerDecision(authority.id, "one", decision), "denied");
+      assert.equal(store.listOwnerDecisionAttempts(authority.id, "one").length, 0);
       const merge = store.records.tryRecordMergedPullRequest(authority.id, "one", () => ({ ok: true, code: "allowed", message: "test" }));
       assert.ok("ok" in merge && !merge.ok);
+      assert.equal((await consume({ id: fifth.authorization.id, ...target })).status, 200);
       const sixth = await (await owner("POST", { ...target, confirm: true })).json() as { authorization: { id: string } };
       const delegate = globalThis.fetch;
       globalThis.fetch = async (input, init) => {
@@ -145,14 +148,16 @@ async function main() {
         return delegate(input, init);
       };
       const uncertain = { ...decision, id: sixth.authorization.id };
-      assert.equal(await store.consumeOwnerDecision(authority.id, "two", uncertain), "uncertain");
+      assert.equal(await store.consumeOwnerDecision(authority.id, "two", uncertain), "denied");
       globalThis.fetch = delegate;
       store.close(); store = openAuthorityRecordStore(path);
-      assert.equal(store.listOwnerDecisionAttempts(authority.id, "two")[0]?.state, "uncertain");
-      assert.equal(await store.consumeOwnerDecision(authority.id, "two", uncertain), "denied", "A restart must not retry an ambiguous request.");
+      assert.equal(store.listOwnerDecisionAttempts(authority.id, "two").length, 0);
+      assert.equal(await store.consumeOwnerDecision(authority.id, "two", uncertain), "denied", "An unprotected store must remain blocked after restart.");
       store.close();
     } finally {
-      if (dirname(directory) === root && basename(directory).startsWith("dzn-owner-journal-")) rmSync(directory, { recursive: true, force: true });
+      if (realpathSync(directory) === directory && dirname(directory) === root && basename(directory).startsWith("dzn-owner-journal-")) {
+        rmSync(directory, { recursive: true, force: true });
+      }
     }
     env.DZN_AUTOPILOT_OWNER_AUTH_ENABLED = undefined;
     assert.equal((await owner("POST", { ...target, confirm: true })).status, 503, "Authorization is disabled by default.");

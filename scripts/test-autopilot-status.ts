@@ -79,8 +79,10 @@ async function main() {
     };
     assert.equal(await reportHostStatus("runner", "ready", "short"), false);
     assert.equal(sent, false);
-    assert.equal(await reportHostStatus("runner", "ready", runnerSecret), true);
-    assert.equal(sent, true);
+    assert.equal(await reportHostStatus("runner", "ready", runnerSecret), false);
+    assert.equal(sent, false, "Status must not send without the protected reservation store.");
+    assert.equal(await reportHostStatus("runner", "ready", runnerSecret, { reserveFixedRequest: () => true }), false);
+    assert.equal(sent, false, "A caller-supplied reservation callback cannot authorize a request.");
   } finally { globalThis.fetch = originalFetch; }
   sqlite.close();
   console.log("Autopilot component status authorization, storage and freshness passed.");

@@ -1,3 +1,5 @@
+import { reserveProtectedRequest } from "./protected-request-guard";
+
 /** Host-only receipt. This is an owner decision, never a GitHub review or a merge receipt. */
 export type ConsumedOwnerAuthorization = Readonly<{
   id: string; ownerDiscordId: string; pullRequestNumber: number; baseSha: string; headSha: string;
@@ -54,7 +56,7 @@ function time(value: unknown): number {
  */
 export async function consumeOwnerAuthorization(options: {
   id: string; ownerDiscordId: string; pullRequestNumber: number; baseSha: string; headSha: string; consumerSecret: string;
-}): Promise<OwnerAuthorizationAttempt> {
+}, protectedStore?: unknown, jobKey?: string): Promise<OwnerAuthorizationAttempt> {
   const input = options && { id: options.id, ownerDiscordId: options.ownerDiscordId, pullRequestNumber: options.pullRequestNumber,
     baseSha: options.baseSha, headSha: options.headSha, consumerSecret: options.consumerSecret };
   if (!input || typeof input.id !== "string" || !ID.test(input.id)
@@ -64,6 +66,8 @@ export async function consumeOwnerAuthorization(options: {
     || input.baseSha === input.headSha || typeof input.consumerSecret !== "string" || !/^[A-Za-z0-9_-]{32,256}$/.test(input.consumerSecret)) {
     return Object.freeze({ kind: "denied" });
   }
+  if (typeof jobKey !== "string" || !/^owner:[a-f0-9]{64}$/.test(jobKey)
+    || !reserveProtectedRequest(protectedStore, "owner-authorization", jobKey)) return Object.freeze({ kind: "denied" });
   try {
     const response = await fetch("https://dayz-network.com/api/autodev/owner-authorization-consume", {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),

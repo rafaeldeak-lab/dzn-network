@@ -16,7 +16,7 @@ using System.Threading.Tasks;
 internal sealed class DznRunnerService : ServiceBase {
     const string RunnerSid = "S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350";
     const string GuardHash = "9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481";
-    const string ReporterHash = "3e29cc74f80cf6b81fc022b8d746f31da7c3a2e86b8ebea7abf6620dbc77d2ca";
+    const string ReporterHash = "4d9e1cfc8adc6975bb56062b3264501fad100815030914c5c7d887a02683ce40";
     readonly ManualResetEvent stopping = new ManualResetEvent(false);
     Thread monitor;
 
