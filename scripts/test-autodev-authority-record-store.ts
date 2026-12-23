@@ -632,10 +632,49 @@ async function main() {
     } finally { seed.close(); }
     assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "one", randomUUID()), false, "An absent owner decision cannot be reserved.");
     assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), true);
+    assert.deepEqual(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization),
+      { pullRequestNumber: 12, baseSha: base, headSha: head, expiresAt: publishExpiresAt });
+    const oldNow = Date.now;
+    try {
+      Date.now = () => Date.parse(publishExpiresAt);
+      assert.equal(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
+        "An expired owner decision cannot be used for a provider write.");
+    } finally { Date.now = oldNow; }
+    const savedPublishTask = store.records.getTaskRecord(ownerAuthority.id, "one")!.task;
+    const recheckFixture = new DatabaseSync(publishPath);
+    try {
+      const update = recheckFixture.prepare("UPDATE tasks SET value = ? WHERE authority_id = ? AND id = ?");
+      update.run(JSON.stringify({ ...savedPublishTask, candidate: { ...candidate, headSha: "f".repeat(40) } }), ownerAuthority.id, "one");
+      assert.equal(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
+        "A changed candidate cannot reuse the reserved owner decision.");
+      update.run(JSON.stringify(savedPublishTask), ownerAuthority.id, "one");
+      const updateAuthority = recheckFixture.prepare("UPDATE authorities SET value = ? WHERE id = ?");
+      updateAuthority.run(JSON.stringify({ ...ownerAuthority, state: "paused" }), ownerAuthority.id);
+      assert.equal(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
+        "A paused authority cannot publish an already reserved candidate.");
+      updateAuthority.run(JSON.stringify(ownerAuthority), ownerAuthority.id);
+    } finally { recheckFixture.close(); }
+    assert.ok(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization));
     assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), false, "An owner decision cannot be reused.");
     assert.equal(store.reserveOwnerPublishIntent(ownerAuthority.id, "two", secondAuthorization), false,
       "An unresolved write blocks other publication attempts.");
+    const otherPublisher = openAuthorityRecordStore(publishPath);
+    try {
+      assert.equal(otherPublisher.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
+        "Another store instance must not reconstruct the active process handoff.");
+    } finally { otherPublisher.close(); }
+    assert.deepEqual(store.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization),
+      { pullRequestNumber: 12, baseSha: base, headSha: head, expiresAt: publishExpiresAt });
+    assert.equal(store.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
+      "An in-process handoff cannot be taken twice.");
+    store.close();
+    store = openAuthorityRecordStore(publishPath);
+    assert.ok(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), "The pending record survives a restart for inspection.");
+    assert.equal(store.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
+      "A restarted process must not reconstruct a write handoff from a reserved row.");
     assert.equal(store.markOwnerPublishUncertain(ownerAuthority.id, "one", firstAuthorization), true);
+    assert.equal(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
+      "An uncertain write cannot be retried as a fresh provider request.");
     assert.equal(store.markOwnerPublishUncertain(ownerAuthority.id, "one", firstAuthorization), false);
     store.close();
     store = openAuthorityRecordStore(publishPath);
@@ -654,6 +693,29 @@ async function main() {
     try { malformedPublish.exec("CREATE TABLE owner_publish_intents (authorization_id TEXT)"); } finally { malformedPublish.close(); }
     assert.throws(() => openAuthorityRecordStore(malformedPublishPath), /Unexpected owner publish intent schema/,
       "An incompatible publish journal must fail closed.");
+    const invalidatedPath = join(directory, "invalidated-owner-publish.sqlite");
+    const invalidated = openAuthorityRecordStore(invalidatedPath);
+    try {
+      invalidated.initialiseAuthority(ownerAuthority);
+      invalidated.initialiseTask({ ...makeTask("one"), authorityId: ownerAuthority.id, state: "ready-to-release", candidate });
+      const invalidatedId = randomUUID();
+      const fixture = new DatabaseSync(invalidatedPath);
+      try {
+        fixture.prepare(`INSERT INTO owner_authorization_attempts (authorization_id, authority_id, task_id, pull_request_number,
+          owner_discord_id, base_sha, head_sha, state, started_at, completed_at, authorized_at, expires_at, consumed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'consumed', ?, ?, ?, ?, ?)`)
+          .run(invalidatedId, ownerAuthority.id, "one", "12", "12345", base, head,
+            authorisedAt, consumedAt, authorisedAt, publishExpiresAt, consumedAt);
+        assert.equal(invalidated.reserveOwnerPublishIntent(ownerAuthority.id, "one", invalidatedId), true);
+        const taskBefore = invalidated.records.getTaskRecord(ownerAuthority.id, "one")!.task;
+        const update = fixture.prepare("UPDATE tasks SET value = ? WHERE authority_id = ? AND id = ?");
+        update.run(JSON.stringify({ ...taskBefore, candidate: { ...candidate, headSha: "f".repeat(40) } }), ownerAuthority.id, "one");
+        assert.equal(invalidated.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", invalidatedId), undefined);
+        update.run(JSON.stringify(taskBefore), ownerAuthority.id, "one");
+        assert.equal(invalidated.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", invalidatedId), undefined,
+          "A failed final recheck must consume the in-process handoff.");
+      } finally { fixture.close(); }
+    } finally { invalidated.close(); }
     console.log("Persistent authority records: passed");
   } finally {
     if (realpathSync(directory) !== expectedDirectory || dirname(expectedDirectory) !== temporaryRoot) {

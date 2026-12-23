@@ -285,6 +285,9 @@ export function openAuthorityRecordStore(path: string, options?: {
     tryRecordMergedPullRequest: () => denied("release_denied", "No trusted merge provider is configured."),
   };
 
+  // A durable reserved row alone is not permission to issue a write after a
+  // crash. Only the process that made the reservation can take it once.
+  const freshOwnerPublishIntents = new Set<string>();
   const store = {
     records,
     /**
@@ -552,7 +555,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       if (!checkpointFileBacked || typeof authorityId !== "string" || !authorityId || typeof taskId !== "string" || !taskId
         || typeof authorizationId !== "string" || !LAUNCH_ID.test(authorizationId)) return false;
       try {
-        return transaction(() => {
+        const reserved = transaction(() => {
           const currentAuthority = authority(authorityId), currentTask = task(authorityId, taskId);
           const decision = db.prepare(`SELECT authority_id, task_id, pull_request_number, base_sha, head_sha, state,
             authorized_at, expires_at, consumed_at FROM owner_authorization_attempts WHERE authorization_id = ?`).get(authorizationId);
@@ -582,10 +585,59 @@ export function openAuthorityRecordStore(path: string, options?: {
           audit(authorityId, taskId, `owner_publish_reserved:${authorizationId}`, at);
           return true;
         });
+        if (reserved) freshOwnerPublishIntents.add(authorizationId);
+        return reserved;
       } catch { return false; }
+    },
+    /**
+     * Inspect the exact reserved candidate. This local observation never
+     * authorizes a provider write, especially after restart; it is not CI
+     * evidence, a spending attestation, or an atomic GitHub guarantee.
+     */
+    readReservedOwnerPublishIntent(authorityId: string, taskId: string, authorizationId: string): Readonly<{
+      pullRequestNumber: number; baseSha: string; headSha: string; expiresAt: string;
+    }> | undefined {
+      if (!checkpointFileBacked || typeof authorityId !== "string" || !authorityId || typeof taskId !== "string" || !taskId
+        || typeof authorizationId !== "string" || !LAUNCH_ID.test(authorizationId)) return undefined;
+      try {
+        return transaction(() => {
+          const a = authority(authorityId), t = task(authorityId, taskId);
+          const intent = db.prepare(`SELECT authority_id, task_id, pull_request_number, base_sha, head_sha, state
+            FROM owner_publish_intents WHERE authorization_id = ?`).get(authorizationId);
+          const decision = db.prepare(`SELECT authority_id, task_id, pull_request_number, base_sha, head_sha, state,
+            authorized_at, expires_at, consumed_at FROM owner_authorization_attempts WHERE authorization_id = ?`).get(authorizationId);
+          const outstanding = db.prepare("SELECT authorization_id FROM owner_publish_intents WHERE state IN ('reserved', 'uncertain') LIMIT 2").all();
+          const now = Date.now(), authorised = Date.parse(String(decision?.authorized_at ?? ""));
+          const expires = Date.parse(String(decision?.expires_at ?? "")), consumed = Date.parse(String(decision?.consumed_at ?? ""));
+          const number = Number(intent?.pull_request_number), base = intent?.base_sha, head = intent?.head_sha;
+          if (!a || a.id !== authorityId || a.state !== "active" || a.revokedAt || a.publishMode !== "owner-exact-head"
+            || a.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git" || a.targetBranch !== "main"
+            || a.subscriptionOnly !== true || a.maxExtraMonthlySpendUsd !== 0 || !t || t.id !== taskId || t.authorityId !== authorityId
+            || t.state !== "ready-to-release" || t.candidate?.repositoryRemote !== a.repositoryRemote
+            || !intent || intent.authority_id !== authorityId || intent.task_id !== taskId || intent.state !== "reserved"
+            || !Number.isSafeInteger(number) || number < 1 || typeof base !== "string" || !/^[a-f0-9]{40}$/.test(base)
+            || typeof head !== "string" || !/^[a-f0-9]{40}$/.test(head) || base === head
+            || t.candidate.baseSha !== base || t.candidate.headSha !== head || !decision || decision.state !== "consumed"
+            || decision.authority_id !== authorityId || decision.task_id !== taskId || Number(decision.pull_request_number) !== number
+            || decision.base_sha !== base || decision.head_sha !== head || typeof decision.expires_at !== "string"
+            || !Number.isSafeInteger(now) || !Number.isFinite(authorised) || !Number.isFinite(expires) || !Number.isFinite(consumed)
+            || authorised > consumed || consumed >= expires || consumed > now + 5_000 || expires <= now || expires - authorised !== 15 * 60_000
+            || outstanding.length !== 1 || outstanding[0]?.authorization_id !== authorizationId
+            || db.prepare("SELECT launch_id FROM watchdog_launches WHERE authority_id = ? AND cleanup_confirmed_at IS NULL LIMIT 1").get(authorityId)) return undefined;
+          return Object.freeze({ pullRequestNumber: number, baseSha: base, headSha: head, expiresAt: decision.expires_at });
+        });
+      } catch { return undefined; }
+    },
+    /** A single in-process handoff, not sufficient by itself to authorize a merge. */
+    takeReservedOwnerPublishIntent(authorityId: string, taskId: string, authorizationId: string): Readonly<{
+      pullRequestNumber: number; baseSha: string; headSha: string; expiresAt: string;
+    }> | undefined {
+      if (typeof authorizationId !== "string" || !freshOwnerPublishIntents.delete(authorizationId)) return undefined;
+      return store.readReservedOwnerPublishIntent(authorityId, taskId, authorizationId);
     },
     /** Unknown provider outcomes remain blocked and are never retried here. */
     markOwnerPublishUncertain(authorityId: string, taskId: string, authorizationId: string): boolean {
+      if (typeof authorizationId === "string") freshOwnerPublishIntents.delete(authorizationId);
       if (!checkpointFileBacked || typeof authorityId !== "string" || !authorityId || typeof taskId !== "string" || !taskId
         || typeof authorizationId !== "string" || !LAUNCH_ID.test(authorizationId)) return false;
       try {
@@ -641,7 +693,7 @@ export function openAuthorityRecordStore(path: string, options?: {
         const at = new Date().toISOString(); const next = { ...current, state, ...(state === "revoked" ? { revokedAt: at } : {}) };
         db.prepare("UPDATE authorities SET value = ? WHERE id = ?").run(JSON.stringify(next), id); audit(id, null, `authority:${state}`, at); });
     },
-    close() { db.close(); },
+    close() { freshOwnerPublishIntents.clear(); db.close(); },
   };
   return Object.freeze(store);
 }
