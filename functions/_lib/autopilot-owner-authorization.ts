@@ -28,6 +28,7 @@ export function consumerAuthorized(request: Request, env: Env): boolean {
   const supplied = request.headers.get("authorization")?.match(/^Bearer ([A-Za-z0-9_-]+)$/)?.[1];
   if (!expected || !/^[A-Za-z0-9_-]{32,256}$/.test(expected) || !supplied || supplied.length !== expected.length
     || expected === env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET || expected === env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET
+    || expected === env.DZN_AUTOPILOT_BROKER_STATUS_SECRET
     || expected === env.DZN_CRON_SECRET || expected === env.SYNC_CRON_SECRET || expected === env.SESSION_SECRET
     || expected === env.TOKEN_ENCRYPTION_KEY || expected === env.DISCORD_CLIENT_SECRET || expected === env.DISCORD_BOT_TOKEN
     || expected === env.STRIPE_SECRET_KEY || expected === env.STRIPE_WEBHOOK_SECRET) return false;

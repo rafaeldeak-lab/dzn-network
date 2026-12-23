@@ -48,6 +48,9 @@ async function main() {
   env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET = runnerSecret;
   assert.equal((await post("runner", runnerSecret, "ready")).status, 401);
   env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET = watchdogSecret;
+  env.DZN_AUTOPILOT_BROKER_STATUS_SECRET = runnerSecret;
+  assert.equal((await post("runner", runnerSecret, "ready")).status, 401, "Broker and component credentials cannot be reused.");
+  env.DZN_AUTOPILOT_BROKER_STATUS_SECRET = undefined;
   assert.equal((await post("runner", runnerSecret, "invented")).status, 400);
   assert.equal((await post("runner", runnerSecret, "x".repeat(300))).status, 400);
   assert.equal((await post("runner", runnerSecret, "ready")).status, 200);

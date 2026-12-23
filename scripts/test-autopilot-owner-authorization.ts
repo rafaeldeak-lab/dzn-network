@@ -113,6 +113,9 @@ async function main() {
     env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET = secret;
     assert.equal((await consume({ id: fourth.authorization.id, ...target })).status, 401, "Consumer credentials must be distinct from status credentials.");
     env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET = undefined;
+    env.DZN_AUTOPILOT_BROKER_STATUS_SECRET = secret;
+    assert.equal((await consume({ id: fourth.authorization.id, ...target })).status, 401, "Consumer credentials must be distinct from the broker credential.");
+    env.DZN_AUTOPILOT_BROKER_STATUS_SECRET = undefined;
     const hostInput = { id: fourth.authorization.id, ownerDiscordId: "111", ...target, consumerSecret: secret };
     assert.equal((await consumeOwnerAuthorization({ ...hostInput, consumerSecret: "short" })).kind, "denied");
     const hostReceipt = await consumeOwnerAuthorization(hostInput);
