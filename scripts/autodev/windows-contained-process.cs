@@ -64,7 +64,7 @@ internal static class DznContainedProcess {
     public static bool Run(string executable, string[] args, string directory, byte[] input, int timeoutMs, WaitHandle stop) {
         if (String.IsNullOrEmpty(executable) || !Path.IsPathRooted(executable) || args == null || args.Length > 8
             || String.IsNullOrEmpty(directory) || !Path.IsPathRooted(directory)
-            || input == null || input.Length > 512 || timeoutMs < 1 || timeoutMs > 30000 || stop == null) return false;
+            || input == null || input.Length > 512 || timeoutMs < 1 || timeoutMs > 300000 || stop == null) return false;
         foreach (string arg in args) if (arg == null || arg.Length > 30000 || arg.IndexOf('\0') >= 0) return false;
         IntPtr job = IntPtr.Zero, attributes = IntPtr.Zero, jobList = IntPtr.Zero, handles = IntPtr.Zero, environment = IntPtr.Zero;
         ProcessInfo child = new ProcessInfo(); bool attributesReady = false, created = false, cleaned = false, success = false;

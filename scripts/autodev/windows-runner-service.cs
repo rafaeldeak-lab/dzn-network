@@ -4,6 +4,7 @@
 // also sends no status requests while the spending boundary is unavailable.
 // The installer must use the dedicated NT SERVICE\DznAutopilotRunner identity.
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
@@ -16,7 +17,7 @@ internal sealed class DznRunnerService : ServiceBase {
     const string RunnerSid = "S-1-5-80-214255616-708693524-2234334954-3570823928-2567963350";
     const string GuardHash = "9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481";
     readonly ManualResetEvent stopping = new ManualResetEvent(false);
-    Thread monitor;
+    Thread monitor, dispatcher;
     DznLocalStatusBroker localBroker;
 
     DznRunnerService() { ServiceName = "DznAutopilotRunner"; CanStop = true; AutoLog = false; }
@@ -29,13 +30,20 @@ internal sealed class DznRunnerService : ServiceBase {
         localBroker = new DznLocalStatusBroker();
         localBroker.Start();
         monitor = new Thread(Monitor) { IsBackground = true, Name = "DZN runner" };
+        dispatcher = new Thread(DispatchLoop) { IsBackground = true, Name = "DZN dispatcher" };
         monitor.Start();
+        dispatcher.Start();
     }
 
     protected override void OnStop() {
         stopping.Set();
         RequestAdditionalTime(35000);
-        try { if (monitor != null && !monitor.Join(35000)) throw new InvalidOperationException("Runner shutdown incomplete."); }
+        try {
+            Stopwatch deadline = Stopwatch.StartNew();
+            if (monitor != null && !monitor.Join(30000)) throw new InvalidOperationException("Runner shutdown incomplete.");
+            int remaining = Math.Max(0, 30000 - (int)Math.Min(30000, deadline.ElapsedMilliseconds));
+            if (dispatcher != null && !dispatcher.Join(remaining)) throw new InvalidOperationException("Dispatcher shutdown incomplete.");
+        }
         finally { if (localBroker != null) localBroker.Dispose(); }
     }
 
@@ -113,7 +121,7 @@ internal sealed class DznRunnerService : ServiceBase {
             using (FileStream node = new FileStream(Node, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (FileStream bridge = new FileStream(DispatchBridge, FileMode.Open, FileAccess.Read, FileShare.Read)) {
                 if (HashFile(node) != DznSnapshotPins.NodeSha256 || HashFile(bridge) != DznSnapshotPins.DispatchBridgeSha256) return false;
-                return DznContainedProcess.Run(Node, new string[] { DispatchBridge }, Root, new byte[0], 20000, stopping);
+                return DznContainedProcess.Run(Node, new string[] { DispatchBridge }, Root, new byte[0], 190000, stopping);
             }
         } catch { return false; }
     }
@@ -121,11 +129,18 @@ internal sealed class DznRunnerService : ServiceBase {
     void Monitor() {
         do {
             if (!stopping.WaitOne(0) && localBroker != null) localBroker.RecordRunnerBlocked();
-            if (!stopping.WaitOne(0)) PollProtectedDispatcher();
             if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified() && localBroker != null) {
                 DateTime? runner, watchdog;
                 if (localBroker.TryGetBlockedObservations(out runner, out watchdog)) SendCombinedSnapshot(runner, watchdog);
             }
+        } while (!stopping.WaitOne(TimeSpan.FromSeconds(60)));
+    }
+
+    // A long-running job must not delay the independent status loop. The stop
+    // event still terminates the bridge's entire contained process tree.
+    void DispatchLoop() {
+        do {
+            if (!stopping.WaitOne(0)) PollProtectedDispatcher();
         } while (!stopping.WaitOne(TimeSpan.FromSeconds(60)));
     }
 

@@ -74,7 +74,7 @@ internal static class ContainmentTest {
     static void RunStop(string directory) {
         bool result = true;
         using (ManualResetEvent stop = new ManualResetEvent(false)) {
-            Thread thread = new Thread(() => { result = DznContainedProcess.Run(Self, new string[] { "child", directory }, directory, Payload, 20000, stop); });
+            Thread thread = new Thread(() => { result = DznContainedProcess.Run(Self, new string[] { "child", directory }, directory, Payload, 190000, stop); });
             try {
                 thread.Start(); WaitForFiles(directory);
                 using (Process child = OpenRecorded(directory, "child"))

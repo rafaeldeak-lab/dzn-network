@@ -13,7 +13,7 @@ async function main(): Promise<boolean> {
       const authorityId = store.singleDispatchAuthority();
       if (!authorityId) return false;
       const outcome = await dispatchNextProtectedJob({ store, authorityId, launcher: undefined,
-        stopSignal: new AbortController().signal, maxRuntimeMs: 20_000 });
+        stopSignal: new AbortController().signal, maxRuntimeMs: 180_000 });
       // A blocked/empty queue is not proof that a job ran or that the host is ready.
       return outcome.ok;
     } finally { store.close(); }
