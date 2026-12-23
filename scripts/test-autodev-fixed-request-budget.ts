@@ -55,9 +55,9 @@ try {
   try {
     initialiseFixedRequestBudget(lookup);
     assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), true);
-    assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), false, "A candidate cannot be polled more than once in 15 minutes.");
-    for (let i = 1; i < 20; i++) { now += 15 * 60_000; assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), true); }
-    now += 15 * 60_000;
+    assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), false, "A candidate cannot be polled more than once in five minutes.");
+    for (let i = 1; i < 20; i++) { now += 5 * 60_000; assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), true); }
+    now += 5 * 60_000;
     assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), false, "A candidate has at most 20 lookups per rolling window.");
     assert.equal(reserveFixedRequest(lookup, "owner-authorization", "owner:one"), true, "A lookup must leave its own candidate's consumption capacity available.");
     now += 33 * 24 * 60 * 60_000;

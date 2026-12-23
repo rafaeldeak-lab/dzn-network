@@ -158,7 +158,9 @@ export function reserveFixedRequest(db: Database, kind: FixedRequestKind, jobId:
           if (row.kind === kind && row.job_id === jobId && (kind !== "owner-lookup" || recorded > now - WINDOW_MS)) job[key] += amount[key];
           if (!Number.isSafeInteger(rolling[key]) || !Number.isSafeInteger(job[key])) throw new Error("budget overflow");
         }
-        if (kind === "owner-lookup" && row.kind === kind && row.job_id === jobId && now - recorded < 15 * 60_000) {
+        // Decisions expire after 15 minutes; poll at most every five minutes
+        // so an approved decision has time to be consumed before it expires.
+        if (kind === "owner-lookup" && row.kind === kind && row.job_id === jobId && now - recorded < 5 * 60_000) {
           throw new Error("owner lookup is rate limited");
         }
       }
