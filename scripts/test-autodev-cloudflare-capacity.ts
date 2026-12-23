@@ -16,7 +16,8 @@ const now = Date.parse("2026-12-23T12:00:00.000Z");
 const originalClock = Date.now;
 Date.now = () => now;
 const observation: UsageObservation = { periodStart: "2026-12-21T00:00:00.000Z", periodEnd: "2027-01-21T00:00:00.000Z",
-  observedAt: "2026-12-23T11:59:59.000Z", requests: 1_000, cpuMs: 1_000, rowsRead: 1_000, rowsWritten: 1_000 };
+  observedAt: "2026-12-23T11:59:59.000Z", completeThrough: "2026-12-23T11:59:58.000Z", coverage: "complete",
+  requests: 1_000, cpuMs: 1_000, rowsRead: 1_000, rowsWritten: 1_000 };
 const unit: Capacity = { requests: 1, cpuMs: 100, d1Queries: 1, rowsRead: 10, rowsWritten: 1 };
 const reserve = (reservationId: string, jobId: string, upperBound: Capacity = unit, seen: UsageObservation = observation) =>
   reserveCloudflareCapacity(db, { reservationId, jobId, upperBound, observation: seen });
@@ -24,6 +25,10 @@ const reserve = (reservationId: string, jobId: string, upperBound: Capacity = un
 assert.equal(reserve("one", "job-a"), true);
 assert.equal(reserve("one", "job-a"), false, "duplicate requests cannot reserve twice");
 assert.equal(reserve("stale", "job-b", unit, { ...observation, observedAt: "2026-12-23T11:00:00.000Z" }), false);
+assert.equal(reserve("stale-data", "job-b", unit, { ...observation, completeThrough: "2026-12-23T11:00:00.000Z" }), false);
+assert.equal(reserve("sampled", "job-b", unit, { ...observation, coverage: "sampled" }), false);
+assert.equal(reserve("unknown", "job-b", unit, { ...observation, coverage: "unknown" }), false);
+assert.equal(reserve("future-coverage", "job-b", unit, { ...observation, completeThrough: "2026-12-23T12:00:00.000Z" }), false);
 assert.equal(reserve("future", "job-b", unit, { ...observation, observedAt: "2026-12-23T12:00:01.000Z" }), false);
 assert.equal(reserve("regressed", "job-b", unit, { ...observation, requests: 999 }), false);
 assert.equal(reserve("bad-bound", "job-b", { ...unit, requests: -1 }), false);
@@ -35,7 +40,8 @@ assert.equal(reserve("site-cpu", "job-b", unit, { ...observation, cpuMs: 30_000_
 assert.equal(reserve("site-reads", "job-b", unit, { ...observation, rowsRead: 25_000_000_000 - DZN_SITE_MARGIN.rowsRead }), false);
 assert.equal(reserve("site-writes", "job-b", unit, { ...observation, rowsWritten: 50_000_000 - DZN_SITE_MARGIN.rowsWritten }), false);
 Date.now = () => Date.parse("2027-01-21T00:00:00.000Z") - 1_000;
-assert.equal(reserve("near-rollover", "job-b", unit, { ...observation, observedAt: "2027-01-20T23:59:59.000Z" }), false);
+assert.equal(reserve("near-rollover", "job-b", unit, { ...observation, observedAt: "2027-01-20T23:59:59.000Z",
+  completeThrough: "2027-01-20T23:59:58.000Z" }), false);
 Date.now = () => now;
 assert.equal(reserve("overlap", "job-b", unit, { ...observation, periodStart: "2026-12-22T00:00:00.000Z", periodEnd: "2027-01-22T00:00:00.000Z" }), false);
 
@@ -50,7 +56,7 @@ const count = db.prepare("SELECT count(*) AS n FROM autopilot_cloudflare_reserva
 assert.equal(count?.n, 3, "denied reservations do not change the durable ledger");
 Date.now = () => Date.parse("2027-01-22T12:00:00.000Z");
 const nextCycle: UsageObservation = { ...observation, periodStart: "2027-01-21T00:00:00.000Z",
-  periodEnd: "2027-02-21T00:00:00.000Z", observedAt: "2027-01-22T11:59:59.000Z" };
+  periodEnd: "2027-02-21T00:00:00.000Z", observedAt: "2027-01-22T11:59:59.000Z", completeThrough: "2027-01-22T11:59:58.000Z" };
 assert.equal(reserve("next-same-job", "job-a", { ...unit, requests: AUTOPILOT_JOB_CAPACITY.requests }, nextCycle), false,
   "A new billing cycle cannot reset a job's individual limit.");
 assert.equal(reserve("next-other-job", "new-job", { ...unit, requests: AUTOPILOT_JOB_CAPACITY.requests }, nextCycle), true);

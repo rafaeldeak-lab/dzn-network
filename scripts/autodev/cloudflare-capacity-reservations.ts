@@ -13,7 +13,8 @@ type Statement = {
 type Database = { exec(sql: string): void; prepare(sql: string): Statement };
 export type Capacity = Readonly<{ requests: number; cpuMs: number; d1Queries: number; rowsRead: number; rowsWritten: number }>;
 export type UsageObservation = Readonly<{
-  periodStart: string; periodEnd: string; observedAt: string;
+  periodStart: string; periodEnd: string; observedAt: string; completeThrough: string;
+  coverage: "complete" | "sampled" | "unknown";
   requests: number; cpuMs: number; rowsRead: number; rowsWritten: number;
 }>;
 
@@ -70,7 +71,13 @@ export function reserveCloudflareCapacity(db: Database, input: {
       || (upperBound.d1Queries === 0 && (upperBound.rowsRead !== 0 || upperBound.rowsWritten !== 0))
       || ACCOUNT_KEYS.some((key) => !count(observation[key]))) return false;
     const start = canonical(observation.periodStart), end = canonical(observation.periodEnd), observed = canonical(observation.observedAt);
-    if (![start, end, observed].every(Number.isFinite) || start > now || now >= end - END_MARGIN_MS
+    const completeThrough = canonical(observation.completeThrough);
+    // Fetch time alone is not evidence of freshness. A future adapter must
+    // prove complete, unsampled coverage through this timestamp; an assertion
+    // from an arbitrary caller still does not constitute such proof.
+    if (observation.coverage !== "complete" || ![start, end, observed, completeThrough].every(Number.isFinite)
+      || completeThrough < start || completeThrough > observed || now - completeThrough > MAX_OBSERVATION_AGE_MS
+      || start > now || now >= end - END_MARGIN_MS
       || observed < start || observed > now || now - observed > MAX_OBSERVATION_AGE_MS
       || end - start < 27 * 86_400_000 || end - start > 32 * 86_400_000) return false;
 

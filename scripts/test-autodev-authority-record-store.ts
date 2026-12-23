@@ -78,7 +78,7 @@ async function main() {
     const capacity = { reservationId: "persistent-test", jobId: "job-one",
       upperBound: { requests: 1, cpuMs: 1, d1Queries: 1, rowsRead: 1, rowsWritten: 1 },
       observation: { periodStart: quotaStart.toISOString(), periodEnd: quotaEnd.toISOString(), observedAt: quotaNow.toISOString(),
-        requests: 0, cpuMs: 0, rowsRead: 0, rowsWritten: 0 } };
+        completeThrough: quotaNow.toISOString(), coverage: "complete" as const, requests: 0, cpuMs: 0, rowsRead: 0, rowsWritten: 0 } };
     // The last 15 minutes of a billing cycle deliberately cannot reserve.
     if (quotaEnd.getTime() - quotaNow.getTime() > 15 * 60_000) {
       assert.equal(store.reserveCloudflareEstimate(capacity), true);
