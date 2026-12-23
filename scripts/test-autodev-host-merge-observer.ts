@@ -49,7 +49,7 @@ async function main() {
       if (url.endsWith("/branches/main/protection")) return Response.json({
         enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
         required_conversation_resolution: { enabled: true }, required_status_checks: { strict: true, checks: [{ context: "fixture-ci", app_id: 123 }] },
-        required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true,
+        required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true, require_code_owner_reviews: false,
           bypass_pull_request_allowances: { users: [], teams: [], apps: [] } },
       });
       if (url.endsWith("/pulls/13")) return Response.json({ number: 13, state: "open", draft: false, merged: false,

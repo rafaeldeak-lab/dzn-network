@@ -330,8 +330,8 @@ export function createGitHubTargetReader(options: {
       if (rawReview !== null && rawReview !== undefined) {
         const review = object(rawReview), count = review.required_approving_review_count;
         if (!Number.isSafeInteger(count) || (count as number) < 0 || (count as number) > 6
-          || typeof review.require_last_push_approval !== "boolean") return undefined;
-        githubReviewRequired = (count as number) > 0 || review.require_last_push_approval === true;
+          || typeof review.require_last_push_approval !== "boolean" || typeof review.require_code_owner_reviews !== "boolean") return undefined;
+        githubReviewRequired = (count as number) > 0 || review.require_last_push_approval === true || review.require_code_owner_reviews === true;
         if (review.bypass_pull_request_allowances !== null && review.bypass_pull_request_allowances !== undefined) {
           const allowances = object(review.bypass_pull_request_allowances);
           if (["users", "teams", "apps"].some((key) => !Array.isArray(allowances[key]) || (allowances[key] as unknown[]).length !== 0)) return undefined;

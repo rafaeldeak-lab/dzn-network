@@ -119,7 +119,7 @@ async function test() {
   const requiredPolicy = { enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
     required_conversation_resolution: { enabled: true },
     required_status_checks: { strict: true, checks: [{ context: requiredChecks[0].context, app_id: 15368 }] },
-    required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true,
+    required_pull_request_reviews: { required_approving_review_count: 1, dismiss_stale_reviews: true, require_last_push_approval: true, require_code_owner_reviews: false,
       bypass_pull_request_allowances: { users: [], teams: [], apps: [] } } };
   const protectionReader = (policy: unknown) => reader(async (input, init) => {
     if (String(input).endsWith("/rulesets?includes_parents=true&per_page=100")) return Response.json([]);
@@ -187,7 +187,7 @@ async function test() {
   assert.equal((await pendingPolicy)?.requiredChecks[0].appId, 15368, "Later changes cannot expand the host's check selection.");
 
   const ownerPolicy = { ...requiredPolicy, required_pull_request_reviews: { required_approving_review_count: 0,
-    dismiss_stale_reviews: true, require_last_push_approval: false } };
+    dismiss_stale_reviews: true, require_last_push_approval: false, require_code_owner_reviews: false } };
   const ownerPolicyFetch = (policy: unknown, rulesets: unknown = []): typeof fetch => async (input) => {
     const url = String(input);
     if (url.endsWith("/branches/main/protection")) return Response.json(policy);
@@ -200,12 +200,16 @@ async function test() {
   assert.equal("reviewerId" in ownerObservation!, false, "Owner policy must not invent a GitHub reviewer.");
   assert.equal((await reader(ownerPolicyFetch(requiredPolicy)).inspectOwnerPublishPolicy(requiredChecks))?.githubReviewRequired, true,
     "A GitHub review requirement must remain visible rather than being bypassed.");
+  assert.equal((await reader(ownerPolicyFetch({ ...ownerPolicy, required_pull_request_reviews: { ...ownerPolicy.required_pull_request_reviews,
+    require_code_owner_reviews: true } })).inspectOwnerPublishPolicy(requiredChecks))?.githubReviewRequired, true,
+  "A code-owner requirement must not be treated as owner-only authorization.");
   for (const policy of [
     { ...ownerPolicy, enforce_admins: { enabled: false } },
     { ...ownerPolicy, required_conversation_resolution: { enabled: false } },
     { ...ownerPolicy, required_status_checks: { ...ownerPolicy.required_status_checks, strict: false } },
     { ...ownerPolicy, required_status_checks: { strict: true, checks: [{ context: requiredChecks[0].context, app_id: 99 }] } },
     { ...ownerPolicy, required_pull_request_reviews: { required_approving_review_count: -1, require_last_push_approval: false } },
+    { ...ownerPolicy, required_pull_request_reviews: { required_approving_review_count: 0, require_last_push_approval: false } },
   ]) assert.equal(await reader(ownerPolicyFetch(policy)).inspectOwnerPublishPolicy(requiredChecks), undefined);
   assert.equal(await reader(ownerPolicyFetch(ownerPolicy, [{ id: 1 }])).inspectOwnerPublishPolicy(requiredChecks), undefined);
   assert.equal(await reader(ownerPolicyFetch(ownerPolicy)).inspectOwnerPublishPolicy([]), undefined);
