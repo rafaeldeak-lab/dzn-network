@@ -48,19 +48,24 @@ $bridge = Join-Path $output 'runner-snapshot.cjs'
 $entry = Join-Path $PSScriptRoot 'windows-snapshot-bridge.ts'
 $dispatchBridge = Join-Path $output 'runner-dispatch.cjs'
 $dispatchEntry = Join-Path $PSScriptRoot 'windows-dispatch-bridge.ts'
+$publishBridge = Join-Path $output 'runner-publish.cjs'
+$publishEntry = Join-Path $PSScriptRoot 'windows-publish-bridge.ts'
 Push-Location -LiteralPath $repo
 try {
   & $node -e "require('esbuild').buildSync({entryPoints:[process.argv[1]],outfile:process.argv[2],bundle:true,platform:'node',format:'cjs',target:'node24',logLevel:'silent'})" $entry $bridge
   if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($bridge)) { throw 'Snapshot bridge compilation failed.' }
   & $node -e "require('esbuild').buildSync({entryPoints:[process.argv[1]],outfile:process.argv[2],bundle:true,platform:'node',format:'cjs',target:'node24',logLevel:'silent'})" $dispatchEntry $dispatchBridge
   if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($dispatchBridge)) { throw 'Dispatch bridge compilation failed.' }
+  & $node -e "require('esbuild').buildSync({entryPoints:[process.argv[1]],outfile:process.argv[2],bundle:true,platform:'node',format:'cjs',target:'node24',logLevel:'silent'})" $publishEntry $publishBridge
+  if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($publishBridge)) { throw 'Publish bridge compilation failed.' }
 } finally { Pop-Location }
 $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
 $bridgeHash = (Get-FileHash -LiteralPath $bridge -Algorithm SHA256).Hash.ToLowerInvariant()
 $dispatchHash = (Get-FileHash -LiteralPath $dispatchBridge -Algorithm SHA256).Hash.ToLowerInvariant()
+$publishHash = (Get-FileHash -LiteralPath $publishBridge -Algorithm SHA256).Hash.ToLowerInvariant()
 $powershellHash = (Get-FileHash -LiteralPath $powershell -Algorithm SHA256).Hash.ToLowerInvariant()
 $pinsPath = Join-Path $output 'runner-bundle-pins.cs'
-$pins = 'internal static class DznSnapshotPins { public const string NodeSha256 = "' + $nodeHash + '"; public const string BridgeSha256 = "' + $bridgeHash + '"; public const string DispatchBridgeSha256 = "' + $dispatchHash + '"; public const string PowerShellSha256 = "' + $powershellHash + '"; }'
+$pins = 'internal static class DznSnapshotPins { public const string NodeSha256 = "' + $nodeHash + '"; public const string BridgeSha256 = "' + $bridgeHash + '"; public const string DispatchBridgeSha256 = "' + $dispatchHash + '"; public const string PublishBridgeSha256 = "' + $publishHash + '"; public const string PowerShellSha256 = "' + $powershellHash + '"; }'
 [IO.File]::WriteAllText($pinsPath, $pins, [Text.UTF8Encoding]::new($false))
 $programs = @(
   @{ source = 'windows-runner-service.cs'; target = 'dzn-autopilot-runner.exe'; reference = 'System.ServiceProcess.dll' },
@@ -89,7 +94,7 @@ $helpers = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 
 foreach ($helper in $helpers) {
   [IO.File]::Copy((Join-Path $PSScriptRoot $helper), (Join-Path $output $helper), $false)
 }
-$files = @($programs | ForEach-Object { $_.target }) + $helpers + @('runner-snapshot.cjs', 'runner-dispatch.cjs')
+$files = @($programs | ForEach-Object { $_.target }) + $helpers + @('runner-snapshot.cjs', 'runner-dispatch.cjs', 'runner-publish.cjs')
 $entries = foreach ($name in $files) {
   $file = Get-Item -LiteralPath (Join-Path $output $name)
   [ordered]@{ name = $name; size = $file.Length; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }

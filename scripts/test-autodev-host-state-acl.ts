@@ -105,7 +105,7 @@ if (process.platform !== "win32") {
   assert.ok(watchdogServiceSource.includes("DznContainedProcess.Run"), "Watchdog helper processes must use containment.");
   assert.ok(runnerServiceSource.includes("DznContainedProcess.Run"), "Runner helper processes must use containment.");
   assert.ok(watchdogServiceSource.includes("DznSnapshotPins.PowerShellSha256"), "The watchdog must pin PowerShell.");
-  for (const name of ["PowerShellSha256", "NodeSha256", "BridgeSha256"]) {
+  for (const name of ["PowerShellSha256", "NodeSha256", "BridgeSha256", "PublishBridgeSha256"]) {
     assert.ok(runnerServiceSource.includes(`DznSnapshotPins.${name}`), `The runner must pin ${name}.`);
   }
   assert.ok(offlineLauncherSource.includes(createHash("sha256").update(offlineWorker, "utf8").digest("hex")),

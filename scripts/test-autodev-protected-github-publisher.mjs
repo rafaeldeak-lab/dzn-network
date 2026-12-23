@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { build } from "esbuild";
 
 // The bundle substitutes only the installed-host boundary. GitHub requests
@@ -11,17 +14,19 @@ const sources = {
   "./protected-github-app-key": "exports.readProtectedGitHubAppKey = () => Buffer.from(globalThis.__dznPublisherFixture.key)",
   "./host-runner-session": "exports.windowsOfflineDispatchEnabled = () => globalThis.__dznPublisherFixture.enabled",
   "./fixed-request-budget": "exports.heartbeatBudgetReadiness = () => ({networkEnabled: globalThis.__dznPublisherFixture.enabled})",
+  "./protected-publisher-readiness": "exports.ownerPublishEnabled = () => globalThis.__dznPublisherFixture.enabled",
 };
-const built = await build({ entryPoints: ["scripts/autodev/protected-github-publisher.ts"], bundle: true,
+const built = await build({ stdin: { contents: 'export { publishProtectedOwnerCandidate, isPublisherConfirmation } from "./scripts/autodev/protected-github-publisher"; export { openAuthorityRecordStore } from "./scripts/autodev/authority-record-store";', resolveDir: process.cwd(), loader: "ts" }, bundle: true,
   write: false, platform: "node", format: "cjs", target: "node24", logLevel: "silent",
   plugins: [{ name: "synthetic-host-boundary", setup(builder) {
-    builder.onResolve({ filter: /^\.\/(protected-authority-store|protected-owner-decision|protected-github-app-key|host-runner-session|fixed-request-budget)$/ },
-      (args) => ({ path: args.path, namespace: "fixture" }));
+    builder.onResolve({ filter: /^\.\/(protected-authority-store|protected-owner-decision|protected-github-app-key|host-runner-session|fixed-request-budget|protected-publisher-readiness)$/ },
+      (args) => args.path === "./fixed-request-budget" && !args.importer.endsWith("protected-github-publisher.ts")
+        ? undefined : ({ path: args.path, namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({ contents: sources[args.path], loader: "js" }));
   } }] });
 const fixtureModule = { exports: {} };
 new Function("module", "exports", "require", built.outputFiles[0].text)(fixtureModule, fixtureModule.exports, createRequire(import.meta.url));
-const { publishProtectedOwnerCandidate } = fixtureModule.exports;
+const { publishProtectedOwnerCandidate, openAuthorityRecordStore } = fixtureModule.exports;
 const key = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
 const base = "a".repeat(40), head = "b".repeat(40), tree = "c".repeat(40), merge = "d".repeat(40);
 const authorizationId = "12345678-1234-4123-8123-123456789abc";
@@ -29,13 +34,21 @@ const originalFetch = globalThis.fetch;
 
 async function scenario(change = {}) {
   const calls = [], status = { reserved: false, uncertain: false, consumed: false, puts: 0, revoked: 0 };
-  const store = {
+  const simulatedStore = {
     reserveOwnerPublishIntent: () => { if (!status.consumed || status.reserved || status.uncertain) return false; status.reserved = true; return true; },
     takeReservedOwnerPublishIntent: () => status.reserved ? { pullRequestNumber: 12, baseSha: base, headSha: head,
       expiresAt: new Date(Date.now() + (change.expired ? 0 : 60_000)).toISOString() } : undefined,
     claimOwnerPublishWrite: () => { if (!status.reserved || change.claimFailure) return false; status.reserved = false; status.uncertain = true; return true; },
     markOwnerPublishUncertain: () => { if (!status.reserved) return false; status.reserved = false; status.uncertain = true; return true; },
+    confirmOwnerPublish: (proof) => {
+      assert.equal(fixtureModule.exports.isPublisherConfirmation(proof), true, "A confirmation must originate from the live publisher.");
+      assert.equal(status.revoked, 1, "The write token must be revoked before confirmation.");
+      assert.equal(proof.mergeCommitSha, merge);
+      status.confirmed = true;
+      return !change.confirmFailure;
+    },
   };
+  const store = change.realStore ?? simulatedStore;
   globalThis.__dznPublisherFixture = { store, key, enabled: !change.disabled, consume: async () => {
     if (change.decision) return change.decision;
     status.consumed = true; return "consumed";
@@ -84,7 +97,9 @@ async function scenario(change = {}) {
     if (url.endsWith("/pulls/12/merge")) {
       status.puts++;
       assert.equal(method, "PUT");
-      assert.equal(status.uncertain, true, "The durable unknown outcome must be written before the provider call.");
+      if (change.realStore) assert.equal(store.listOwnerPublishIntents("a", "t")[0]?.state, "uncertain",
+        "The real journal must record the unknown outcome before the provider call.");
+      else assert.equal(status.uncertain, true, "The durable unknown outcome must be written before the provider call.");
       assert.deepEqual(JSON.parse(init.body), { sha: head, merge_method: "squash" });
       if (change.lostResponse) throw new Error("synthetic lost response");
       return Response.json({ merged: true, sha: merge });
@@ -98,10 +113,11 @@ async function scenario(change = {}) {
 
 try {
   const success = await scenario();
-  assert.equal(success.outcome, "submitted");
+  assert.equal(success.outcome, "confirmed");
   assert.equal(success.status.puts, 1);
   assert.equal(success.status.uncertain, true, "A submission is not a reconciled release.");
   assert.equal(success.status.revoked, 1);
+  assert.equal(success.status.confirmed, true);
   for (const variant of [{ disabled: true }, { fakeStore: true }, { wrongPermissions: true }, { extraPermission: true }, { wrongRepository: true },
     { nonStrict: true }, { reviewRequired: true }, { changedHead: true }, { badCi: true }, { unresolved: true }, { decision: "denied" }]) {
     const result = await scenario(variant);
@@ -131,6 +147,44 @@ try {
   const revocation = await scenario({ revokeFailure: true });
   assert.equal(revocation.outcome, "uncertain");
   assert.equal(revocation.status.revoked, 2);
+  assert.equal(revocation.status.confirmed, undefined, "An unrevoked token must not yield a journal confirmation.");
+  const failedConfirmation = await scenario({ confirmFailure: true });
+  assert.equal(failedConfirmation.outcome, "uncertain", "A failed journal write must remain uncertain.");
+  const temporaryRoot = realpathSync(tmpdir()), directory = mkdtempSync(join(temporaryRoot, "dzn-publisher-integration-"));
+  try {
+    const path = join(directory, "state.sqlite"), now = Date.now();
+    const authorized = new Date(now - 2_000).toISOString(), consumed = new Date(now - 1_000).toISOString();
+    const expires = new Date(now - 2_000 + 15 * 60_000).toISOString();
+    const authority = { id: "a", approvedGoal: "Test", state: "active", repositoryRemote: "https://github.com/rafaeldeak-lab/dzn-network.git",
+      targetBranch: "main", allowedSystems: ["ui"], excludedSystems: [], allowedActions: ["prepare-pr"], policyVersion: "test",
+      maxConcurrentTasks: 1, maxAttemptsPerTask: 3, maxRuntimeMinutes: 5, maxChangedFiles: 1, subscriptionOnly: true,
+      maxExtraMonthlySpendUsd: 0, publishMode: "owner-exact-head", approvedTasks: [{ taskId: "t", title: "test", system: "ui", allowedActions: ["prepare-pr"] }],
+      acceptanceCriteria: [{ id: "test", description: "Pass" }], approvedAt: authorized };
+    const realStore = openAuthorityRecordStore(path);
+    try {
+      realStore.initialiseAuthority(authority);
+      realStore.initialiseTask({ id: "t", authorityId: "a", title: "test", system: "ui", requestedActions: ["prepare-pr"],
+        state: "ready-to-release", attempts: 0, createdAt: authorized, updatedAt: authorized, implementerId: "host",
+        candidate: { baseSha: base, headSha: head, repositoryRemote: authority.repositoryRemote, changedFiles: ["a"], diffSha256: "d".repeat(64) } });
+      const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite"), seed = new DatabaseSync(path);
+      try { seed.prepare(`INSERT INTO owner_authorization_attempts (authorization_id, authority_id, task_id, pull_request_number,
+        owner_discord_id, base_sha, head_sha, state, started_at, completed_at, authorized_at, expires_at, consumed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'consumed', ?, ?, ?, ?, ?)`)
+        .run(authorizationId, "a", "t", 12, "123", base, head, authorized, consumed, authorized, expires, consumed); }
+      finally { seed.close(); }
+      const integrated = await scenario({ realStore });
+      assert.equal(integrated.outcome, "confirmed");
+      assert.equal(realStore.listOwnerPublishIntents("a", "t")[0].merge_commit_sha, merge,
+        "The publisher's genuine in-process confirmation must be committed by the real journal.");
+    } finally { realStore.close(); }
+    const reopened = openAuthorityRecordStore(path);
+    try { assert.equal(reopened.listOwnerPublishIntents("a", "t")[0].merge_commit_sha, merge); }
+    finally { reopened.close(); }
+  } finally {
+    const actual = realpathSync(directory);
+    if (dirname(actual).toLowerCase() !== temporaryRoot.toLowerCase() || !basename(actual).startsWith("dzn-publisher-integration-")) throw new Error("Unsafe fixture cleanup path.");
+    rmSync(actual, { recursive: true, force: true });
+  }
   console.log("Protected publisher protocol: exact candidate, branch checks, journal-before-write and uncertain outcomes passed using synthetic provider responses.");
 } finally {
   globalThis.fetch = originalFetch;

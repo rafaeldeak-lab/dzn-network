@@ -4,7 +4,7 @@ import { AUTOPILOT_STATUS_STALE_MS } from "../../lib/autopilot-status";
 type Database = { exec(sql: string): void; prepare(sql: string): {
   run(...params: string[]): unknown; all(...params: string[]): Record<string, unknown>[];
 } };
-export type FixedRequestKind = "status" | "snapshot" | "owner-authorization";
+export type FixedRequestKind = "status" | "snapshot" | "owner-authorization" | "owner-lookup";
 
 // These are reservations, not measurements of actual remote execution. The
 // remote runtime and schema must enforce and prove the bounds before use.
@@ -17,6 +17,8 @@ const WEIGHTS = Object.freeze({
   // snapshots use the separate status journal below.
   snapshot: Object.freeze({ requests: 1, cpuMs: 300_000, queries: 1, rowsRead: 10_000, rowsWritten: 1_000 }),
   "owner-authorization": Object.freeze({ requests: 1, cpuMs: 300_000, queries: 2, rowsRead: 10_000, rowsWritten: 1_000 }),
+  // Planning weight for an indexed, read-only lookup; not a provider limit.
+  "owner-lookup": Object.freeze({ requests: 1, cpuMs: 5_000, queries: 1, rowsRead: 2, rowsWritten: 0 }),
 });
 const WINDOW_MS = 32 * 24 * 60 * 60 * 1_000;
 export const HEARTBEAT_INTERVAL_MS = AUTOPILOT_STATUS_STALE_MS / 2;
@@ -152,9 +154,12 @@ export function reserveFixedRequest(db: Database, kind: FixedRequestKind, jobId:
         const expected = WEIGHTS[row.kind as FixedRequestKind];
         if (KEYS.some((key) => amount[key] !== expected[key])) throw new Error("changed reservation weights");
         for (const key of KEYS) {
-          if (row.kind === "owner-authorization" && recorded > now - WINDOW_MS) rolling[key] += amount[key];
-          if (row.kind === "owner-authorization" && row.job_id === jobId) job[key] += amount[key];
+          if ((row.kind === "owner-authorization" || row.kind === "owner-lookup") && recorded > now - WINDOW_MS) rolling[key] += amount[key];
+          if (row.kind === kind && row.job_id === jobId && (kind !== "owner-lookup" || recorded > now - WINDOW_MS)) job[key] += amount[key];
           if (!Number.isSafeInteger(rolling[key]) || !Number.isSafeInteger(job[key])) throw new Error("budget overflow");
+        }
+        if (kind === "owner-lookup" && row.kind === kind && row.job_id === jobId && now - recorded < 15 * 60_000) {
+          throw new Error("owner lookup is rate limited");
         }
       }
       for (const key of KEYS) {

@@ -50,6 +50,19 @@ try {
   assert.equal(reserveFixedRequest(db, "owner-authorization", "next-period"), true);
   assert.equal(reserveFixedRequest(db, "owner-authorization", "job-a"), false, "A job cannot reset its allowance by waiting.");
   assert.equal(reserveFixedRequest(db, "owner-authorization", "../invalid"), false);
+  const lookup = new DatabaseSync(":memory:");
+  const beforeLookup = now;
+  try {
+    initialiseFixedRequestBudget(lookup);
+    assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), true);
+    assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), false, "A candidate cannot be polled more than once in 15 minutes.");
+    for (let i = 1; i < 20; i++) { now += 15 * 60_000; assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), true); }
+    now += 15 * 60_000;
+    assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), false, "A candidate has at most 20 lookups per rolling window.");
+    assert.equal(reserveFixedRequest(lookup, "owner-authorization", "owner:one"), true, "A lookup must leave its own candidate's consumption capacity available.");
+    now += 33 * 24 * 60 * 60_000;
+    assert.equal(reserveFixedRequest(lookup, "owner-lookup", "owner-lookup:one"), true, "Lookup capacity recovers after the rolling window.");
+  } finally { lookup.close(); now = beforeLookup; }
   db.exec("UPDATE autopilot_fixed_requests SET cpu_ms = 0 WHERE job_id = 'job-a'");
   assert.equal(reserveFixedRequest(db, "owner-authorization", "tampered"), false, "Changed stored job weights must fail closed.");
   const exhausted = new DatabaseSync(":memory:");

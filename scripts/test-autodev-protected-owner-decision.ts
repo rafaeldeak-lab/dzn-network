@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { consumeProtectedOwnerDecision } from "./autodev/protected-owner-decision";
+import { ownerPublishEnabled } from "./autodev/protected-publisher-readiness";
 
 async function main() {
+  assert.equal(ownerPublishEnabled(), false, "Publishing remains blocked until the installed host and evidence controls are verified.");
   let called = false;
   const fakeStore = { consumeOwnerDecision: async () => { called = true; return "consumed" as const; } };
   const input = { store: fakeStore as never, authorityId: "authority", taskId: "task",

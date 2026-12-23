@@ -354,6 +354,19 @@ export function assessDispatchCandidate(authority: StandingAuthority, task: Auth
   } catch { return deny("authority_scope_denied", "The job or authority record is invalid."); }
 }
 
+/** Queue inspection only; the owner decision and publish checks remain separate. */
+export function assessOwnerPublishCandidate(authority: StandingAuthority, task: AuthorityTask): AuthorityDecision {
+  try {
+    if (!authority || !task || authority.publishMode !== "owner-exact-head" || task.state !== "ready-to-release"
+      || !Array.isArray(task.requestedActions) || !task.requestedActions.includes("prepare-pr")
+      || !task.candidate || task.candidate.repositoryRemote !== authority.repositoryRemote
+      || typeof task.candidate.baseSha !== "string" || !/^[a-f0-9]{40}$/.test(task.candidate.baseSha)
+      || typeof task.candidate.headSha !== "string" || !/^[a-f0-9]{40}$/.test(task.candidate.headSha)
+      || task.candidate.baseSha === task.candidate.headSha) return deny("release_denied", "No owner-publish candidate is available.");
+    return assessTaskAuthority(authority, task);
+  } catch { return deny("authority_scope_denied", "The candidate or authority record is invalid."); }
+}
+
 function transitionTaskFromRecords(authorityId: string, taskId: string, nextState: AuthorityTaskState, runnerId: string, controllerRecords: AuthorityControllerRecords): AuthorityDecision & { task?: AuthorityTask } {
   let transitionRecord: TrustedAuthorityTaskRecord | AuthorityDecision;
   try {

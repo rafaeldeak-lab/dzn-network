@@ -5,6 +5,7 @@ import { windowsOfflineDispatchEnabled } from "./host-runner-session";
 import { isProtectedAuthorityStore, type openProtectedAuthorityStore } from "./protected-authority-store";
 import { consumeProtectedOwnerDecision } from "./protected-owner-decision";
 import { readProtectedGitHubAppKey } from "./protected-github-app-key";
+import { ownerPublishEnabled } from "./protected-publisher-readiness";
 
 const REPOSITORY = "rafaeldeak-lab/dzn-network";
 const API = "https://api.github.com";
@@ -13,6 +14,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const CHECKS = Object.freeze([Object.freeze({ context: "Local performance foundation checks", appId: 15368 })]);
 const PERMISSIONS = Object.freeze({ administration: "read", checks: "read", contents: "write", pull_requests: "read", statuses: "read" });
 const HEADERS = Object.freeze({ Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" });
+export type PublisherConfirmation = Readonly<{ authorizationId: string; authorityId: string; taskId: string;
+  pullRequestNumber: number; baseSha: string; headSha: string; mergeCommitSha: string }>;
+const liveConfirmations = new WeakSet<object>();
+
+/** A confirmation exists only during this process's verified provider call. */
+export function isPublisherConfirmation(value: unknown): value is PublisherConfirmation {
+  return typeof value === "object" && value !== null && liveConfirmations.has(value);
+}
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("unavailable");
@@ -50,14 +59,17 @@ export async function publishProtectedOwnerCandidate(options: {
   store: ReturnType<typeof openProtectedAuthorityStore>;
   authorityId: string; taskId: string; authorizationId: string; ownerDiscordId: string;
   pullRequestNumber: number; baseSha: string; headSha: string; appId: number; installationId: number;
-}): Promise<"denied" | "uncertain" | "submitted"> {
+}): Promise<"denied" | "uncertain" | "confirmed"> {
   let token: string | undefined, reserved = false, wrote = false, decisionConsumed = false;
   let intent: { pullRequestNumber: number; baseSha: string; headSha: string; expiresAt: string } | undefined;
+  let verified: PublisherConfirmation | undefined;
+  let trustedStore: ReturnType<typeof openProtectedAuthorityStore> | undefined;
   async function perform(): Promise<"denied" | "uncertain" | "submitted"> {
    try {
-    if (!options || !isProtectedAuthorityStore(options.store) || !windowsOfflineDispatchEnabled()
+    if (!options || !isProtectedAuthorityStore(options.store) || !ownerPublishEnabled() || !windowsOfflineDispatchEnabled()
       || !heartbeatBudgetReadiness().networkEnabled) return "denied";
     const { store, authorityId, taskId, authorizationId, ownerDiscordId, pullRequestNumber, baseSha, headSha, appId, installationId } = options;
+    trustedStore = store;
     if (typeof authorityId !== "string" || !authorityId || authorityId.length > 200
       || typeof taskId !== "string" || !taskId || taskId.length > 200 || typeof authorizationId !== "string" || !UUID.test(authorizationId)
       || typeof ownerDiscordId !== "string" || !/^\d{1,25}$/.test(ownerDiscordId)
@@ -123,7 +135,9 @@ export async function publishProtectedOwnerCandidate(options: {
     const result = await readJson(response);
     if (result.merged !== true || typeof result.sha !== "string" || !SHA.test(result.sha)) return "uncertain";
     const observed = await reader.inspectSquashContent(pullRequestNumber, headSha, baseSha);
-    return observed?.mergeCommitSha === result.sha ? "submitted" : "uncertain";
+    if (observed?.mergeCommitSha !== result.sha) return "uncertain";
+    verified = Object.freeze({ authorizationId, authorityId, taskId, pullRequestNumber, baseSha, headSha, mergeCommitSha: result.sha });
+    return "submitted";
    } catch { return wrote || reserved || decisionConsumed ? "uncertain" : "denied"; }
   }
   const outcome = await perform();
@@ -142,5 +156,11 @@ export async function publishProtectedOwnerCandidate(options: {
       }
     }
   } catch { /* a journal or revocation failure leaves the attempt untrusted */ }
-  return token && !revoked ? (wrote || decisionConsumed ? "uncertain" : "denied") : outcome;
+  if (token && !revoked) return wrote || decisionConsumed ? "uncertain" : "denied";
+  if (outcome !== "submitted") return outcome;
+  if (!verified || !trustedStore) return "uncertain";
+  liveConfirmations.add(verified);
+  try { return trustedStore.confirmOwnerPublish(verified) ? "confirmed" : "uncertain"; }
+  catch { return "uncertain"; }
+  finally { liveConfirmations.delete(verified); }
 }

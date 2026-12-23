@@ -1,12 +1,13 @@
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
-import { assessDispatchCandidate, makeTaskDeduplicationKey } from "./standing-authority";
+import { assessDispatchCandidate, assessOwnerPublishCandidate, makeTaskDeduplicationKey } from "./standing-authority";
 import { isCleanupProtocolReady, isNamedJobReady } from "./named-job-readiness";
 import { consumeOwnerAuthorization, isConsumedOwnerAuthorization } from "./host-owner-authorization";
 import { initialiseCloudflareReservations } from "./cloudflare-capacity-reservations";
 import { initialiseFixedRequestBudget, reserveFixedRequest, reserveOfflineDispatch, type FixedRequestKind } from "./fixed-request-budget";
 import { isProtectedAuthorityStore } from "./protected-authority-store";
+import { isPublisherConfirmation, type PublisherConfirmation } from "./protected-github-publisher";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
 import type {
   AuthorityControllerRecords, AuthorityDecision, AuthorityState, AuthorityTask,
@@ -35,6 +36,12 @@ const PUBLISH_INTENTS_SCHEMA = `CREATE TABLE IF NOT EXISTS owner_publish_intents
       UNIQUE(authority_id, task_id, base_sha, head_sha),
       FOREIGN KEY (authorization_id) REFERENCES owner_authorization_attempts(authorization_id),
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id))`;
+const PUBLISH_CONFIRMATIONS_SCHEMA = `CREATE TABLE IF NOT EXISTS owner_publish_confirmations (authorization_id TEXT PRIMARY KEY,
+      pull_request_number INTEGER NOT NULL, base_sha TEXT NOT NULL, head_sha TEXT NOT NULL, merge_commit_sha TEXT NOT NULL,
+      confirmed_at TEXT NOT NULL, FOREIGN KEY (authorization_id) REFERENCES owner_publish_intents(authorization_id))`;
+const UNRESOLVED_PUBLISH_INTENTS = `SELECT p.authorization_id FROM owner_publish_intents p
+  WHERE p.state IN ('reserved', 'uncertain') AND NOT EXISTS
+  (SELECT 1 FROM owner_publish_confirmations c WHERE c.authorization_id = p.authorization_id)`;
 const storeCheckpoints = new WeakSet<object>();
 const checkpointBindings = new WeakMap<object, Readonly<{ store: object; authorityId: string; taskId?: string }>>();
 const cleanupConfirmers = new WeakMap<object, (launch: WatchdogLaunchRecord, outcome: number) => boolean>();
@@ -101,7 +108,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       completed_at TEXT, authorized_at TEXT, expires_at TEXT, consumed_at TEXT,
       UNIQUE(authority_id, task_id, base_sha, head_sha),
       FOREIGN KEY (authority_id, task_id) REFERENCES tasks(authority_id, id));
-    ${PUBLISH_INTENTS_SCHEMA};`);
+    ${PUBLISH_INTENTS_SCHEMA}; ${PUBLISH_CONFIRMATIONS_SCHEMA};`);
     initialiseCloudflareReservations(db);
     initialiseFixedRequestBudget(db);
     // Older checkpoints are never assumed to have used the named-job protocol.
@@ -113,6 +120,19 @@ export function openAuthorityRecordStore(path: string, options?: {
       if (typeof publishedSchema?.sql !== "string" || normalizeSchema(publishedSchema.sql) !== normalizeSchema(PUBLISH_INTENTS_SCHEMA)) {
         throw new Error("Unexpected owner publish intent schema.");
       }
+      const confirmationsSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get("owner_publish_confirmations");
+      if (typeof confirmationsSchema?.sql !== "string" || normalizeSchema(confirmationsSchema.sql) !== normalizeSchema(PUBLISH_CONFIRMATIONS_SCHEMA)) {
+        throw new Error("Unexpected owner publish confirmation schema.");
+      }
+      const invalidConfirmation = db.prepare(`SELECT c.authorization_id FROM owner_publish_confirmations c
+        LEFT JOIN owner_publish_intents p ON p.authorization_id = c.authorization_id
+        WHERE p.authorization_id IS NULL OR p.state IS NOT 'uncertain' OR c.pull_request_number IS NOT p.pull_request_number
+        OR c.base_sha IS NOT p.base_sha OR c.head_sha IS NOT p.head_sha
+        OR typeof(c.merge_commit_sha) <> 'text' OR length(c.merge_commit_sha) <> 40 OR c.merge_commit_sha GLOB '*[^0-9a-f]*'
+        OR c.merge_commit_sha IN (c.base_sha, c.head_sha) OR typeof(c.confirmed_at) <> 'text' OR length(c.confirmed_at) <> 24
+        OR strftime('%Y-%m-%dT%H:%M:%fZ', c.confirmed_at) IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', c.confirmed_at) <> c.confirmed_at
+        OR c.confirmed_at < p.completed_at LIMIT 1`).get();
+      if (invalidConfirmation) throw new Error("Invalid owner publish confirmation.");
       const invalidPublishIntent = db.prepare(`SELECT p.authorization_id FROM owner_publish_intents p
         LEFT JOIN owner_authorization_attempts a ON a.authorization_id = p.authorization_id
         WHERE typeof(p.authorization_id) <> 'text' OR length(p.authorization_id) <> 36
@@ -297,7 +317,7 @@ export function openAuthorityRecordStore(path: string, options?: {
       FROM owner_publish_intents WHERE authorization_id = ?`).get(authorizationId);
     const decision = db.prepare(`SELECT authority_id, task_id, pull_request_number, base_sha, head_sha, state,
       authorized_at, expires_at, consumed_at FROM owner_authorization_attempts WHERE authorization_id = ?`).get(authorizationId);
-    const outstanding = db.prepare("SELECT authorization_id FROM owner_publish_intents WHERE state IN ('reserved', 'uncertain') LIMIT 2").all();
+    const outstanding = db.prepare(`${UNRESOLVED_PUBLISH_INTENTS} LIMIT 2`).all();
     const now = Date.now(), authorised = Date.parse(String(decision?.authorized_at ?? ""));
     const expires = Date.parse(String(decision?.expires_at ?? "")), consumed = Date.parse(String(decision?.consumed_at ?? ""));
     const number = Number(intent?.pull_request_number), base = intent?.base_sha, head = intent?.head_sha;
@@ -335,6 +355,34 @@ export function openAuthorityRecordStore(path: string, options?: {
         });
       } catch { return undefined; }
     },
+    /** Select one unambiguous candidate without authorizing a provider write. */
+    nextOwnerPublishCandidate(authorityId: string): Readonly<{ taskId: string; baseSha: string; headSha: string }> | undefined {
+      if (!checkpointFileBacked || typeof authorityId !== "string" || !authorityId || authorityId.length > 200) return undefined;
+      try {
+        return transaction(() => {
+          const a = authority(authorityId);
+          if (!a || a.id !== authorityId || a.repositoryRemote !== "https://github.com/rafaeldeak-lab/dzn-network.git" || a.targetBranch !== "main"
+            || db.prepare(`${UNRESOLVED_PUBLISH_INTENTS} LIMIT 1`).get()
+            || db.prepare("SELECT launch_id FROM watchdog_launches WHERE authority_id = ? AND cleanup_confirmed_at IS NULL LIMIT 1").get(authorityId)) return undefined;
+          const rows = db.prepare("SELECT id, value FROM tasks WHERE authority_id = ? ORDER BY rowid LIMIT 1001").all(authorityId);
+          if (rows.length > 1000) return undefined;
+          const candidates: AuthorityTask[] = [];
+          for (const row of rows) {
+            if (typeof row.id !== "string" || typeof row.value !== "string") return undefined;
+            const t = JSON.parse(row.value) as AuthorityTask;
+            if (!t || t.id !== row.id || t.authorityId !== authorityId) return undefined;
+            if (t.state === "ready-to-release") {
+              if (!assessOwnerPublishCandidate(a, t).ok || !t.candidate) return undefined;
+              if (db.prepare("SELECT authorization_id FROM owner_authorization_attempts WHERE authority_id = ? AND task_id = ? AND base_sha = ? AND head_sha = ?")
+                .get(authorityId, t.id, t.candidate.baseSha, t.candidate.headSha)) continue;
+              candidates.push(t);
+            }
+          }
+          if (candidates.length !== 1 || !candidates[0].candidate) return undefined;
+          return Object.freeze({ taskId: candidates[0].id, baseSha: candidates[0].candidate.baseSha, headSha: candidates[0].candidate.headSha });
+        });
+      } catch { return undefined; }
+    },
     /**
      * Inspect the durable DZN queue in creation order. This never claims a
      * lease, starts a process, or provides spend or publish authorization.
@@ -352,7 +400,7 @@ export function openAuthorityRecordStore(path: string, options?: {
             || currentAuthority.subscriptionOnly !== true || currentAuthority.maxExtraMonthlySpendUsd !== 0
             || !Number.isSafeInteger(currentAuthority.maxConcurrentTasks) || currentAuthority.maxConcurrentTasks < 1
             || !Number.isSafeInteger(currentAuthority.maxRuntimeMinutes) || currentAuthority.maxRuntimeMinutes < 1
-            || db.prepare("SELECT authorization_id FROM owner_publish_intents WHERE state IN ('reserved', 'uncertain') LIMIT 1").get()) {
+            || db.prepare(`${UNRESOLVED_PUBLISH_INTENTS} LIMIT 1`).get()) {
             return Object.freeze({ status: "unavailable" as const });
           }
           const rows = db.prepare("SELECT id, value FROM tasks WHERE authority_id = ? ORDER BY rowid LIMIT 1001").all(authorityId);
@@ -623,7 +671,7 @@ export function openAuthorityRecordStore(path: string, options?: {
             || db.prepare("SELECT launch_id FROM watchdog_launches WHERE authority_id = ? AND cleanup_confirmed_at IS NULL LIMIT 1").get(authorityId)
             // Until provider reconciliation exists, any outstanding attempt
             // blocks all further publication attempts, even across tasks.
-            || db.prepare("SELECT authorization_id FROM owner_publish_intents WHERE state IN ('reserved', 'uncertain') LIMIT 1").get()
+            || db.prepare(`${UNRESOLVED_PUBLISH_INTENTS} LIMIT 1`).get()
             || db.prepare("SELECT authorization_id FROM owner_publish_intents WHERE authorization_id = ? OR (authority_id = ? AND task_id = ? AND base_sha = ? AND head_sha = ?)")
               .get(authorizationId, authorityId, taskId, base, head)) return false;
           const at = new Date(now).toISOString();
@@ -697,6 +745,27 @@ export function openAuthorityRecordStore(path: string, options?: {
         });
       } catch { return false; }
     },
+    /** Persist only the current protected publisher's verified response.
+     * A missing or lost response stays uncertain and blocks further work. */
+    confirmOwnerPublish(proof: PublisherConfirmation): boolean {
+      if (!checkpointFileBacked || !isProtectedAuthorityStore(store) || !isPublisherConfirmation(proof)) return false;
+      try {
+        return transaction(() => {
+          const prior = db.prepare(`SELECT authority_id, task_id, pull_request_number, base_sha, head_sha, state, completed_at
+            FROM owner_publish_intents WHERE authorization_id = ?`).get(proof.authorizationId);
+          if (!prior || prior.state !== "uncertain" || prior.authority_id !== proof.authorityId || prior.task_id !== proof.taskId
+            || Number(prior.pull_request_number) !== proof.pullRequestNumber || prior.base_sha !== proof.baseSha || prior.head_sha !== proof.headSha
+            || !/^[a-f0-9]{40}$/.test(proof.mergeCommitSha) || proof.mergeCommitSha === proof.headSha || proof.mergeCommitSha === proof.baseSha
+            || db.prepare("SELECT authorization_id FROM owner_publish_confirmations WHERE authorization_id = ?").get(proof.authorizationId)) return false;
+          const at = new Date().toISOString();
+          if (typeof prior.completed_at !== "string" || at < prior.completed_at) return false;
+          db.prepare(`INSERT INTO owner_publish_confirmations (authorization_id, pull_request_number, base_sha, head_sha, merge_commit_sha, confirmed_at)
+            VALUES (?, ?, ?, ?, ?, ?)`).run(proof.authorizationId, String(proof.pullRequestNumber), proof.baseSha, proof.headSha, proof.mergeCommitSha, at);
+          audit(proof.authorityId, proof.taskId, `owner_publish_confirmed:${proof.authorizationId}`, at);
+          return true;
+        });
+      } catch { return false; }
+    },
     /** Fixed local reservations only. This does not prove account headroom or remote bounds. */
     reserveFixedRequest(kind: FixedRequestKind, jobId: string): boolean {
       return checkpointFileBacked && reserveFixedRequest(db, kind, jobId);
@@ -706,8 +775,10 @@ export function openAuthorityRecordStore(path: string, options?: {
       return checkpointFileBacked && isProtectedAuthorityStore(store) && reserveOfflineDispatch(db, authorityId, taskId);
     },
     listOwnerPublishIntents(authorityId: string, taskId: string) {
-      return db.prepare(`SELECT authorization_id, pull_request_number, base_sha, head_sha, state, started_at, completed_at
-        FROM owner_publish_intents WHERE authority_id = ? AND task_id = ? ORDER BY rowid`).all(authorityId, taskId);
+      return db.prepare(`SELECT p.authorization_id, p.pull_request_number, p.base_sha, p.head_sha, p.state, p.started_at, p.completed_at,
+        c.merge_commit_sha, c.confirmed_at FROM owner_publish_intents p
+        LEFT JOIN owner_publish_confirmations c ON c.authorization_id = p.authorization_id
+        WHERE p.authority_id = ? AND p.task_id = ? ORDER BY p.rowid`).all(authorityId, taskId);
     },
     listMergeObservationConflicts(authorityId: string, taskId: string) {
       return db.prepare(`SELECT c.id, c.observation_id, c.conflicting_candidate_base_sha, c.conflicting_candidate_head_sha,

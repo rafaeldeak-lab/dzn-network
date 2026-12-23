@@ -8,7 +8,7 @@ import { heartbeatBudgetReadiness, type FixedRequestKind } from "./fixed-request
  */
 export function reserveProtectedRequest(store: unknown, kind: FixedRequestKind, jobId: string): boolean {
   try {
-    if (kind === "status" || kind === "snapshot") {
+    if (kind === "status" || kind === "snapshot" || kind === "owner-lookup") {
       const budget = heartbeatBudgetReadiness();
       if (!budget.adequate || !budget.networkEnabled) return false;
     }

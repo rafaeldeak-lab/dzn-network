@@ -53,6 +53,7 @@ internal sealed class DznRunnerService : ServiceBase {
     static string Node { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"); } }
     static string SnapshotBridge { get { return Path.Combine(Root, "bin", "runner-snapshot.cjs"); } }
     static string DispatchBridge { get { return Path.Combine(Root, "bin", "runner-dispatch.cjs"); } }
+    static string PublishBridge { get { return Path.Combine(Root, "bin", "runner-publish.cjs"); } }
     static string BrokerCredentialReader { get { return Path.Combine(Root, "bin", "get-windows-broker-credential.ps1"); } }
 
     static string HashText(string text) {
@@ -126,6 +127,19 @@ internal sealed class DznRunnerService : ServiceBase {
         } catch { return false; }
     }
 
+    // The fixed publisher takes no task data from its caller; it selects the
+    // protected journal candidate and remains gated inside the bridge.
+    bool PollProtectedPublisher() {
+        try {
+            if (!GuardPaths(Node, PublishBridge)) return false;
+            using (FileStream node = new FileStream(Node, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (FileStream bridge = new FileStream(PublishBridge, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                if (HashFile(node) != DznSnapshotPins.NodeSha256 || HashFile(bridge) != DznSnapshotPins.PublishBridgeSha256) return false;
+                return DznContainedProcess.Run(Node, new string[] { PublishBridge }, Root, new byte[0], 190000, stopping);
+            }
+        } catch { return false; }
+    }
+
     void Monitor() {
         do {
             if (!stopping.WaitOne(0) && localBroker != null) localBroker.RecordRunnerBlocked();
@@ -141,6 +155,7 @@ internal sealed class DznRunnerService : ServiceBase {
     void DispatchLoop() {
         do {
             if (!stopping.WaitOne(0)) PollProtectedDispatcher();
+            if (!stopping.WaitOne(0)) PollProtectedPublisher();
         } while (!stopping.WaitOne(TimeSpan.FromSeconds(60)));
     }
 

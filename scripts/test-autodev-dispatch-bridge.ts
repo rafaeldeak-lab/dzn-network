@@ -7,29 +7,32 @@ import { buildSync } from "esbuild";
 
 // Run the actual bundled host entry as this ordinary user. This verifies
 // rejection, not installed service identity, job execution, or live status.
-const compiled = buildSync({ entryPoints: ["scripts/autodev/windows-dispatch-bridge.ts"], bundle: true,
-  write: false, platform: "node", format: "cjs", target: "node24", logLevel: "silent" }).outputFiles[0].text;
 const root = realpathSync(tmpdir()), directory = mkdtempSync(join(root, "dzn-dispatch-bridge-check-"));
-const bridge = join(directory, "runner-dispatch.cjs");
+const bridges = ["dispatch", "publish"].map((name) => ({ name, path: join(directory, `runner-${name}.cjs`) }));
 try {
-  writeFileSync(bridge, compiled, { flag: "wx" });
-  for (const args of [[], ["untrusted-task"]]) {
-    const child = spawnSync(process.execPath, [bridge, ...args], { input: "untrusted task input", encoding: "utf8",
-      windowsHide: true, timeout: 30_000, maxBuffer: 8_192,
-      env: { NODE_ENV: "test", SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, PATH: process.env.PATH } });
-    assert.ifError(child.error);
-    assert.equal(child.status, 1, "An unverified host or caller-selected task must be denied.");
-    assert.equal(child.stdout, "");
-    assert.equal(child.stderr, "");
+  for (const bridge of bridges) {
+    const compiled = buildSync({ entryPoints: [`scripts/autodev/windows-${bridge.name}-bridge.ts`], bundle: true,
+      write: false, platform: "node", format: "cjs", target: "node24", logLevel: "silent" }).outputFiles[0].text;
+    writeFileSync(bridge.path, compiled, { flag: "wx" });
+    for (const args of [[], ["untrusted-task"]]) {
+      const child = spawnSync(process.execPath, [bridge.path, ...args], { input: "untrusted task input", encoding: "utf8",
+        windowsHide: true, timeout: 30_000, maxBuffer: 8_192,
+        env: { NODE_ENV: "test", SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, PATH: process.env.PATH } });
+      assert.ifError(child.error);
+      assert.equal(child.status, 1, "An unverified host or caller-selected task must be denied.");
+      assert.equal(child.stdout, "");
+      assert.equal(child.stderr, "");
+    }
   }
 } finally {
   const actual = realpathSync(directory);
   if (lstatSync(directory).isSymbolicLink() || dirname(actual).toLowerCase() !== root.toLowerCase()
     || !basename(actual).startsWith("dzn-dispatch-bridge-check-")) throw new Error("Unexpected bridge test directory");
-  if (existsSync(bridge)) {
-    if (dirname(realpathSync(bridge)).toLowerCase() !== actual.toLowerCase()) throw new Error("Unexpected bridge test file");
-    unlinkSync(bridge);
+  for (const bridge of bridges) {
+    if (!existsSync(bridge.path)) continue;
+    if (dirname(realpathSync(bridge.path)).toLowerCase() !== actual.toLowerCase()) throw new Error("Unexpected bridge test file");
+    unlinkSync(bridge.path);
   }
   rmdirSync(actual);
 }
-console.log("Bundled dispatch bridge: unverified host and caller-supplied task denied; no job was run.");
+console.log("Bundled dispatch and publish bridges: unverified host and caller-supplied task denied; no job was run.");

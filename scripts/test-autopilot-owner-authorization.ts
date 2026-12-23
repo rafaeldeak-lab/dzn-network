@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { onRequest as ownerRequest } from "../functions/api/owner/autopilot-authorizations";
 import { onRequest as consumeRequest } from "../functions/api/autodev/owner-authorization-consume";
+import { onRequest as pendingRequest } from "../functions/api/autodev/owner-authorization-pending";
 import { hmacSha256 } from "../functions/_lib/crypto";
 import { consumeOwnerAuthorization } from "./autodev/host-owner-authorization";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
@@ -20,6 +21,11 @@ async function main() {
   };
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("migrations/0119_autopilot_owner_authorizations.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0120_autopilot_owner_decision_lookup.sql", "utf8"));
+  const lookupPlan = sqlite.prepare(`EXPLAIN QUERY PLAN SELECT id, owner_discord_id, pull_request_number, base_sha, head_sha, created_at, expires_at
+    FROM autopilot_owner_authorizations WHERE state = 'authorized' AND base_sha = ? AND head_sha = ? AND expires_at > ? LIMIT 2`)
+    .all("a".repeat(40), "b".repeat(40), new Date().toISOString());
+  assert.match(JSON.stringify(lookupPlan), /autopilot_owner_pending_candidate/, "Decision discovery must use the candidate index locally.");
   sqlite.exec("CREATE TABLE users (id TEXT, discord_id TEXT, username TEXT, avatar TEXT); CREATE TABLE sessions (user_id TEXT, session_token_hash TEXT, expires_at TEXT);");
   sqlite.prepare("INSERT INTO users VALUES (?, ?, ?, ?)").run("owner", "111", "owner", null);
   sqlite.prepare("INSERT INTO users VALUES (?, ?, ?, ?)").run("other", "222", "other", null);
@@ -45,6 +51,9 @@ async function main() {
     method, headers: { cookie, origin, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })));
   const consume = (body: unknown, token = secret) => consumeRequest(context(new Request("https://dayz-network.com/api/autodev/owner-authorization-consume", {
+    method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body),
+  })));
+  const pending = (body: unknown, token = secret) => pendingRequest(context(new Request("https://dayz-network.com/api/autodev/owner-authorization-pending", {
     method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body),
   })));
   let head = headSha, checkedHead = headSha, branchHead = baseSha, conclusion = "success", calls = 0;
@@ -87,11 +96,27 @@ async function main() {
     assert.equal(approved.status, 200);
     const record = await approved.json() as { authorization: { id: string }; published: boolean };
     assert.equal(record.published, false);
+    assert.equal((await pending({ baseSha, headSha }, "x".repeat(48))).status, 401);
+    assert.equal((await pending({ baseSha, headSha, extra: true })).status, 400);
+    assert.equal((await pending({ baseSha, headSha: "c".repeat(40) })).status, 200);
+    const foundResponse = await pending({ baseSha, headSha });
+    const found = await foundResponse.json() as { decision: { id: string; ownerDiscordId: string; pullRequestNumber: number } };
+    assert.equal(foundResponse.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual({ id: found.decision.id, ownerDiscordId: found.decision.ownerDiscordId, pullRequestNumber: found.decision.pullRequestNumber },
+      { id: record.authorization.id, ownerDiscordId: "111", pullRequestNumber: 613 });
+    const decisionRow = sqlite.prepare("SELECT * FROM autopilot_owner_authorizations WHERE id = ?").get(record.authorization.id) as Record<string, unknown>;
+    sqlite.prepare(`INSERT INTO autopilot_owner_authorizations (id, owner_discord_id, pull_request_number, base_sha, head_sha, state, created_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, 'authorized', ?, ?)`)
+      .run("12345678-1234-4123-8123-123456789abc", "111", 614, baseSha, headSha, String(decisionRow.created_at), String(decisionRow.expires_at));
+    assert.equal((await pending({ baseSha, headSha })).status, 503, "Ambiguous decisions must not be delivered.");
+    sqlite.prepare("DELETE FROM autopilot_owner_authorizations WHERE id = ?").run("12345678-1234-4123-8123-123456789abc");
     assert.equal((await owner("POST", { ...target, confirm: true })).status, 409, "Duplicate active authorizations are denied.");
     assert.equal((await consume({ id: record.authorization.id, ...target }, "x".repeat(48))).status, 401);
     assert.equal((await consume({ id: record.authorization.id, ...target, headSha: "c".repeat(40) })).status, 409);
     const used = await consume({ id: record.authorization.id, ...target });
     assert.equal(used.status, 200);
+    assert.equal(((await (await pending({ baseSha, headSha })).json()) as { decision: unknown }).decision, null,
+      "A consumed decision must no longer be delivered.");
     const receipt = await used.json() as { receipt: { headSha: string; baseSha: string }; published: boolean };
     assert.equal(receipt.receipt.headSha, headSha);
     assert.equal(receipt.receipt.baseSha, baseSha);
@@ -165,6 +190,7 @@ async function main() {
     env.DZN_AUTOPILOT_OWNER_AUTH_ENABLED = undefined;
     assert.equal((await owner("POST", { ...target, confirm: true })).status, 503, "Authorization is disabled by default.");
     assert.equal((await consume({ id: third.authorization.id, ...target })).status, 503, "Consumption is disabled by default.");
+    assert.equal((await pending({ baseSha, headSha })).status, 503, "Decision delivery is disabled by default.");
     console.log("Owner authorization: exact candidate, owner access, CI, revocation and one-time consumption passed.");
   } finally { globalThis.fetch = originalFetch; sqlite.close(); }
 }

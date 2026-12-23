@@ -633,8 +633,11 @@ async function main() {
     const candidate = { baseSha: base, headSha: head, repositoryRemote: ownerAuthority.repositoryRemote,
       changedFiles: ["components/home/test.mjs"], diffSha256: "d".repeat(64) };
     store.initialiseTask({ ...makeTask("one"), authorityId: ownerAuthority.id, state: "ready-to-release", candidate });
+    assert.deepEqual(store.nextOwnerPublishCandidate(ownerAuthority.id), { taskId: "one", baseSha: base, headSha: head },
+      "A single approved candidate can be selected for owner-decision lookup.");
     store.initialiseTask({ ...makeTask("two"), authorityId: ownerAuthority.id, state: "ready-to-release",
       candidate: { ...candidate, headSha: "e".repeat(40) } });
+    assert.equal(store.nextOwnerPublishCandidate(ownerAuthority.id), undefined, "Ambiguous candidates must not be selected.");
     const firstAuthorization = randomUUID(), secondAuthorization = randomUUID();
     const authorisedAt = new Date(Date.now() - 2_000).toISOString();
     const consumedAt = new Date(Date.now() - 1_000).toISOString();
@@ -699,6 +702,9 @@ async function main() {
     assert.equal(store.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
       "A restarted process must not reconstruct a write handoff from a reserved row.");
     assert.equal(store.markOwnerPublishUncertain(ownerAuthority.id, "one", firstAuthorization), true);
+    assert.equal(store.confirmOwnerPublish({ authorizationId: firstAuthorization, authorityId: ownerAuthority.id, taskId: "one",
+      pullRequestNumber: 12, baseSha: base, headSha: head, mergeCommitSha: "f".repeat(40) }), false,
+    "An unprotected store and caller-supplied receipt must not confirm a merge.");
     assert.equal(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
       "An uncertain write cannot be retried as a fresh provider request.");
     assert.equal(store.markOwnerPublishUncertain(ownerAuthority.id, "one", firstAuthorization), false);
