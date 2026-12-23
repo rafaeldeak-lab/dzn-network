@@ -4,7 +4,7 @@ import Image from "next/image";
 import dynamic from "next/dynamic";
 import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
 import { ArrowLeft, ArrowUpRight, Pause, Play, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 const DznOperationalGlobe = dynamic(
@@ -221,17 +221,31 @@ const PLAYER_HUB_TOUR_VIEWS: PlayerHubTourView[] = [
   "community",
 ];
 
+const PLAYER_HUB_REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function subscribeToReducedMotion(onChange: () => void) {
+  const query = window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function getReducedMotionPreference() {
+  return window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY).matches;
+}
+
 function PlayerHubFeaturePreview() {
   const [view, setView] = useState<PlayerHubTourView>("profile");
   const [tourPlaying, setTourPlaying] = useState(true);
+  const prefersReducedMotion = useSyncExternalStore(
+    subscribeToReducedMotion,
+    getReducedMotionPreference,
+    () => false,
+  );
+  const isTourPlaying = tourPlaying && !prefersReducedMotion;
   const activeTab = view === "community" ? "communities" : view;
 
   useEffect(() => {
-    if (!tourPlaying) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setTourPlaying(false);
-      return;
-    }
+    if (!isTourPlaying) return;
 
     const timer = window.setInterval(() => {
       setView((current) => {
@@ -241,7 +255,7 @@ function PlayerHubFeaturePreview() {
     }, 3100);
 
     return () => window.clearInterval(timer);
-  }, [tourPlaying]);
+  }, [isTourPlaying]);
 
   const selectView = (nextView: PlayerHubTourView) => {
     setView(nextView);
@@ -249,7 +263,7 @@ function PlayerHubFeaturePreview() {
   };
 
   return (
-    <div className="dzn-hub-tour" role="group" aria-label="Interactive DZN Player Hub preview" data-tour-playing={tourPlaying}>
+    <div className="dzn-hub-tour" role="group" aria-label="Interactive DZN Player Hub preview" data-tour-playing={isTourPlaying}>
       <div className="dzn-hub-tour__window">
         <aside className="dzn-hub-tour__rail" aria-hidden="true">
           <span className="dzn-hub-tour__rail-mark">D</span>
@@ -271,10 +285,12 @@ function PlayerHubFeaturePreview() {
               <button
                 className="dzn-hub-tour__tour-button"
                 type="button"
-                aria-label={tourPlaying ? "Pause guided Player Hub tour" : "Restart guided Player Hub tour"}
-                title={tourPlaying ? "Pause guided tour" : "Restart guided tour"}
+                aria-label={prefersReducedMotion ? "Automatic tour disabled by reduced motion preference" : isTourPlaying ? "Pause guided Player Hub tour" : "Restart guided Player Hub tour"}
+                title={prefersReducedMotion ? "Use the tabs to explore" : isTourPlaying ? "Pause guided tour" : "Restart guided tour"}
+                disabled={prefersReducedMotion}
                 onClick={() => {
-                  if (tourPlaying) {
+                  if (prefersReducedMotion) return;
+                  if (isTourPlaying) {
                     setTourPlaying(false);
                   } else {
                     setView("profile");
@@ -282,8 +298,8 @@ function PlayerHubFeaturePreview() {
                   }
                 }}
               >
-                {tourPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-                <span>{tourPlaying ? "PAUSE" : "TOUR"}</span>
+                {prefersReducedMotion ? null : isTourPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                <span>{prefersReducedMotion ? "MANUAL" : isTourPlaying ? "PAUSE" : "TOUR"}</span>
               </button>
             </div>
           </header>
@@ -378,7 +394,7 @@ function PlayerHubFeaturePreview() {
             )}
           </section>
 
-          {tourPlaying ? (
+          {isTourPlaying ? (
             <span className="dzn-hub-tour__cursor" aria-hidden="true">
               <svg viewBox="0 0 19 25" focusable="false"><path d="M1.5 1.5 2.2 21l5-4.8 3.1 6.5 3.1-1.5-3-6.6 6.6-.4L1.5 1.5Z" /></svg>
               <i />
