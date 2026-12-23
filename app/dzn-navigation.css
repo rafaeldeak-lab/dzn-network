@@ -1964,6 +1964,7 @@ body:has(.dzn-header-shell) .dzn-app-content {
 /* Animated player profile preview */
 .dzn-feature-artwork--player-hub {
   z-index: 2;
+  pointer-events: auto;
   background:
     radial-gradient(ellipse at 14% 24%, rgba(124, 58, 237, 0.28), transparent 40%),
     radial-gradient(ellipse at 84% 100%, rgba(163, 230, 53, 0.1), transparent 42%),
