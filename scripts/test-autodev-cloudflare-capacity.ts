@@ -60,8 +60,10 @@ const nextCycle: UsageObservation = { ...observation, periodStart: "2027-01-21T0
 assert.equal(reserve("next-same-job", "job-a", { ...unit, requests: AUTOPILOT_JOB_CAPACITY.requests }, nextCycle), false,
   "A new billing cycle cannot reset a job's individual limit.");
 assert.equal(reserve("next-other-job", "new-job", { ...unit, requests: AUTOPILOT_JOB_CAPACITY.requests }, nextCycle), true);
-db.close();
 Date.now = () => now;
+assert.equal(reserve("clock-rollback", "clock-job"), false,
+  "A host clock moved behind an existing reservation cannot reset usage limits.");
+db.close();
 
 for (const key of ["requests", "cpuMs", "d1Queries", "rowsRead", "rowsWritten"] as const) {
   const isolated = new DatabaseSync(":memory:");

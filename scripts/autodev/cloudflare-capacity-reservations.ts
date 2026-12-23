@@ -92,14 +92,17 @@ export function reserveCloudflareCapacity(db: Database, input: {
           throw new Error("usage observation regressed");
         }
       }
-      const rows = db.prepare(`SELECT reservation_id, job_id, period_start, period_end, requests, cpu_ms, d1_queries, rows_read, rows_written
+      const rows = db.prepare(`SELECT reservation_id, job_id, period_start, period_end, requests, cpu_ms, d1_queries, rows_read, rows_written, reserved_at
         FROM autopilot_cloudflare_reservations`).all();
       let monthly: Capacity = { requests: 0, cpuMs: 0, d1Queries: 0, rowsRead: 0, rowsWritten: 0 };
       let job: Capacity = { ...monthly };
       for (const row of rows) {
-        const rowStart = canonical(row.period_start), rowEnd = canonical(row.period_end);
+        const rowStart = canonical(row.period_start), rowEnd = canonical(row.period_end), reservedAt = canonical(row.reserved_at);
         const amount = { requests: row.requests, cpuMs: row.cpu_ms, d1Queries: row.d1_queries, rowsRead: row.rows_read, rowsWritten: row.rows_written };
-        if (!Number.isFinite(rowStart) || !Number.isFinite(rowEnd) || rowEnd <= rowStart
+        // A moved-back host clock must not make a later cycle or reservation
+        // disappear from accounting. Deny until the clock is trustworthy.
+        if (!Number.isFinite(rowStart) || !Number.isFinite(rowEnd) || rowEnd <= rowStart || !Number.isFinite(reservedAt)
+          || reservedAt < rowStart || reservedAt >= rowEnd || reservedAt > now
           || typeof row.job_id !== "string" || !ID.test(row.job_id) || typeof row.reservation_id !== "string" || !ID.test(row.reservation_id)
           || KEYS.some((key) => !count(amount[key])) || row.reservation_id === reservationId) throw new Error("invalid reservation journal");
         // Overlapping differently labelled periods could otherwise reset limits.
