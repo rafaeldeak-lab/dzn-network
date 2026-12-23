@@ -7,8 +7,8 @@ const ROOT = "C:\\Program Files\\DZN-Autopilot";
 const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const GUARD = join(ROOT, "bin", "check-windows-host-state.ps1");
 const READER = join(ROOT, "bin", "get-windows-github-app-key.ps1");
-const GUARD_HASH = "9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481";
-const READER_HASH = "a895aea3f051c70a400e653c36798e2c8ac4ef111e6b173693e463cad4deb217";
+const GUARD_HASH = "8a0777c1c23cf9345195dd1053c0b84a5244085c21c1d749e04c88a8c661dc7f";
+const READER_HASH = "46da18d85efff3097134b08ab50de955f6623b05c1c3f90f0b115d9a2f2fc8be";
 const ENV = Object.freeze({ NODE_ENV: "production" as const, SystemRoot: "C:\\Windows", WINDIR: "C:\\Windows", PATH: "C:\\Windows\\System32;C:\\Windows" });
 
 /**

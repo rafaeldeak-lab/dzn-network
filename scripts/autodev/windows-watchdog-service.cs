@@ -12,7 +12,7 @@ using System.Threading;
 
 internal sealed class DznWatchdogService : ServiceBase {
     const string WatchdogSid = "S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292";
-    const string GuardHash = "9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481";
+    const string GuardHash = "8a0777c1c23cf9345195dd1053c0b84a5244085c21c1d749e04c88a8c661dc7f";
     const string PermitContents = "DZN_AUTOPILOT_RUNNER_RECOVERY_V1";
     readonly ManualResetEvent stopping = new ManualResetEvent(false);
     Thread monitor;

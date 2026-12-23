@@ -5,6 +5,7 @@ import { isAbsolute, join, parse, relative, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { confirmAuthorityWatchdogCleanup, isAuthorityStoreCheckpoint, isAuthorityStoreCheckpointBoundTo } from "./authority-record-store";
 import { markCleanupProtocolReady, markNamedJobReady } from "./named-job-readiness";
+import { serviceWorkspaceIsProtected } from "./protected-service-workspace";
 
 type PinnedExecutable = Readonly<{ path: string; sha256: string }>;
 export type WatchdogLaunchBinding = Readonly<{ taskId: string; runnerId: string }>;
@@ -46,6 +47,8 @@ export function createWindowsWatchdogLauncher(options: {
   worker: PinnedExecutable;
   workspaceParent: string;
   workspace: string;
+  /** Fixed protected service workspace; ordinary local test callers omit it. */
+  serviceWorkspaceRoot?: string;
   workerArgs: readonly string[];
   // The host must provision secret-free runtime directories and model files.
   // A directory grant includes its descendants, not just executable libraries.
@@ -61,6 +64,7 @@ export function createWindowsWatchdogLauncher(options: {
   const readOnlyFiles = options.readOnlyFiles ?? [];
   const readOnlyDirectories = options.readOnlyDirectories ?? [];
   const beforePermit = options.beforePermit;
+  const serviceWorkspaceRoot = options.serviceWorkspaceRoot;
   const requiresHandshake = isAuthorityStoreCheckpoint(beforePermit);
   const safePath = (path: unknown): path is string => typeof path === "string" && /^[A-Za-z]:\\/.test(path)
     && !path.slice(2).includes(":") && !/[\x00-\x1f]/.test(path);
@@ -73,8 +77,11 @@ export function createWindowsWatchdogLauncher(options: {
     || (beforePermit !== undefined && typeof beforePermit !== "function")
     || ![options.watchdog, options.sandbox, options.worker].every((item) => SHA256.test(item.sha256))) throw new Error("Invalid host configuration.");
   const profile = process.env.USERPROFILE;
-  if (!profile || !isAbsolute(profile)) throw new Error("Windows user profile is unavailable.");
-  const worktreesPath = join(profile, ".codex", "worktrees");
+  const fixedServiceRoot = "C:\\Program Files\\DZN-Autopilot\\workspaces";
+  if (serviceWorkspaceRoot !== undefined && (!safePath(serviceWorkspaceRoot)
+    || serviceWorkspaceRoot.toLowerCase() !== fixedServiceRoot.toLowerCase())) throw new Error("Invalid service workspace root.");
+  if (serviceWorkspaceRoot === undefined && (!profile || !isAbsolute(profile))) throw new Error("Windows user profile is unavailable.");
+  const worktreesPath = serviceWorkspaceRoot ?? join(profile!, ".codex", "worktrees");
   const worktrees = realpathSync(worktreesPath), parent = realpathSync(options.workspaceParent), workspace = realpathSync(options.workspace);
   const parentPart = relative(worktrees, parent);
   if (parentPart === ".." || parentPart.startsWith(`..${sep}`) || isAbsolute(parentPart)) {
@@ -109,7 +116,7 @@ export function createWindowsWatchdogLauncher(options: {
     if (!lstatSync(path).isDirectory()) throw new Error("Read-only runtime paths must be directories.");
     const resolved = realpathSync(path);
     if (resolved.toLowerCase() === parse(resolved).root.toLowerCase() || contains(resolved, workspace)
-      || contains(workspace, resolved) || contains(resolved, profile)) throw new Error("The runtime directory is too broad or overlaps the workspace.");
+      || contains(workspace, resolved) || (profile !== undefined && contains(resolved, profile))) throw new Error("The runtime directory is too broad or overlaps the workspace.");
     resources.push(Object.freeze({ path, resolved, kind: "directory" as const }));
   }
   if (new Set(resources.map((item) => item.resolved.toLowerCase())).size !== resources.length) {
@@ -148,6 +155,7 @@ export function createWindowsWatchdogLauncher(options: {
 
   function verify() {
     try {
+      if (serviceWorkspaceRoot !== undefined && !serviceWorkspaceIsProtected(workspace)) return false;
       if (realpathSync(worktreesPath) !== worktrees || realpathSync(options.workspace) !== workspace || realpathSync(options.workspaceParent) !== parent
         || existsSync(join(workspace, ".codex", "config.toml"))
         || !resources.every((item) => {

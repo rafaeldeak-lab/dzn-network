@@ -53,7 +53,7 @@ try {
   $digest = [Security.Cryptography.SHA256]::Create()
   try { $checkerHash = ([BitConverter]::ToString($digest.ComputeHash($checkerBytes))).Replace('-', '').ToLowerInvariant() }
   finally { $digest.Dispose(); [Array]::Clear($checkerBytes, 0, $checkerBytes.Length) }
-  if ($checkerHash -ne '9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481') { throw 'unavailable' }
+  if ($checkerHash -ne '8a0777c1c23cf9345195dd1053c0b84a5244085c21c1d749e04c88a8c661dc7f') { throw 'unavailable' }
   $check = [ScriptBlock]::Create($checkerText)
   $result = (& $check -Path $targetDirectory -NoExitOnFailure | ConvertFrom-Json)
   if (-not $result.ok -or $result.reason -ne 'protected_acl_observed') { throw 'unavailable' }

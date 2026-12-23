@@ -14,10 +14,10 @@ if (process.platform !== "win32") {
   if (!root || !programFiles) throw new Error("Windows system paths are unavailable.");
   const powershell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const script = resolve("scripts/autodev/check-windows-host-state.ps1");
-  function check(path: string, confidential = false, serviceReader?: "runner" | "watchdog", runnerState = false) {
+  function check(path: string, confidential = false, serviceReader?: "runner" | "watchdog", runnerState = false, runnerWorkspace = false) {
     const command = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", script, "-Path", path,
       ...(confidential ? ["-Confidential"] : []), ...(serviceReader ? ["-ServiceReader", serviceReader] : []),
-      ...(runnerState ? ["-RunnerState"] : [])],
+      ...(runnerState ? ["-RunnerState"] : []), ...(runnerWorkspace ? ["-RunnerWorkspace"] : [])],
     { encoding: "utf8", windowsHide: true, timeout: 10_000, maxBuffer: 8_192 });
     assert.ifError(command.error);
     assert.equal(command.signal, null);
@@ -46,6 +46,12 @@ if (process.platform !== "win32") {
   const wrongStateReader = check(join(programFiles, "DZN-Autopilot", "state"), true, "watchdog", true);
   assert.equal(wrongStateReader.ok, false);
   assert.equal(wrongStateReader.reason, "invalid_path");
+  const misplacedWorkspace = check(programFiles, true, "runner", false, true);
+  assert.equal(misplacedWorkspace.reason, "invalid_path", "Workspace write access is limited to the fixed service directory.");
+  const serviceWorkspace = join(programFiles, "DZN-Autopilot", "workspaces");
+  assert.equal(check(serviceWorkspace, true, "watchdog", false, true).reason, "invalid_path", "Only the runner may own the workspace.");
+  assert.equal(check(serviceWorkspace, false, "runner", false, true).reason, "invalid_path", "Workspace verification requires confidentiality.");
+  assert.equal(check(serviceWorkspace, true, "runner", true, true).reason, "invalid_path", "State and workspace modes cannot be combined.");
   const missing = check(join(programFiles, "DZN-DOES-NOT-EXIST-ACL-TEST"), true);
   assert.equal(missing.ok, false, "An unavailable path must fail closed.");
 
@@ -59,6 +65,7 @@ if (process.platform !== "win32") {
   const stagerSource = readFileSync(stager, "utf8");
   const offlineLauncherSource = readFileSync(resolve("scripts/autodev/offline-proposal-launcher.ts"), "utf8");
   const protectedStoreSource = readFileSync(resolve("scripts/autodev/protected-authority-store.ts"), "utf8");
+  const protectedWorkspaceSource = readFileSync(resolve("scripts/autodev/protected-service-workspace.ts"), "utf8");
   const watchdogServiceSource = readFileSync(resolve("scripts/autodev/windows-watchdog-service.cs"), "utf8");
   const runnerServiceSource = readFileSync(resolve("scripts/autodev/windows-runner-service.cs"), "utf8");
   const appKeyReader = resolve("scripts/autodev/get-windows-github-app-key.ps1");
@@ -75,6 +82,7 @@ if (process.platform !== "win32") {
   assert.ok(stagerSource.includes(`$checkerHash -ne '${guardHash}'`), "The file stager must pin the actual ACL checker contents.");
   assert.ok(offlineLauncherSource.includes(guardHash), "The offline launcher must pin the ACL checker contents.");
   assert.ok(protectedStoreSource.includes(guardHash), "The protected journal must pin the ACL checker contents.");
+  assert.ok(protectedWorkspaceSource.includes(guardHash), "The service workspace must pin the ACL checker contents.");
   assert.ok(watchdogServiceSource.includes(guardHash), "The watchdog service must pin the ACL checker contents.");
   assert.ok(runnerServiceSource.includes(guardHash), "The runner service must pin the ACL checker contents.");
   assert.ok(appKeyReaderSource.includes(guardHash), "The GitHub key reader must pin the ACL checker contents.");

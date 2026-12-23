@@ -3,8 +3,11 @@ import { spawn, type ChildProcess, type StdioOptions } from "node:child_process"
 import { once } from "node:events";
 import { performance } from "node:perf_hooks";
 import { PassThrough } from "node:stream";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { runBoundRunnerSession, runWindowsWatchdogSession } from "./autodev/host-runner-session";
-import { createOfflineProposalLauncher } from "./autodev/offline-proposal-launcher";
+import { createOfflineProposalLauncher, isOfflineProposalLauncher } from "./autodev/offline-proposal-launcher";
+import { createWindowsWatchdogLauncher } from "./autodev/windows-watchdog-launcher";
 import { openProtectedAuthorityStore } from "./autodev/protected-authority-store";
 import { dispatchNextProtectedJob } from "./autodev/protected-job-dispatcher";
 import { openAuthorityRecordStore } from "./autodev/authority-record-store";
@@ -71,6 +74,25 @@ async function main() {
   if (process.platform !== "win32") assert.throws(() => openProtectedAuthorityStore(), /Protected runner state is unavailable/,
     "A non-Windows process cannot open the production runner journal.");
   const invalidPin = { path: "C:\\invalid\\binary.exe", sha256: "0".repeat(64) };
+  assert.equal(isOfflineProposalLauncher({}), false, "A supplied object is not a verified offline launcher.");
+  if (process.platform === "win32") assert.throws(() => createWindowsWatchdogLauncher({
+    watchdog: invalidPin, sandbox: invalidPin, worker: invalidPin, workspaceParent: "C:\\invalid",
+    workspace: "C:\\invalid\\work", serviceWorkspaceRoot: "C:\\invalid", workerArgs: [],
+  }), /Invalid service workspace root/, "The service workspace cannot be redirected by configuration.");
+  if (process.platform === "win32") {
+    const previousProfile = process.env.USERPROFILE;
+    const fixedRoot = "C:\\Program Files\\DZN-Autopilot\\workspaces";
+    const absentParent = join(fixedRoot, `missing-${randomUUID()}`);
+    try {
+      delete process.env.USERPROFILE;
+      assert.throws(() => createWindowsWatchdogLauncher({ watchdog: invalidPin, sandbox: invalidPin, worker: invalidPin,
+        workspaceParent: absentParent, workspace: join(absentParent, "job"), serviceWorkspaceRoot: fixedRoot, workerArgs: [],
+      }), (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT",
+      "The fixed service path must not depend on USERPROFILE; a missing workspace still fails closed.");
+    } finally {
+      if (previousProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = previousProfile;
+    }
+  }
   assert.throws(() => createOfflineProposalLauncher({ watchdog: invalidPin, sandbox: invalidPin, node: invalidPin,
     worker: invalidPin, model: invalidPin, runtimeDirectory: "C:\\invalid\\runtime", runtimeManifest: [],
     workspaceParent: "C:\\invalid", workspace: "C:\\invalid\\workspace", inputName: "input.txt", outputName: "output.txt",

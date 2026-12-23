@@ -30,7 +30,7 @@ try {
   $digest = [Security.Cryptography.SHA256]::Create()
   try { $checkerHash = ([BitConverter]::ToString($digest.ComputeHash($checkerBytes))).Replace('-', '').ToLowerInvariant() }
   finally { $digest.Dispose(); [Array]::Clear($checkerBytes, 0, $checkerBytes.Length) }
-  if ($checkerHash -ne '9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481') { throw 'unavailable' }
+  if ($checkerHash -ne '8a0777c1c23cf9345195dd1053c0b84a5244085c21c1d749e04c88a8c661dc7f') { throw 'unavailable' }
   $check = [ScriptBlock]::Create($checkerText)
   $programFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
   $parent = (& $check -Path $programFiles -NoExitOnFailure | ConvertFrom-Json)
@@ -47,15 +47,17 @@ try {
     @{ path = (Join-Path $root 'runtime'); readers = @($runner); privateReader = $null },
     @{ path = (Join-Path $root 'model'); readers = @($runner); privateReader = $null },
     @{ path = (Join-Path $root 'state'); readers = @($runner); privateReader = 'runner'; runnerState = $true },
+    @{ path = (Join-Path $root 'workspaces'); readers = @($runner); privateReader = 'runner'; runnerWorkspace = $true },
     @{ path = (Join-Path $root 'private'); readers = @($runner, $watchdog); privateReader = $null },
     @{ path = (Join-Path $root 'private\runner'); readers = @($runner); privateReader = 'runner' },
     @{ path = (Join-Path $root 'private\watchdog'); readers = @($watchdog); privateReader = 'watchdog' }
   )
   foreach ($entry in $directories) {
     $isState = $entry.ContainsKey('runnerState') -and $entry.runnerState
-    $inheritance = if ($isState) { [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit }
+    $isWorkspace = $entry.ContainsKey('runnerWorkspace') -and $entry.runnerWorkspace
+    $inheritance = if ($isState -or $isWorkspace) { [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit }
       else { [Security.AccessControl.InheritanceFlags]::None }
-    $readerRights = if ($isState) { [Security.AccessControl.FileSystemRights]::Modify }
+    $readerRights = if ($isState -or $isWorkspace) { [Security.AccessControl.FileSystemRights]::Modify }
       else { [Security.AccessControl.FileSystemRights]::ReadAndExecute }
     # Never alter a pre-existing security descriptor or follow an existing
     # reparse point. Verify it and fail closed if it is not already correct.
@@ -80,6 +82,7 @@ try {
     $params = @{ Path = $entry.path; NoExitOnFailure = $true }
     if ($entry.privateReader) { $params.Confidential = $true; $params.ServiceReader = $entry.privateReader }
     if ($isState) { $params.RunnerState = $true }
+    if ($isWorkspace) { $params.RunnerWorkspace = $true }
     $observed = (& $check @params | ConvertFrom-Json)
     if (-not $observed.ok -or $observed.reason -ne 'protected_acl_observed') { throw 'unavailable' }
 

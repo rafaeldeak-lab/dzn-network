@@ -6,6 +6,7 @@ param(
   [ValidateSet('runner', 'watchdog')]
   [string] $ServiceReader,
   [switch] $RunnerState,
+  [switch] $RunnerWorkspace,
   [switch] $NoExitOnFailure
 )
 
@@ -31,9 +32,12 @@ try {
   $root = [IO.Path]::GetPathRoot($full)
   if (-not $root -or $full.TrimEnd('\') -eq $root.TrimEnd('\')) { throw 'invalid_path' }
   $stateRoot = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'DZN-Autopilot\state')).TrimEnd('\')
-  if ($RunnerState -and (-not $Confidential -or $ServiceReader -ne 'runner' -or
-      (-not [string]::Equals($full.TrimEnd('\'), $stateRoot, [StringComparison]::OrdinalIgnoreCase) -and
-       -not $full.StartsWith($stateRoot + '\', [StringComparison]::OrdinalIgnoreCase)))) { throw 'invalid_path' }
+  $workspaceRoot = [IO.Path]::GetFullPath((Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)) 'DZN-Autopilot\workspaces')).TrimEnd('\')
+  if ($RunnerState -and $RunnerWorkspace) { throw 'invalid_path' }
+  $writableRoot = if ($RunnerState) { $stateRoot } elseif ($RunnerWorkspace) { $workspaceRoot } else { $null }
+  if ($writableRoot -and (-not $Confidential -or $ServiceReader -ne 'runner' -or
+      (-not [string]::Equals($full.TrimEnd('\'), $writableRoot, [StringComparison]::OrdinalIgnoreCase) -and
+       -not $full.StartsWith($writableRoot + '\', [StringComparison]::OrdinalIgnoreCase)))) { throw 'invalid_path' }
   $drive = [IO.DriveInfo]::new($root)
   if ($drive.DriveType -ne [IO.DriveType]::Fixed) { throw 'unsafe_drive' }
   $result.path = $full
@@ -72,11 +76,11 @@ try {
     if (($descriptor.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclPresent) -eq 0 -or
         $null -eq $descriptor.DiscretionaryAcl) { throw 'acl_unavailable' }
     $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-    $insideState = $RunnerState -and ([string]::Equals($current.TrimEnd('\'), $stateRoot, [StringComparison]::OrdinalIgnoreCase) -or
-      $current.StartsWith($stateRoot + '\', [StringComparison]::OrdinalIgnoreCase))
+    $insideState = $writableRoot -and ([string]::Equals($current.TrimEnd('\'), $writableRoot, [StringComparison]::OrdinalIgnoreCase) -or
+      $current.StartsWith($writableRoot + '\', [StringComparison]::OrdinalIgnoreCase))
     # Runner-created SQLite files may be owned by its virtual account; the
     # state directory itself and every ancestor remain administrator-owned.
-    $stateChild = $insideState -and -not [string]::Equals($current.TrimEnd('\'), $stateRoot, [StringComparison]::OrdinalIgnoreCase)
+    $stateChild = $insideState -and -not [string]::Equals($current.TrimEnd('\'), $writableRoot, [StringComparison]::OrdinalIgnoreCase)
     if ($owner -notin $trusted -and -not ($stateChild -and $owner -eq $readerSid)) { throw 'untrusted_owner' }
     # Work from the raw DACL. The higher-level access-rule projection can omit
     # ACEs it cannot express; an unknown or conditional ACE must fail closed.

@@ -2,6 +2,7 @@ import { isProtectedAuthorityStore, type openProtectedAuthorityStore } from "./p
 import { createAuthorityController } from "./standing-authority";
 import { runWindowsWatchdogSession } from "./host-runner-session";
 import { hasBoundAuthorityStoreCheckpoint } from "./windows-watchdog-launcher";
+import { isOfflineProposalLauncher } from "./offline-proposal-launcher";
 
 type SessionOptions = Parameters<typeof runWindowsWatchdogSession>[0];
 type SessionResult = Awaited<ReturnType<typeof runWindowsWatchdogSession>>;
@@ -32,7 +33,7 @@ export async function dispatchNextProtectedJob(options: {
     const next = store.nextDispatchableTask(authorityId);
     if (next.status === "empty") return denied("lease", "no_approved_job");
     if (next.status !== "ready") return denied("lease", "queue_unavailable");
-    if (!hasBoundAuthorityStoreCheckpoint(launcher, store, authorityId)) return denied("launch", "checkpoint_required");
+    if (!isOfflineProposalLauncher(launcher) || !hasBoundAuthorityStoreCheckpoint(launcher, store, authorityId)) return denied("launch", "checkpoint_required");
     return await runWindowsWatchdogSession({ controller: createAuthorityController(authorityId, store.records),
       taskId: next.taskId, launcher, stopSignal, maxRuntimeMs });
   } catch { return denied("lease", "queue_unavailable"); }

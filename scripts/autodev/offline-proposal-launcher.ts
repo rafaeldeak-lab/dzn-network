@@ -1,18 +1,25 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isAuthorityStoreCheckpoint } from "./authority-record-store";
 import { createWindowsWatchdogLauncher, type WatchdogLaunchRecord } from "./windows-watchdog-launcher";
+import { serviceWorkspaceIsProtected } from "./protected-service-workspace";
 
 type Pin = Readonly<{ path: string; sha256: string }>;
 type RuntimePin = Readonly<{ relativePath: string; sha256: string }>;
 const HASH = /^[a-f0-9]{64}$/;
 const FILE = /^[a-z][a-z0-9-]{0,63}\.txt$/;
-const GUARD_HASH = "9cf85cde62b9b13afe6090aed2773c1c86ca8005a4d8dc641b4add787e899481";
+const GUARD_HASH = "8a0777c1c23cf9345195dd1053c0b84a5244085c21c1d749e04c88a8c661dc7f";
 const WORKER_HASH = "74a253a01c8759add9b1dfcb0679e3324e4b6cb16f4fb0e408d10e5ee070cdea";
 const ROOT = "C:\\Program Files\\DZN-Autopilot";
 const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+const offlineLaunchers = new WeakSet<object>();
+
+/** Factory identity only; the protected host must still authenticate its manifest. */
+export function isOfflineProposalLauncher(value: unknown): boolean {
+  return typeof value === "object" && value !== null && offlineLaunchers.has(value);
+}
 
 function contained(root: string, candidate: string): boolean {
   const part = relative(root, candidate);
@@ -113,7 +120,12 @@ export function createOfflineProposalLauncher(options: {
   }
   const samePath = (value: unknown, expected: string) => typeof value === "string" && isAbsolute(value)
     && resolve(value).toLowerCase() === resolve(expected).toLowerCase();
+  const workspaceRoot = join(ROOT, "workspaces");
   if (!samePath(options.runtimeDirectory, join(ROOT, "runtime"))
+    || !samePath(options.workspaceParent, workspaceRoot) || !isAbsolute(options.workspace)
+    || !samePath(dirname(resolve(options.workspace)), workspaceRoot)
+    || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(basename(options.workspace))
+    || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(basename(options.workspace))
     || !samePath(options.worker?.path, join(ROOT, "bin", "offline-proposal-worker.mjs"))
     || !samePath(options.model?.path, join(ROOT, "model", "model.gguf"))
     || typeof options.watchdog?.path !== "string" || basename(options.watchdog.path).toLowerCase() !== "job-watchdog.exe"
@@ -126,12 +138,15 @@ export function createOfflineProposalLauncher(options: {
   if (![runtimeDirectory, worker.path, model.path].every((item) => contained(ROOT, item))
     || !pathsAreProtected([ROOT, POWERSHELL, options.watchdog.path, options.sandbox.path, options.node.path,
       join(ROOT, "bin", "check-windows-host-state.ps1"), runtimeDirectory, worker.path, model.path, ...runtime.map((item) => item.path)])
+    || !serviceWorkspaceIsProtected(options.workspace)
     || !matchesFile(worker, 2 * 1024 * 1024)
     || createHash("sha256").update(readFileSync(worker.path, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex") !== WORKER_HASH
     || !matchesFile(model, 64 * 1024 * 1024 * 1024)
     || !runtime.every((pin) => matchesFile(pin, 512 * 1024 * 1024))) throw new Error("Offline host verification failed.");
-  return createWindowsWatchdogLauncher({ watchdog: { ...options.watchdog }, sandbox: { ...options.sandbox }, worker: { ...options.node },
-    workspaceParent: options.workspaceParent, workspace: options.workspace,
+  const launcher = createWindowsWatchdogLauncher({ watchdog: { ...options.watchdog }, sandbox: { ...options.sandbox }, worker: { ...options.node },
+    workspaceParent: options.workspaceParent, workspace: options.workspace, serviceWorkspaceRoot: workspaceRoot,
     workerArgs: [worker.path, join(runtimeDirectory, "llama-cli.exe"), model.path, options.inputName, options.outputName],
     readOnlyFiles: [worker.path, model.path], readOnlyDirectories: [runtimeDirectory], beforePermit: options.beforePermit });
+  offlineLaunchers.add(launcher);
+  return launcher;
 }
