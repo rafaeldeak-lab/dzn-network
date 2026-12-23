@@ -23,7 +23,7 @@ if (process.platform !== "win32") {
   assert.equal(createHash("sha256").update(publicCertificate).digest("hex"), "b0370b1104e18ad31e0225806889b977a2db251ddb37cf21b91e04179ec48ec1");
   assert.equal(signer.subject, "CN=DZN Autopilot Release Signing");
   assert.equal(signer.ca, false);
-  assert.ok(signer.keyUsage?.includes("1.3.6.1.5.5.7.3.3"), "The published identity is restricted to code signing.");
+  assert.deepEqual(signer.keyUsage, ["1.3.6.1.5.5.7.3.3"], "The published identity is restricted to code signing.");
   const stager = readFileSync(resolve("scripts/autodev/stage-windows-offline-package.ps1"), "utf8");
   assert.ok(stager.includes(sourceHash("read-windows-offline-package.ps1")), "The installer must pin its validator.");
   assert.ok(stager.includes(sourceHash("stage-windows-host-file.ps1")), "The installer must pin its file stager.");
