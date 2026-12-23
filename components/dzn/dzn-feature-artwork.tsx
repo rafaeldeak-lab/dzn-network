@@ -265,9 +265,9 @@ function PlayerHubFeaturePreview() {
             <span>PROFILE NETWORK</span>
           </div>
           <div className="dzn-player-preview__community-map">
-            <svg viewBox="0 0 1000 64" preserveAspectRatio="none" aria-hidden="true">
-              <path className="dzn-player-preview__route-base" d="M500 9 V27 H166 V45 M500 27 V45 M500 27 H833 V45" />
-              <path className="dzn-player-preview__route-flow" d="M500 9 V27 H166 V45 M500 27 V45 M500 27 H833 V45" />
+            <svg viewBox="0 0 1000 48" preserveAspectRatio="none" aria-hidden="true">
+              <path className="dzn-player-preview__route-base" d="M500 12 V22 H166 V31 M500 22 V31 M500 22 H833 V31" />
+              <path className="dzn-player-preview__route-flow" d="M500 12 V22 H166 V31 M500 22 V31 M500 22 H833 V31" />
             </svg>
             <span className="dzn-player-preview__hub"><UserRound aria-hidden="true" /></span>
             <div className="dzn-player-preview__community-nodes">
