@@ -19,6 +19,7 @@ internal sealed class DznRunnerService : ServiceBase {
     const string ReporterHash = "4d9e1cfc8adc6975bb56062b3264501fad100815030914c5c7d887a02683ce40";
     readonly ManualResetEvent stopping = new ManualResetEvent(false);
     Thread monitor;
+    DznLocalStatusBroker localBroker;
 
     DznRunnerService() { ServiceName = "DznAutopilotRunner"; CanStop = true; AutoLog = false; }
 
@@ -27,6 +28,8 @@ internal sealed class DznRunnerService : ServiceBase {
             if (identity.User == null || identity.User.Value != RunnerSid) throw new InvalidOperationException("Service identity unavailable.");
         }
         if (args != null && args.Length != 0) throw new InvalidOperationException("Unexpected service arguments.");
+        localBroker = new DznLocalStatusBroker();
+        localBroker.Start();
         monitor = new Thread(Monitor) { IsBackground = true, Name = "DZN runner" };
         monitor.Start();
     }
@@ -34,7 +37,8 @@ internal sealed class DznRunnerService : ServiceBase {
     protected override void OnStop() {
         stopping.Set();
         RequestAdditionalTime(35000);
-        if (monitor != null && !monitor.Join(35000)) throw new InvalidOperationException("Runner shutdown incomplete.");
+        try { if (monitor != null && !monitor.Join(35000)) throw new InvalidOperationException("Runner shutdown incomplete."); }
+        finally { if (localBroker != null) localBroker.Dispose(); }
     }
 
     static string Root { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "DZN-Autopilot"); } }
@@ -103,6 +107,7 @@ internal sealed class DznRunnerService : ServiceBase {
 
     void Monitor() {
         do {
+            if (!stopping.WaitOne(0) && localBroker != null) localBroker.RecordRunnerBlocked();
             if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified()) ReportBlocked();
         } while (!stopping.WaitOne(TimeSpan.FromSeconds(60)));
     }

@@ -34,6 +34,9 @@ foreach ($program in $programs) {
   $arguments = @('/nologo', '/target:exe', '/platform:x64', ('/out:' + $target))
   if ($program.reference) { $arguments += ('/reference:' + $program.reference) }
   $arguments += $source
+  if ($program.source -in @('windows-runner-service.cs', 'windows-watchdog-service.cs')) {
+    $arguments += (Join-Path $PSScriptRoot 'windows-local-status-broker.cs')
+  }
   & $compiler @arguments
   if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($target)) { throw 'Windows service compilation failed.' }
 }

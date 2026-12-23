@@ -121,6 +121,7 @@ internal sealed class DznWatchdogService : ServiceBase {
     void Monitor() {
         do {
             try {
+                if (!stopping.WaitOne(0)) DznLocalStatusBroker.SendWatchdogBlockedBeat();
                 // A missing or unreadable permit never starts the runner. The
                 // installer must not create this permit before the owner has
                 // authorised activation and all host checks have passed.
