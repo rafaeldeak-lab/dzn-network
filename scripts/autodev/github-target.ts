@@ -36,6 +36,11 @@ export type OwnerPublishPolicyObservation = Readonly<{
 export type ResolvedConversationsObservation = Readonly<{
   kind: "resolved-conversations-observation"; pullRequestNumber: number; baseSha: string; headSha: string;
 }>;
+/** Read-only snapshot; GitHub must still enforce its protections at merge time. */
+export type SuccessfulChecksObservation = Readonly<{
+  kind: "successful-checks-observation"; pullRequestNumber: number; baseSha: string; headSha: string;
+  checks: readonly Readonly<{ context: string; appId: number }>[];
+}>;
 const SHA = /^[0-9a-f]{40}$/;
 const NAME = /^[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,99})$/;
 const BRANCH = /^(?!.*(?:\.\.|\/\/|@\{|\.lock(?:\/|$)))[A-Za-z0-9_./-]{1,128}$/;
@@ -123,6 +128,35 @@ export function createGitHubTargetReader(options: {
   }
   async function read(pullRequestNumber: number, expectedHeadSha: string): Promise<TrustedPullRequestTarget | undefined> {
     return (await readCandidate(pullRequestNumber, expectedHeadSha))?.target;
+  }
+
+  /** Observe required check runs, never authorization to publish. */
+  async function inspectSuccessfulChecks(pullRequestNumber: number, expectedHeadSha: string, expectedBaseSha: string,
+    requiredChecks: readonly Readonly<{ context: string; appId: number }>[]): Promise<SuccessfulChecksObservation | undefined> {
+    try {
+      if (!Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1 || typeof expectedHeadSha !== "string"
+        || typeof expectedBaseSha !== "string" || !SHA.test(expectedHeadSha) || !SHA.test(expectedBaseSha)
+        || expectedHeadSha === expectedBaseSha || !Array.isArray(requiredChecks) || requiredChecks.length < 1 || requiredChecks.length > 20) return undefined;
+      const expected = requiredChecks.map(({ context, appId }) => Object.freeze({ context, appId }));
+      if (expected.some(({ context, appId }) => typeof context !== "string" || !context.trim() || context.length > 150
+        || /[\r\n]/.test(context) || !Number.isSafeInteger(appId) || appId < 1)
+        || new Set(expected.map(({ context }) => context)).size !== expected.length) return undefined;
+      const before = await readCandidate(pullRequestNumber, expectedHeadSha);
+      if (!before || before.target.headSha !== expectedBaseSha) return undefined;
+      const response = object(await get(`/commits/${expectedHeadSha}/check-runs?per_page=100&filter=latest`));
+      if (!Number.isSafeInteger(response.total_count) || (response.total_count as number) > 100
+        || !Array.isArray(response.check_runs) || response.check_runs.length !== response.total_count) return undefined;
+      const runs = response.check_runs.map(object);
+      for (const check of expected) {
+        const matching = runs.filter((run) => run.name === check.context && object(run.app).id === check.appId);
+        if (matching.length !== 1 || matching[0].head_sha !== expectedHeadSha
+          || matching[0].status !== "completed" || matching[0].conclusion !== "success") return undefined;
+      }
+      const after = await readCandidate(pullRequestNumber, expectedHeadSha);
+      if (!after || after.target.headSha !== expectedBaseSha || after.authorId !== before.authorId) return undefined;
+      return Object.freeze({ kind: "successful-checks-observation", pullRequestNumber, baseSha: expectedBaseSha,
+        headSha: expectedHeadSha, checks: Object.freeze(expected) });
+    } catch { return undefined; }
   }
 
   /** Observe every review thread on the exact candidate. This is not merge
@@ -414,5 +448,5 @@ export function createGitHubTargetReader(options: {
       return { reviewerId: approval[0], headSha: expectedHeadSha };
     } catch { return undefined; }
   }
-  return Object.freeze({ read, inspectSingleCommitCandidate, inspectResolvedConversations, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection, inspectOwnerPublishPolicy });
+  return Object.freeze({ read, inspectSingleCommitCandidate, inspectResolvedConversations, inspectSuccessfulChecks, readMergedPullRequest, inspectSquashContent, readIndependentHumanReview, inspectBranchProtection, inspectOwnerPublishPolicy });
 }

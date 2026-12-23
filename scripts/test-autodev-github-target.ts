@@ -96,6 +96,26 @@ async function test() {
   assert.equal(await reader(candidateFetch(candidate)).inspectSingleCommitCandidate(12, head, { toString() { throw new Error("unsafe coercion"); } } as unknown as string), undefined);
 
   const requiredChecks = [{ context: "Local performance foundation checks", appId: 15368 }];
+  const successfulRun = { name: requiredChecks[0].context, app: { id: 15368 }, head_sha: head, status: "completed", conclusion: "success" };
+  const checkFetch = (runs: unknown[], changedBase = false): typeof fetch => {
+    let branchReads = 0;
+    return async (input) => {
+      const url = String(input);
+      if (url.endsWith("/pulls/12")) return Response.json(pull());
+      if (url.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: changedBase && ++branchReads > 1 ? "c".repeat(40) : base } });
+      if (url.endsWith(`/commits/${head}/check-runs?per_page=100&filter=latest`)) return Response.json({ total_count: runs.length, check_runs: runs });
+      throw new Error("Unexpected request.");
+    };
+  };
+  assert.deepEqual(await reader(checkFetch([successfulRun])).inspectSuccessfulChecks(12, head, base, requiredChecks), {
+    kind: "successful-checks-observation", pullRequestNumber: 12, baseSha: base, headSha: head, checks: requiredChecks,
+  });
+  for (const runs of [[], [{ ...successfulRun, status: "in_progress", conclusion: null }],
+    [{ ...successfulRun, conclusion: "failure" }], [{ ...successfulRun, head_sha: base }],
+    [{ ...successfulRun, app: { id: 9 } }], [successfulRun, successfulRun]]) {
+    assert.equal(await reader(checkFetch(runs)).inspectSuccessfulChecks(12, head, base, requiredChecks), undefined);
+  }
+  assert.equal(await reader(checkFetch([successfulRun], true)).inspectSuccessfulChecks(12, head, base, requiredChecks), undefined);
   const requiredPolicy = { enforce_admins: { enabled: true }, allow_force_pushes: { enabled: false }, allow_deletions: { enabled: false },
     required_conversation_resolution: { enabled: true },
     required_status_checks: { strict: true, checks: [{ context: requiredChecks[0].context, app_id: 15368 }] },

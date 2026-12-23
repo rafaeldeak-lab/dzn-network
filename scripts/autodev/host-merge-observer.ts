@@ -89,6 +89,12 @@ export function openDznMergeObservationHost(options: {
     // This observation cannot replace GitHub's required conversation rule at merge time.
     inspectResolvedConversations: (pullRequestNumber: number, expectedHeadSha: string, expectedBaseSha: string) =>
       exclusive(() => app.inspectResolvedConversations(pullRequestNumber, expectedHeadSha, expectedBaseSha)),
+    inspectSuccessfulChecks: (pullRequestNumber: number, expectedHeadSha: string, expectedBaseSha: string,
+      checks: Parameters<typeof app.inspectSuccessfulChecks>[3]) => {
+      if (!Array.isArray(checks) || checks.length < 1 || checks.length > 20) throw new Error("Invalid expected branch checks.");
+      const expected = Object.freeze(checks.map(({ context, appId }) => Object.freeze({ context, appId })));
+      return exclusive(() => app.inspectSuccessfulChecks(pullRequestNumber, expectedHeadSha, expectedBaseSha, expected));
+    },
     // The host supplies the expected check identities. This remains only a
     // snapshot, not proof of non-bypassable merge enforcement or a review.
     inspectBranchProtection: (checks: Parameters<typeof app.inspectBranchProtection>[0]) => {
