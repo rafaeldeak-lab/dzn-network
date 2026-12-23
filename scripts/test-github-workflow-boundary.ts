@@ -706,8 +706,8 @@ assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("workflow_dispatch
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("\n  push:"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("[run-dzn-pages-runtime-production-deploy]"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("APPROVE_PAGES_RUNTIME_DEPLOY"), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("release/dzn-feature-artwork-20261222"), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("75769d08ea4d496e1bd502a829bb3927bb45e7cb"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("release/dzn-runtime-20261222"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("be250c5e4732565e24e1ef3dad68c121b6f11b5a"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED: \"false\""), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED must remain false."), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), true);
