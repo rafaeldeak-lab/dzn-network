@@ -116,13 +116,15 @@ async function main() {
       if (mode === "host") {
         let reads = 0;
         const guarded = { controller, taskId: "fixture-task", get launcher() { reads++; return reads === 1 ? launcher : { ...launcher }; },
-          authorizeUsage: async () => false, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000 };
-        assert.equal((await runWindowsWatchdogSession(guarded)).code, "usage_not_authorized");
+          authorizeUsage: async () => { throw new Error("Caller-supplied usage callbacks must not be consulted."); }, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000 };
+        assert.equal((await runWindowsWatchdogSession(guarded)).code, "spending_boundary_unavailable");
         assert.deepEqual(reports, [], "A denied job must not report a connected watchdog.");
         assert.equal(reads, 1, "The checked launcher cannot be replaced through an accessor.");
         assert.equal(store.listWatchdogLaunches(authority.id, "fixture-task").length, 0);
       }
-      const run = hostBound ? runWindowsWatchdogSession : runBoundRunnerSession;
+      // Exercise the per-job cleanup primitive directly. The production entry
+      // point above remains blocked until its real spending boundary exists.
+      const run = runBoundRunnerSession;
       const stop = new AbortController();
       const stopTimer = mode === "host-stop" ? setInterval(() => {
         if (existsSync(join(workspace, "worker-observed.txt"))) stop.abort();
@@ -243,14 +245,14 @@ async function main() {
     const helper = `import {openAuthorityRecordStore} from ${JSON.stringify(imports[0])};
       import {createAuthorityController} from ${JSON.stringify(imports[1])};
       import {createWindowsWatchdogLauncher} from ${JSON.stringify(imports[2])};
-      import {runWindowsWatchdogSession} from ${JSON.stringify(imports[3])};
+      import {runBoundRunnerSession} from ${JSON.stringify(imports[3])};
       const at=new Date().toISOString(),actions=['implement-in-branch','validate'];
       const authority={id:'crash-authority',approvedGoal:'Fixture',state:'active',repositoryRemote:'https://github.com/rafaeldeak-lab/dzn-network.git',targetBranch:'main',allowedSystems:['ui'],excludedSystems:[],allowedActions:actions,policyVersion:'fixture',maxConcurrentTasks:1,maxAttemptsPerTask:2,maxRuntimeMinutes:1,maxChangedFiles:1,subscriptionOnly:true,maxExtraMonthlySpendUsd:0,approvedTasks:[{taskId:'crash-task',title:'Fixture',system:'ui',allowedActions:actions},{taskId:'next-task',title:'Next fixture',system:'ui',allowedActions:actions}],acceptanceCriteria:[{id:'test',description:'Checks pass'}],approvedAt:at};
       const store=openAuthorityRecordStore(${JSON.stringify(storePath)});store.initialiseAuthority(authority);
       store.initialiseTask({id:'crash-task',authorityId:authority.id,title:'Fixture',system:'ui',requestedActions:actions,state:'authorised',attempts:0,createdAt:at,updatedAt:at,implementerId:''});
       store.initialiseTask({id:'next-task',authorityId:authority.id,title:'Next fixture',system:'ui',requestedActions:actions,state:'authorised',attempts:0,createdAt:at,updatedAt:at,implementerId:''});
       const launcher=createWindowsWatchdogLauncher({workspaceParent:${JSON.stringify(parent)},workspace:${JSON.stringify(workspace)},watchdog:{path:${JSON.stringify(watchdog)},sha256:${JSON.stringify(watchdogSha)}},sandbox:{path:${JSON.stringify(sandbox)},sha256:${JSON.stringify(sandboxSha)}},worker:{path:${JSON.stringify(process.execPath)},sha256:${JSON.stringify(workerSha)}},workerArgs:['-e',${JSON.stringify(worker)}],beforePermit:store.createWatchdogCheckpoint(authority.id)});
-      await runWindowsWatchdogSession({controller:createAuthorityController(authority.id,store.records),taskId:'crash-task',launcher,authorizeUsage:async()=>true,stopSignal:new AbortController().signal,maxRuntimeMs:15000});`;
+      await runBoundRunnerSession({controller:createAuthorityController(authority.id,store.records),taskId:'crash-task',launcher,authorizeUsage:async()=>true,stopSignal:new AbortController().signal,maxRuntimeMs:15000});`;
     const host = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", helper],
       { cwd: repoPath, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
     const closed = new Promise<void>((resolve) => { host.once("close", () => resolve()); host.once("error", () => resolve()); });
@@ -473,7 +475,7 @@ async function main() {
         watchdog: { path: probe, sha256: probeSha }, sandbox: { path: sandbox!, sha256: sandboxSha! },
         worker: { path: process.execPath, sha256: workerSha! }, workerArgs: ["-e", "process.exit(0)"],
         beforePermit: store.createWatchdogCheckpoint(authority.id) });
-      const result = await runWindowsWatchdogSession({ controller: createAuthorityController(authority.id, store.records), taskId: "bad-ready-task",
+      const result = await runBoundRunnerSession({ controller: createAuthorityController(authority.id, store.records), taskId: "bad-ready-task",
         launcher, authorizeUsage: async () => true, stopSignal: new AbortController().signal, maxRuntimeMs: 8_000 });
       assert.equal(result.code, "cleanup_unconfirmed", "An invalid readiness frame cannot count as an authorized clean run.");
       assert.equal(store.listWatchdogLaunches(authority.id, "bad-ready-task").length, 0, "An invalid frame must not create a checkpoint.");

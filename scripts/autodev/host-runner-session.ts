@@ -34,17 +34,16 @@ function result(stage: SessionResult["stage"], code: string, ok = false): Sessio
  * Host-only Windows entry point. Reject unknown launchers before acquiring a
  * lease or starting a process. Require a store-created checkpoint as well.
  * Neither identity proves host-selected binaries, ACLs, spend or release safety.
+ * This production-facing entry point stays closed until there is an enforced,
+ * host-owned zero-extra-spend boundary. In particular, a callback returning
+ * true is not proof of that boundary and must not be allowed to start work.
  */
 export async function runWindowsWatchdogSession(options: Parameters<typeof runBoundRunnerSession>[0]): Promise<SessionResult> {
   if (!options) return result("launch", "untrusted_launcher");
   const launcher = options.launcher;
   if (!isWindowsWatchdogLauncher(launcher)) return result("launch", "untrusted_launcher");
   if (!hasAuthorityStoreCheckpoint(launcher)) return result("launch", "checkpoint_required");
-  // Capture the checked object once; an accessor or later host mutation must
-  // not substitute a different launcher before the generic session uses it.
-  return runBoundRunnerSession({ controller: options.controller, taskId: options.taskId, launcher,
-    authorizeUsage: options.authorizeUsage, stopSignal: options.stopSignal, maxRuntimeMs: options.maxRuntimeMs,
-    maxRetries: options.maxRetries });
+  return result("usage", "spending_boundary_unavailable");
 }
 
 async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<{ completed: true; value: T } | { completed: false }> {
