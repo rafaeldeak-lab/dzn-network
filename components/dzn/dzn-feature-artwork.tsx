@@ -140,6 +140,75 @@ const motionArt: Record<DznFeatureArtworkVariant, ReactNode> = {
   ),
 };
 
+
+const LEADERBOARD_PREVIEW_ROWS = [
+  { rank: "01", name: "NORTHSTAR", mode: "PVP  /  EU CONSOLE", status: "TOP RANK", strength: "100%" },
+  { rank: "02", name: "WILDLANDS", mode: "SURVIVAL  /  PC", status: "RISING", strength: "76%" },
+  { rank: "03", name: "FROSTLINE", mode: "PVE  /  EU CONSOLE", status: "ACTIVE", strength: "58%" },
+];
+
+function LeaderboardFeaturePreview() {
+  return (
+    <div className="dzn-rank-board" aria-hidden="true">
+      <div className="dzn-rank-board__grid" />
+      <div className="dzn-rank-board__glow" />
+      <div className="dzn-rank-board__layout">
+        <div className="dzn-rank-board__panel">
+          <div className="dzn-rank-board__scan" />
+          <header className="dzn-rank-board__header">
+            <div className="dzn-rank-board__brand">
+              <span className="dzn-rank-board__crest">DZN</span>
+              <span className="dzn-rank-board__heading">
+                <span>DZN NETWORK / COMPETITION</span>
+                <strong>GLOBAL RANKINGS</strong>
+              </span>
+            </div>
+            <span className="dzn-rank-board__sample">UI PREVIEW</span>
+          </header>
+
+          <div className="dzn-rank-board__columns">
+            <span>SERVER / MODE</span>
+            <span>ACTIVITY SIGNAL</span>
+          </div>
+
+          <ol className="dzn-rank-board__rows">
+            {LEADERBOARD_PREVIEW_ROWS.map((row, index) => (
+              <li
+                className={index === 0 ? "dzn-rank-board__row dzn-rank-board__row--first" : "dzn-rank-board__row"}
+                key={row.rank}
+              >
+                <span className="dzn-rank-board__rank">{row.rank}</span>
+                <span className="dzn-rank-board__server">
+                  <span className="dzn-rank-board__server-line">
+                    <strong>{row.name}</strong>
+                    <span>{row.status}</span>
+                  </span>
+                  <span className="dzn-rank-board__mode">{row.mode}</span>
+                </span>
+                <span className="dzn-rank-board__signal">
+                  <span className="dzn-rank-board__signal-bars" aria-hidden="true">
+                    <i /><i /><i /><i /><i />
+                  </span>
+                  <span className="dzn-rank-board__meter" aria-hidden="true">
+                    <i style={{ width: row.strength }} />
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+
+          <footer className="dzn-rank-board__footer">
+            <span>RANKED FROM VERIFIED ADM ACTIVITY</span>
+            <span>01 — 03</span>
+          </footer>
+        </div>
+      </div>
+      <span className="dzn-rank-board__orbit dzn-rank-board__orbit--one" />
+      <span className="dzn-rank-board__orbit dzn-rank-board__orbit--two" />
+    </div>
+  );
+}
+
 export function DznFeatureArtwork({
   variant,
   src,
@@ -150,6 +219,8 @@ export function DznFeatureArtwork({
     <div className={"dzn-feature-artwork dzn-feature-artwork--" + variant} aria-hidden="true">
       {variant === "discovery" ? (
         <DznOperationalGlobe nodes={DISCOVERY_COUNTRY_NODES} showcase />
+      ) : variant === "leaderboards" ? (
+        <LeaderboardFeaturePreview />
       ) : (
         <>
           <Image
