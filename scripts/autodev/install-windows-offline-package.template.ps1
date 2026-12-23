@@ -1,16 +1,16 @@
 [CmdletBinding()]
 param([Parameter(Mandatory = $true)] [string] $PackageDirectory)
 
-# Release generation replaces both pins, then the installer is signed by that
-# certificate. A trusted bootstrap must verify that signer before executing it:
-# code cannot authenticate itself against replacement before it starts.
+# Release generation replaces both pins, then the installer receives a
+# detached signature by that certificate. A separately authenticated bootstrap
+# must verify its exact bytes before executing it; self-checks cannot do that.
 # This stage provisions files only; it does not create or activate services.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $PinnedSignerSha256 = '__DZN_RELEASE_SIGNER_SHA256__'
 $PinnedCommit = '__DZN_RELEASE_COMMIT__'
-$VerifierSha256 = 'cfcd69eacc62a52eb6568920854c53989933356c2b286119a81c16574e2efd44'
+$VerifierSha256 = 'e364fb40dd706dbc98ab9c71fd72bef409f8335eb3d47e36cf5f995cda7ef213'
 $locks = [Collections.Generic.List[IDisposable]]::new()
 $success = $false
 try {
@@ -44,18 +44,14 @@ try {
     try { return ([BitConverter]::ToString($digest.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() }
     finally { $digest.Dispose() }
   }
-  # Lock the installer while inspecting its Authenticode signer. A bootstrap
-  # still has to authenticate the file before starting the PowerShell process.
-  $null = Read-Locked $PSCommandPath 262144
-  $self = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $PSCommandPath
-  if ($self.Status -ne 'Valid' -or $null -eq $self.SignerCertificate -or
-      (Hash-Bytes $self.SignerCertificate.RawData) -cne $PinnedSignerSha256) { throw 'unavailable' }
-
+  $installerBytes = Read-Locked $PSCommandPath 262144
   $verifierPath = Join-Path $PSScriptRoot 'read-windows-signed-release.ps1'
   $verifierBytes = Read-Locked $verifierPath 131072
   $verifierText = [Text.UTF8Encoding]::new($false, $true).GetString($verifierBytes).Replace("`r`n", "`n")
   if ((Hash-Bytes ([Text.Encoding]::UTF8.GetBytes($verifierText))) -cne $VerifierSha256) { throw 'unavailable' }
   . ([ScriptBlock]::Create($verifierText))
+  $installerSignature = Read-Locked (Join-Path $PSScriptRoot 'installer.p7s') 32768
+  if (-not (Assert-DznDetachedSignature -Content $installerBytes -Signature $installerSignature -ExpectedSignerSha256 $PinnedSignerSha256)) { throw 'unavailable' }
   $metadata = Read-Locked (Join-Path $PSScriptRoot 'release.json') 16384
   $signature = Read-Locked (Join-Path $PSScriptRoot 'release.p7s') 32768
   $release = Get-DznSignedRelease -Metadata $metadata -Signature $signature -ExpectedSignerSha256 $PinnedSignerSha256 -ExpectedCommit $PinnedCommit

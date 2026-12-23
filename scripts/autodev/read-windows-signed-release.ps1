@@ -1,3 +1,33 @@
+# The caller must obtain its signer pin from a separately authenticated source.
+function Assert-DznDetachedSignature {
+  param([Parameter(Mandatory = $true)] [byte[]] $Content,
+        [Parameter(Mandatory = $true)] [byte[]] $Signature,
+        [Parameter(Mandatory = $true)] [string] $ExpectedSignerSha256)
+  Set-StrictMode -Version Latest
+  $ErrorActionPreference = 'Stop'
+  if ($Content.Length -lt 1 -or $Content.Length -gt 262144 -or $Signature.Length -lt 1 -or $Signature.Length -gt 32768 -or
+      $ExpectedSignerSha256 -cnotmatch '^[a-f0-9]{64}$') { throw 'invalid release' }
+  Add-Type -AssemblyName System.Security
+  $cmsContent = [Security.Cryptography.Pkcs.ContentInfo]::new($Content)
+  $signed = [Security.Cryptography.Pkcs.SignedCms]::new($cmsContent, $true)
+  $signed.Decode($Signature)
+  if (-not $signed.Detached -or $signed.SignerInfos.Count -ne 1) { throw 'invalid release' }
+  $signer = $signed.SignerInfos[0]
+  if ($null -eq $signer.Certificate -or $signer.CounterSignerInfos.Count -ne 0 -or
+      $signer.DigestAlgorithm.Value -cne '2.16.840.1.101.3.4.2.1') { throw 'invalid release' }
+  # CheckSignature(true) verifies the signature, not certificate trust. Trust
+  # comes from the separately authenticated, fixed certificate pin.
+  $signed.CheckSignature($true)
+  $certificate = $signer.Certificate
+  if ([DateTime]::UtcNow -lt $certificate.NotBefore.ToUniversalTime() -or
+      [DateTime]::UtcNow -gt $certificate.NotAfter.ToUniversalTime()) { throw 'invalid release' }
+  $digest = [Security.Cryptography.SHA256]::Create()
+  try { $actualSigner = ([BitConverter]::ToString($digest.ComputeHash($certificate.RawData))).Replace('-', '').ToLowerInvariant() }
+  finally { $digest.Dispose() }
+  if ($actualSigner -cne $ExpectedSignerSha256) { throw 'invalid release' }
+  return $true
+}
+
 # Signature validation only. The caller must obtain its signer pin and commit
 # from an authenticated installer, not from the metadata being checked.
 function Get-DznSignedRelease {
@@ -7,26 +37,8 @@ function Get-DznSignedRelease {
         [Parameter(Mandatory = $true)] [string] $ExpectedCommit)
   Set-StrictMode -Version Latest
   $ErrorActionPreference = 'Stop'
-  if ($Metadata.Length -lt 2 -or $Metadata.Length -gt 16384 -or $Signature.Length -lt 1 -or $Signature.Length -gt 32768 -or
-      $ExpectedSignerSha256 -cnotmatch '^[a-f0-9]{64}$' -or $ExpectedCommit -cnotmatch '^[a-f0-9]{40}$') { throw 'invalid release' }
-  Add-Type -AssemblyName System.Security
-  $content = [Security.Cryptography.Pkcs.ContentInfo]::new($Metadata)
-  $signed = [Security.Cryptography.Pkcs.SignedCms]::new($content, $true)
-  $signed.Decode($Signature)
-  if (-not $signed.Detached -or $signed.SignerInfos.Count -ne 1) { throw 'invalid release' }
-  $signer = $signed.SignerInfos[0]
-  if ($null -eq $signer.Certificate -or $signer.CounterSignerInfos.Count -ne 0 -or
-      $signer.DigestAlgorithm.Value -cne '2.16.840.1.101.3.4.2.1') { throw 'invalid release' }
-  # CheckSignature(true) verifies the signature, not certificate trust. Trust
-  # is supplied separately by the installer's fixed pin and Authenticode.
-  $signed.CheckSignature($true)
-  $certificate = $signer.Certificate
-  if ([DateTime]::UtcNow -lt $certificate.NotBefore.ToUniversalTime() -or
-      [DateTime]::UtcNow -gt $certificate.NotAfter.ToUniversalTime()) { throw 'invalid release' }
-  $digest = [Security.Cryptography.SHA256]::Create()
-  try { $actualSigner = ([BitConverter]::ToString($digest.ComputeHash($certificate.RawData))).Replace('-', '').ToLowerInvariant() }
-  finally { $digest.Dispose() }
-  if ($actualSigner -cne $ExpectedSignerSha256) { throw 'invalid release' }
+  if ($Metadata.Length -lt 2 -or $Metadata.Length -gt 16384 -or $ExpectedCommit -cnotmatch '^[a-f0-9]{40}$' -or
+      -not (Assert-DznDetachedSignature -Content $Metadata -Signature $Signature -ExpectedSignerSha256 $ExpectedSignerSha256)) { throw 'invalid release' }
   $text = [Text.UTF8Encoding]::new($false, $true).GetString($Metadata)
   $release = ConvertFrom-Json -InputObject $text
   $fields = @($release.PSObject.Properties.Name)

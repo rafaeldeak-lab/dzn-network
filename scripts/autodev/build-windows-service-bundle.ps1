@@ -78,7 +78,8 @@ foreach ($program in $programs) {
 $helpers = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 'get-windows-broker-credential.ps1',
   'provision-windows-status-credential.ps1', 'get-windows-github-app-key.ps1', 'create-windows-host-layout.ps1',
   'stage-windows-host-file.ps1', 'read-windows-offline-package.ps1', 'stage-windows-offline-package.ps1',
-  'read-windows-signed-release.ps1', 'install-windows-offline-package.template.ps1', 'build-windows-outer-installer.ps1', 'offline-proposal-worker.mjs')
+  'read-windows-signed-release.ps1', 'install-windows-offline-package.template.ps1', 'build-windows-outer-installer.ps1',
+  'bootstrap-windows-offline-package.template.ps1', 'build-windows-offline-bootstrap.ps1', 'offline-proposal-worker.mjs')
 foreach ($helper in $helpers) {
   [IO.File]::Copy((Join-Path $PSScriptRoot $helper), (Join-Path $output $helper), $false)
 }
