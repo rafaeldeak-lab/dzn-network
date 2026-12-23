@@ -3,6 +3,7 @@
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
+import { UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 
 const DznOperationalGlobe = dynamic(
