@@ -33,7 +33,7 @@ export async function dispatchNextProtectedJob(options: {
     const next = store.nextDispatchableTask(authorityId);
     if (next.status === "empty") return denied("lease", "no_approved_job");
     if (next.status !== "ready") return denied("lease", "queue_unavailable");
-    if (!isOfflineProposalLauncher(launcher) || !hasBoundAuthorityStoreCheckpoint(launcher, store, authorityId)) return denied("launch", "checkpoint_required");
+    if (!isOfflineProposalLauncher(launcher) || !hasBoundAuthorityStoreCheckpoint(launcher, store, authorityId, next.taskId)) return denied("launch", "checkpoint_required");
     return await runWindowsWatchdogSession({ controller: createAuthorityController(authorityId, store.records),
       taskId: next.taskId, launcher, stopSignal, maxRuntimeMs });
   } catch { return denied("lease", "queue_unavailable"); }

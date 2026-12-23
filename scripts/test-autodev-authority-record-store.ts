@@ -203,6 +203,13 @@ async function main() {
     assert.equal(isAuthorityStoreCheckpointBoundTo(checkpointWriter, store, "another-authority"), false);
     assert.equal(isAuthorityStoreCheckpointBoundTo(checkpointWriter, {}, "checkpoint-authority"), false);
     assert.equal(isAuthorityStoreCheckpointBoundTo(checkpointWriter.bind(null), store, "checkpoint-authority"), false);
+    const taskCheckpoint = store.createWatchdogCheckpoint("checkpoint-authority", "one");
+    assert.equal(isAuthorityStoreCheckpointBoundTo(taskCheckpoint, store, "checkpoint-authority", "one"), true);
+    assert.equal(isAuthorityStoreCheckpointBoundTo(taskCheckpoint, store, "checkpoint-authority", "other"), false);
+    assert.equal(isAuthorityStoreCheckpointBoundTo(checkpointWriter, store, "checkpoint-authority", "one"), false,
+      "An authority-wide checkpoint cannot stand in for a task-bound checkpoint.");
+    assert.equal(taskCheckpoint({ ...bound, taskId: "other" }), false, "A task-bound checkpoint must reject another job.");
+    assert.throws(() => store.createWatchdogCheckpoint("checkpoint-authority", "missing-task"), /existing authority/);
     assert.equal(Object.isFrozen(store), true, "The trusted store API cannot be replaced after checkpoint creation.");
     assert.equal(store.recordWatchdogLaunch("checkpoint-authority", { ...bound, runnerId: `host-${randomUUID()}` }), false,
       "Another runner cannot record a launch against the task lease.");

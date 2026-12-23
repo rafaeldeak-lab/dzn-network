@@ -30,9 +30,9 @@ export function hasAuthorityStoreCheckpoint(value: unknown): boolean {
 }
 
 /** Confirm that this launcher's journal belongs to the selected host authority. */
-export function hasBoundAuthorityStoreCheckpoint(value: unknown, store: unknown, authorityId: unknown): boolean {
+export function hasBoundAuthorityStoreCheckpoint(value: unknown, store: unknown, authorityId: unknown, taskId?: string): boolean {
   if (typeof value !== "object" || value === null) return false;
-  return isAuthorityStoreCheckpointBoundTo(launcherCheckpoints.get(value), store, authorityId);
+  return isAuthorityStoreCheckpointBoundTo(launcherCheckpoints.get(value), store, authorityId, taskId);
 }
 
 /**
