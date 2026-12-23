@@ -682,10 +682,17 @@ async function main() {
       assert.equal(otherPublisher.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
         "Another store instance must not reconstruct the active process handoff.");
     } finally { otherPublisher.close(); }
-    assert.deepEqual(store.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization),
-      { pullRequestNumber: 12, baseSha: base, headSha: head, expiresAt: publishExpiresAt });
+    const takenPublishIntent = store.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization);
+    assert.deepEqual(takenPublishIntent, { pullRequestNumber: 12, baseSha: base, headSha: head, expiresAt: publishExpiresAt });
     assert.equal(store.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), undefined,
       "An in-process handoff cannot be taken twice.");
+    try {
+      Date.now = () => Date.parse(publishExpiresAt);
+      assert.equal(store.claimOwnerPublishWrite(ownerAuthority.id, "one", firstAuthorization, takenPublishIntent!), false,
+        "The owner decision must still be valid when the write is claimed.");
+    } finally { Date.now = oldNow; }
+    assert.equal(store.claimOwnerPublishWrite(ownerAuthority.id, "one", firstAuthorization, takenPublishIntent!), false,
+      "A failed final claim must not be replayed after the clock is restored.");
     store.close();
     store = openAuthorityRecordStore(publishPath);
     assert.ok(store.readReservedOwnerPublishIntent(ownerAuthority.id, "one", firstAuthorization), "The pending record survives a restart for inspection.");
@@ -735,6 +742,50 @@ async function main() {
           "A failed final recheck must consume the in-process handoff.");
       } finally { fixture.close(); }
     } finally { invalidated.close(); }
+    const claimedPath = join(directory, "claimed-owner-publish.sqlite");
+    const claimed = openAuthorityRecordStore(claimedPath);
+    try {
+      claimed.initialiseAuthority(ownerAuthority);
+      claimed.initialiseTask({ ...makeTask("one"), authorityId: ownerAuthority.id, state: "ready-to-release", candidate });
+      const claimedId = randomUUID(), fixture = new DatabaseSync(claimedPath);
+      try {
+        fixture.prepare(`INSERT INTO owner_authorization_attempts (authorization_id, authority_id, task_id, pull_request_number,
+          owner_discord_id, base_sha, head_sha, state, started_at, completed_at, authorized_at, expires_at, consumed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'consumed', ?, ?, ?, ?, ?)`)
+          .run(claimedId, ownerAuthority.id, "one", "12", "12345", base, head,
+            authorisedAt, consumedAt, authorisedAt, publishExpiresAt, consumedAt);
+        assert.equal(claimed.reserveOwnerPublishIntent(ownerAuthority.id, "one", claimedId), true);
+        const intent = claimed.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", claimedId);
+        assert.ok(intent);
+        assert.equal(claimed.claimOwnerPublishWrite(ownerAuthority.id, "one", claimedId, intent), true);
+        assert.equal(claimed.listOwnerPublishIntents(ownerAuthority.id, "one")[0].state, "uncertain",
+          "A claimed provider write must be journaled before the request.");
+        assert.equal(claimed.claimOwnerPublishWrite(ownerAuthority.id, "one", claimedId, intent), false,
+          "A claimed provider write cannot be issued twice.");
+      } finally { fixture.close(); }
+    } finally { claimed.close(); }
+    const pausedPath = join(directory, "paused-owner-publish.sqlite");
+    const paused = openAuthorityRecordStore(pausedPath);
+    try {
+      paused.initialiseAuthority(ownerAuthority);
+      paused.initialiseTask({ ...makeTask("one"), authorityId: ownerAuthority.id, state: "ready-to-release", candidate });
+      const pausedId = randomUUID(), fixture = new DatabaseSync(pausedPath);
+      try {
+        fixture.prepare(`INSERT INTO owner_authorization_attempts (authorization_id, authority_id, task_id, pull_request_number,
+          owner_discord_id, base_sha, head_sha, state, started_at, completed_at, authorized_at, expires_at, consumed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'consumed', ?, ?, ?, ?, ?)`)
+          .run(pausedId, ownerAuthority.id, "one", "12", "12345", base, head,
+            authorisedAt, consumedAt, authorisedAt, publishExpiresAt, consumedAt);
+        assert.equal(paused.reserveOwnerPublishIntent(ownerAuthority.id, "one", pausedId), true);
+        const intent = paused.takeReservedOwnerPublishIntent(ownerAuthority.id, "one", pausedId);
+        assert.ok(intent);
+        paused.setAuthorityState(ownerAuthority.id, "paused");
+        assert.equal(paused.claimOwnerPublishWrite(ownerAuthority.id, "one", pausedId, intent), false,
+          "Pausing the authority after handoff must prevent the provider write.");
+        assert.equal(paused.markOwnerPublishUncertain(ownerAuthority.id, "one", pausedId), true,
+          "The invalidated handoff must remain blocked for reconciliation.");
+      } finally { fixture.close(); }
+    } finally { paused.close(); }
     console.log("Persistent authority records: passed");
   } finally {
     if (realpathSync(directory) !== expectedDirectory || dirname(expectedDirectory) !== temporaryRoot) {
