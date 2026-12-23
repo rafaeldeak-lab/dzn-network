@@ -1951,6 +1951,7 @@ body:has(.dzn-header-shell) .dzn-app-content {
   .dzn-rank-board__glow,
   .dzn-rank-board__panel,
   .dzn-rank-board__row,
+  .dzn-rank-board__rank,
   .dzn-rank-board__signal-bars i,
   .dzn-rank-board__meter i,
   .dzn-rank-board__scan,
