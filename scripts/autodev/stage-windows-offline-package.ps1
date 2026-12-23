@@ -24,7 +24,7 @@ try {
   # Keep both authenticated source scripts locked against replacement until
   # staging completes; the outer installer must authenticate this script too.
   $scripts = @(
-    @{ Name = 'read-windows-offline-package.ps1'; Hash = 'ef97010278d7332d0d89befa450407633bd47b9dbac95828d1134e9df0445ebb' },
+    @{ Name = 'read-windows-offline-package.ps1'; Hash = '755cf0497d2a65fd5eeee7ab8e5b4842a024c3eedf2a2d94aea4fd8d2a88997c' },
     @{ Name = 'stage-windows-host-file.ps1'; Hash = '2288283ace0f3e5fbd9ac7405eb3f34d4b4f734c32c7decfe80cbf40ed9f076e' },
     @{ Name = 'create-windows-host-layout.ps1'; Hash = '152cf71b75cb316016058a5ff35a00d8e7a1546732142d1659809ba1ce4edf94' }
   )

@@ -56,6 +56,8 @@ if (process.platform !== "win32") {
     const accepted = check(valid);
     assert.ifError(accepted.error);
     assert.equal(accepted.status, 0, `Valid package was rejected: ${accepted.stderr || accepted.stdout}`);
+    assert.equal(JSON.parse(accepted.stdout).count, 4, "The installer must receive individual staging entries.");
+    assert.equal(JSON.parse(accepted.stdout).firstEntryIsArray, false, "A nested plan cannot be staged.");
     assert.deepEqual(JSON.parse(accepted.stdout).targets, ["model\\model.gguf", "runtime\\llama-cli.exe", "runtime\\runtime.dll", "bin\\offline-runtime-manifest.json"]);
     assert.equal(check(valid, "0".repeat(64)).status, 1, "A wrong manifest pin must be denied.");
     writeFileSync(model, "malicious model");

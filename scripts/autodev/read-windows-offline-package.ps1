@@ -77,5 +77,7 @@ function Get-DznOfflineStagePlan {
         -not $seen.Contains('runtime\' + $item.Name)) { throw 'invalid package' }
   }
   $plan.Add([pscustomobject]@{ Source = $manifestPath; Target = 'bin\offline-runtime-manifest.json'; Size = $manifestSize; Sha256 = $ExpectedManifestSha256 })
-  return ,$plan.ToArray()
+  # Emit individual entries: the installer wraps the output in @() and must
+  # count and stage each file, rather than receiving one nested array.
+  return $plan.ToArray()
 }
