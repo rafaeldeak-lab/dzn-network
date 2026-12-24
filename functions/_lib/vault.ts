@@ -1,6 +1,6 @@
 import { cardStyle, cardProgress, isCardPreference } from "../../lib/player-card";
 import { privateCardGameplay, readCardXp, showProgress } from "./player-card";
-import { gearSlots, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
+import { alignSlots, gearSlots, originalSlots, stationSlots, fitsSlot, fitsWeapon, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
 import { crateTerms, editionFor, tierFor, type CrateReceipt } from "../../lib/crate-editions";
 import { sampleUnique, testCratesEnabled } from "./crate-packs";
 import { casePool, supplies, supplyCases, type SupplyState } from "../../lib/vault-supplies";
@@ -185,7 +185,7 @@ async function authenticatedOwner(env: Env, request: Request, scope: VaultScope,
   return { scope, id: server.id, displayName: server.server_name || "DZN Server", user, sessionHash };
 }
 
-async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetResponse> {
+async function readCabinet(env: Env, owner: ScopeOwner, alignForDisplay = true): Promise<VaultCabinetResponse> {
   const [grants, purchaseRead, saved, claimed, profile, supply] = await Promise.all([
     readNativeItems(env.DB, owner), readPurchases(env, owner), readShowcase(env.DB, owner),
     env.DB.prepare(`SELECT item_id FROM dzn_vault_grants WHERE scope_type = ? AND scope_id = ? AND source_type = 'welcome'`)
@@ -193,9 +193,13 @@ async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetRes
     publicProfileLocation(env.DB, owner), supplyState(env.DB, owner),
   ]);
   const claimedItems = new Set((claimed.results ?? []).map((item) => item.item_id));
+  const items = [...grants, ...purchaseRead.items];
+  if (alignForDisplay && saved.slots.survivor) {
+    saved.slots.survivor = alignSlots(saved.slots.survivor, new Map(items.map(item => [item.id, item.catalog])));
+  }
   return {
     ok: true, scope: owner.scope, displayName: owner.displayName,
-    items: [...grants, ...purchaseRead.items], showcase: saved,
+    items, showcase: saved,
     welcomeAvailable: VAULT_WELCOME_ITEMS[owner.scope].some((id) => !claimedItems.has(id)),
     login: await loginStatus(env.DB, owner, supply),
     purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, drawnEditions: purchaseRead.drawn,
@@ -469,13 +473,28 @@ async function claimWelcome(env: Env, owner: AuthenticatedOwner) {
   await guardedBatch(env.DB, statements);
 }
 
+// A displayed legacy save can move one attachment to its dedicated slot.
+// Compare with the stored reference even after revocation or a Store outage.
+// On this path we persist only the stored slots, never the submitted placement.
+function unchangedDisplay(submitted: VaultSlots, stored: VaultSlots): boolean {
+  const original = JSON.stringify(stored);
+  if (JSON.stringify(submitted) === original) return true;
+  const before = stored.survivor;
+  const after = submitted.survivor;
+  if (!before?.attachment || !after || after.attachment !== null) return false;
+  return (["eyes", "light"] as const).some(slot => before[slot] === null &&
+    after[slot] === before.attachment && JSON.stringify({ ...submitted,
+      survivor: { ...after, attachment: before.attachment, [slot]: null },
+    }) === original);
+}
+
 async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInput) {
-  const cabinet = await readCabinet(env, owner);
+  const cabinet = await readCabinet(env, owner, false);
   if (cabinet.showcase.version !== input.expectedVersion) throw conflict();
   const references = selectedReferences(input.slots);
   // Privacy-reducing unpublication keeps all saved references unchanged and must
   // remain possible during an ownership-source outage or after a reversal.
-  const unpublishOnly = !input.published && JSON.stringify(input.slots) === JSON.stringify(cabinet.showcase.slots);
+  const unpublishOnly = !input.published && unchangedDisplay(input.slots, cabinet.showcase.slots);
   if (!unpublishOnly && cabinet.purchaseSource === "unavailable" && [...references, ...selectedReferences(cabinet.showcase.slots)].some((id) => id.startsWith("store:"))) {
     throw new VaultError(503, "PURCHASE_SOURCE_UNAVAILABLE", "Your purchased collection is temporarily unavailable. Your saved showcase has been kept.");
   }
@@ -496,7 +515,9 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
   const build = input.slots.survivor;
   if (build && (owner.scope !== "player" || (!unpublishOnly && gearSlots.some(slot => {
     const id = build[slot];
-    return id && owned.get(id)?.catalog.kind !== slot;
+    const item = id && owned.get(id)?.catalog;
+    return id && (!item || !fitsSlot(item, slot) ||
+      ((slot === "light" || slot === "attachment") && !fitsWeapon(owned.get(build.weapon ?? "")?.catalog, item)));
   })))) throw new VaultError(400, "INVALID_GEAR", "Select owned gear for the matching survivor slot.");
   const access = ownerGuard(owner);
   const entitlementGuard = ownershipGuard(owner, unpublishOnly ? [] : references, vaultStoreMode(env));
@@ -508,7 +529,8 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
   });
   const nextVersion = input.expectedVersion + 1;
   const now = new Date().toISOString();
-  const slotsJson = JSON.stringify(input.slots);
+  const savedSlots = unpublishOnly ? cabinet.showcase.slots : input.slots;
+  const slotsJson = JSON.stringify(savedSlots);
   await guardedBatch(env.DB, [
     assertion(env.DB, guard),
     env.DB.prepare(`INSERT INTO dzn_vault_showcases (scope_type, scope_id, version, published, slots_json, updated_by_user_id, updated_at)
@@ -520,7 +542,7 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
       (id, scope_type, scope_id, actor_user_id, action, previous_version, next_version, detail_json, created_at)
       VALUES (?, ?, ?, ?, 'showcase_saved', ?, ?, ?, ?)`)
       .bind(crypto.randomUUID(), owner.scope, owner.id, owner.user.id, input.expectedVersion, nextVersion,
-        JSON.stringify({ published: input.published, slots: input.slots }), now),
+        JSON.stringify({ published: input.published, slots: savedSlots }), now),
     assertion(env.DB, combineGuards(access, entitlementGuard)),
   ]);
 }
@@ -589,12 +611,13 @@ function parseSlots(value: unknown): VaultSlots {
   const slots: VaultSlots = { hero: value.hero as string | null, supporting: [...value.supporting] as VaultSlots["supporting"], scene: value.scene as string | null };
   if (Object.hasOwn(value, "survivor")) {
     const raw = value.survivor;
-    if (!record(raw) || !exactKeys(raw, ["base", ...gearSlots]) || (raw.base !== "ranger" && raw.base !== "scout")) {
+    const shape = record(raw) && [gearSlots, stationSlots, originalSlots].find(keys => exactKeys(raw, ["base", ...keys]));
+    if (!shape || !record(raw) || (raw.base !== "ranger" && raw.base !== "scout")) {
       throw new VaultError(400, "INVALID_GEAR", "Choose a valid survivor.");
     }
     const build = starter();
     build.base = raw.base;
-    for (const slot of gearSlots) {
+    for (const slot of shape) {
       const id = raw[slot];
       if (id !== null && (typeof id !== "string" || !REFERENCE.test(id))) throw new VaultError(400, "INVALID_GEAR", "Invalid gear reference.");
       build[slot] = id;
