@@ -96,6 +96,10 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       if (!store.ok) throw new Error("Missing local catalogue");
       const item = store.products.find(p => p.product_key === design.key)!;
       assert.equal(item.unit_amount_minor, design.price);
+      const bypass = await createOrResumeStoreCheckout(env, request, actor, {
+        publicationId: item.publication_id, requestKey: "field-as-crate-" + i, crateOffer: "invalid",
+      }, { createCheckout: async () => assert.fail("Crate offers cannot bypass Store consent") });
+      assert.ok(!bypass.ok && bypass.error === "DELIVERY_CONSENT_REQUIRED");
       const session = "cs_test_field" + i, intent = "pi_field" + i;
       const checkout = await createOrResumeStoreCheckout(env, request, actor, {
         publicationId: item.publication_id, requestKey: "test-field-order-" + i, digitalDeliveryConsent: true,
@@ -196,17 +200,17 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const offer = list.crateOffers.find(item => item.product_key === tier.key)!;
       assert.ok(offer);
       assert.equal(list.products.length, 18);
-      const input = { publicationId: offer.publication_id, requestKey: "sealed-order-" + tier.id, digitalDeliveryConsent: true };
+      const input = { publicationId: offer.publication_id, requestKey: "sealed-order-" + tier.id };
       assert.equal((await createOrResumeStoreCheckout(testEnv, request, actor, input)).ok, false);
       const session = "cs_test_pack" + tier.id, intent = "pi_pack" + tier.id;
-      const paidInput = { ...input, crateConsent: review.consent };
-      const wrong = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateConsent: crateTerms });
+      const paidInput = { ...input, crateOffer: review.consent };
+      const wrong = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateOffer: crateTerms });
       assert.ok(!wrong.ok && wrong.error === "CRATE_REVIEW_REQUIRED");
       assert.equal((await db.prepare("SELECT id FROM store_commerce_orders WHERE request_key=?").bind(input.requestKey).first()), null);
       const pending = await reserveCrate(db, actor.id, tier, "test");
       assert.ok(pending);
       const order = await createOrResumeStoreCheckout(testEnv, request, actor, paidInput, { createCheckout: async params => ({
-        id: session, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
+        id: session, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" },
         livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
         metadata: { dzn_store_order_id: String(params.client_reference_id) },
       }) });
@@ -214,15 +218,20 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.doesNotMatch(JSON.stringify(order), /supply-|_pick/);
       const recorded = await db.prepare("SELECT immutable_item_snapshot_json AS snapshot FROM store_commerce_orders WHERE id=?")
         .bind(order.order.id).first<{snapshot:string}>();
-      assert.deepEqual(JSON.parse(recorded!.snapshot).crateReview, review);
-      const wrongRetry = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateConsent: crateReview(tier, 69)!.consent });
+      const snapshot = JSON.parse(recorded!.snapshot);
+      assert.deepEqual(snapshot.crateReview, review);
+      assert.equal(snapshot.digitalDeliveryConsent, undefined);
+      assert.equal(snapshot.crateEligibility, undefined);
+      assert.equal(snapshot.crateCheckout.acceptedAt, undefined);
+      assert.equal(snapshot.crateCheckout.version, "stripe-crate-v1");
+      const wrongRetry = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateOffer: crateReview(tier, 69)!.consent });
       assert.ok(!wrongRetry.ok && wrongRetry.error === "CRATE_REVIEW_REQUIRED");
       await assert.rejects(() => pending.guard.run(), /integer overflow/);
       assert.equal((await cabinet()).items.length, 0);
       assert.equal((await createOrResumeStoreCheckout(testEnv, request, actor, { ...paidInput, requestKey: input.requestKey + "2" })).ok, false);
       const metadata = { dzn_store_order_id: order.order.id };
       const event = { id: "evt_paid_" + tier.id, type: "checkout.session.completed", livemode: false,
-        data: { object: { id: session, payment_status: "paid", payment_intent: intent, amount_total: tier.price, currency: "gbp", metadata } } };
+        data: { object: { id: session, payment_status: "paid", consent: { terms_of_service: "accepted" }, payment_intent: intent, amount_total: tier.price, currency: "gbp", metadata } } };
       await reconcileStoreWebhook(testEnv, event, JSON.stringify(event));
       const unlocked = await cabinet();
       const ids = unlocked.items.map(item => item.catalog.id);
@@ -249,9 +258,9 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const stale = await createOrResumeStoreCheckout(testEnv, request, actor, { ...paidInput, requestKey: input.requestKey + "-stale" });
       assert.ok(!stale.ok && stale.error === "CRATE_REVIEW_REQUIRED");
       const second = await createOrResumeStoreCheckout(testEnv, request, actor, {
-        ...paidInput, requestKey: input.requestKey + "-again", crateConsent: crateReview(tier, 72 - ids.length)!.consent },
+        ...paidInput, requestKey: input.requestKey + "-again", crateOffer: crateReview(tier, 72 - ids.length)!.consent },
         { createCheckout: async params => ({
-          id: session + "2", url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
+          id: session + "2", url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" },
           livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
           metadata: { dzn_store_order_id: String(params.client_reference_id) },
         }) });
@@ -287,8 +296,8 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
           const rng = mock.method(crypto, "getRandomValues", (array: Uint32Array) => array.fill(0));
           try {
             const created = await createOrResumeStoreCheckout(testEnv, request, actor,
-              { ...paidInput, requestKey: input.requestKey + suffix, crateConsent: crateReview(tier, 72 - combined.items.length)!.consent }, { createCheckout: async params => ({
-                id: session + suffix, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
+              { ...paidInput, requestKey: input.requestKey + suffix, crateOffer: crateReview(tier, 72 - combined.items.length)!.consent }, { createCheckout: async params => ({
+                id: session + suffix, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" },
                 livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
                 metadata: { dzn_store_order_id: String(params.client_reference_id) },
               }) });
@@ -358,7 +367,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal(offer.unit_amount_minor, tier.price);
       assert.equal(offer.lifetime_limit_per_account, tier.cap);
       const input = { publicationId: offer.publication_id, requestKey: "local-live-order-" + tier.id,
-        digitalDeliveryConsent: true, crateConsent: crateReview(tier, 72)!.consent, crateEligibility: crateMarket };
+        crateOffer: crateReview(tier, 72)!.consent };
       for (const req of blockedMarkets) {
         const blocked = await createOrResumeStoreCheckout(uk, req, actor, input);
         assert.ok(!blocked.ok && blocked.error === "CRATE_REGION");
@@ -369,12 +378,18 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.ok(!outdated.ok && outdated.error === "CRATE_ELIGIBILITY");
       const absent = await createOrResumeStoreCheckout(uk, british, actor, { ...input, crateEligibility: true });
       assert.ok(!absent.ok && absent.error === "CRATE_ELIGIBILITY");
+      const forged = await createOrResumeStoreCheckout(uk, british, actor, { ...input, digitalDeliveryConsent: true });
+      assert.ok(!forged.ok && forged.error === "CRATE_ELIGIBILITY");
       const id = "cs_live_local_" + tier.id;
       const order = await createOrResumeStoreCheckout(uk, from("US"), actor, input, { createCheckout: async params => {
         assert.equal(params["payment_method_options[card][request_three_d_secure]"], "any");
         assert.equal(params["line_items[0][price]"], localPrices.get(tier.key)!.id);
-        assert.doesNotMatch(JSON.stringify(params), /international-adult-v2|uk-adult-v1|supply-|crateEligibility/);
-        return { id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", livemode: true,
+        assert.equal(params["consent_collection[terms_of_service]"], "required");
+        const message = String(params["custom_text[terms_of_service_acceptance][message]"]);
+        assert.match(message, /at least 18.*immediate delivery.*right to cancel/);
+        assert.match(message, /terms#supply-crates.*refunds#supply-crates/);
+        assert.doesNotMatch(JSON.stringify(params), /international-adult-v2|uk-adult-v1|supply-\d|crateEligibility/);
+        return { id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" }, livemode: true,
           client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
           metadata: { dzn_store_order_id: String(params.client_reference_id) } };
       }});
@@ -385,12 +400,16 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const denied = await createOrResumeStoreCheckout(uk, from("KP"), actor, input);
       assert.ok(!denied.ok && denied.error === "CRATE_REGION");
       assert.equal((await createOrResumeStoreCheckout(paused, british, actor, input)).ok, false);
-      assert.equal((await createOrResumeStoreCheckout(uk, british, actor, { ...input, crateEligibility: undefined })).ok, false);
+      assert.equal((await createOrResumeStoreCheckout(uk, british, actor, { ...input, crateOffer: undefined })).ok, false);
       const metadata = { dzn_store_order_id: order.order.id };
       const intent = "pi_live_local_" + tier.id;
       const event = { id: "evt_live_" + tier.id, type: "checkout.session.completed", livemode: true,
-        data: { object: { id, payment_status: "paid", payment_intent: intent, amount_total: tier.price, currency: "gbp", metadata } } };
+        data: { object: { id, payment_status: "paid", consent: { terms_of_service: "accepted" }, payment_intent: intent, amount_total: tier.price, currency: "gbp", metadata } } };
       await reconcileStoreWebhook(paused, event, JSON.stringify(event));
+      const evidence = await db.prepare("SELECT safe_summary_json FROM store_commerce_events WHERE stripe_event_id=?")
+        .bind(event.id).first<{ safe_summary_json: string }>();
+      assert.deepEqual(JSON.parse(evidence!.safe_summary_json).crateConfirmation,
+        { version: "stripe-crate-v1", source: "stripe_checkout", accepted: true });
       assert.equal((await reconcileStoreWebhook(uk, event, JSON.stringify(event))).duplicate, true);
       const granted = await cabinet(VAULT_LOCAL.playerToken, paused);
       const ids = granted.paidCrates?.find(row => row.key === tier.key)?.items ?? [];
@@ -428,16 +447,16 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     const reserveFinal = async (n: number, remaining: number) => {
       const id = "cs_live_final_" + n;
       const order = await createOrResumeStoreCheckout(uk, british, actor, {
-        publicationId: finalOffer.publication_id, requestKey: "local-final-order-" + n, digitalDeliveryConsent: true,
-        crateConsent: crateReview(finalTier, remaining)!.consent, crateEligibility: crateMarket,
+        publicationId: finalOffer.publication_id, requestKey: "local-final-order-" + n,
+        crateOffer: crateReview(finalTier, remaining)!.consent,
       }, { createCheckout: async params => ({
-        id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", livemode: true,
+        id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" }, livemode: true,
         client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
         metadata: { dzn_store_order_id: String(params.client_reference_id) },
       }) });
       assert.ok(order.ok, JSON.stringify(order));
       return { id: "evt_final_" + n, type: "checkout.session.completed", livemode: true,
-        data: { object: { id, payment_status: "paid", payment_intent: "pi_live_final_" + n,
+        data: { object: { id, payment_status: "paid", consent: { terms_of_service: "accepted" }, payment_intent: "pi_live_final_" + n,
           amount_total: finalTier.price, currency: "gbp", metadata: { dzn_store_order_id: order.order.id } } } };
     };
     const settle = (event: Parameters<typeof reconcileStoreWebhook>[1]) => reconcileStoreWebhook(uk, event, JSON.stringify(event));
@@ -467,13 +486,13 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const items = fixedContents(mythic, remaining, n);
       assert.deepEqual(items, remaining.slice(0, n === 1 ? 4 : 3));
       const input = { publicationId: fixedOffer.publication_id, requestKey: "local-fixed-order-" + n,
-        digitalDeliveryConsent: true, crateConsent: crateReview(mythic, remaining.length, items)!.consent, crateEligibility: crateMarket };
+        crateOffer: crateReview(mythic, remaining.length, items)!.consent };
       const tampered = await createOrResumeStoreCheckout(uk, from(country), actor, { ...input,
-        crateConsent: crateReview(mythic, remaining.length, remaining.slice(3, 6))!.consent });
+        crateOffer: crateReview(mythic, remaining.length, remaining.slice(3, 6))!.consent });
       assert.ok(!tampered.ok && tampered.error === "CRATE_REVIEW_REQUIRED");
       const id = "cs_live_fixed_" + n;
       const order = await createOrResumeStoreCheckout(uk, from(country), actor, input, { createCheckout: async params => ({
-        id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", livemode: true,
+        id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" }, livemode: true,
         client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
         metadata: { dzn_store_order_id: String(params.client_reference_id) },
       }) });
@@ -483,7 +502,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const metadata = { dzn_store_order_id: order.order.id };
       const payment_intent = "pi_live_fixed_" + n;
       const delivery = await settle({ id: "evt_fixed_" + n, type: "checkout.session.completed", livemode: true,
-        data: { object: { id, payment_status: "paid", payment_intent, amount_total: mythic.price, currency: "gbp", metadata } } });
+        data: { object: { id, payment_status: "paid", consent: { terms_of_service: "accepted" }, payment_intent, amount_total: mythic.price, currency: "gbp", metadata } } });
       assert.equal(delivery.processingStatus, "processed");
       const after = await cabinet(VAULT_LOCAL.playerToken, uk);
       assert.deepEqual(after.paidCrates?.find(row => row.id === order.order.id)?.items, items);
@@ -495,6 +514,70 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
         await reconcileStoreWebhook(uk, refund, JSON.stringify(refund));
       }
     }
+    // A payment or a dispute resolution alone cannot substitute for the buyer's confirmation.
+    const elite = crateTiers.find(tier => tier.id === "elite")!;
+    const eliteOffer = finalCatalogue.crateOffers.find(row => row.product_key === elite.key)!;
+    const direct = { publicationId: eliteOffer.publication_id, requestKey: "direct-checkout-no-confirmation",
+      crateOffer: crateReview(elite, 69)!.consent };
+    const session = (params: Record<string, string | number>) => ({
+      id: "cs_live_unconfirmed", url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", livemode: true,
+      client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
+      metadata: { dzn_store_order_id: String(params.client_reference_id) },
+    });
+    const invalid = await createOrResumeStoreCheckout(uk, british, actor, direct, { createCheckout: async params => session(params) });
+    assert.ok(!invalid.ok && invalid.error === "INVALID_CHECKOUT_SESSION");
+    const pending = await createOrResumeStoreCheckout(uk, british, actor, direct, { createCheckout: async params => ({
+      ...session(params), consent_collection: { terms_of_service: "required" },
+    }) });
+    assert.ok(pending.ok, JSON.stringify(pending));
+    const resumed = { id: "cs_live_unconfirmed", url: "https://checkout.stripe.com/c/pay/local", status: "open",
+      mode: "payment", livemode: true, client_reference_id: pending.order.id, expires_at: Math.floor(Date.now() / 1000) + 600,
+      metadata: { dzn_store_order_id: pending.order.id } };
+    const unsafeRetry = await createOrResumeStoreCheckout(uk, british, actor, direct, { retrieveCheckout: async () => resumed });
+    assert.ok(!unsafeRetry.ok && unsafeRetry.error === "INVALID_CHECKOUT_SESSION");
+    const retry = await createOrResumeStoreCheckout(uk, british, actor, direct, {
+      retrieveCheckout: async () => ({ ...resumed, consent_collection: { terms_of_service: "required" } }),
+    });
+    assert.ok(retry.ok && retry.order.id === pending.order.id);
+    const unconfirmed = { id: "evt_no_consent", type: "checkout.session.completed", livemode: true, data: { object: {
+      id: "cs_live_unconfirmed", payment_status: "paid", payment_intent: "pi_no_consent", amount_total: elite.price,
+      currency: "gbp", metadata: { dzn_store_order_id: pending.order.id },
+    } } };
+    assert.equal((await settle(unconfirmed)).processingStatus, "manual_review");
+    const dispute = { id: "evt_no_consent_closed", type: "charge.dispute.closed", livemode: true, data: { object: {
+      id: "dp_no_consent", status: "won", payment_intent: "pi_no_consent", metadata: unconfirmed.data.object.metadata,
+    } } };
+    assert.equal((await settle(dispute)).processingStatus, "manual_review");
+    const hasGrant = () => db.prepare("SELECT 1 FROM store_commerce_entitlements WHERE order_id=?").bind(pending.order.id).first();
+    assert.equal(await hasGrant(), null);
+    assert.equal((await settle({ ...unconfirmed, id: "evt_with_consent", data: { object: {
+      ...unconfirmed.data.object, consent: { terms_of_service: "accepted" },
+    } } })).processingStatus, "processed");
+    assert.ok(await hasGrant());
+
+    // Dispute opens first, payment with acceptance arrives second, then the dispute closes.
+    const held = await createOrResumeStoreCheckout(uk, british, actor,
+      { ...direct, requestKey: "direct-checkout-held", crateOffer: crateReview(elite, 66)!.consent },
+      { createCheckout: async params => ({
+        ...session(params), id: "cs_live_held", consent_collection: { terms_of_service: "required" },
+      }) });
+    assert.ok(held.ok, JSON.stringify(held));
+    const heldRefs = { payment_intent: "pi_held", metadata: { dzn_store_order_id: held.order.id } };
+    const opened = { id: "evt_held_open", type: "charge.dispute.created", livemode: true,
+      data: { object: { ...heldRefs, id: "dp_held", amount: elite.price } } };
+    const accepted = { id: "evt_held_paid", type: "checkout.session.completed", livemode: true,
+      data: { object: { ...unconfirmed.data.object, ...heldRefs, id: "cs_live_held", consent: { terms_of_service: "accepted" } } } };
+    const closed = { id: "evt_held_won", type: "charge.dispute.closed", livemode: true,
+      data: { object: { ...opened.data.object, status: "won" } } };
+    const heldCount = () => db.prepare("SELECT COUNT(*) FROM store_commerce_entitlements WHERE order_id=? AND status='active'")
+      .bind(held.order.id).first<number>("COUNT(*)");
+    assert.equal((await settle(opened)).processingStatus, "processed");
+    assert.equal((await settle(accepted)).processingStatus, "processed");
+    assert.equal((await settle(accepted)).duplicate, true);
+    assert.equal(await heldCount(), 0);
+    assert.equal((await settle(closed)).processingStatus, "processed");
+    assert.equal((await settle(closed)).duplicate, true);
+    assert.equal(await heldCount(), 1);
     console.log("Live-mode fixtures passed for international checkout, fixed contents, market changes, reversals and final-slot replacement.");
     console.log("216 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
     console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");

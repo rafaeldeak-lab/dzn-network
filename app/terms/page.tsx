@@ -39,7 +39,7 @@ export default function TermsPage() {
         <p><strong className="text-white">Fixed crates.</strong> In Belgium, Brazil and mainland China you see exactly which editions you will receive before payment. Each crate includes three editions. Every second fixed Mythic crate includes a fourth at no extra cost. Random Mythic purchases do not count towards that sequence.</p>
         <p><strong className="text-white">Editions and ownership.</strong> Each tier has 24 designs in three finishes. Different finishes of a design count as separate editions. Delivered editions never repeat in either format within this series, even after a refund. Daily free crates use a separate pool.</p>
         <p>These cosmetics belong to your DZN profile and give no gameplay advantage. You cannot trade, transfer, sell or redeem them for money. Opening or replaying a crate shows the original allocation and never rerolls the rewards.</p>
-        <p>At checkout you confirm the price and the contents or odds. To proceed, you must request immediate digital delivery and acknowledge the effect on your cancellation rights. Read <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds#supply-crates">supply crate cancellations and refunds</Link> before paying.</p>
+        <p>Check the price and the contents or odds before you buy. At Stripe Checkout you confirm your eligibility, request immediate digital delivery and acknowledge the effect on your cancellation rights. Read <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds#supply-crates">supply crate cancellations and refunds</Link> before paying.</p>
       </PolicySection>
 
       <PolicySection title="Seller details">
