@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ChevronRight, PackageOpen, History, Scan } from "lucide-react";
-import { crateDeclaration, crateMarket, crateReview, crateTiers, editionFor, tierFor, tierPool, type CrateReceipt, type CrateTier } from "@/lib/crate-editions";
+import { crateDeclaration, crateMarket, crateReview, crateTiers, editionFor, fixedContents, tierFor, tierPool, type CrateReceipt, type CrateTier } from "@/lib/crate-editions";
 import { STORE_DELIVERY_CONSENT_TEXT } from "@/lib/store-purchase-consent";
 import type { VaultCabinetResponse, VaultCatalogItem } from "@/lib/vault";
 import { SupplyArt } from "./supply-art";
@@ -18,10 +18,24 @@ function art(tier: CrateTier) {
 }
 const money = (tier: CrateTier) => "£" + tier.price / 100;
 
+function EditionList({ items, preview, motion, onInspect, tier }: Pick<Props, "motion" | "onInspect"> & {
+  items: string[]; preview?: boolean; tier: CrateTier;
+}) {
+  return <div className="case-won" data-count={items.length} role="group" aria-label={preview ? "Included editions" : "Delivered editions"}>
+    {items.map((id,i) => {
+      const item = editionFor(id)!;
+      return <button key={id} onClick={() => onInspect(item)} style={{ "--delay": i * (preview ? .08 : .35) + "s", "--rarity": tier.colour } as CSSProperties}>
+        <small>{i === 3 ? "Bonus" : preview ? "Included" : item.kind}</small><span className="case-visual"><SupplyArt motion={motion} item={item}/></span>
+        <strong>{item.name}</strong>
+      </button>;
+    })}
+  </div>;
+}
+
 export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }: Props) {
   const [tier, setTier] = useState<CrateTier>(crateTiers[initial]);
   const [offers, setOffers] = useState<Offer[]>([]);
-  const [mode, setMode] = useState<"loading" | "live" | "test" | "uk-only" | "paused">("loading");
+  const [mode, setMode] = useState<"loading" | "live" | "fixed" | "test" | "restricted" | "paused">("loading");
   const [eligibility, setEligibility] = useState("");
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
@@ -44,16 +58,19 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   const owned = new Set(data.items.map(item => item.catalog.id));
   const drawn = new Set(data.drawnEditions ?? []);
   const ownedCount = pool.filter(item => owned.has(item.id)).length;
-  const available = pool.filter(item => !owned.has(item.id) && !drawn.has(item.id)).length;
+  const remaining = pool.filter(item => !owned.has(item.id) && !drawn.has(item.id)).map(item => item.id);
+  const available = remaining.length;
   const visible = pool.filter(item => (!filter || item.kind === filter) && (!ownedOnly || owned.has(item.id))
     && (item.name + " " + item.edition).toLowerCase().includes(query.trim().toLowerCase()));
-  const offer = (mode === "live" || mode === "test") && data.purchaseSource === "ready" && data.drawnEditions && data.deliveredCrates
+  const live = mode === "live" || mode === "fixed";
+  const fixed = mode === "fixed";
+  const offer = (live || mode === "test") && data.purchaseSource === "ready" && data.drawnEditions && data.deliveredCrates
+    && (!fixed || data.fixedMythics !== undefined)
     && offers.find(item => item.product_key === tier.key && item.unit_amount_minor === tier.price);
   const selected = shown && paid.find(entry => entry.id === shown.id);
-  const awards = selected?.items.map(id => editionFor(id)!) ?? [];
-  const highlight = selected && !opening;
   const delivered = data.deliveredCrates?.[tier.key] ?? paid.length;
-  const review = crateReview(tier, available);
+  const contents = fixed ? fixedContents(tier, remaining, data.fixedMythics ?? 0) : undefined;
+  const review = crateReview(tier, available, contents);
   const exhausted = delivered >= tier.cap || !review;
   const accepted = !!review && consent === review.consent && delivery === review.consent
     && (mode === "test" || eligibility === review.consent);
@@ -71,7 +88,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
       .then(response => response.ok ? response.json() : null)
       .then(payload => {
         if (controller.signal.aborted) return;
-        setMode(payload?.checkoutEnabled && ["live", "test", "uk-only"].includes(payload.crateMode) ? payload.crateMode : "paused");
+        setMode(payload?.checkoutEnabled && ["live", "fixed", "test", "restricted"].includes(payload.crateMode) ? payload.crateMode : "paused");
         setOffers(payload?.crateOffers ?? []);
       })
       .catch(() => { if (!controller.signal.aborted) setMode("paused"); });
@@ -107,10 +124,10 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
       const response = await fetch("/api/store/orders", { method: "POST", credentials: "include", cache: "no-store",
         headers: { "content-type": "application/json" }, body: JSON.stringify({ publicationId: offer.publication_id,
           requestKey: retry, digitalDeliveryConsent: true, crateConsent: review.consent,
-          crateEligibility: mode === "live" ? crateMarket : undefined }) });
+          crateEligibility: live ? crateMarket : undefined }) });
       const result = await response.json();
       if (result.error === "ORDER_EXPIRED" || result.error === "ORDER_CONSENT_RESTART_REQUIRED") sessionStorage.removeItem(key);
-      if (result.error === "CRATE_REVIEW_REQUIRED") {
+      if (["CRATE_REVIEW_REQUIRED", "CRATE_REGION", "ORDER_CONSENT_RESTART_REQUIRED"].includes(result.error)) {
         setConsent(""); setDelivery(""); setEligibility("");
         await onRefresh();
       }
@@ -127,7 +144,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
 
   return <section id="crates" className="dzn-crates" style={art(tier)} data-motion={motion} data-stage={opening ? "opening" : "browse"}>
     <div className="case-toolbar">
-      <div><small>RANDOM COSMETICS / 216 EDITIONS</small><h2>Crate catalogue</h2></div>
+      <div><small>{fixed ? "FIXED CONTENTS" : mode === "live" || mode === "test" ? "RANDOM COSMETICS" : "DZN SUPPLY"} / 216 EDITIONS</small><h2>Crate catalogue</h2></div>
       <button disabled={opening} onClick={onBack}><ArrowLeft size={15}/>Daily crates</button>
     </div>
     {returnOrder && !current && <div className="case-policy">Waiting for a verified receipt. You can check again without paying twice.
@@ -137,18 +154,15 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
         <div className="case-line"><strong>Choose a tier</strong><small>GBP</small></div>
         {crateTiers.map(option => <button key={option.id} aria-pressed={tier.id === option.id} style={art(option)}
           disabled={opening || checking} onClick={() => choose(option)}>
-          <span className="tier-case" /><span><small>{option.id === "mythic" ? "3 + chance of 1" : "3 rewards"}</small>
+          <span className="tier-case" /><span><small>{option.id !== "mythic" ? "3 rewards" : fixed ? "3 or 4 · fixed" :
+            mode === "live" || mode === "test" ? "3 + chance of 1" : "3 or 4 rewards"}</small>
             <strong>{option.name} · {money(option)}</strong></span><ChevronRight size={14}/></button>)}
       </div>
       <div className="case-stage tier-stage" ref={stage} aria-live="polite">
         <div className="case-line"><small>{tier.name} / DZN</small><small>{ownedCount} / 72 owned</small></div>
-        {highlight ? <>
-          <h3>{awards.length === 4 ? "Bonus unlocked · 4 Mythics" : "Your " + tier.name + " drop"}</h3>
-          <div className="case-won" data-count={awards.length}>
-            {awards.map((item, i) => <button key={item.id} onClick={() => onInspect(item)} style={{ "--delay": i * .35 + "s", "--rarity": tier.colour } as CSSProperties}>
-              <small>{i === 3 ? "Bonus" : item.kind}</small><span className="case-visual"><SupplyArt motion={motion} item={item}/></span><strong>{item.name}</strong>
-            </button>)}
-          </div>
+        {selected && !opening ? <>
+          <h3>{selected.items.length === 4 ? "Bonus unlocked · 4 Mythics" : "Your " + tier.name + " drop"}</h3>
+          <EditionList items={selected.items} motion={motion} onInspect={onInspect} tier={tier}/>
           <p>Delivered to your Player Vault. Select an item to inspect it.</p>
           <div className="case-actions">
             <button className="case-primary" onClick={() => choose(tier)}>Back to crates</button></div>
@@ -159,8 +173,10 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
             {opening && Array.from({length:48}, (_,i) => <i key={i} style={{ "--dx": Math.cos(i*2.4)*(80+i*4)+"px","--dy": Math.sin(i*2.4)*(80+i*4)-40+"px","--lag": i*6+"ms" } as CSSProperties}/>)}
           </div>
           <h3>{opening ? "Opening " + tier.name : tier.name + " crate · " + money(tier)}</h3>
-          {!opening && !exhausted && review && <div className="tier-odds">
-            <div><span><b>{available}</b> remaining</span><span><b>{review.odds}%</b> per edition</span>
+          {!opening && !exhausted && review && offer && contents &&
+            <EditionList items={contents} preview motion={motion} onInspect={onInspect} tier={tier}/>}
+          {!opening && !exhausted && review && offer && <div className="tier-odds">
+            <div><span><b>{available}</b> remaining</span>{contents ? <span><b>{contents.length}</b> included</span> : <span><b>{review.odds}%</b> per edition</span>}
               <span><b>{delivered} / {tier.cap}</b> delivered</span></div>
             <p>{review.terms}</p>
           </div>}
@@ -170,24 +186,24 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
               {data.scope !== "player" ? <a className="tier-link" href="/player/cabinet#crates">Go to Player Vault for purchases</a>
                 : exhausted ? <p>Purchase limit reached for this series.</p>
                 : returnOrder && !current ? null : offer && review ? <div className="tier-consent">
-                  {mode === "live" && <label><input type="checkbox" checked={eligibility === review.consent} disabled={checking}
+                  {live && <label><input type="checkbox" checked={eligibility === review.consent} disabled={checking}
                     onChange={e => setEligibility(e.target.checked ? review.consent : "")}/> {crateDeclaration}</label>}
                   <label><input type="checkbox" checked={consent === review.consent} disabled={checking}
-                    onChange={e => setConsent(e.target.checked ? review.consent : "")}/> I understand the random contents, finishes, price and odds shown above.</label>
+                    onChange={e => setConsent(e.target.checked ? review.consent : "")}/> {fixed ? "I confirm the exact editions and price shown above." : "I understand the random contents, finishes, price and odds shown above."}</label>
                   <label><input type="checkbox" checked={delivery === review.consent} disabled={checking}
                     onChange={e => setDelivery(e.target.checked ? review.consent : "")}/> {STORE_DELIVERY_CONSENT_TEXT}</label>
                   <div className="case-actions"><a href="/terms">Terms of sale</a><a href="/refunds">Cancellations and refunds</a></div>
                   <button className="case-primary" disabled={checking || !accepted} onClick={() => void buy()}>
-                    {checking ? "Opening checkout…" : (mode === "live" ? "Buy with Stripe · " : "Test checkout · ") + money(tier)}
+                    {checking ? "Opening checkout…" : (live ? "Buy with Stripe · " : "Test checkout · ") + money(tier)}
                   </button>
-                </div> : <small>{mode === "uk-only" ? "UK only · 18+ · Preview available" :
+                </div> : <small>{mode === "restricted" ? "Paid crates are unavailable for this location. You can still browse the collection." :
                   mode === "loading" ? "Checking availability…" : "Preview · Checkout unavailable"}</small>}
               {notice && <p role="alert">{notice}</p>}
             </>}
         </>}
       </div>
     </div>
-    <p className="case-policy">Paid random cosmetics · UK only · 18+. Each tier has 24 designs in three finishes. The combined series limit is £126 per account. Opening history always shows the original rewards.</p>
+    <p className="case-policy">18+ · Prices in GBP. Your bank may charge for currency conversion. Contents depend on location. Each tier has 24 designs in three finishes. The combined series limit is £126 per account. Opening history always shows the original rewards.</p>
     {paid.length > 0 && <div className="case-history">{paid.map((row,i) => <button key={row.id} disabled={opening} onClick={() => reveal(row)}><History size={14}/>{tier.name} #{i+1} · {row.date.slice(0,10)}</button>)}</div>}
     <div className="tier-filter"><h3>{visible.length} editions</h3>
       <input aria-label="Search rewards" placeholder="Search rewards" value={query} onChange={e => setQuery(e.target.value)}/>

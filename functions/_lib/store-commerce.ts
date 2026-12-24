@@ -1,5 +1,5 @@
 import { crateDeclaration, crateMarket, crateReview, tierFor } from "../../lib/crate-editions";
-import { isUkCrateRequest, liveCratesEnabled, reserveCrate, testCratesEnabled, uniqueDelivery } from "./crate-packs";
+import { crateMarketFor, liveCratesEnabled, reserveCrate, testCratesEnabled, uniqueDelivery } from "./crate-packs";
 import { fieldDesign, matchesFieldProduct, type StoreRuntime } from "../../lib/store-field-series";
 import { vaultEnabled, vaultStoreMode } from "./vault";
 import { requireDb } from "./db";
@@ -249,15 +249,18 @@ export async function listPublishedStore(env: Env, request?: Request) {
     ORDER BY pub.published_at DESC, pub.id DESC`).bind(stripeMode ?? "unconfigured").all<PublicationRow>();
   const available = (result.results ?? []).filter(row => deliverable(env, row));
   const crates = available.filter(row => tierFor(row.product_key));
-  const crateMode = !crates.length ? null : stripeMode === "live" && (!request || !isUkCrateRequest(request)) ? "uk-only" : stripeMode;
+  const crateMode = !crates.length ? null : stripeMode === "live" ? crateMarketFor(request) : stripeMode;
+  const crateOffers = crateMode === "restricted" ? [] : crateMode === "fixed"
+    ? crates.map(row => ({ ...row, description: "Fixed cosmetics for your Player Vault. Review the exact editions before payment." }))
+    : crates;
   return { ok: true as const, status: 200 as const, products: available.filter(row => !tierFor(row.product_key)),
-    crateMode, crateOffers: crateMode === "uk-only" ? [] : crates, checkoutEnabled: checkoutAccess(env).ok };
+    crateMode, crateOffers, checkoutEnabled: checkoutAccess(env).ok };
 }
 
-function checkCrateMarket(request: Request, input: Record<string, unknown>, live: boolean) {
-  if (!live) return null;
-  if (!isUkCrateRequest(request)) return failure(403, "CRATE_REGION", "Paid crates are currently available in the UK only.");
-  if (input.crateEligibility !== crateMarket) return failure(403, "CRATE_ELIGIBILITY", "Confirm you are a UK adult authorised to make this payment.");
+function checkCrateMarket(market: ReturnType<typeof crateMarketFor> | "test", input: Record<string, unknown>) {
+  if (market === "test") return null;
+  if (market === "restricted") return failure(403, "CRATE_REGION", "Paid crates are unavailable for this location.");
+  if (input.crateEligibility !== crateMarket) return failure(403, "CRATE_ELIGIBILITY", "Confirm your age, eligibility and authority to pay.");
   return null;
 }
 
@@ -270,6 +273,7 @@ export async function createOrResumeStoreCheckout(
 ) {
   const access = checkoutAccess(env);
   if (!access.ok) return access;
+  const market = access.livemode ? crateMarketFor(request) : "test";
   const publicationId = identifier(input.publicationId);
   const requestKey = text(input.requestKey);
   if (!publicationId || !requestKey || !REQUEST_KEY.test(requestKey)) return failure(400, "INVALID_ORDER_REQUEST", "Choose a valid product and retry key.");
@@ -313,16 +317,16 @@ export async function createOrResumeStoreCheckout(
         const itemId = `store_item_${createId(options)}`;
         const orderNumber = `DZN-${now.toISOString().slice(0, 10).replaceAll("-", "")}-${createId(options).slice(0, 10).toUpperCase()}`;
         const tier = tierFor(publication.product_key);
-        const eligibility = tier && checkCrateMarket(request, input, access.livemode);
+        const eligibility = tier && checkCrateMarket(market, input);
         if (eligibility) return eligibility;
         if (tier && (!input.crateConsent || isTestStripeModeOnProductionHost(env, request))) {
-          return failure(403, "CRATE_REVIEW_REQUIRED", "Review the crate terms and odds first.");
+          return failure(403, "CRATE_REVIEW_REQUIRED", "Review the crate contents and terms first.");
         }
-        const pack = tier ? await reserveCrate(db, user.id, tier, access.mode) : null;
+        const pack = tier ? await reserveCrate(db, user.id, tier, access.mode, market === "fixed") : null;
         if (tier && !pack) return failure(409, "CRATE_UNAVAILABLE", "Finish your earlier checkout or choose another tier.");
-        const review = tier && pack ? crateReview(tier, pack.crate.poolSize) : null;
+        const review = tier && pack ? crateReview(tier, pack.crate.poolSize, market === "fixed" ? pack.crate.items : undefined) : null;
         if (tier && (!review || review.consent !== input.crateConsent)) {
-          return failure(409, "CRATE_REVIEW_REQUIRED", "Refresh your Vault and confirm the current price and odds.");
+          return failure(409, "CRATE_REVIEW_REQUIRED", "Refresh your Vault and confirm the current offer.");
         }
         const snapshot = JSON.stringify({ ...(pack ? { crate: pack.crate, crateReview: review } : {}),
           ...(pack && access.livemode ? { crateEligibility: { version: crateMarket, text: crateDeclaration, acceptedAt: now.toISOString() } } : {}),
@@ -354,7 +358,7 @@ export async function createOrResumeStoreCheckout(
           order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
             .bind(user.id, requestKey).first<OrderRow>();
           if (!order) {
-            if (pack && /integer overflow/i.test(message)) return failure(409, "CRATE_REVIEW_REQUIRED", "Your available rewards changed. Refresh and review the current odds.");
+            if (pack && /integer overflow/i.test(message)) return failure(409, "CRATE_REVIEW_REQUIRED", "Your available rewards changed. Refresh and review the current offer.");
             if (/sold out/i.test(message)) return failure(409, "PRODUCT_SOLD_OUT", "That Store item has just sold out.");
             if (/purchase limit/i.test(message)) return failure(409, "PURCHASE_LIMIT_REACHED", "This account has already reached the purchase limit for that item.");
             return failure(503, "ORDER_WRITE_FAILED", "The order could not be safely recorded.");
@@ -381,17 +385,20 @@ export async function createOrResumeStoreCheckout(
   }
   const orderTier = tierFor(publication.product_key);
   if (orderTier) {
-    const eligibility = checkCrateMarket(request, input, access.livemode);
+    const eligibility = checkCrateMarket(market, input);
     if (eligibility) return eligibility;
     const snapshot = JSON.parse(order.immutable_item_snapshot_json);
     if (access.livemode && (snapshot.crateEligibility?.version !== crateMarket || snapshot.crateEligibility?.text !== crateDeclaration ||
         snapshot.crateEligibility?.acceptedAt !== snapshot.digitalDeliveryConsent.acceptedAt)) {
       return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "Start a new checkout to confirm your eligibility.");
     }
-    const review = crateReview(orderTier, snapshot.crate?.poolSize);
+    if ((snapshot.crate?.fixed === true) !== (market === "fixed")) {
+      return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "The crate format has changed. Wait for the previous checkout to expire and review the new offer.");
+    }
+    const review = crateReview(orderTier, snapshot.crate?.poolSize, market === "fixed" ? snapshot.crate.items : undefined);
     if (!review || input.crateConsent !== review.consent || snapshot.crateReview?.consent !== review.consent ||
         snapshot.crateReview?.terms !== review.terms || isTestStripeModeOnProductionHost(env, request)) {
-      return failure(403, "CRATE_REVIEW_REQUIRED", "Review the crate terms and odds first.");
+      return failure(403, "CRATE_REVIEW_REQUIRED", "Review the crate contents and terms first.");
     }
   }
   if (order.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);

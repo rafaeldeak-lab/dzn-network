@@ -1,12 +1,12 @@
 # Paid cosmetic crates
 
-**Release scope** — DZN's owner reports prior telephone approval and has authorised the UK launch of these account-bound cosmetics. The separate written review was still pending at release preparation. This record does not establish independent verification of that earlier decision. Keep correspondence and private account details out of the repository.
+**Release scope** — DZN's owner requested international sales of account-bound cosmetics and reports prior telephone approval. The separate written review was still pending at release preparation. This is not independent verification or a determination of eligibility in every jurisdiction. Keep correspondence and private account details out of the repository.
 
 ## Terms for review
 
-Each tier has 24 designs in three finishes. Each finish is a distinct account-bound edition. Crates grant three different editions from the selected tier. Mythic has an independent 50% chance of adding a fourth. No trading, transfers, cash-out, gameplay effects or competitive rewards. Opening history shows existing rewards without creating a purchase.
+Each tier has 24 designs in three finishes. Each finish is a distinct account-bound edition. Random crates grant three different editions from the selected tier. Each random Mythic has an independent 50% chance of adding a fourth. No trading, transfers, cash-out, gameplay effects or competitive rewards. Opening history shows existing rewards without creating a purchase.
 
-| Tier | Single charge | Initial chance per edition | Account limit per series | Maximum spend |
+| Tier | Single charge | Initial chance per edition in random format | Account limit per series | Maximum spend |
 | --- | ---: | ---: | ---: | ---: |
 | Origin | £1 | 3/72 | 24 | £24 |
 | Elite | £2 | 3/72 | 24 | £48 |
@@ -14,9 +14,16 @@ Each tier has 24 designs in three finishes. Each finish is a distinct account-bo
 
 The combined series limit is £126. A full Mythic collection is not guaranteed. The denominator decreases with each delivery. Refunds reverse ownership but do not return delivered editions to the pool or restore the series limit. The free daily pool is separate.
 
+## International offers
+
+- Use the canonical production host and trusted Cloudflare connection metadata. Checkout is available internationally at the same GBP prices, subject to local and payment restrictions. A declaration of age (18+), local eligibility and payment authority is required. Card authentication does not verify age or residence.
+- For Belgium, Brazil and mainland China the store sells only fixed packs in catalogue order, skipping all previously delivered editions. The customer sees the exact three items and, on every second fixed Mythic, the exact fourth item before paying. There is no random selection or chance bonus on this path. The server independently builds and binds that exact list to the order. Both formats share the same series limits, prices, entitlement history and refund exclusions.
+- Unknown locations, Cuba, Iran, North Korea, Syria and restricted regions have preview access only. Require region data in Ukraine to distinguish Crimea, Sevastopol, Donetsk and Luhansk. Network location is an estimate. The [payment provider's restrictions](https://stripe.com/gb/legal/restricted-businesses) and any additional account checks still apply.
+- Revisit the market rules when provider requirements or local rules change. References include the [European Commission's overview](https://commission.europa.eu/document/download/59e648ac-aa19-489d-a3a7-0e8a5ded6d91_en#page=161), [Brazil’s ECA Digital guidance](https://www.gov.br/mdh/pt-br/navegue-por-temas/crianca-e-adolescente/publicacoes/eca_digital___perguntas_e_respostas_v5.pdf#page=8) and [China's published notice on random items](https://www.mct.gov.cn/whzx/ggtz/201612/t20161205_695627.htm).
+
 ## Release and pause
 
-1. Live prices require a separate selection in the authenticated owner Store, the UK release identifier, the production origin and matching live checkout, seller, webhook and Vault settings. An active test checkout flag blocks live crate publication. Test prices cannot be used for live sales.
-2. Only UK connections on dayz-network.com receive live offers. The server rechecks location and the declaration on both start and resume. Buyers must declare UK residence, age 18+ and authority to pay. This is self-declaration. The card authentication request does not independently verify age. Keep the launch limited to this market and review any provider requirements before expansion.
+1. Existing prices and publications are reused. New publication requires a separate selection in the authenticated owner Store, the international release identifier, the production origin and matching live checkout, seller, webhook and Vault settings. An active test checkout flag blocks live crate publication. Test prices cannot be used for live sales.
+2. Recheck location, eligibility and offer on both start and resume. Incompatible pending sessions must expire before a fresh order. Do not invalidate fulfilled orders or block reconciliation of previously issued sessions.
 3. Check terms, amounts, exact odds and remaining inventory against a private Vault. The isolated commerce tests exercise publication, blocked regions, retry, stale consent, late payments, refund exclusions, duplicate protection and delivery while paused. Never run a real charge as a smoke test.
 4. For a provider objection or operational incident, set DZN_CRATE_LIVE_CHECKOUT_PAUSED to true in the production Pages environment and deploy. This suppresses offers and blocks new and resumed crate orders. Separately expire outstanding hosted payment sessions if required. Preserve signed webhook processing, outstanding order reconciliation, history, receipts and issued entitlements. Fixed-price sales and the daily pool remain independent.

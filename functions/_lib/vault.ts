@@ -189,7 +189,7 @@ async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetRes
     welcomeAvailable: VAULT_WELCOME_ITEMS[owner.scope].some((id) => !claimedItems.has(id)),
     login: await loginStatus(env.DB, owner, supply),
     purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, drawnEditions: purchaseRead.drawn,
-    deliveredCrates: purchaseRead.delivered, ...profile,
+    deliveredCrates: purchaseRead.delivered, fixedMythics: purchaseRead.fixedMythics, ...profile,
   };
 }
 
@@ -208,7 +208,7 @@ async function readNativeItems(db: D1Database, owner: ScopeOwner, selected?: str
 
 async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): Promise<{
   items: VaultOwnedItem[]; source: VaultCabinetResponse["purchaseSource"]; packs?: CrateReceipt[]; drawn?: string[];
-  delivered?: Record<string, number>;
+  delivered?: Record<string, number>; fixedMythics?: number;
 }> {
   if (owner.scope === "server") return { items: [], source: "not_applicable" };
   const mode = vaultStoreMode(env);
@@ -252,14 +252,17 @@ async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): 
     // nor the corresponding place in the series limit.
     let drawn: string[] | undefined;
     let delivered: Record<string, number> | undefined;
+    let fixedMythics: number | undefined;
     if (!selected && (mode === "live" || crates.length || testCratesEnabled(env))) {
-      const history = await env.DB.prepare(`SELECT i.product_key, json_extract(o.immutable_item_snapshot_json, '$.crate.items') AS picks
+      const history = await env.DB.prepare(`SELECT i.product_key, json_extract(o.immutable_item_snapshot_json, '$.crate.items') AS picks,
+          json_extract(o.immutable_item_snapshot_json, '$.crate.fixed') AS fixed
         FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id = o.id
         WHERE o.purchasing_user_id=? AND o.stripe_mode=? AND o.livemode=? AND o.fulfilled_at IS NOT NULL
           AND i.product_key LIKE 'dzn-case-%'`)
-        .bind(owner.id, mode, Number(mode === "live")).all<{product_key: string; picks: string}>();
+        .bind(owner.id, mode, Number(mode === "live")).all<{product_key: string; picks: string; fixed: number | null}>();
       drawn = [];
       delivered = {};
+      fixedMythics = 0;
       if (!history.success || !history.results) throw new Error("Crate history unavailable");
       for (const row of history.results) {
         if (!tierFor(row.product_key)) continue;
@@ -268,10 +271,11 @@ async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): 
           throw new Error("Invalid crate history");
         }
         drawn.push(...picks);
+        if (row.fixed === 1 && tierFor(row.product_key)?.id === "mythic") fixedMythics++;
         delivered[row.product_key] = (delivered[row.product_key] ?? 0) + 1;
       }
     }
-    return { source: "ready", items, packs, drawn, delivered };
+    return { source: "ready", items, packs, drawn, delivered, fixedMythics };
   } catch {
     // A missing or temporarily failed paid ledger must not look like no purchases.
     return { items: [], source: "unavailable" };

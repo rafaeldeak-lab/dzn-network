@@ -1,4 +1,4 @@
-import { crateTerms, tierFor, tierPool, type CrateTier } from "../../lib/crate-editions";
+import { crateTerms, fixedContents, tierFor, tierPool, type CrateTier } from "../../lib/crate-editions";
 import type { Env } from "./types";
 
 // Sandbox access cannot turn on live publication or checkout.
@@ -18,10 +18,17 @@ export function liveCratesEnabled(env: Env) {
     && !enabled(flags.DZN_CRATE_LIVE_CHECKOUT_PAUSED);
 }
 
-export function isUkCrateRequest(request: Request) {
-  // Only use trusted edge metadata, never a country in the body or headers.
-  const edge = (request as Request & { cf?: { country?: string } }).cf;
-  return new URL(request.url).origin === "https://dayz-network.com" && edge?.country === "GB";
+// Use the same trusted edge data for listing, reservation and resume. Never
+// accept a country, region or pack format from the buyer's headers or body.
+export function crateMarketFor(request?: Request): "live" | "fixed" | "restricted" {
+  if (!request || new URL(request.url).origin !== "https://dayz-network.com") return "restricted";
+  const edge = (request as Request & { cf?: { country?: string; regionCode?: string } }).cf;
+  const country = edge?.country;
+  if (!country || !/^[A-Z]{2}$/.test(country) || ["XX", "ZZ", "CU", "IR", "KP", "SY"].includes(country)) return "restricted";
+  const region = edge?.regionCode?.replace(/^(UA|RU)-/, "");
+  if (country === "UA" && (!region || !/^\d{2}$/.test(region) || ["09", "14", "40", "43"].includes(region))) return "restricted";
+  if (country === "RU" && region && ["CR", "SEV", "DNR", "LNR", "91", "92"].includes(region)) return "restricted";
+  return ["BE", "BR", "CN"].includes(country) ? "fixed" : "live";
 }
 
 export function sampleUnique<T>(items: T[], count: number) {
@@ -63,19 +70,25 @@ const active = `FROM store_commerce_orders o JOIN store_commerce_order_items i O
   WHERE o.purchasing_user_id=? AND i.product_key=? AND o.stripe_mode=? AND o.livemode=?
   AND (o.fulfilled_at IS NOT NULL OR o.status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed','manual_review'))`;
 
-export async function reserveCrate(db: D1Database, buyer: string, tier: CrateTier, mode: "live" | "test") {
+export async function reserveCrate(db: D1Database, buyer: string, tier: CrateTier, mode: "live" | "test", fixed = false) {
   const bindings = [buyer, tier.key, mode, Number(mode === "live")];
   const rows = await db.prepare(`SELECT o.status, o.fulfilled_at, o.immutable_item_snapshot_json AS snapshot ${active}`)
     .bind(...bindings).all<{status: string; fulfilled_at: string | null; snapshot: string}>();
   if (!rows.success || !rows.results || rows.results.length >= tier.cap) return null;
   const seen = new Set<string>();
+  let priorFixed = 0;
   for (const row of rows.results ?? []) {
     if (!row.fulfilled_at) return null;
-    for (const id of JSON.parse(row.snapshot).crate.items) seen.add(id);
+    const delivered = JSON.parse(row.snapshot).crate;
+    if (delivered.fixed === true) priorFixed++;
+    for (const id of delivered.items) seen.add(id);
   }
   const remaining = tierPool(tier).map(item => item.id).filter(id => !seen.has(id));
   if (remaining.length < (tier.id === "mythic" ? 4 : 3)) return null;
-  const crate = drawCrate(tier, remaining);
+  const crate = fixed
+    ? { version: crateTerms, key: tier.key, poolSize: remaining.length, fixed: true,
+        items: fixedContents(tier, remaining, priorFixed), extra: tier.id === "mythic" && priorFixed % 2 === 1 }
+    : drawCrate(tier, remaining);
   // Reject even disjoint draws if another order changed the advertised odds
   // between the read and the atomic reservation.
   const guard = db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) ${active}) <> ? OR EXISTS (SELECT 1 ${active}
