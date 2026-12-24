@@ -242,18 +242,55 @@
   position: absolute;
   inset: 0;
   min-height: 0;
+  height: auto;
 }
 .tide-flat button {
   position: absolute;
   z-index: 2;
-  bottom: 12%;
+  bottom: 2%;
   left: 50%;
   transform: translateX(-50%);
   background: var(--panel);
   white-space: nowrap;
 }
-.tide-stage[data-status="fallback"] :is(.tide-caption, .tide-record) {
-  display: none;
+.tide-flat .survivor-eyes {
+  width: 28%;
+  left: 36%;
+  top: 1%;
+}
+.tide-flat .survivor-light {
+  width: 17%;
+  left: 14%;
+  top: 53%;
+  transform: rotate(-35deg);
+}
+.tide-flat .survivor-body {
+  height: 72%;
+}
+.tide-blueprint {
+  position: absolute;
+  inset: 17% 6% 33%;
+  display: grid;
+  place-items: center;
+}
+.tide-blueprint > div {
+  display: flex;
+  gap: 8px;
+  position: absolute;
+  inset: 100% 0 auto;
+  justify-content: center;
+  z-index: 1;
+}
+.tide-blueprint > div > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: white;
+}
+.tide-blueprint .tide-art {
+  width: 32px;
+  height: 32px;
 }
 .survivor-public .tide-stage {
   min-height: 500px;

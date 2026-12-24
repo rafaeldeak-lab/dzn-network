@@ -1,5 +1,8 @@
-import { starter } from "../lib/survivor";
-import { supplyResetAt } from "../lib/vault-supplies";
+import { projectSurvivor, starter } from "../lib/survivor";
+import { supplies, supplyResetAt } from "../lib/vault-supplies";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { FlatKit } from "../components/vault/survivor";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
@@ -12,6 +15,18 @@ import {
 } from "../components/vault/vault-state";
 
 const survivorStyles = readFileSync("app/survivor.css", "utf8");
+const fallback = projectSurvivor({
+  ...starter(), weapon: "supply-whiteout-weapon", eyes: "supply-quarantine-attachment",
+  attachment: "supply-rescue-attachment", light: "supply-ashfall-attachment",
+}, new Map(supplies.map(item => [item.id, item])));
+const fallbackBody = renderToStaticMarkup(createElement(FlatKit, { outfit: fallback, bench: false }));
+for (const part of ["eyes", "attachment", "light"]) {
+  assert.ok(fallbackBody.includes("survivor-tool survivor-" + part));
+}
+const fallbackBench = renderToStaticMarkup(createElement(FlatKit, { outfit: fallback, bench: true }));
+assert.match(fallbackBench, /Redline/);
+assert.match(fallbackBench, /Wick/);
+assert.doesNotMatch(fallbackBench, /Night Shift/);
 const bodies = survivorStyles.match(/\.survivor-body\s*\{[^}]*\}/g) ?? [];
 assert.ok(bodies.length);
 for (const body of bodies) {

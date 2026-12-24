@@ -67,13 +67,31 @@ const labels = {
 };
 const ordinals = { ranger: 0, scout: 1 };
 
-function StandingModel({ outfit }: { outfit: Outfit }) {
+export function FlatKit({ outfit, bench }: { outfit: Outfit; bench: boolean }) {
   const matte = useId().replace(/[^A-Za-z0-9_-]/g, "");
   const body = outfit.character?.artIndex ?? ordinals[outfit.base];
-  const { helmet, vest, armband, frame, insignia } = outfit;
-  const marker = frame ? gearStyle(frame) : {};
+  const { helmet, vest, armband, insignia } = outfit;
+  if (bench)
+    return (
+      <div className="tide-blueprint">
+        {outfit.weapon ? <SupplyArt item={outfit.weapon} motion={false} /> : <span>Select a weapon</span>}
+        <div>
+          {(["attachment", "light"] as const).map((key) => {
+            const part = outfit[key];
+            return (
+              part && (
+                <span key={key}>
+                  <Tile item={part} slot={key} base={outfit.base} />
+                  {part.name}
+                </span>
+              )
+            );
+          })}
+        </div>
+      </div>
+    );
   return (
-    <div className="survivor-scene" style={marker} data-body={body}>
+    <div className="survivor-scene" data-body={body}>
       <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
         <defs>
           <filter id={matte} colorInterpolationFilters="sRGB">
@@ -91,9 +109,10 @@ function StandingModel({ outfit }: { outfit: Outfit }) {
             <SupplyArt item={insignia} motion />
           </span>
         )}
-        {(["weapon", "attachment", "relic"] as const).map((slot, row) => {
+        {(["weapon", "attachment", "relic", "eyes", "light"] as const).map((slot) => {
           const item = outfit[slot];
           if (!item || (!editionArt(item.id) && !supplyCaseFor(item.id))) return null;
+          const row = slot === "weapon" ? 1 : slot === "relic" ? 3 : 2;
           return (
             <span
               key={slot}
@@ -102,21 +121,12 @@ function StandingModel({ outfit }: { outfit: Outfit }) {
                 {
                   ...gearStyle(item),
                   "--cutout": "url(#" + matte + ")",
-                  "--row": ((row + 1) * 100) / 3 + "%",
+                  "--row": (row * 100) / 3 + "%",
                 } as CSSProperties
               }
             />
           );
         })}
-      </div>
-      <div className={"survivor-id" + (frame ? " dzn-forged" : "")}>
-        <span style={{ "--body": (body * 100) / 3 + "%" } as CSSProperties}>
-          {helmet && <Wearable item={helmet} />}
-        </span>
-      </div>
-      <div className="survivor-tag">
-        <small>DZN / SURVIVOR 0{body + 1}</small>
-        <h3>{outfit.character?.name ?? defaultNames[outfit.base]}</h3>
       </div>
     </div>
   );
@@ -251,11 +261,7 @@ function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; sl
       />
       {status === "fallback" && (
         <div className="tide-flat">
-          {bench && outfit.weapon ? (
-            <SupplyArt item={outfit.weapon} motion={false} />
-          ) : (
-            <StandingModel outfit={outfit} />
-          )}
+          <FlatKit outfit={outfit} bench={bench} />
           <button
             onClick={() => {
               setStatus("loading");
