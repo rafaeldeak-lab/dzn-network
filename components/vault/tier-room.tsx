@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ChevronRight, PackageOpen, History, Scan } from "lucide-react";
-import { crateReview, crateTiers, editionFor, tierFor, tierPool, type CrateReceipt, type CrateTier } from "@/lib/crate-editions";
+import { crateDeclaration, crateMarket, crateReview, crateTiers, editionFor, tierFor, tierPool, type CrateReceipt, type CrateTier } from "@/lib/crate-editions";
 import { STORE_DELIVERY_CONSENT_TEXT } from "@/lib/store-purchase-consent";
 import type { VaultCabinetResponse, VaultCatalogItem } from "@/lib/vault";
 import { SupplyArt } from "./supply-art";
@@ -21,6 +21,8 @@ const money = (tier: CrateTier) => "£" + tier.price / 100;
 export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }: Props) {
   const [tier, setTier] = useState<CrateTier>(crateTiers[initial]);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [mode, setMode] = useState<"loading" | "live" | "test" | "uk-only" | "paused">("loading");
+  const [eligibility, setEligibility] = useState("");
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [ownedOnly, setOwnedOnly] = useState(false);
@@ -45,7 +47,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   const available = pool.filter(item => !owned.has(item.id) && !drawn.has(item.id)).length;
   const visible = pool.filter(item => (!filter || item.kind === filter) && (!ownedOnly || owned.has(item.id))
     && (item.name + " " + item.edition).toLowerCase().includes(query.trim().toLowerCase()));
-  const offer = data.purchaseSource === "ready" && data.drawnEditions && data.deliveredCrates
+  const offer = (mode === "live" || mode === "test") && data.purchaseSource === "ready" && data.drawnEditions && data.deliveredCrates
     && offers.find(item => item.product_key === tier.key && item.unit_amount_minor === tier.price);
   const selected = shown && paid.find(entry => entry.id === shown.id);
   const awards = selected?.items.map(id => editionFor(id)!) ?? [];
@@ -53,7 +55,8 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   const delivered = data.deliveredCrates?.[tier.key] ?? paid.length;
   const review = crateReview(tier, available);
   const exhausted = delivered >= tier.cap || !review;
-  const accepted = !!review && consent === review.consent && delivery === review.consent;
+  const accepted = !!review && consent === review.consent && delivery === review.consent
+    && (mode === "test" || eligibility === review.consent);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -66,8 +69,12 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
     });
     void fetch("/api/store/catalog", { signal: controller.signal, cache: "no-store" })
       .then(response => response.ok ? response.json() : null)
-      .then(payload => { if (payload?.checkoutEnabled && !controller.signal.aborted) setOffers(payload.crateOffers ?? []); })
-      .catch(() => undefined);
+      .then(payload => {
+        if (controller.signal.aborted) return;
+        setMode(payload?.checkoutEnabled && ["live", "test", "uk-only"].includes(payload.crateMode) ? payload.crateMode : "paused");
+        setOffers(payload?.crateOffers ?? []);
+      })
+      .catch(() => { if (!controller.signal.aborted) setMode("paused"); });
     return () => { cancelAnimationFrame(frame); controller.abort(); };
   }, [data.paidCrates]);
 
@@ -78,7 +85,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   }, [opening, motion]);
 
   function choose(next: CrateTier) {
-    setTier(next); setShown(undefined); setConsent(""); setDelivery(""); setQuery(""); setFilter(""); setNotice(""); setOwnedOnly(false);
+    setTier(next); setShown(undefined); setConsent(""); setDelivery(""); setEligibility(""); setQuery(""); setFilter(""); setNotice(""); setOwnedOnly(false);
   }
   function reveal(entry: CrateReceipt) {
     setOpened(list => list.includes(entry.id) ? list : [...list, entry.id]);
@@ -99,11 +106,12 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
       sessionStorage.setItem(key, retry);
       const response = await fetch("/api/store/orders", { method: "POST", credentials: "include", cache: "no-store",
         headers: { "content-type": "application/json" }, body: JSON.stringify({ publicationId: offer.publication_id,
-          requestKey: retry, digitalDeliveryConsent: true, crateConsent: review.consent }) });
+          requestKey: retry, digitalDeliveryConsent: true, crateConsent: review.consent,
+          crateEligibility: mode === "live" ? crateMarket : undefined }) });
       const result = await response.json();
       if (result.error === "ORDER_EXPIRED" || result.error === "ORDER_CONSENT_RESTART_REQUIRED") sessionStorage.removeItem(key);
       if (result.error === "CRATE_REVIEW_REQUIRED") {
-        setConsent(""); setDelivery("");
+        setConsent(""); setDelivery(""); setEligibility("");
         await onRefresh();
       }
       if (!response.ok || !result.checkout?.url) throw new Error(result.message ?? "Checkout is currently unavailable.");
@@ -162,19 +170,24 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
               {data.scope !== "player" ? <a className="tier-link" href="/player/cabinet#crates">Go to Player Vault for purchases</a>
                 : exhausted ? <p>Purchase limit reached for this series.</p>
                 : returnOrder && !current ? null : offer && review ? <div className="tier-consent">
+                  {mode === "live" && <label><input type="checkbox" checked={eligibility === review.consent} disabled={checking}
+                    onChange={e => setEligibility(e.target.checked ? review.consent : "")}/> {crateDeclaration}</label>}
                   <label><input type="checkbox" checked={consent === review.consent} disabled={checking}
                     onChange={e => setConsent(e.target.checked ? review.consent : "")}/> I understand the random contents, finishes, price and odds shown above.</label>
                   <label><input type="checkbox" checked={delivery === review.consent} disabled={checking}
                     onChange={e => setDelivery(e.target.checked ? review.consent : "")}/> {STORE_DELIVERY_CONSENT_TEXT}</label>
-                  <a href="/refunds">Cancellations and refunds</a>
-                  <button className="case-primary" disabled={checking || !accepted} onClick={() => void buy()}>{checking ? "Opening checkout…" : "Test checkout · " + money(tier)}</button>
-                </div> : <small>Preview · Sales pending review</small>}
+                  <div className="case-actions"><a href="/terms">Terms of sale</a><a href="/refunds">Cancellations and refunds</a></div>
+                  <button className="case-primary" disabled={checking || !accepted} onClick={() => void buy()}>
+                    {checking ? "Opening checkout…" : (mode === "live" ? "Buy with Stripe · " : "Test checkout · ") + money(tier)}
+                  </button>
+                </div> : <small>{mode === "uk-only" ? "UK only · 18+ · Preview available" :
+                  mode === "loading" ? "Checking availability…" : "Preview · Checkout unavailable"}</small>}
               {notice && <p role="alert">{notice}</p>}
             </>}
         </>}
       </div>
     </div>
-    <p className="case-policy">Each tier has 24 designs in three finishes. Your available pool gets smaller after each delivery. Opening history always shows the original rewards.</p>
+    <p className="case-policy">Paid random cosmetics · UK only · 18+. Each tier has 24 designs in three finishes. The combined series limit is £126 per account. Opening history always shows the original rewards.</p>
     {paid.length > 0 && <div className="case-history">{paid.map((row,i) => <button key={row.id} disabled={opening} onClick={() => reveal(row)}><History size={14}/>{tier.name} #{i+1} · {row.date.slice(0,10)}</button>)}</div>}
     <div className="tier-filter"><h3>{visible.length} editions</h3>
       <input aria-label="Search rewards" placeholder="Search rewards" value={query} onChange={e => setQuery(e.target.value)}/>

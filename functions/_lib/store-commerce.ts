@@ -1,5 +1,5 @@
-import { crateReview, tierFor } from "../../lib/crate-editions";
-import { reserveCrate, testCratesEnabled, uniqueDelivery } from "./crate-packs";
+import { crateDeclaration, crateMarket, crateReview, tierFor } from "../../lib/crate-editions";
+import { isUkCrateRequest, liveCratesEnabled, reserveCrate, testCratesEnabled, uniqueDelivery } from "./crate-packs";
 import { fieldDesign, matchesFieldProduct, type StoreRuntime } from "../../lib/store-field-series";
 import { vaultEnabled, vaultStoreMode } from "./vault";
 import { requireDb } from "./db";
@@ -138,8 +138,12 @@ export async function storeRuntime(env: Env, request: Request, productIds: strin
 
 function deliverable(env: Env, row: {product_key: string; product_type: string; fulfilment_kind: string; unit_amount_minor: number}) {
   const tier = tierFor(row.product_key);
-  if (tier) return testCratesEnabled(env) && vaultEnabled(env) && vaultStoreMode(env) === "test" &&
-    row.product_type === "calling_card_pack" && row.fulfilment_kind === "cosmetic_entitlement" && row.unit_amount_minor === tier.price;
+  if (tier) {
+    const mode = configuredStripeMode(env);
+    return !!mode && vaultEnabled(env) && vaultStoreMode(env) === mode
+      && (mode === "test" ? testCratesEnabled(env) : liveCratesEnabled(env) && checkoutAccess(env).ok)
+      && row.product_type === "calling_card_pack" && row.fulfilment_kind === "cosmetic_entitlement" && row.unit_amount_minor === tier.price;
+  }
   if (row.product_key.startsWith("dzn-case-")) return false;
   const design = fieldDesign(row.product_key);
   if (!design) return !row.product_key.startsWith("dzn-field-") && row.product_type === "supporter_pack" && row.fulfilment_kind === "supporter_card";
@@ -227,7 +231,7 @@ export async function publishStoreProduct(
   }
 }
 
-export async function listPublishedStore(env: Env) {
+export async function listPublishedStore(env: Env, request?: Request) {
   const flags = storeCommerceFlags(env);
   if (!flags.store || !flags.commerce || !flags.publicCatalog) return failure(404, "STORE_NOT_AVAILABLE", "The Store is not open yet.");
   const db = requireDb(env);
@@ -244,15 +248,24 @@ export async function listPublishedStore(env: Env) {
       AND (pub.stock_mode = 'unlimited' OR pub.reserved_quantity + pub.sold_quantity < pub.stock_limit)
     ORDER BY pub.published_at DESC, pub.id DESC`).bind(stripeMode ?? "unconfigured").all<PublicationRow>();
   const available = (result.results ?? []).filter(row => deliverable(env, row));
+  const crates = available.filter(row => tierFor(row.product_key));
+  const crateMode = !crates.length ? null : stripeMode === "live" && (!request || !isUkCrateRequest(request)) ? "uk-only" : stripeMode;
   return { ok: true as const, status: 200 as const, products: available.filter(row => !tierFor(row.product_key)),
-    crateOffers: available.filter(row => tierFor(row.product_key)), checkoutEnabled: checkoutAccess(env).ok };
+    crateMode, crateOffers: crateMode === "uk-only" ? [] : crates, checkoutEnabled: checkoutAccess(env).ok };
+}
+
+function checkCrateMarket(request: Request, input: Record<string, unknown>, live: boolean) {
+  if (!live) return null;
+  if (!isUkCrateRequest(request)) return failure(403, "CRATE_REGION", "Paid crates are currently available in the UK only.");
+  if (input.crateEligibility !== crateMarket) return failure(403, "CRATE_ELIGIBILITY", "Confirm you are a UK adult authorised to make this payment.");
+  return null;
 }
 
 export async function createOrResumeStoreCheckout(
   env: Env,
   request: Request,
   user: SessionUser,
-  input: { publicationId?: unknown; requestKey?: unknown; digitalDeliveryConsent?: unknown; crateConsent?: unknown },
+  input: { publicationId?: unknown; requestKey?: unknown; digitalDeliveryConsent?: unknown; crateConsent?: unknown; crateEligibility?: unknown },
   options: StoreCommerceOptions = {},
 ) {
   const access = checkoutAccess(env);
@@ -300,6 +313,8 @@ export async function createOrResumeStoreCheckout(
         const itemId = `store_item_${createId(options)}`;
         const orderNumber = `DZN-${now.toISOString().slice(0, 10).replaceAll("-", "")}-${createId(options).slice(0, 10).toUpperCase()}`;
         const tier = tierFor(publication.product_key);
+        const eligibility = tier && checkCrateMarket(request, input, access.livemode);
+        if (eligibility) return eligibility;
         if (tier && (!input.crateConsent || isTestStripeModeOnProductionHost(env, request))) {
           return failure(403, "CRATE_REVIEW_REQUIRED", "Review the crate terms and odds first.");
         }
@@ -309,7 +324,9 @@ export async function createOrResumeStoreCheckout(
         if (tier && (!review || review.consent !== input.crateConsent)) {
           return failure(409, "CRATE_REVIEW_REQUIRED", "Refresh your Vault and confirm the current price and odds.");
         }
-        const snapshot = JSON.stringify({ ...(pack ? { crate: pack.crate, crateReview: review } : {}), productKey: publication.product_key, name: publication.name,
+        const snapshot = JSON.stringify({ ...(pack ? { crate: pack.crate, crateReview: review } : {}),
+          ...(pack && access.livemode ? { crateEligibility: { version: crateMarket, text: crateDeclaration, acceptedAt: now.toISOString() } } : {}),
+          productKey: publication.product_key, name: publication.name,
           productType: publication.product_type, fulfilmentKind: publication.fulfilment_kind,
           publicationId, accountBound: true, noCompetitiveAdvantage: true,
           digitalDeliveryConsent: { version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT,
@@ -364,7 +381,13 @@ export async function createOrResumeStoreCheckout(
   }
   const orderTier = tierFor(publication.product_key);
   if (orderTier) {
+    const eligibility = checkCrateMarket(request, input, access.livemode);
+    if (eligibility) return eligibility;
     const snapshot = JSON.parse(order.immutable_item_snapshot_json);
+    if (access.livemode && (snapshot.crateEligibility?.version !== crateMarket || snapshot.crateEligibility?.text !== crateDeclaration ||
+        snapshot.crateEligibility?.acceptedAt !== snapshot.digitalDeliveryConsent.acceptedAt)) {
+      return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "Start a new checkout to confirm your eligibility.");
+    }
     const review = crateReview(orderTier, snapshot.crate?.poolSize);
     if (!review || input.crateConsent !== review.consent || snapshot.crateReview?.consent !== review.consent ||
         snapshot.crateReview?.terms !== review.terms || isTestStripeModeOnProductionHost(env, request)) {
@@ -379,6 +402,7 @@ export async function createOrResumeStoreCheckout(
     "line_items[0][price]": publication.stripe_price_id,
     "line_items[0][quantity]": 1,
     "allowed_payment_method_types[0]": "card",
+    ...(orderTier && access.livemode ? { "payment_method_options[card][request_three_d_secure]": "any" } : {}),
     "adaptive_pricing[enabled]": "false",
     client_reference_id: order.id,
     "metadata[dzn_store_order_id]": order.id,

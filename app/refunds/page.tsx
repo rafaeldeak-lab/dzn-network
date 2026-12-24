@@ -10,8 +10,9 @@ export const metadata: Metadata = {
 
 export default function RefundsPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Cancellations and Refunds" updated="7 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Cancellations and Refunds" updated="24 December 2026">
       <PolicySection title="Digital supporter items">
+        <p>For a paid supply crate, delivery is the addition of the allocated editions to your Player Vault after payment confirmation. Viewing the opening animation is optional. A refund or reversal can remove the whole allocation, including any bonus. Previously delivered editions remain excluded from future draws and the account limit does not reset.</p>
         <p>Supporter cards and other digital cosmetics are optional one-time purchases. If you request immediate delivery and acknowledge that you may lose the right to cancel, your cancellation right may end once delivery begins, where applicable.</p>
         <p>This does not remove your rights if digital content is faulty, not delivered, or not as described. Contact <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a> if you need help with a purchase.</p>
       </PolicySection>

@@ -8,9 +8,11 @@ export const crateTiers = [
 ] as const;
 export type CrateTier = typeof crateTiers[number];
 export const crateTerms = "case-drop-v1";
+export const crateMarket = "uk-adult-v1";
+export const crateDeclaration = "I am 18 or over, live in the UK and am authorised to use this payment method.";
 export function tierFor(key: string) { return crateTiers.find(t => t.key === key); }
 export const caseProducts = crateTiers.map(tier => ({
-  key: tier.key, price: tier.price, type: "calling_card_pack", kind: "cosmetic_entitlement",
+  key: tier.key, price: tier.price, type: "calling_card_pack" as const, kind: "cosmetic_entitlement" as const,
   name: tier.name + " supply crate", description: "Three random " + tier.name + " cosmetics from a set of 72, for your Player Vault." +
     (tier.id === "mythic" ? " A 50% chance of one extra Mythic cosmetic." : "") + " No duplicates within this series. No gameplay benefits.",
 }));

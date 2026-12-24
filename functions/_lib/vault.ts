@@ -252,7 +252,7 @@ async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): 
     // nor the corresponding place in the series limit.
     let drawn: string[] | undefined;
     let delivered: Record<string, number> | undefined;
-    if (!selected && (crates.length || testCratesEnabled(env))) {
+    if (!selected && (mode === "live" || crates.length || testCratesEnabled(env))) {
       const history = await env.DB.prepare(`SELECT i.product_key, json_extract(o.immutable_item_snapshot_json, '$.crate.items') AS picks
         FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id = o.id
         WHERE o.purchasing_user_id=? AND o.stripe_mode=? AND o.livemode=? AND o.fulfilled_at IS NOT NULL
