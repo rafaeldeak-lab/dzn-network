@@ -1,3 +1,5 @@
+import {Miniflare, Response as EdgeResponse} from "miniflare";
+import {transpileModule,ModuleKind,ScriptTarget} from "typescript";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {identityTestUser,identityTransactionFixture} from "./test-player-game-identity-transactions";
@@ -36,7 +38,42 @@ export function fairFixture(){
   return f;
 }
 
+async function checkEdgeConsent() {
+  // Run the actual connection request in workerd. The outbound service
+  // intercepts every subrequest, including any unintended redirect.
+  const source=(name:string)=>transpileModule(readFileSync("functions/_lib/"+name+".ts","utf8"),{
+    compilerOptions:{module:ModuleKind.ESNext,target:ScriptTarget.ES2022},
+  }).outputText;
+  const calls:string[]=[];
+  const runtime=new Miniflare({
+    compatibilityDate:"2026-05-13", host:"127.0.0.1", port:0, d1Databases:["DB"],
+    modules:[
+      {type:"ESModule",path:"verify.js",contents:`import {checkConsole} from './fair-binding';
+        export default {async fetch(request,env){
+          return Response.json(await checkConsole({DB:env.DB,SESSION_SECRET:"fixture"},{id:"sample"},"synthetic"))
+        }}`},
+      {type:"ESModule",path:"fair-binding",contents:source("fair-binding")},
+      {type:"ESModule",path:"crypto",contents:source("crypto")},
+    ],
+    outboundService:async (request:{url:string})=>{
+      calls.push(request.url);
+      if (calls.length===1) return new EdgeResponse(null,{status:302,headers:{Location:"https://example.invalid/ignored"}});
+      return EdgeResponse.json([{type:"playstation",id:"sample",name:"Ranger",verified:true}]);
+    },
+  });
+  try{
+    const db=await runtime.getD1Database("DB");
+    await db.exec("CREATE TABLE dzn_fair_accounts(user_id TEXT PRIMARY KEY,provider_key TEXT UNIQUE,handle TEXT,checked_at TEXT,revision INTEGER DEFAULT 0)");
+    assert.equal(await (await runtime.dispatchFetch("https://local.test")).json(),"unavailable");
+    assert.equal(calls.length,1,"Never follow a connection redirect");
+    assert.equal(await (await runtime.dispatchFetch("https://local.test")).json(),"connected");
+    assert.deepEqual(calls,Array(2).fill("https://discord.com/api/v10/users/@me/connections"));
+    assert.equal((await db.prepare("SELECT handle FROM dzn_fair_accounts").first())?.handle,"Ranger");
+  } finally {await runtime.dispose()}
+}
+
 export async function testFairPlay(){
+  await checkEdgeConsent();
   const f=fairFixture(),db=f.env.DB,pk="player-a",p=identityTestUser(pk,"discord-a"),a=identityTestUser("owner-a","owner-discord");
   const original=globalThis.fetch;
   try{

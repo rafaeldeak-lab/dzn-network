@@ -38,8 +38,9 @@ export function verifiedPSN(data: unknown) {
 
 export async function checkConsole(env: Env, user: SessionUser, token: string) {
   if (!env.SESSION_SECRET) return "unavailable";
+  // Workers supports manual or follow. Never follow a redirect with this token.
   const response = await fetch("https://discord.com/api/v10/users/@me/connections", {
-    headers: { Authorization: "Bearer " + token }, redirect: "error", signal: AbortSignal.timeout(8000),
+    headers: { Authorization: "Bearer " + token }, redirect: "manual", signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) return "unavailable";
   const c = verifiedPSN(await response.json());
