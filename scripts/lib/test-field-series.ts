@@ -1,6 +1,6 @@
 import { mock } from "node:test";
 import { drawCrate, reserveCrate, uniqueDelivery } from "../../functions/_lib/crate-packs";
-import { crateMarket, crateReview, crateTerms, crateTiers, editions, tierPool } from "../../lib/crate-editions";
+import { crateMarket, crateReview, crateTerms, crateTiers, editions, fixedContents, tierPool } from "../../lib/crate-editions";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { Miniflare } from "miniflare";
@@ -322,8 +322,12 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     const paused = { ...uk, DZN_CRATE_LIVE_CHECKOUT_PAUSED: "true" } as Env;
     const origin = "https://dayz-network.com";
     const checkout = new Request(origin + "/api/store/orders", { headers: { "cf-ipcountry": "GB" } });
-    const british = Object.assign(new Request(checkout), { cf: { country: "GB" } });
-    const abroad = Object.assign(new Request(checkout), { cf: { country: "BE" } });
+    // A forged GB header must not override the trusted connection metadata.
+    const from = (country: string, regionCode?: string) => Object.assign(new Request(checkout), { cf: { country, regionCode } });
+    const british = from("GB");
+    const blockedMarkets = [checkout, from("XX"), from("T1"), from("CU"), from("IR"), from("KP"), from("SY"),
+      from("UA"), from("UA", "09"), from("UA", "UA-14"), from("UA", "40"), from("UA", "43"), from("RU", "CR"),
+      Object.assign(new Request(request), {cf:{country:"GB"}})];
     const localPrices = new Map<string, { id: string; lookup_key: string; unit_amount: number }>();
     globalThis.fetch = async (url, init) => {
       const target = new URL(url instanceof Request ? url.url : url);
@@ -355,24 +359,31 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal(offer.lifetime_limit_per_account, tier.cap);
       const input = { publicationId: offer.publication_id, requestKey: "local-live-order-" + tier.id,
         digitalDeliveryConsent: true, crateConsent: crateReview(tier, 72)!.consent, crateEligibility: crateMarket };
-      for (const req of [checkout, abroad, Object.assign(new Request(request), {cf:{country:"GB"}})]) {
+      for (const req of blockedMarkets) {
         const blocked = await createOrResumeStoreCheckout(uk, req, actor, input);
         assert.ok(!blocked.ok && blocked.error === "CRATE_REGION");
       }
+      const wrongFormat = await createOrResumeStoreCheckout(uk, from("BE"), actor, input);
+      assert.ok(!wrongFormat.ok && wrongFormat.error === "CRATE_REVIEW_REQUIRED");
+      const outdated = await createOrResumeStoreCheckout(uk, from("US"), actor, { ...input, crateEligibility: "uk-adult-v1" });
+      assert.ok(!outdated.ok && outdated.error === "CRATE_ELIGIBILITY");
       const absent = await createOrResumeStoreCheckout(uk, british, actor, { ...input, crateEligibility: true });
       assert.ok(!absent.ok && absent.error === "CRATE_ELIGIBILITY");
       const id = "cs_live_local_" + tier.id;
-      const order = await createOrResumeStoreCheckout(uk, british, actor, input, { createCheckout: async params => {
+      const order = await createOrResumeStoreCheckout(uk, from("US"), actor, input, { createCheckout: async params => {
         assert.equal(params["payment_method_options[card][request_three_d_secure]"], "any");
         assert.equal(params["line_items[0][price]"], localPrices.get(tier.key)!.id);
-        assert.doesNotMatch(JSON.stringify(params), /uk-adult-v1|supply-|crateEligibility/);
+        assert.doesNotMatch(JSON.stringify(params), /international-adult-v2|uk-adult-v1|supply-|crateEligibility/);
         return { id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", livemode: true,
           client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
           metadata: { dzn_store_order_id: String(params.client_reference_id) } };
       }});
       assert.ok(order.ok, JSON.stringify(order));
       assert.equal(order.order.totalAmountMinor, tier.price);
-      assert.equal((await createOrResumeStoreCheckout(uk, abroad, actor, input)).ok, false);
+      const changed = await createOrResumeStoreCheckout(uk, from("BR"), actor, input);
+      assert.ok(!changed.ok && changed.error === "ORDER_CONSENT_RESTART_REQUIRED");
+      const denied = await createOrResumeStoreCheckout(uk, from("KP"), actor, input);
+      assert.ok(!denied.ok && denied.error === "CRATE_REGION");
       assert.equal((await createOrResumeStoreCheckout(paused, british, actor, input)).ok, false);
       assert.equal((await createOrResumeStoreCheckout(uk, british, actor, { ...input, crateEligibility: undefined })).ok, false);
       const metadata = { dzn_store_order_id: order.order.id };
@@ -395,12 +406,18 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.ok(ids.every(id => reversed.drawnEditions?.includes(id)));
       assert.equal((await reserveCrate(db, actor.id, tier, "live"))?.crate.poolSize, 72 - ids.length);
     }
-    for (const req of [abroad, british]) {
-      const response = await publicCatalogue({ ...ownerContext("catalog"), env: uk, request: req });
-      assert.match(response.headers.get("Cache-Control")!, /no-store/);
-      const result = await response.json() as { crateMode: string; crateOffers: unknown[] };
-      assert.equal(result.crateMode, req === british ? "live" : "uk-only");
-      assert.equal(result.crateOffers.length, req === british ? 3 : 0);
+    for (const [format, requests] of [
+      ["live", [british, from("US"), from("FR"), from("JP"), from("CA"), from("DE"), from("AU"), from("ZA"), from("UA", "30")]],
+      ["fixed", [from("BR"), from("BE"), from("CN")]], ["restricted", blockedMarkets],
+    ] as const) {
+      for (const req of requests) {
+        const response = await publicCatalogue({ ...ownerContext("catalog"), env: uk, request: req });
+        assert.match(response.headers.get("Cache-Control")!, /no-store/);
+        const result = await response.json() as { crateMode: string; crateOffers: { description: string }[] };
+        assert.equal(result.crateMode, format);
+        assert.equal(result.crateOffers.length, format === "restricted" ? 0 : 3);
+        if (format === "fixed") assert.ok(result.crateOffers.every(row => !row.description.includes("random")));
+      }
     }
     // One delivered and refunded Origin still consumes its slot. Reach the last
     // slot, expire A, reserve B, then receive the two payments in that order.
@@ -423,7 +440,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
         data: { object: { id, payment_status: "paid", payment_intent: "pi_live_final_" + n,
           amount_total: finalTier.price, currency: "gbp", metadata: { dzn_store_order_id: order.order.id } } } };
     };
-    const settle = (event: Awaited<ReturnType<typeof reserveFinal>>) => reconcileStoreWebhook(uk, event, JSON.stringify(event));
+    const settle = (event: Parameters<typeof reconcileStoreWebhook>[1]) => reconcileStoreWebhook(uk, event, JSON.stringify(event));
     for (let n = 1; n < 23; n++) {
       assert.equal((await settle(await reserveFinal(n, 72 - 3 * n))).processingStatus, "processed");
     }
@@ -438,7 +455,47 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     assert.ok(finalVault.paidCrates?.some(row => row.id === replacement.data.object.metadata.dzn_store_order_id));
     assert.ok(!finalVault.paidCrates?.some(row => row.id === late.data.object.metadata.dzn_store_order_id));
     assert.equal(await reserveCrate(db, actor.id, finalTier, "live"), null);
-    console.log("Local live-mode fixtures passed for all three tiers, UK eligibility, retry guards, receipt delivery, pause, full reversal and final-slot replacement.");
+    assert.equal(await reserveCrate(db, actor.id, finalTier, "live", true), null);
+    // Alternate fixed markets after the reversed random Mythic. Fixed contents
+    // must be identical to the preview, even across retries and refunds.
+    const mythic = crateTiers.find(tier => tier.id === "mythic")!;
+    const fixedOffer = finalCatalogue.crateOffers.find(row => row.product_key === mythic.key)!;
+    for (const [n, country] of ["BE", "BR", "CN"].entries()) {
+      const before = await cabinet(VAULT_LOCAL.playerToken, uk);
+      assert.equal(before.fixedMythics, n);
+      const remaining = tierPool(mythic).map(item => item.id).filter(id => !before.drawnEditions?.includes(id));
+      const items = fixedContents(mythic, remaining, n);
+      assert.deepEqual(items, remaining.slice(0, n === 1 ? 4 : 3));
+      const input = { publicationId: fixedOffer.publication_id, requestKey: "local-fixed-order-" + n,
+        digitalDeliveryConsent: true, crateConsent: crateReview(mythic, remaining.length, items)!.consent, crateEligibility: crateMarket };
+      const tampered = await createOrResumeStoreCheckout(uk, from(country), actor, { ...input,
+        crateConsent: crateReview(mythic, remaining.length, remaining.slice(3, 6))!.consent });
+      assert.ok(!tampered.ok && tampered.error === "CRATE_REVIEW_REQUIRED");
+      const id = "cs_live_fixed_" + n;
+      const order = await createOrResumeStoreCheckout(uk, from(country), actor, input, { createCheckout: async params => ({
+        id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", livemode: true,
+        client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
+        metadata: { dzn_store_order_id: String(params.client_reference_id) },
+      }) });
+      assert.ok(order.ok, JSON.stringify(order));
+      const incompatible = await createOrResumeStoreCheckout(uk, british, actor, input);
+      assert.ok(!incompatible.ok && incompatible.error === "ORDER_CONSENT_RESTART_REQUIRED");
+      const metadata = { dzn_store_order_id: order.order.id };
+      const payment_intent = "pi_live_fixed_" + n;
+      const delivery = await settle({ id: "evt_fixed_" + n, type: "checkout.session.completed", livemode: true,
+        data: { object: { id, payment_status: "paid", payment_intent, amount_total: mythic.price, currency: "gbp", metadata } } });
+      assert.equal(delivery.processingStatus, "processed");
+      const after = await cabinet(VAULT_LOCAL.playerToken, uk);
+      assert.deepEqual(after.paidCrates?.find(row => row.id === order.order.id)?.items, items);
+      assert.equal(after.fixedMythics, n + 1);
+      assert.equal(after.deliveredCrates?.[mythic.key], n + 2);
+      if (n === 0) {
+        const refund = { id: "evt_fixed_refund", type: "charge.refunded", livemode: true,
+          data: { object: { id: "ch_fixed", payment_intent, refunded: true, amount_refunded: mythic.price, metadata } } };
+        await reconcileStoreWebhook(uk, refund, JSON.stringify(refund));
+      }
+    }
+    console.log("Live-mode fixtures passed for international checkout, fixed contents, market changes, reversals and final-slot replacement.");
     console.log("216 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
     console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");
   } finally {

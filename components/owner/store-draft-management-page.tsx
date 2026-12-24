@@ -323,7 +323,7 @@ export function StoreDraftManagementPage() {
                     className="flex min-w-0 items-center gap-3 rounded-lg border border-white/10 bg-white/[.02] p-2 text-left hover:border-white/40 aria-pressed:border-cyan-300/70 aria-pressed:bg-cyan-300/[.07]">
                     <span className="grid h-16 w-12 shrink-0 place-items-center rounded bg-black bg-contain bg-center bg-no-repeat" style={art ? {backgroundImage: `url("${art}")`} : {}}>{!art && <PackageOpen size={18} />}</span>
                     <span className="min-w-0 grow"><strong className="block text-sm [overflow-wrap:anywhere]">{item.name}</strong>
-                      <span className="mt-1 block text-[11px] text-zinc-400">{tier ? "Random cosmetics · UK 18+" : fieldTypes[item.type].title}</span></span>
+                      <span className="mt-1 block text-[11px] text-zinc-400">{tier ? "Supply crate · 18+" : fieldTypes[item.type].title}</span></span>
                     <span className="text-right text-sm font-black">{item.price ? formatPrice(item.price) : "—"}
                       <span className={item.status === "Live" ? "block text-xs text-emerald-300" : "block text-xs text-zinc-400"}>{item.status}</span></span>
                   </button>;
@@ -338,13 +338,14 @@ export function StoreDraftManagementPage() {
               </div>
               {crate ? <div className="dzn-crates" data-motion="true" style={{ "--case": crate.colour, "--chest": `url("/vault/caches/${crate.art}-v1.png")` } as CSSProperties}>
                 <div className="dzn-case-model tier-model"><div className="dzn-case-body"><span className="tier-case"/></div></div>
-                <p className="text-center text-sm">UK 18+ · 72 editions · {crate.cap} crates per account</p>
+                <p className="text-center text-sm">International · 18+ · 72 editions · {crate.cap} crates per account</p>
               </div> : <ProductPreview key={key} productKey={key} name={name} />}
               <div className="mt-4 flex items-start justify-between gap-3 text-xl font-black">
                 <h3 className="min-w-0 [overflow-wrap:anywhere]">{name}</h3>
                 <span className="text-cyan-100">{amount ? formatPrice(amount) : "—"}</span>
               </div>
               <p className="mt-2 text-sm leading-6 text-zinc-300 [overflow-wrap:anywhere]">{creating ? form.description : choice.description}</p>
+              {crate && <p className="mt-2 text-sm text-cyan-200">In Belgium, Brazil and mainland China the buyer sees the exact contents before paying. Every second fixed Mythic includes a fourth edition.</p>}
               {isSample && <p className="mt-3 text-xs text-amber-200">{sample.name} is an example for this product type. This draft has no linked artwork.</p>}
               <button type="button" className={secondary + " mt-3 md:hidden"} onClick={() => catalogue.current?.scrollIntoView({ block: "start", behavior: "instant" })}><ArrowLeft size={14} />Back to catalogue</button>
             </section>
@@ -377,8 +378,8 @@ export function StoreDraftManagementPage() {
               {design && !choice.published && <button className={primary} disabled={!canRelease} onClick={() => openReview([design])}>Review {design.name} <ChevronRight size={15} /></button>}
               {!design && choice.status === "Live" && <p className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 p-3 text-sm text-emerald-100">This item is published and available to buy.</p>}
               <div className="mt-5 border-t border-white/10 pt-5">
-                <h3 className="font-black">Supply crates · UK 18+</h3>
-                <p className="mt-2 text-sm leading-6 text-zinc-400">Origin £1 · Elite £2 · Mythic £3. Each delivers three random editions. Mythic has a 50% chance of a fourth.</p>
+                <h3 className="font-black">Supply crates · International · 18+</h3>
+                <p className="mt-2 text-sm leading-6 text-zinc-400">Origin £1 · Elite £2 · Mythic £3. Random crates deliver three editions with a 50% chance of a fourth for Mythic. Some locations receive fixed contents or preview access only.</p>
                 {pendingCrates.length > 0 && <button className={secondary + " mt-3 w-full"} disabled={!canRelease} onClick={() => openReview(pendingCrates)}>Review unpublished crates ({pendingCrates.length})</button>}
               </div>
               <div className="mt-5 border-t border-white/10 pt-5">
@@ -395,7 +396,7 @@ export function StoreDraftManagementPage() {
         <dialog ref={confirmation} aria-labelledby="release-title" className="m-auto max-h-[88dvh] w-[94vw] max-w-lg rounded-2xl border border-white/20 bg-[#090f1b] p-5 text-white backdrop:bg-black/80">
           <h2 id="release-title" className="text-xl font-black">Review {runtime?.mode} publication</h2>
           <p className="my-3 text-sm leading-6 text-zinc-300">Create or reuse one-time Stripe prices and publish these items to the {runtime?.mode} store. {review.some(item => tierFor(item.key))
-            ? "UK adults only. Three random, account-bound cosmetics per crate. Mythic has a 50% chance of one extra. No trading or cash-out. Limits apply per account and tier."
+            ? "International sales to eligible adults. Three account-bound cosmetics per crate. A fourth is included in 50% of random Mythics on average and every second fixed Mythic. Regional restrictions apply. No trading or cash-out. Limits apply per account and tier."
             : "Each account can buy each design once. Stock is unlimited."}</p>
           <ul className="max-h-[42vh] divide-y divide-white/10 overflow-y-auto">
             {review.map(item => <li key={item.key} className="flex justify-between gap-3 py-2 pr-2 text-sm"><span>{item.name} · {tierFor(item.key) ? `Limit ${tierFor(item.key)?.cap}` : fieldTypes[item.type].title}</span><strong>{formatPrice(item.price)}</strong></li>)}
