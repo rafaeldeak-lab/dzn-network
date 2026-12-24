@@ -1,5 +1,7 @@
 "use client";
 
+import { CurrencyNote, PriceCopy } from "../billing/local-price";
+
 import {
   Activity,
   BarChart3,
@@ -1327,7 +1329,8 @@ function PricingUpgradeSection() {
       <p className="text-xs font-black uppercase text-cyan-200">DZN owner plans</p>
       <h2 className="mt-2 text-2xl font-black text-white">Starter and Pro</h2>
       <p className="mt-3 text-sm leading-6 text-zinc-300">{PAYMENT_COPY.player}</p>
-      <p className="mt-2 text-sm leading-6 text-zinc-300">{PAYMENT_COPY.starterOffer}. Pro: {PAYMENT_COPY.proPrice}, no trial.</p>
+      <p className="mt-2 text-sm leading-6 text-zinc-300"><PriceCopy>{PAYMENT_COPY.starterOffer}</PriceCopy>. Pro: <PriceCopy>{PAYMENT_COPY.proPrice}</PriceCopy>, no trial.</p>
+      <CurrencyNote />
       <p className="mt-2 text-sm leading-6 text-zinc-400">Payment method required. Both plans renew monthly until cancelled. Trial eligibility is checked on your account.</p>
       <Link href="/pricing" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded border border-cyan-200/40 bg-cyan-400/10 px-4 py-3 text-sm font-bold text-cyan-100 hover:bg-cyan-400/20">
         Compare owner plans <ChevronRight aria-hidden="true" className="h-4 w-4" />

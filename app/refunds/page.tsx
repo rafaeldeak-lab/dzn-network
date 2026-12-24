@@ -1,3 +1,4 @@
+import { CurrencyNote, PriceCopy } from "@/components/billing/local-price";
 import type { Metadata } from "next";
 import { PolicyPage, PolicySection } from "@/components/site/policy-page";
 import { DZN_SUPPORT_EMAIL, DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
@@ -18,7 +19,8 @@ export default function RefundsPage() {
       </PolicySection>
       <PolicySection title="Cancel a subscription">
         <p>Open <strong className="text-white">Dashboard &gt; Billing &amp; Plan &gt; Manage Billing</strong> and use Stripe&apos;s customer portal to turn off renewal. You can do this at any time.</p>
-        <p>For an eligible Starter trial, cancel before the trial deadline shown by Stripe to avoid the first GBP 2 payment. Pro has no trial and its first GBP 10 payment is due when you confirm Checkout. Both plans otherwise renew monthly.</p>
+        <p><PriceCopy>For an eligible Starter trial, cancel before the trial deadline shown by Stripe to avoid the first GBP 2 payment. Pro has no trial and its first GBP 10 payment is due when you confirm Checkout. Both plans otherwise renew monthly.</PriceCopy></p>
+        <CurrencyNote />
       </PolicySection>
 
       <PolicySection title="When cancellation takes effect">

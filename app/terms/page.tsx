@@ -1,3 +1,4 @@
+import { CurrencyNote, PriceCopy } from "@/components/billing/local-price";
 import type { Metadata } from "next";
 import { PolicyPage, PolicySection } from "@/components/site/policy-page";
 import Link from "next/link";
@@ -20,11 +21,12 @@ export default function TermsPage() {
 
       <PolicySection title="Digital supporter items">
         <p>Optional supporter cards and digital cosmetics are one-time purchases for display on DZN. They belong to the purchasing account and give no gameplay or competitive advantage.</p>
-        <p>Paid crates are available internationally to eligible adults aged 18 or over with an authorised payment method. The purchase must be allowed where you live and where you buy it. Regional and payment restrictions apply. We charge in pounds sterling. Origin costs £1, Elite costs £2 and Mythic costs £3. Your bank may apply exchange rates or fees.</p>
+        <p><PriceCopy>Paid crates are available internationally to eligible adults aged 18 or over with an authorised payment method. The purchase must be allowed where you live and where you buy it. Regional and payment restrictions apply. We charge in pounds sterling. Origin costs £1, Elite costs £2 and Mythic costs £3. Your bank may apply exchange rates or fees.</PriceCopy></p>
+        <CurrencyNote />
         <p>Random crates deliver three editions to your Player Vault. Each random Mythic has a 50% chance of a fourth edition at no extra cost. You see the remaining pool and odds before checkout.</p>
         <p>In Belgium, Brazil and mainland China we offer fixed crates. You see the exact editions before payment. Each contains three editions and every second fixed Mythic includes a fourth at no extra cost. Random Mythics do not count towards that sequence.</p>
         <p>Each tier has 24 designs with three finishes each. Different finishes count separately. A delivered edition cannot appear again in either format in this series, even after a refund. No edition can be transferred, sold or redeemed for money. Opening the crate displays the original allocation and never rerolls it.</p>
-        <p>Per account, the series limits are 24 Origin, 24 Elite and 18 Mythic crates, a maximum of £126 across all three tiers. Refunds do not reset the limits. You may reach the Mythic limit without collecting every edition. Daily free crates have a separate reward pool.</p>
+        <p><PriceCopy>Per account, the series limits are 24 Origin, 24 Elite and 18 Mythic crates, a maximum of £126 across all three tiers. Refunds do not reset the limits. You may reach the Mythic limit without collecting every edition. Daily free crates have a separate reward pool.</PriceCopy></p>
         <p>When available, digital items are delivered to the purchasing account after payment is confirmed. If you ask for immediate delivery and acknowledge the effect on your cancellation right, you may lose that right once delivery begins, where applicable. Rights concerning faulty or misdescribed digital content are not affected. See <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds">cancellations and refunds</Link> for help.</p>
       </PolicySection>
 
@@ -41,14 +43,14 @@ export default function TermsPage() {
       </PolicySection>
 
       <PolicySection title="Owner subscriptions">
-        <p><strong className="text-white">Starter:</strong> eligible accounts pay GBP 0 for a two-day trial, then GBP 2 per month until cancelled. A payment method is required. The trial starts only after the account owner completes Stripe Checkout and DZN verifies the subscription. Starter trial eligibility is limited and a previous trial is not repeated.</p>
-        <p><strong className="text-white">Pro:</strong> GBP 10 is due when the account owner confirms payment in Stripe. Pro has no free trial and renews at GBP 10 per month until cancelled.</p>
+        <p><strong className="text-white">Starter:</strong> <PriceCopy>eligible accounts pay GBP 0 for a two-day trial, then GBP 2 per month until cancelled. A payment method is required. The trial starts only after the account owner completes Stripe Checkout and DZN verifies the subscription. Starter trial eligibility is limited and a previous trial is not repeated.</PriceCopy></p>
+        <p><strong className="text-white">Pro:</strong> <PriceCopy>GBP 10 is due when the account owner confirms payment in Stripe. Pro has no free trial and renews at GBP 10 per month until cancelled.</PriceCopy></p>
         <p>Stripe shows the exact plan, currency, amount, billing schedule, and any applicable tax before confirmation. Prices and completed orders are not changed retrospectively. Opening a DZN page, returning from Stripe, or seeing a success message does not itself create paid access.</p>
       </PolicySection>
 
       <PolicySection title="Renewal and cancellation">
         <p>Subscriptions renew monthly until cancelled. The account owner can open <strong className="text-white">Dashboard &gt; Billing &amp; Plan &gt; Manage Billing</strong> to review the subscription, update a payment method, or turn off renewal through Stripe.</p>
-        <p>Cancel Starter before the trial deadline shown by Stripe to avoid the first GBP 2 payment. A scheduled cancellation normally leaves access available until the end of the current trial or paid billing period. Contact DZN support if the self-service portal is unavailable or an immediate account review is needed.</p>
+        <p><PriceCopy>Cancel Starter before the trial deadline shown by Stripe to avoid the first GBP 2 payment. A scheduled cancellation normally leaves access available until the end of the current trial or paid billing period. Contact DZN support if the self-service portal is unavailable or an immediate account review is needed.</PriceCopy></p>
       </PolicySection>
 
       <PolicySection title="Access and payment status">

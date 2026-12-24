@@ -1,5 +1,7 @@
 "use client";
 
+import { CurrencyNote, LocalPrice } from "../billing/local-price";
+
 import Link from "next/link";
 import { ProductPreview } from "./field-art";
 import { fieldTypes } from "@/lib/store-field-series";
@@ -175,6 +177,7 @@ export function Storefront() {
 
         {state === "ready" && products.length ? (
           <div>
+          <CurrencyNote />
           {products.length > 1 && <div className="mt-5 flex flex-wrap gap-2">
             {["", ...new Set(products.map(p => p.product_type))].map(type => <button key={type} type="button"
               className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold aria-pressed:border-cyan-200 aria-pressed:bg-cyan-300/15"
@@ -189,7 +192,7 @@ export function Storefront() {
                 <h3 className="mt-5 text-xl font-black uppercase">{product.name}</h3>
                 <p className="mt-3 flex-1 text-sm font-semibold leading-6 text-zinc-400">{product.description}</p>
                 <div className="mt-5 border-y border-white/10 py-4">
-                  <p className="text-3xl font-black text-cyan-100">{money(product.unit_amount_minor, product.currency)}</p>
+                  <p className="text-3xl font-black text-cyan-100"><LocalPrice pence={product.unit_amount_minor} source={product.currency}>{money(product.unit_amount_minor, product.currency)}</LocalPrice></p>
                   {remaining !== null ? <p className="mt-2 text-xs font-black uppercase text-amber-200">{remaining} remaining</p> : null}
                 </div>
                 {isOwned(product) ? (
@@ -213,9 +216,10 @@ export function Storefront() {
         {selectedProduct ? <>
           <p className="text-xs font-black uppercase tracking-widest text-violet-300">DZN Store</p>
           <h2 id="store-purchase-title" className="mt-2 text-2xl font-black">Review your purchase</h2>
-          <div className="mt-5 flex items-start justify-between gap-4 border-y border-white/10 py-4">
+          <CurrencyNote />
+          <div className="mt-5 flex flex-wrap items-start justify-between gap-4 border-y border-white/10 py-4">
             <div><p className="font-bold">{selectedProduct.name}</p><p className="mt-1 text-sm text-zinc-400">One-time purchase, linked to your DZN account.</p></div>
-            <p className="shrink-0 font-black text-cyan-100">{money(selectedProduct.unit_amount_minor, selectedProduct.currency)}</p>
+            <p className="min-w-0 font-black text-cyan-100"><LocalPrice pence={selectedProduct.unit_amount_minor} source={selectedProduct.currency}>{money(selectedProduct.unit_amount_minor, selectedProduct.currency)}</LocalPrice></p>
           </div>
           <label className="mt-5 flex items-start gap-3 text-sm leading-6 text-zinc-300">
             <input type="checkbox" checked={deliveryConsent} onChange={(event) => setDeliveryConsent(event.target.checked)} disabled={busyId !== null} className="mt-1 h-4 w-4 shrink-0 accent-violet-400" />

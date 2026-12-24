@@ -1,5 +1,7 @@
 "use client";
 
+import { PriceCopy } from "../billing/local-price";
+
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -587,7 +589,7 @@ function NotificationCard({ notification, onClick }: { notification: PulseNotifi
             <span className={`text-[10px] font-black uppercase ${tone.label}`}>{notification.category_label}</span>
           </span>
           <span className="mt-1 block text-sm font-black uppercase leading-5 text-white">{notification.title}</span>
-          <span className="mt-1 block text-xs font-bold leading-5 text-zinc-300">{notification.body}</span>
+          <span className="mt-1 block text-xs font-bold leading-5 text-zinc-300">{notification.type === "billing_payment_setup" && notification.body ? <PriceCopy>{notification.body}</PriceCopy> : notification.body}</span>
           <span className="mt-3 flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500">
             <Clock className="h-3.5 w-3.5" />
             {formatTimeAgo(notification.created_at)}
