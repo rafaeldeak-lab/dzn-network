@@ -180,10 +180,19 @@ for (const path of [
 
 const frames = getAvailableFrameKeys();
 const frameVisuals = getAvailableFrameVisuals();
+const frameArt = new Set<string>();
 for (const key of ["premium", "platinum", "diamond", "emerald", "gold", "silver", "bronze", "legendary", "neon", "toxic", "fire", "ice", "space", "seasonal"]) {
   assert.equal(frames.includes(key), true, `${key} frame should be configured.`);
   assert.equal(existsSync(`public${frameVisuals[key].imageOverlayUrl}`), true, `${key} frame asset should exist.`);
   assert.equal(existsSync(`public${frameVisuals[key].animatedImageOverlayUrl}`), true, `${key} animated frame asset should exist.`);
+  const still = readFileSync(`public${frameVisuals[key].imageOverlayUrl}`, "utf8");
+  const motion = readFileSync(`public${frameVisuals[key].animatedImageOverlayUrl}`, "utf8");
+  const artwork = still.match(/data:image\/webp;base64,([\w+/=]+)/)?.[1];
+  assert.ok(artwork && !frameArt.has(artwork), `${key} needs its own artwork`);
+  frameArt.add(artwork);
+  assert.ok(motion.includes(artwork));
+  assert.match(motion, /prefers-reduced-motion/);
+  assert.doesNotMatch(still + motion, /<script|href="https?:/i);
 }
 const themes = getAvailableThemeBannerKeys();
 const themeVisuals = getAvailableThemeBannerVisuals();
