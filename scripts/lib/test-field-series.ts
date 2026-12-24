@@ -1,6 +1,6 @@
 import { mock } from "node:test";
 import { drawCrate, reserveCrate, uniqueDelivery } from "../../functions/_lib/crate-packs";
-import { crateMarket, crateReview, crateTerms, crateTiers, editions, fixedContents, tierPool } from "../../lib/crate-editions";
+import { crateMarket, crateReview, crateTerms, crateTiers, editionArt, editionFor, editions, fixedContents, tierPool } from "../../lib/crate-editions";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { Miniflare } from "miniflare";
@@ -148,15 +148,31 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     assert.doesNotMatch(JSON.stringify(payload), /price_test_|whsec_|sk_test_|stripe_price_id/i);
     const disabled = await listPublishedStore({ ...env, DZN_VAULT_ENABLED: "false" } as Env);
     assert.ok(disabled.ok && disabled.products.length === 0);
-    assert.equal(new Set(editions.map(item => item.id)).size, 216);
+    assert.equal(new Set(editions.map(item => item.id)).size, 972);
+    assert.equal(new Set(editions.map(item => item.name)).size, 972);
     const testEnv = { ...env, DZN_CRATE_TEST_CHECKOUT_ENABLED: "true" } as Env;
     for (const tier of crateTiers) {
       const pool = tierPool(tier).map(item => item.id);
-      assert.equal(pool.length, 72);
+      assert.equal(pool.length, 324);
+      const kinds = new Set(tierPool(tier).map(item => item.kind));
+      assert.equal(kinds.size, 9);
+      for (const kind of kinds) assert.equal(tierPool(tier).filter(item => item.kind === kind).length, 36);
+      assert.equal(pool.filter(id => editionArt(id)?.signature).length, 1);
+      assert.equal(pool.slice(0, 36).filter(id => editionArt(id)?.signature).length, 1);
+      for (const id of pool) {
+        const art = editionArt(id)!;
+        assert.ok(art.box && art.finish >= 0 && art.finish < 27);
+        assert.equal(art.rail, crateTiers.indexOf(tier) + 1);
+      }
+      for (const [variant, finish] of tier.finishes.slice(0, 3).entries()) {
+        const id = tier.key + "-" + variant + "-supply-whiteout-weapon";
+        assert.equal(editionFor(id)?.name, "Permafrost · " + finish);
+        assert.equal(editionArt(id)?.finish, crateTiers.indexOf(tier) * 3 + variant);
+      }
       const review = crateReview(tier, pool.length)!;
-      assert.equal(review.odds, tier.id === "mythic" ? "4.86" : "4.17");
+      assert.equal(review.odds, tier.id === "mythic" ? "1.08" : "0.93");
       assert.equal(crateReview(tier, tier.id === "mythic" ? 3 : 2), null);
-      assert.equal(crateReview(tier, 73), null);
+      assert.equal(crateReview(tier, pool.length + 1), null);
       assert.equal(crateReview(tier, 4)?.odds, tier.id === "mythic" ? "87.50" : "75.00");
       assert.ok(review.terms.includes("£" + tier.price / 100 + " once"));
       assert.ok(review.terms.includes("£" + tier.cap * tier.price / 100));
@@ -169,7 +185,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal(extras, tier.id === "mythic" ? 128 : 0);
       // Enumerate each possible start against a fixed shuffle. Every item must
       // occur exactly k times in n draws, including partially collected pools.
-      for (const size of [72, 59, 12, 9, 5, 4]) {
+      for (const size of [pool.length, 253, 72, 59, 12, 9, 5, 4]) {
         for (const count of tier.id === "mythic" ? [3,4] : [3]) {
           const counts = new Map(pool.slice(0, size).map(id => [id, 0]));
           let next = 0;
@@ -183,7 +199,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
               next = start;
               const { items } = drawCrate(tier, [...counts.keys()], count === 4 ? 0 : 255);
               assert.equal(new Set(items).size, count);
-              if (size >= count * 3) assert.equal(new Set(items.map(id => id.slice(tier.key.length + 3))).size, count);
+              if (size >= count * tier.finishes.length) assert.equal(new Set(items.map(id => id.slice(tier.key.length + 3))).size, count);
               for (const id of items) counts.set(id, counts.get(id)! + 1);
             }
             assert.ok([...counts.values()].every(n => n === count));
@@ -204,6 +220,9 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal((await createOrResumeStoreCheckout(testEnv, request, actor, input)).ok, false);
       const session = "cs_test_pack" + tier.id, intent = "pi_pack" + tier.id;
       const paidInput = { ...input, crateOffer: review.consent };
+      const oldOffer = [crateTerms, "review-v1", tier.key, tier.price, tier.cap, 72, tier.id === "mythic" ? "4.86" : "4.17"].join(":");
+      const oldTab = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateOffer: oldOffer });
+      assert.ok(!oldTab.ok && oldTab.error === "CRATE_REVIEW_REQUIRED");
       const wrong = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateOffer: crateTerms });
       assert.ok(!wrong.ok && wrong.error === "CRATE_REVIEW_REQUIRED");
       assert.equal((await db.prepare("SELECT id FROM store_commerce_orders WHERE request_key=?").bind(input.requestKey).first()), null);
@@ -224,7 +243,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal(snapshot.crateEligibility, undefined);
       assert.equal(snapshot.crateCheckout.acceptedAt, undefined);
       assert.equal(snapshot.crateCheckout.version, "stripe-crate-v1");
-      const wrongRetry = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateOffer: crateReview(tier, 69)!.consent });
+      const wrongRetry = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateOffer: crateReview(tier, pool.length - 3)!.consent });
       assert.ok(!wrongRetry.ok && wrongRetry.error === "CRATE_REVIEW_REQUIRED");
       await assert.rejects(() => pending.guard.run(), /integer overflow/);
       assert.equal((await cabinet()).items.length, 0);
@@ -240,7 +259,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal((await cabinet(VAULT_LOCAL.playerToken, testEnv)).deliveredCrates?.[tier.key], 1);
       // Local D1 only. A test delivery cannot consume a live edition or vice versa.
       const liveReservation = await reserveCrate(db, actor.id, tier, "live");
-      assert.equal(liveReservation?.crate.poolSize, 72);
+      assert.equal(liveReservation?.crate.poolSize, pool.length);
       await uniqueDelivery(db, actor.id, tier.key, order.order.id, "live").run();
       const liveCabinet = await cabinet(VAULT_LOCAL.playerToken, { ...testEnv, DZN_VAULT_STORE_MODE: "live" } as Env);
       assert.equal(liveCabinet.paidCrates?.length, 0);
@@ -258,7 +277,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const stale = await createOrResumeStoreCheckout(testEnv, request, actor, { ...paidInput, requestKey: input.requestKey + "-stale" });
       assert.ok(!stale.ok && stale.error === "CRATE_REVIEW_REQUIRED");
       const second = await createOrResumeStoreCheckout(testEnv, request, actor, {
-        ...paidInput, requestKey: input.requestKey + "-again", crateOffer: crateReview(tier, 72 - ids.length)!.consent },
+        ...paidInput, requestKey: input.requestKey + "-again", crateOffer: crateReview(tier, pool.length - ids.length)!.consent },
         { createCheckout: async params => ({
           id: session + "2", url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" },
           livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
@@ -296,7 +315,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
           const rng = mock.method(crypto, "getRandomValues", (array: Uint32Array) => array.fill(0));
           try {
             const created = await createOrResumeStoreCheckout(testEnv, request, actor,
-              { ...paidInput, requestKey: input.requestKey + suffix, crateOffer: crateReview(tier, 72 - combined.items.length)!.consent }, { createCheckout: async params => ({
+              { ...paidInput, requestKey: input.requestKey + suffix, crateOffer: crateReview(tier, pool.length - combined.items.length)!.consent }, { createCheckout: async params => ({
                 id: session + suffix, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" },
                 livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
                 metadata: { dzn_store_order_id: String(params.client_reference_id) },
@@ -367,7 +386,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal(offer.unit_amount_minor, tier.price);
       assert.equal(offer.lifetime_limit_per_account, tier.cap);
       const input = { publicationId: offer.publication_id, requestKey: "local-live-order-" + tier.id,
-        crateOffer: crateReview(tier, 72)!.consent };
+        crateOffer: crateReview(tier, tierPool(tier).length)!.consent };
       for (const req of blockedMarkets) {
         const blocked = await createOrResumeStoreCheckout(uk, req, actor, input);
         assert.ok(!blocked.ok && blocked.error === "CRATE_REGION");
@@ -423,7 +442,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.deepEqual(reversed.paidCrates, []);
       assert.equal(reversed.deliveredCrates?.[tier.key], 1);
       assert.ok(ids.every(id => reversed.drawnEditions?.includes(id)));
-      assert.equal((await reserveCrate(db, actor.id, tier, "live"))?.crate.poolSize, 72 - ids.length);
+      assert.equal((await reserveCrate(db, actor.id, tier, "live"))?.crate.poolSize, tierPool(tier).length - ids.length);
     }
     for (const [format, requests] of [
       ["live", [british, from("US"), from("FR"), from("JP"), from("CA"), from("DE"), from("AU"), from("ZA"), from("UA", "30")]],
@@ -461,11 +480,12 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     };
     const settle = (event: Parameters<typeof reconcileStoreWebhook>[1]) => reconcileStoreWebhook(uk, event, JSON.stringify(event));
     for (let n = 1; n < 23; n++) {
-      assert.equal((await settle(await reserveFinal(n, 72 - 3 * n))).processingStatus, "processed");
+      assert.equal((await settle(await reserveFinal(n, tierPool(finalTier).length - 3 * n))).processingStatus, "processed");
     }
-    const late = await reserveFinal(23, 3);
+    const finalRemaining = tierPool(finalTier).length - 3 * 23;
+    const late = await reserveFinal(23, finalRemaining);
     await settle({ ...late, id: "evt_final_expiry", type: "checkout.session.expired" });
-    const replacement = await reserveFinal(24, 3);
+    const replacement = await reserveFinal(24, finalRemaining);
     assert.equal((await settle(late)).processingStatus, "manual_review");
     assert.equal((await settle(replacement)).processingStatus, "processed");
     assert.equal((await settle(replacement)).duplicate, true);
@@ -518,7 +538,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     const elite = crateTiers.find(tier => tier.id === "elite")!;
     const eliteOffer = finalCatalogue.crateOffers.find(row => row.product_key === elite.key)!;
     const direct = { publicationId: eliteOffer.publication_id, requestKey: "direct-checkout-no-confirmation",
-      crateOffer: crateReview(elite, 69)!.consent };
+      crateOffer: crateReview(elite, tierPool(elite).length - 3)!.consent };
     const session = (params: Record<string, string | number>) => ({
       id: "cs_live_unconfirmed", url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", livemode: true,
       client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
@@ -557,7 +577,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
 
     // Dispute opens first, payment with acceptance arrives second, then the dispute closes.
     const held = await createOrResumeStoreCheckout(uk, british, actor,
-      { ...direct, requestKey: "direct-checkout-held", crateOffer: crateReview(elite, 66)!.consent },
+      { ...direct, requestKey: "direct-checkout-held", crateOffer: crateReview(elite, tierPool(elite).length - 6)!.consent },
       { createCheckout: async params => ({
         ...session(params), id: "cs_live_held", consent_collection: { terms_of_service: "required" },
       }) });
@@ -579,7 +599,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     assert.equal((await settle(closed)).duplicate, true);
     assert.equal(await heldCount(), 1);
     console.log("Live-mode fixtures passed for international checkout, fixed contents, market changes, reversals and final-slot replacement.");
-    console.log("216 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
+    console.log("972 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
     console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");
   } finally {
     globalThis.fetch = original;

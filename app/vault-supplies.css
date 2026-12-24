@@ -148,13 +148,14 @@
 .tier-link { color:var(--case); text-decoration:underline; text-underline-offset:3px; font-size:13px; margin-block:10px }
 .tier-stage .case-actions { margin-top:6px }
 .tier-odds { width:min(100%,540px); margin:12px auto 0; font-variant-numeric:tabular-nums }
-.tier-odds > div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid var(--line); padding-block:10px; margin-bottom:12px }
+.tier-odds > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border-block:1px solid var(--line); padding-block:10px; margin-bottom:12px }
 .tier-odds span { font:600 11px/1.4 ui-monospace,monospace; color:#c9d2e1 }
 .tier-odds span + span { border-left:1px solid var(--line) }
 .tier-odds b { display:block; color:var(--case); font-size:clamp(14px,2vw,18px) }
 .tier-filter h3 { margin-right:auto }
-.tier-filter :is(input:not([type=checkbox]),select) { background:#101523; border:1px solid var(--line); border-radius:7px; padding:10px; color:#f8fbff; font-size:14px; min-width:0; max-width:100%; text-transform:capitalize }
-.tier-filter label { font-size:14px }
+.tier-filter :is(input,select) { background:#101523; border:1px solid var(--line); border-radius:7px; padding:10px; color:#f8fbff; font-size:14px; min-width:0; max-width:100%; text-transform:capitalize }
+.case-empty { display:flex; align-items:center; justify-content:center; gap:12px; padding:24px 14px; text-align:center; color:#bfc4d5; font-size:14px; border:1px dashed var(--line); border-radius:10px; background:linear-gradient(110deg,color-mix(in srgb,var(--case) 5%,transparent),transparent) }
+.case-empty svg { flex:none; color:var(--case) }
 .case-won[data-count="4"] { grid-template-columns:repeat(4,minmax(0,1fr)) }
 .case-won[data-count="4"] button:last-child { border-color:#fff0a3; box-shadow:0 0 25px #ffb62338,inset 0 0 20px #ffb62326 }
 .dzn-supply-art[data-grade] { border:1px solid color-mix(in srgb,var(--case) 32%,transparent) }
@@ -162,6 +163,26 @@
 .dzn-supply-art[data-grade=elite] { background:repeating-linear-gradient(-50deg,transparent 0 7px,#ffffff09 8px 9px),radial-gradient(circle,color-mix(in srgb,var(--case) 23%,transparent),transparent 70%) }
 .dzn-supply-art[data-grade=mythic] { border:1px solid var(--case); background:radial-gradient(circle at 50% 50%,#0000 0 44%,var(--case) 44.6%,#0000 45.4%),repeating-conic-gradient(from 20deg,#0000 0deg 11deg,#ffdf9621 12deg 13deg); box-shadow:inset 0 0 24px color-mix(in srgb,var(--case) 25%,transparent) }
 .dzn-supply-art[data-grade=mythic][data-motion=true]::after { background:linear-gradient(110deg,transparent 23%,#7dfaff 35%,#ff7dfc 50%,#ffe496 65%,transparent 77%); opacity:.38; animation-duration:3.8s }
+.dzn-signature {
+  position:relative; isolation:isolate; display:flex; flex-direction:column; justify-content:center; gap:2cqw;
+  width:97%; height:56%; padding-inline:6%; text-align:left; overflow:hidden; color:white;
+  background:linear-gradient(93deg,#030712 0%,#060a14d9 37%,transparent 75%),var(--portrait) 55% 14% / 102% auto;
+  box-shadow:inset 0 0 0 1px var(--case),inset 0 0 8cqw #030615; text-shadow:0 1px 4px black;
+  clip-path:polygon(0 10%,5% 0,100% 0,100% 90%,95% 100%,0 100%);
+}
+.dzn-signature b,.dzn-signature em { font:800 4.4cqw/1 monospace; text-transform:uppercase; letter-spacing:.11em; color:var(--case) }
+.dzn-signature strong { font:950 8cqw/.98 Arial!important; letter-spacing:-.04em; max-width:56%; text-transform:uppercase }
+.dzn-signature em { border-top:1px solid currentColor; padding-top:2cqw; width:fit-content }
+.dzn-signature i,.dzn-signature::after,.dzn-signature::before { content:""; position:absolute; z-index:-1; pointer-events:none }
+.dzn-signature::after { inset:5% 3%; border-block:1px solid var(--case); opacity:.7; clip-path:polygon(0 0,28% 0,24% 100%,0 100%,0 0,68% 0,100% 0,100% 100%,76% 100%,68% 0) }
+.dzn-signature::before { inset:-50%; background:conic-gradient(from 210deg at 60% 50%,transparent, var(--case),transparent 35%,transparent 65%,var(--case),transparent); mix-blend-mode:screen; opacity:.45 }
+.dzn-signature i { inset:-100% -20%; background:radial-gradient(circle,#fff 0 .4cqw,transparent .7cqw) 0 0 / 15cqw 17cqw, radial-gradient(circle,var(--case) 0 .6cqw,transparent 1cqw) 0 0 / 22cqw 31cqw; mask-image:linear-gradient(90deg,transparent 18%,black 65%) }
+[data-motion=true] .dzn-signature i { animation:signature-weather 6s linear infinite }
+[data-motion=true] .dzn-signature::before { animation:signature-pulse 4s ease-in-out infinite }
+[data-grade=elite] .dzn-signature i { background:repeating-linear-gradient(117deg,transparent 0 9cqw,#ff6435 9.2cqw 9.6cqw,transparent 10cqw 15cqw); animation-duration:2.5s }
+[data-grade=mythic] .dzn-signature i { animation-direction:reverse; animation-duration:3.8s; filter:drop-shadow(0 0 .8cqw #ff6a00) }
+@keyframes signature-weather { from { transform:translate(0,-33%); opacity:0 } 16%,84% {opacity:.9} to { transform:translate(-8%,33%); opacity:0 } }
+@keyframes signature-pulse { 50% { opacity:.12; transform:translateX(12%) rotate(35deg) } }
 @media(max-width:900px) {
  .case-shelf.tier-shelf { grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:auto auto }
  .tier-shelf .tier-case { width:75px }
@@ -174,7 +195,7 @@
  .case-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
  .case-picker button { font-size:12px; padding:7px }
  .tier-filter h3 { flex-basis:100% }
- .tier-filter input:not([type=checkbox]) { width:100% }
+ .tier-filter input { width:100% }
  .tier-filter select { flex:1 }
  .case-pool button > span:not(.case-visual) { min-width:0 }
  .dzn-crates .case-shelf button strong { font-size:clamp(9px,2.6vw,14px)!important }

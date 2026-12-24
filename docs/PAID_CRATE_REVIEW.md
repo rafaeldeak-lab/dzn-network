@@ -4,15 +4,15 @@
 
 ## Terms for review
 
-Each tier has 24 designs in three finishes. Each finish is a distinct account-bound edition. Random crates grant three different editions from the selected tier. Each random Mythic has an independent 50% chance of adding a fourth. No trading, transfers, cash-out, gameplay effects or competitive rewards. Opening history shows existing rewards without creating a purchase.
+Each tier has 36 designs in nine finishes across nine equally sized categories. The pool has 324 editions per tier, 972 total. One of the calling card finishes per tier is a signature card with unique animation and identical odds to any other edition. Earlier IDs, finish indices and sealed allocations are preserved. New offers use v2 identifiers so stale v1 views must refresh. The gallery is drawn from active grants only. For fixed markets the exact contents are still displayed separately before purchase. Each finish is a distinct account-bound edition. Random crates grant three different editions from the selected tier. Each random Mythic has an independent 50% chance of adding a fourth. No trading, transfers, cash-out, gameplay effects or competitive rewards. Opening history shows existing rewards without creating a purchase.
 
 | Tier | Single charge | Initial chance per edition in random format | Account limit per series | Maximum spend |
 | --- | ---: | ---: | ---: | ---: |
-| Origin | £1 | 3/72 | 24 | £24 |
-| Elite | £2 | 3/72 | 24 | £48 |
-| Mythic | £3 | 3.5/72 | 18 | £54 |
+| Origin | £1 | 3/324 | 24 | £24 |
+| Elite | £2 | 3/324 | 24 | £48 |
+| Mythic | £3 | 3.5/324 | 18 | £54 |
 
-The combined series limit is £126. A full Mythic collection is not guaranteed. The denominator decreases with each delivery. Refunds reverse ownership but do not return delivered editions to the pool or restore the series limit. The free daily pool is separate.
+The combined series limit is £126. Every tier has more editions than its order limit can deliver. The denominator decreases with each delivery. Refunds reverse ownership but do not return delivered editions to the pool or restore the series limit. The free daily pool is separate.
 
 ## International offers
 

@@ -47,9 +47,8 @@ export function drawCrate(tier: CrateTier, remaining: string[], randomByte = cry
   const size = remaining.length, count = extra ? 4 : 3;
   if (size < count || new Set(remaining).size !== size) throw new Error("Invalid crate pool");
   // Systematic sampling with a uniform start gives every edition count/size odds.
-  // Keep the three finishes of each design adjacent in a randomly ordered ring.
-  // Spacing picks at least three apart guarantees different designs until the
-  // pool is nearly empty, when different finishes may be the only items left.
+  // Keep each design's finishes together. Spacing by at least the largest
+  // family keeps every design distinct while still inside the series limits.
   const [start] = sampleUnique(remaining.map((_, i) => i), 1);
   const families = new Map<string, string[]>();
   for (const id of sampleUnique([...remaining], size)) {
