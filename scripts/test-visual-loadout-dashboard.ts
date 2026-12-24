@@ -18,7 +18,6 @@ for (const text of [
   "Showcase badge selector",
   "Frame selector",
   "Theme selector",
-  "Animation level selector",
   "Pro unlocks 8 slots",
   "full visual loadout benefits",
   "earned badges can be selected",
@@ -39,7 +38,8 @@ assert.equal(section.includes("LOCKED_BADGE_PREVIEWS"), true, "Locked badge prev
 assert.equal(section.includes("disabled={locked}"), true, "Locked frames/themes should not be selectable.");
 assert.equal(section.includes("availableFrameKeys.has"), true, "Frame availability should come from API availability.");
 assert.equal(section.includes("availableThemeKeys.has"), true, "Theme availability should come from API availability.");
-assert.equal(section.includes("ANIMATION_PLAN_REQUIRED") || section.includes("limits.animationsAllowed"), true, "Animation selector should respect plan limits.");
+assert.match(section, /const animationEnabled = limits\.animationsAllowed;/);
+assert.doesNotMatch(section, /setAnimationEnabled|Animation level selector/);
 assert.equal(section.includes("prefers-reduced-motion"), false, "Reduced motion is handled by existing badge CSS, not duplicated in this component.");
 assert.equal(section.includes("Unable to save visual loadout"), true, "Validation/API errors should be shown.");
 

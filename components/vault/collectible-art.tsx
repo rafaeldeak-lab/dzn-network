@@ -3,8 +3,8 @@
 import { SupplyArt } from "./supply-art";
 import { FieldArt } from "@/components/store/field-art";
 import { fieldFromVault } from "@/lib/store-field-series";
-import { Crown, Play, ShieldCheck, X } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Crown, ShieldCheck, X } from "lucide-react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import type { VaultCatalogItem, VaultEffect } from "@/lib/vault";
 import styles from "./vault-cabinet.module.css";
 
@@ -61,9 +61,6 @@ export function VaultInspector({ item, motion, onClose }: { item: VaultCatalogIt
 function OpenVaultInspector({ item, motion, onClose }: { item: VaultCatalogItem; motion: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
-  const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [revealing, setRevealing] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
     const node = dialog.current;
@@ -72,25 +69,10 @@ function OpenVaultInspector({ item, motion, onClose }: { item: VaultCatalogItem;
     node.showModal();
     closeButton.current?.focus();
     return () => {
-      if (revealTimer.current) clearTimeout(revealTimer.current);
       node.close();
       if (opener?.isConnected) opener.focus();
     };
   }, [item]);
-
-  function finishReveal() {
-    if (revealTimer.current) clearTimeout(revealTimer.current);
-    setRevealing(false);
-    setAnnouncement("Your collectible is ready to inspect.");
-  }
-
-  function reveal() {
-    if (!motion) { setAnnouncement("Collectible revealed. Motion is paused."); return; }
-    if (revealTimer.current) clearTimeout(revealTimer.current);
-    setRevealing(true);
-    setAnnouncement("Playing collectible reveal.");
-    revealTimer.current = setTimeout(finishReveal, 1400);
-  }
 
   return (
     <dialog ref={dialog} className={`${styles.dialog} ${!motion ? styles.motionOff : ""}`} aria-labelledby="vault-inspector-title" onCancel={(event) => { event.preventDefault(); onClose(); }}>
@@ -99,19 +81,13 @@ function OpenVaultInspector({ item, motion, onClose }: { item: VaultCatalogItem;
         <button ref={closeButton} className={styles.button} type="button" onClick={onClose}><X aria-hidden="true" />Close</button>
       </header>
       <div className={styles.stage} style={collectibleStyle(item)}>
-        <CollectibleHero item={item} motion={motion} revealing={revealing} />
+        <CollectibleHero item={item} motion={motion} revealing />
         <div className={styles.inspection}>
           <p className={styles.eyebrow}>{item.rarity} / {item.kind}</p>
           <h2>{item.name}</h2>
           <p className={styles.description}>{item.description}</p>
           <p className={styles.provenance}><span><ShieldCheck aria-hidden="true" />{item.edition}</span></p>
           {item.availability === "preview" ? <p className={styles.notice}>Design preview. This edition is not available to buy or claim.</p> : null}
-          <div className={styles.actions}>
-            <button className={`${styles.button} ${styles.primary}`} type="button" onClick={reveal} disabled={revealing}><Play aria-hidden="true" />Play reveal</button>
-            {revealing ? <button className={styles.button} type="button" onClick={finishReveal}>Skip reveal</button> : null}
-          </div>
-          <p className={styles.hint}>Layered collectible artwork with atmospheric effects.</p>
-          <p className={styles.status} role="status" aria-live="polite">{announcement}</p>
         </div>
       </div>
     </dialog>

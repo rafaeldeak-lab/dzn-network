@@ -74,7 +74,8 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
   const [selectedBadgeCodes, setSelectedBadgeCodes] = useState<string[]>([]);
   const [selectedFrameKey, setSelectedFrameKey] = useState("");
   const [selectedThemeKey, setSelectedThemeKey] = useState("");
-  const [animationEnabled, setAnimationEnabled] = useState(false);
+  const limits = payload?.limits ?? payload?.loadout.limits ?? { planKey, maxShowcaseBadges: 3, animationsAllowed: false };
+  const animationEnabled = limits.animationsAllowed;
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const saveProgress = useSaveProgress();
@@ -110,7 +111,6 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
   const availableThemeKeys = useMemo(() => new Set((payload?.availableThemes ?? []).map((theme) => theme.key)), [payload?.availableThemes]);
   const selectedFrame = withFrameMotion(ALL_FRAMES.find((frame) => frame.key === selectedFrameKey) ?? payload?.loadout.profileFrame ?? null, animationEnabled);
   const selectedTheme = ALL_THEMES.find((theme) => theme.key === selectedThemeKey) ?? payload?.loadout.themeBanner ?? null;
-  const limits = payload?.limits ?? payload?.loadout.limits ?? { planKey, maxShowcaseBadges: 3, animationsAllowed: false };
   const selectedCount = selectedBadgeCodes.length;
   const changed = Boolean(payload && (
     selectedFrameKey !== payload.loadout.profileFrameKey ||
@@ -296,18 +296,6 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
                   </SelectorPanel>
                 </div>
 
-                <SelectorPanel title="Animation level selector" helper="Animations respect reduced-motion preferences. Pro unlocks animated frames and visuals.">
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <button type="button" onClick={() => setAnimationEnabled(false)} className={`rounded-lg border p-3 text-left ${!animationEnabled ? "border-cyan-300/45 bg-cyan-400/12" : "border-white/10 bg-black/24"}`}>
-                      <span className="text-sm font-black text-white">Static</span>
-                      <span className="mt-1 block text-xs leading-5 text-zinc-400">Use still assets and subtle styling.</span>
-                    </button>
-                    <button type="button" disabled={!limits.animationsAllowed} onClick={() => setAnimationEnabled(true)} className={`rounded-lg border p-3 text-left ${animationEnabled ? "border-violet-300/45 bg-violet-400/12" : "border-white/10 bg-black/24"} disabled:cursor-not-allowed disabled:opacity-50`}>
-                      <span className="inline-flex items-center gap-2 text-sm font-black text-white">{!limits.animationsAllowed ? <LockKeyhole className="h-4 w-4" /> : null} Animated</span>
-                      <span className="mt-1 block text-xs leading-5 text-zinc-400">Pro animated frames, badge motion, and glow treatment.</span>
-                    </button>
-                  </div>
-                </SelectorPanel>
               </div>
             </div>
 
@@ -339,7 +327,6 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
     setSelectedBadgeCodes(data.loadout.showcaseBadgeCodes);
     setSelectedFrameKey(data.loadout.profileFrameKey);
     setSelectedThemeKey(data.loadout.themeBannerKey);
-    setAnimationEnabled(data.loadout.animationEnabled);
     setError(null);
   }
 }

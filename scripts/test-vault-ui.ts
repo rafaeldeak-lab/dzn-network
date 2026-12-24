@@ -1,4 +1,5 @@
 import { starter } from "../lib/survivor";
+import { supplyResetAt } from "../lib/vault-supplies";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
@@ -114,6 +115,19 @@ for (const source of [publicComponent, readFileSync("components/vault/vault-cabi
   assert.match(source, /const motion = useVaultMotion\(\)/);
 }
 const preference = readFileSync("components/vault/use-vault-motion.ts", "utf8");
+const rooms = ["supply-room", "tier-room", "collectible-art", "../store/field-art"]
+  .map(name => readFileSync("components/vault/" + name + ".tsx", "utf8")).join("\n");
+assert.doesNotMatch(rooms, /dzn-case-orbit|Play reveal|Skip reveal|Skip animation|Pause animation|Play animation|setMotion/);
+assert.doesNotMatch(readFileSync("app/vault-supplies.css", "utf8"), /dzn-case-orbit/);
+assert.match(rooms, /role="timer" aria-live="off"/);
+assert.match(rooms, /<CollectibleHero item=\{item\} motion=\{motion\} revealing \/>/);
+const midnight = Date.parse("2027-01-01T00:00:00Z");
+const snapshot = { day: "2026-12-31", serverTime: midnight - 900, collected: [], history: [] };
+for (const clock of [midnight, midnight - 6 * 3600000, midnight + 3 * 3600000]) {
+  const deadline = supplyResetAt(snapshot, clock);
+  assert.equal(deadline - clock, 900);
+  assert.equal(supplyResetAt({ ...snapshot, day: "2027-01-01", serverTime: midnight }, clock) - clock, 86400000);
+}
 assert.match(preference, /!window\.matchMedia\(query\)\.matches/);
 assert.match(preference, /prefers-reduced-motion: reduce/);
 console.log("DZN Vault UI state and public request boundary tests passed.");

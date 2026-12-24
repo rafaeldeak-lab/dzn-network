@@ -52,4 +52,12 @@ export function casePool(box: SupplyCase) {
 }
 
 export type SupplyHistory = { day: string; items: string[] };
-export type SupplyState = { day: string; history: SupplyHistory[]; collected: string[] };
+export type SupplyState = { day: string; serverTime?: number; history: SupplyHistory[]; collected: string[] };
+
+// Anchor the server's UTC reset to the instant the Vault response arrived.
+// Reopening the crate panel or switching tiers must never restart the clock.
+export function supplyResetAt(state: SupplyState | undefined, receivedAt: number) {
+  if (!state) return 0;
+  const midnight = Date.parse(state.day + "T00:00:00Z") + 86_400_000;
+  return receivedAt + midnight - (state.serverTime ?? receivedAt);
+}

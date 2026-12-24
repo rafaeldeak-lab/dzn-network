@@ -1,6 +1,6 @@
 import { mock } from "node:test";
-import { drawCrate } from "../../functions/_lib/crate-packs";
-import { crateTerms, crateTiers, editions, tierPool } from "../../lib/crate-editions";
+import { drawCrate, reserveCrate, uniqueDelivery } from "../../functions/_lib/crate-packs";
+import { crateReview, crateTerms, crateTiers, editions, tierPool } from "../../lib/crate-editions";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { Miniflare } from "miniflare";
@@ -148,6 +148,13 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     for (const tier of crateTiers) {
       const pool = tierPool(tier).map(item => item.id);
       assert.equal(pool.length, 72);
+      const review = crateReview(tier, pool.length)!;
+      assert.equal(review.odds, tier.id === "mythic" ? "4.86" : "4.17");
+      assert.equal(crateReview(tier, tier.id === "mythic" ? 3 : 2), null);
+      assert.equal(crateReview(tier, 73), null);
+      assert.equal(crateReview(tier, 4)?.odds, tier.id === "mythic" ? "87.50" : "75.00");
+      assert.ok(review.terms.includes("£" + tier.price / 100 + " once"));
+      assert.ok(review.terms.includes("£" + tier.cap * tier.price / 100));
       let extras = 0;
       for (let byte = 0; byte < 256; byte++) {
         const drop = drawCrate(tier, pool, byte);
@@ -191,7 +198,12 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const input = { publicationId: offer.publication_id, requestKey: "sealed-order-" + tier.id, digitalDeliveryConsent: true };
       assert.equal((await createOrResumeStoreCheckout(testEnv, request, actor, input)).ok, false);
       const session = "cs_test_pack" + tier.id, intent = "pi_pack" + tier.id;
-      const paidInput = { ...input, crateConsent: crateTerms };
+      const paidInput = { ...input, crateConsent: review.consent };
+      const wrong = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateConsent: crateTerms });
+      assert.ok(!wrong.ok && wrong.error === "CRATE_REVIEW_REQUIRED");
+      assert.equal((await db.prepare("SELECT id FROM store_commerce_orders WHERE request_key=?").bind(input.requestKey).first()), null);
+      const pending = await reserveCrate(db, actor.id, tier, "test");
+      assert.ok(pending);
       const order = await createOrResumeStoreCheckout(testEnv, request, actor, paidInput, { createCheckout: async params => ({
         id: session, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
         livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
@@ -199,6 +211,12 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       }) });
       assert.ok(order.ok, JSON.stringify(order));
       assert.doesNotMatch(JSON.stringify(order), /supply-|_pick/);
+      const recorded = await db.prepare("SELECT immutable_item_snapshot_json AS snapshot FROM store_commerce_orders WHERE id=?")
+        .bind(order.order.id).first<{snapshot:string}>();
+      assert.deepEqual(JSON.parse(recorded!.snapshot).crateReview, review);
+      const wrongRetry = await createOrResumeStoreCheckout(testEnv, request, actor, { ...input, crateConsent: crateReview(tier, 69)!.consent });
+      assert.ok(!wrongRetry.ok && wrongRetry.error === "CRATE_REVIEW_REQUIRED");
+      await assert.rejects(() => pending.guard.run(), /integer overflow/);
       assert.equal((await cabinet()).items.length, 0);
       assert.equal((await createOrResumeStoreCheckout(testEnv, request, actor, { ...paidInput, requestKey: input.requestKey + "2" })).ok, false);
       const metadata = { dzn_store_order_id: order.order.id };
@@ -209,6 +227,13 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const ids = unlocked.items.map(item => item.catalog.id);
       assert.ok(ids.length === 3 || (tier.id === "mythic" && ids.length === 4));
       assert.deepEqual(unlocked.paidCrates?.[0]?.items, ids);
+      assert.equal((await cabinet(VAULT_LOCAL.playerToken, testEnv)).deliveredCrates?.[tier.key], 1);
+      // Local D1 only. A test delivery cannot consume a live edition or vice versa.
+      const liveReservation = await reserveCrate(db, actor.id, tier, "live");
+      assert.equal(liveReservation?.crate.poolSize, 72);
+      await uniqueDelivery(db, actor.id, tier.key, order.order.id, "live").run();
+      const liveCabinet = await cabinet(VAULT_LOCAL.playerToken, { ...testEnv, DZN_VAULT_STORE_MODE: "live" } as Env);
+      assert.equal(liveCabinet.paidCrates?.length, 0);
       assert.ok(ids.every(id => pool.includes(id)));
       assert.deepEqual((await cabinet()).paidCrates, unlocked.paidCrates);
       assert.equal((await cabinet(VAULT_LOCAL.otherToken)).items.length, 0);
@@ -220,7 +245,10 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       }), testEnv, "player");
       assert.equal(equip.status, 200, await equip.text());
       // A second purchase must have its own receipt and exclude every edition already delivered.
-      const second = await createOrResumeStoreCheckout(testEnv, request, actor, { ...paidInput, requestKey: input.requestKey + "-again" },
+      const stale = await createOrResumeStoreCheckout(testEnv, request, actor, { ...paidInput, requestKey: input.requestKey + "-stale" });
+      assert.ok(!stale.ok && stale.error === "CRATE_REVIEW_REQUIRED");
+      const second = await createOrResumeStoreCheckout(testEnv, request, actor, {
+        ...paidInput, requestKey: input.requestKey + "-again", crateConsent: crateReview(tier, 72 - ids.length)!.consent },
         { createCheckout: async params => ({
           id: session + "2", url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
           livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
@@ -241,6 +269,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       await reconcileStoreWebhook(testEnv, refund, JSON.stringify(refund));
       const single = await cabinet(VAULT_LOCAL.playerToken, testEnv);
       assert.equal(single.paidCrates?.length, 1);
+      assert.equal(single.deliveredCrates?.[tier.key], 2);
       assert.ok(ids.every(id => single.drawnEditions?.includes(id)));
       assert.deepEqual((await cabinet(VAULT_LOCAL.otherToken, testEnv)).drawnEditions, []);
       assert.equal(single.paidCrates?.[0]?.id, second.order.id);
@@ -257,7 +286,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
           const rng = mock.method(crypto, "getRandomValues", (array: Uint32Array) => array.fill(0));
           try {
             const created = await createOrResumeStoreCheckout(testEnv, request, actor,
-              { ...paidInput, requestKey: input.requestKey + suffix }, { createCheckout: async params => ({
+              { ...paidInput, requestKey: input.requestKey + suffix, crateConsent: crateReview(tier, 72 - combined.items.length)!.consent }, { createCheckout: async params => ({
                 id: session + suffix, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
                 livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
                 metadata: { dzn_store_order_id: String(params.client_reference_id) },

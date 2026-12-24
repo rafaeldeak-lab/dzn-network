@@ -26,6 +26,40 @@
 .dzn-crates .case-stage p[role=alert] { color:#ffbaa5; margin:10px 0 0 }
 .dzn-crates .case-policy { justify-content:flex-start; margin:14px 0 26px }
 .case-policy svg { color:var(--case); flex:none }
+.case-opening-space { height:44px }
+.case-clock {
+  --lit:color-mix(in srgb,var(--case) 32%,transparent);
+  display:flex; align-items:center; justify-content:space-between; gap:clamp(15px,3vw,42px);
+  padding:12px 20px; margin:0 0 14px; border:1px solid var(--lit); border-radius:12px;
+  background:linear-gradient(105deg,color-mix(in srgb,var(--case) 10%,transparent),transparent 48%),
+    repeating-linear-gradient(110deg,#ffffff04 0 1px,transparent 1px 6px),#090e19;
+}
+.case-clock-label { display:flex; align-items:center; gap:12px; line-height:1.25; font-size:16px }
+.case-clock-label svg { color:var(--case); filter:drop-shadow(0 0 8px var(--lit)) }
+.case-clock-label small { margin-top:4px }
+.case-clock > strong { font-size:14px; color:var(--case); text-align:right }
+.case-clock[data-ready=true] > strong::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:9px; background:currentColor; box-shadow:0 0 10px; animation:supply-pulse 1.6s ease-in-out infinite alternate }
+.case-clock-rail { height:9px; flex:1; background:#ffffff14; transform:skewX(-20deg); mask-image:repeating-linear-gradient(90deg,black 0 6px,transparent 6px 9px) }
+.case-clock-rail i { display:block; height:100%; background:linear-gradient(90deg,var(--lit),var(--case)); transition:width 1s linear }
+.case-clock-time { display:flex; gap:20px; text-align:center; font:800 28px/1.1 ui-monospace,monospace; color:#f7fcff; text-shadow:0 0 14px var(--lit) }
+.case-clock-time > span { position:relative; min-width:60px; padding:5px 8px 4px; border-radius:6px; background:linear-gradient(#111826,#070b13); border:1px solid var(--lit); font-variant-numeric:tabular-nums }
+.case-clock-time > span + span::before { content:":"; position:absolute; left:-21px; width:20px; top:50%; transform:translateY(-55%); color:var(--case); animation:supply-pulse 1s ease-in-out infinite alternate }
+.case-clock-time small { font-size:9px; letter-spacing:.18em; margin-top:2px }
+@keyframes supply-pulse { to { opacity:.45 } }
+@media(max-width:670px) {
+  .case-clock { display:grid; grid-template-columns:1fr auto; gap:10px 4px; padding:12px }
+  .case-clock-label,.case-clock > strong { font-size:13px }
+  .case-clock-label svg { display:none }
+  .case-clock-label small { font-size:9px; letter-spacing:0 }
+  .case-clock-rail { grid-column:1/-1; grid-row:2; height:5px }
+  .case-clock-time { font-size:22px; gap:12px }
+  .case-clock-time > span { min-width:39px; padding:4px }
+  .case-clock-time > span + span::before { width:12px; left:-13px }
+  .case-clock-time small { font-size:8px; letter-spacing:.1em }
+}
+@media(prefers-reduced-motion:reduce) {
+  .case-clock-time > span + span::before,.case-clock[data-ready=true] > strong::before { animation:none }
+}
 .dzn-case-model { position:relative; width:min(96%,294px); aspect-ratio:1; display:grid; place-items:center; perspective:680px; margin:2px auto 10px; pointer-events:none }
 .dzn-case-model:not(.tier-model) { mix-blend-mode:screen }
 .dzn-case-body { position:relative; width:89%; aspect-ratio:1; transform-style:preserve-3d; mix-blend-mode:screen }
@@ -33,10 +67,7 @@
 .case-base { clip-path:polygon(0 36%,35% 56%,100% 39%,100% 100%,0 100%) }
 .case-lid { clip-path:polygon(0 0,100% 0,100% 39.5%,35% 56.5%,0 36.5%); transform-origin:50% 17% }
 .case-light { position:absolute; inset:28% 6% 46%; background:radial-gradient(ellipse,#fff,var(--case) 30%,transparent 69%); filter:blur(6px); opacity:0 }
-.dzn-case-orbit,.dzn-case-scan { position:absolute; width:126%; height:29%; bottom:1%; border:1px solid var(--case); border-radius:50%; box-shadow:0 0 14px color-mix(in srgb,var(--case) 50%,transparent),inset 0 0 10px color-mix(in srgb,var(--case) 40%,transparent); opacity:.7 }
-.dzn-case-orbit::before,.dzn-case-orbit::after { content:""; position:absolute; inset:10%; border:1px dashed var(--case); border-radius:50% }
-.dzn-case-orbit::after { inset:23%; border-style:solid; background:radial-gradient(var(--case),transparent 72%); opacity:.5 }
-.dzn-case-scan { opacity:0 }
+.dzn-case-scan { position:absolute; width:88%; height:12%; bottom:1%; background:linear-gradient(transparent,var(--case),transparent); mask-image:linear-gradient(90deg,transparent,black 40% 60%,transparent); opacity:0 }
 .dzn-case-model i { position:absolute; top:46%; left:50%; width:3px; height:4px; background:white; box-shadow:0 0 6px 2px var(--case); opacity:0 }
 .dzn-crates[data-motion=true] .dzn-case-body { animation:supply-hover 4s ease-in-out infinite }
 .dzn-crates[data-motion=true][data-stage=opening] .dzn-case-body { animation:supply-rattle 2.34s both }
@@ -74,6 +105,7 @@
 .dzn-supply-art[data-motion=true]::after { content:""; position:absolute; inset:0; background:linear-gradient(110deg,transparent 33%,var(--case) 50%,transparent 67%); opacity:.24; mix-blend-mode:screen; animation:supply-glint 5s infinite }
 @keyframes supply-glint { 0%,40% {transform:translateX(-110%)} 88%,100% { transform:translateX(110%) } }
 @media(max-width:900px) {
+  .dzn-crates { scroll-margin-top:80px }
   .case-bay { grid-template-columns:minmax(0,1fr) }
   .case-shelf { grid-template-columns:repeat(4,minmax(0,1fr)); grid-template-rows:auto auto; padding:12px; gap:6px }
   .case-shelf .case-line { grid-column:1/-1 }
@@ -115,6 +147,14 @@
 .tier-link, .tier-consent a { color:var(--case); text-decoration:underline; font-size:13px; margin-block:10px }
 .tier-consent { max-width:540px; text-align:left; padding:12px; margin-top:12px; font-size:13px; color:#c7cee1; line-height:1.55 }
 .tier-consent label,.tier-consent a { display:block }
+.tier-consent label + label { margin-top:12px }
+.tier-consent input { accent-color:var(--case); width:16px; height:16px; vertical-align:middle }
+.tier-consent button:disabled { opacity:.5; cursor:not-allowed }
+.tier-odds { width:min(100%,540px); margin:12px auto 0; font-variant-numeric:tabular-nums }
+.tier-odds > div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid var(--line); padding-block:10px; margin-bottom:12px }
+.tier-odds span { font:600 11px/1.4 ui-monospace,monospace; color:#c9d2e1 }
+.tier-odds span + span { border-left:1px solid var(--line) }
+.tier-odds b { display:block; color:var(--case); font-size:clamp(14px,2vw,18px) }
 .tier-filter h3 { margin-right:auto }
 .tier-filter :is(input:not([type=checkbox]),select) { background:#101523; border:1px solid var(--line); border-radius:7px; padding:10px; color:#f8fbff; font-size:14px; min-width:0; max-width:100%; text-transform:capitalize }
 .tier-filter label { font-size:14px }

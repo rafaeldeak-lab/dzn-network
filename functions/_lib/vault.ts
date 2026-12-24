@@ -49,7 +49,7 @@ const PURCHASE_FROM = `FROM store_commerce_entitlements e
     AND r.purchasing_user_id = e.purchasing_user_id AND r.status = 'issued'
   WHERE e.purchasing_user_id = ? AND e.status = 'active' AND e.reversed_at IS NULL
     AND ((e.fulfilment_kind = 'supporter_card' AND e.product_key NOT LIKE 'dzn-field-%' AND e.product_key NOT LIKE 'dzn-case-%')
-      OR (e.product_key IN ('dzn-case-origin-v1','dzn-case-elite-v1','dzn-case-mythic-v1') AND e.fulfilment_kind='cosmetic_entitlement' AND o.stripe_mode='test')
+      OR (e.product_key IN ('dzn-case-origin-v1','dzn-case-elite-v1','dzn-case-mythic-v1') AND e.fulfilment_kind='cosmetic_entitlement')
       OR ${fieldPairs})
     AND o.status = 'fulfilled'
     AND o.livemode = ? AND o.stripe_mode = ?`;
@@ -188,7 +188,8 @@ async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetRes
     items: [...grants, ...purchaseRead.items], showcase: saved,
     welcomeAvailable: VAULT_WELCOME_ITEMS[owner.scope].some((id) => !claimedItems.has(id)),
     login: await loginStatus(env.DB, owner, supply),
-    purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, drawnEditions: purchaseRead.drawn, ...profile,
+    purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, drawnEditions: purchaseRead.drawn,
+    deliveredCrates: purchaseRead.delivered, ...profile,
   };
 }
 
@@ -207,6 +208,7 @@ async function readNativeItems(db: D1Database, owner: ScopeOwner, selected?: str
 
 async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): Promise<{
   items: VaultOwnedItem[]; source: VaultCabinetResponse["purchaseSource"]; packs?: CrateReceipt[]; drawn?: string[];
+  delivered?: Record<string, number>;
 }> {
   if (owner.scope === "server") return { items: [], source: "not_applicable" };
   const mode = vaultStoreMode(env);
@@ -222,16 +224,19 @@ async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): 
       items.push({ id: `store:${row.id}`, catalog: legacySupporterCatalog(row.product_key, row.product_name),
         acquiredAt: row.granted_at, source: "purchase" });
     }
-    if (crates.length && mode === "test") {
+    // Keep confirmed purchases available when new sales are paused. Both
+    // queries must match this account, the configured mode and the live bit.
+    if (crates.length) {
       const verified = await env.DB.prepare(`SELECT e.id, e.product_key, e.granted_at, o.id AS order_id,
         json_extract(o.immutable_item_snapshot_json, '$.crate') AS pack ${PURCHASE_FROM}
         AND e.id IN (SELECT value FROM json_each(?)) ORDER BY e.granted_at, o.id`)
-        .bind(owner.id, 0, "test", JSON.stringify(crates.map(row => row.id)))
+        .bind(owner.id, Number(mode === "live"), mode, JSON.stringify(crates.map(row => row.id)))
         .all<PurchaseRow & {order_id: string; pack: string}>();
       for (const row of verified.results ?? []) {
         const pack = JSON.parse(row.pack);
         const tier = tierFor(row.product_key);
         if (!tier || pack?.version !== crateTerms || pack.key !== tier.key || !Array.isArray(pack.items)
+          || typeof pack.extra !== "boolean" || (pack.extra && tier.id !== "mythic")
           || pack.items.length !== (tier.id === "mythic" && pack.extra === true ? 4 : 3)
           || new Set(pack.items).size !== pack.items.length) throw new Error("Invalid crate");
         for (const [slot, id] of pack.items.entries()) {
@@ -243,17 +248,30 @@ async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): 
         packs.push({ id: row.order_id, key: tier.key, date: row.granted_at, items: pack.items });
       }
     }
-    // Only the private test cabinet needs the odds exclusions. A reversal removes
-    // ownership but never puts a delivered finish back into the draw.
+    // Private only. A reversal restores neither a previously drawn edition
+    // nor the corresponding place in the series limit.
     let drawn: string[] | undefined;
-    if (!selected && mode === "test" && testCratesEnabled(env)) {
-      const history = await env.DB.prepare(`SELECT DISTINCT pick.value AS edition
-        FROM store_commerce_orders o JOIN json_each(o.immutable_item_snapshot_json, '$.crate.items') pick
-        WHERE o.purchasing_user_id=? AND o.stripe_mode='test' AND o.livemode=0 AND o.fulfilled_at IS NOT NULL`)
-        .bind(owner.id).all<{edition: string}>();
-      drawn = (history.results ?? []).map(row => row.edition).filter(id => editionFor(id));
+    let delivered: Record<string, number> | undefined;
+    if (!selected && (crates.length || testCratesEnabled(env))) {
+      const history = await env.DB.prepare(`SELECT i.product_key, json_extract(o.immutable_item_snapshot_json, '$.crate.items') AS picks
+        FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id = o.id
+        WHERE o.purchasing_user_id=? AND o.stripe_mode=? AND o.livemode=? AND o.fulfilled_at IS NOT NULL
+          AND i.product_key LIKE 'dzn-case-%'`)
+        .bind(owner.id, mode, Number(mode === "live")).all<{product_key: string; picks: string}>();
+      drawn = [];
+      delivered = {};
+      if (!history.success || !history.results) throw new Error("Crate history unavailable");
+      for (const row of history.results) {
+        if (!tierFor(row.product_key)) continue;
+        const picks: unknown = JSON.parse(row.picks);
+        if (!Array.isArray(picks) || !picks.every(id => typeof id === "string" && id.startsWith(row.product_key + "-") && editionFor(id))) {
+          throw new Error("Invalid crate history");
+        }
+        drawn.push(...picks);
+        delivered[row.product_key] = (delivered[row.product_key] ?? 0) + 1;
+      }
     }
-    return { source: "ready", items, packs, drawn };
+    return { source: "ready", items, packs, drawn, delivered };
   } catch {
     // A missing or temporarily failed paid ledger must not look like no purchases.
     return { items: [], source: "unavailable" };
@@ -359,7 +377,8 @@ async function checkIn(db: D1Database, owner: AuthenticatedOwner) {
 // The existing grants ledger has two unique keys per scope: item and source.
 // A day always uses the same three source keys across all case choices.
 async function supplyState(db: D1Database, owner: ScopeOwner): Promise<SupplyState> {
-  const day = new Date().toISOString().slice(0, 10);
+  const serverTime = Date.now();
+  const day = new Date(serverTime).toISOString().slice(0, 10);
   const rows = await db.prepare(`SELECT source_key, item_id, status FROM dzn_vault_grants
     WHERE scope_type = ? AND scope_id = ? AND (item_id GLOB 'supply-*' OR source_key GLOB 'supply-v1:*')
     ORDER BY source_key DESC`).bind(owner.scope, owner.id).all<{source_key: string; item_id: string; status: string}>();
@@ -374,7 +393,7 @@ async function supplyState(db: D1Database, owner: ScopeOwner): Promise<SupplySta
     if (row.status === "active") ids.unshift(row.item_id);
     history.set(key, ids);
   }
-  return { day, history: Array.from(history, ([day, items]) => ({ day, items })), collected };
+  return { day, serverTime, history: Array.from(history, ([day, items]) => ({ day, items })), collected };
 }
 
 async function openSupply(env: Env, owner: AuthenticatedOwner, crate: unknown, day: unknown) {
