@@ -226,7 +226,7 @@ export function PlayerGameIdentityLinks() {
           <div>
             <h2 className="text-lg font-black uppercase text-white">Link My Game Stats</h2>
             <p className="mt-1 text-sm font-semibold leading-6 text-slate-300">
-              Pick the server you play on and enter the same DayZ gamertag shown in that server&apos;s leaderboard. The owner checks the exact imported profile before stats connect.
+              Use one main DayZ account per Discord login. You can link that same account on more than one server. Each owner checks the imported game ID before stats connect.
             </p>
           </div>
         </div>

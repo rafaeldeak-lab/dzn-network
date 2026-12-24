@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import { RivalPicker } from "./rival-picker";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ChevronRight, Copy, Crosshair, Gamepad2, Palette, ShieldCheck, Swords, Trophy } from "lucide-react";
@@ -183,18 +184,7 @@ function Match({ a, b, initial }: { a: string | null; b: string | null; initial:
 
 function Search({ first, other, current, stat }: { first: boolean; other: string | null; current?: string | null; stat: Tracker | null }) {
   const router = useRouter();
-  const [error, setError] = useState("");
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const id = parsePlayer(String(new FormData(event.currentTarget).get("handle") ?? ""));
-    if (!id) return setError("Use a public DZN handle or a dayz-network.com/players/ link.");
-    if (id === current) return setError("Choose a different handle.");
+  return <RivalPicker current={current} choose={id => {
     router.push(first ? link(other, id, stat ?? undefined) : link(id, other, stat ?? undefined));
-  }
-  return <form onSubmit={submit}>
-    <label htmlFor="rival">Public handle or profile link</label>
-    <div><input id="rival" name="handle" required maxLength={512} autoCapitalize="none" spellCheck={false} placeholder="@handle" onChange={() => setError("")}/>
-    <button type="submit">{current !== undefined ? "Compare" : "View card"}<ChevronRight size={16}/></button></div>
-    {error && <p role="alert">{error}</p>}
-  </form>;
+  }}/>;
 }

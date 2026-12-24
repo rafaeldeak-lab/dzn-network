@@ -28,6 +28,13 @@
 .panel form button:hover { background:#c7f6ff }
 .panel p,.note,.explain { font-size:13px; color:var(--muted); margin-top:13px }
 .panel form p { color:#ffc686 }
+.panel form [role=status] { color:var(--muted); }
+.panel form button[aria-label="Browse players"] { padding:8px; color:var(--ice); background:#102337; }
+.rivals { list-style:none; margin:7px 0; padding:4px; max-height:220px; overflow-y:auto; overscroll-behavior:contain; background:#060c17; border:1px solid var(--line); border-radius:9px; }
+.rivals:empty { display:none; }
+.rivals li { min-height:44px; padding:8px 11px; border-radius:6px; cursor:pointer; display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:3px 8px; }
+.rivals li:hover,.rivals li[aria-selected=true] { background:#133548; box-shadow:inset 3px 0 var(--ice); }
+.rivals span { font:12px/1.4 ui-monospace,monospace; color:var(--ice); }
 .progress { padding:18px 0; margin-top:20px; border-top:1px solid var(--line) }
 .progress strong { display:block; font-size:19px; margin-top:6px; font-weight:850 }
 .progress progress { width:100%; height:7px; accent-color:var(--ice) }

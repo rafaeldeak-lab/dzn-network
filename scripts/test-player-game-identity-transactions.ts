@@ -76,6 +76,45 @@ export function identityTransactionFixture() {
 
 export async function testPlayerGameIdentityTransactions() {
   const owner = identityTestUser("owner-a");
+  const mainUser = identityTestUser("player-a", "discord-a");
+  const another = identityTestUser("player-b", "discord-b");
+  const setup = `INSERT INTO linked_servers (id,user_id,status,listing_visibility,server_name,public_slug)
+    VALUES ('server-b','owner-a','active','public','Server B','server-b');
+    INSERT INTO player_profiles (id,linked_server_id,player_id,player_name) VALUES
+      ('profile-alt','server-b','game-b','Survivor'), ('profile-main','server-b','game-a','Renamed');`;
+  const alt = { server_slug: "server-b", player_reference: "Survivor" };
+  const same = { server_slug: "server-b", player_reference: "Renamed" };
+  const cross = identityTransactionFixture();
+  try {
+    cross.sqlite.exec(setup);
+    assert.equal((await createPlayerGameIdentityClaim(cross.env, mainUser, alt)).status, 409, "A pending main blocks an alt even with the same name");
+    assert.equal((await reviewPlayerGameIdentityClaim(cross.env, owner, "claim-a", { action: "approve" })).status, 200);
+    assert.equal((await createPlayerGameIdentityClaim(cross.env, mainUser, alt)).status, 409);
+    assert.equal((await createPlayerGameIdentityClaim(cross.env, another, same)).status, 409, "A second Discord cannot claim the approved ID elsewhere");
+    const second = await createPlayerGameIdentityClaim(cross.env, mainUser, same);
+    assert.ok(second.ok && second.status === 201);
+    assert.equal((await reviewPlayerGameIdentityClaim(cross.env, owner, second.claim.id, { action: "approve" })).status, 200);
+    assert.equal(cross.state().links.length, 2, "Same ID on another server still needs its own review");
+  } finally { cross.close(); }
+  for (const race of ["request", "decision", "different-discord"]) {
+    const f = identityTransactionFixture();
+    try {
+      f.sqlite.exec(setup);
+      if (race === "request") {
+        f.sqlite.exec("UPDATE player_game_identity_claims SET status='rejected'");
+        f.setBeforeBatch(() => f.sqlite.exec("UPDATE player_game_identity_claims SET status='pending'"));
+        assert.equal((await createPlayerGameIdentityClaim(f.env, mainUser, alt)).status, 409);
+        assert.equal(f.state().claim.length, 1);
+      } else {
+        f.setBeforeBatch(() => f.sqlite.exec(race === "decision"
+          ? "UPDATE player_profiles SET discord_id='discord-a' WHERE id='profile-alt'"
+          : "UPDATE player_profiles SET discord_id='discord-b' WHERE id='profile-main'"));
+        assert.equal((await reviewPlayerGameIdentityClaim(f.env, owner, "claim-a", { action: "approve" })).status, 409);
+        assert.equal(f.state().claim[0].status, "pending");
+      }
+      assert.equal(f.state().links.length + f.state().notifications.length + f.state().audit.length, 0);
+    } finally { f.close(); }
+  }
   const decisionSource = readFileSync("functions/_lib/player-game-identities.ts", "utf8");
   const revocationSource = readFileSync("functions/_lib/player-game-identity-revocation.ts", "utf8");
   assert.doesNotMatch(decisionSource, /dedupe_key LIKE \?/, "Player-link decisions must not use long bound LIKE patterns that production D1 rejects.");

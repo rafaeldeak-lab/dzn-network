@@ -179,6 +179,35 @@ export type ReviewPlayerGameIdentityClaimResult =
   | { ok: false; status: 400 | 403 | 404 | 409 | 503; error: string; message: string };
 
 const MAX_PENDING_IDENTITY_CLAIMS_PER_USER = 5;
+// A main can be reviewed on several servers. Each review still needs an
+// exact local profile match. Names alone never establish the identity.
+function mainIdentityGate(discordId: string, playerId: string, requesting: boolean) {
+  const sql = `NOT EXISTS (
+      SELECT 1 FROM player_game_identity_links
+      WHERE discord_id = ? AND status = 'active' AND revoked_at IS NULL AND player_id <> ?
+    ) AND NOT EXISTS (
+      SELECT 1 FROM player_game_identity_links
+      WHERE player_id = ? AND status = 'active' AND revoked_at IS NULL AND discord_id <> ?
+    ) AND NOT EXISTS (
+      SELECT 1 FROM player_profiles WHERE discord_id = ? AND player_id <> ? AND trim(player_id) <> ''
+    ) AND NOT EXISTS (
+      SELECT 1 FROM player_profiles WHERE player_id = ? AND discord_id <> ? AND trim(discord_id) <> ''
+    )`;
+  const args = [discordId, playerId, playerId, discordId, discordId, playerId, playerId, discordId];
+  // Only this applicant's pending claims restrict them. An unapproved
+  // request must never reserve another person's identity across servers.
+  return requesting ? {
+    sql: sql + ` AND NOT EXISTS (SELECT 1 FROM player_game_identity_claims
+      WHERE discord_id = ? AND status = 'pending' AND player_id <> ?)`,
+    args: [...args, discordId, playerId],
+  } : { sql, args };
+}
+
+function mainConflict() {
+  return { ok: false, status: 409, error: "MAIN_ACCOUNT_CONFLICT",
+    message: "Only one main DayZ account can be linked per Discord account. Check your current links and pending requests, or contact DZN support." } as const;
+}
+
 const MAX_REVIEW_NOTE_LENGTH = 240;
 const OWNER_HISTORY_PAGE_SIZE = 50;
 const publicServerWhere = `
@@ -497,10 +526,12 @@ export async function createPlayerGameIdentityClaim(
       };
     }
 
+    const main = mainIdentityGate(user.discord_id, profile.player_id, true);
     const pendingCount = await db
-      .prepare("SELECT COUNT(*) AS count FROM player_game_identity_claims WHERE user_id = ? AND status = 'pending'")
-      .bind(user.id)
-      .first<{ count: number | null }>();
+      .prepare(`SELECT COUNT(*) AS count, (${main.sql}) AS allowed FROM player_game_identity_claims WHERE user_id = ? AND status = 'pending'`)
+      .bind(...main.args, user.id)
+      .first<{ count: number | null; allowed: number }>();
+    if (!pendingCount?.allowed) return mainConflict();
     if ((Number(pendingCount?.count ?? 0) || 0) >= MAX_PENDING_IDENTITY_CLAIMS_PER_USER) {
       return {
         ok: false,
@@ -521,9 +552,9 @@ export async function createPlayerGameIdentityClaim(
       db.prepare(
         `INSERT INTO player_game_identity_claims (
           id, user_id, discord_id, linked_server_id, player_profile_id, player_id, player_name, status, requested_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        ) VALUES (?, ?, CASE WHEN ${main.sql} THEN ? END, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       )
-      .bind(claimId, user.id, user.discord_id, profile.linked_server_id, profile.id, profile.player_id, profile.player_name),
+      .bind(claimId, user.id, ...main.args, user.discord_id, profile.linked_server_id, profile.id, profile.player_id, profile.player_name),
       prepareGameIdentityAudit(db, {
         action: "claim_requested",
         result: "accepted",
@@ -560,7 +591,10 @@ export async function createPlayerGameIdentityClaim(
       owner_delivery_ids: ownerDeliveries.map((delivery) => delivery.id),
       message: "Link request sent. A server owner or DZN admin must approve it before stats link to your account.",
     };
-  } catch {
+  } catch (error) {
+    // The NOT NULL constraint rolls back the entire D1 batch if another
+    // request established a different main between the check and insert.
+    if (String(error).includes("NOT NULL constraint failed: player_game_identity_claims.discord_id")) return mainConflict();
     return {
       ok: false,
       status: 503,
@@ -840,6 +874,8 @@ export async function reviewPlayerGameIdentityClaim(
       return { ok: false, status: 409, error: "PLAYER_ID_ALREADY_LINKED", message: "That game ID is already actively linked." };
     }
 
+    const main = mainIdentityGate(claim.discord_id, claim.player_id, false);
+    if (!(await db.prepare(`SELECT (${main.sql}) AS allowed`).bind(...main.args).first<{ allowed: number }>())?.allowed) return mainConflict();
     const revokedLink = activeLink ? null : await readRestorableGameIdentityLink(db, claim);
     const linkId = revokedLink?.id ?? crypto.randomUUID();
     const verifiedSource = reviewerIsAdmin ? "dzn_admin_approved" : "owner_approved";
@@ -850,6 +886,9 @@ export async function reviewPlayerGameIdentityClaim(
         `UPDATE player_game_identity_claims
          SET status = 'approved', reviewed_by_user_id = ?, reviewed_at = CURRENT_TIMESTAMP, review_note = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND status = 'pending' AND ${currentOwnerGuard}
+           AND discord_id = ? AND player_id = ? AND user_id = ?
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = player_game_identity_claims.user_id AND u.discord_id = player_game_identity_claims.discord_id)
+           AND ${main.sql}
            AND EXISTS (
              SELECT 1 FROM player_profiles p
              WHERE p.id = player_game_identity_claims.player_profile_id
@@ -865,7 +904,8 @@ export async function reviewPlayerGameIdentityClaim(
                AND (l.user_id != player_game_identity_claims.user_id OR l.discord_id != player_game_identity_claims.discord_id
                  OR l.player_profile_id != player_game_identity_claims.player_profile_id)
            )`,
-      ).bind(actor.id, parsed.note, claim.id, reviewerHasGlobalAccess ? 1 : 0, actor.id),
+      ).bind(actor.id, parsed.note, claim.id, reviewerHasGlobalAccess ? 1 : 0, actor.id,
+        claim.discord_id, claim.player_id, claim.user_id, ...main.args),
       prepareGameIdentityAudit(db, {
         action: "claim_approved", result: "accepted", claimId: claim.id, userId: claim.user_id,
         actorUserId: actor.id, linkedServerId: claim.linked_server_id,
