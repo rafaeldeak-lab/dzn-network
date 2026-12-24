@@ -1,4 +1,8 @@
 import { isProtectedAppPagePath } from "../functions/_middleware";
+import { fittingKit, fittingSamples, sampleCrate, tryReward } from "../lib/fitting-room";
+import { editions, crateTiers, tierPool } from "../lib/crate-editions";
+import { supplyCases } from "../lib/vault-supplies";
+import { gearSlot, gearSlots, streakGear } from "../lib/survivor";
 import { cardProgress, cardStyle, compareScores, defaultCard, parsePlayer, scores } from "../lib/player-card";
 import { projectSurvivor, starter } from "../lib/survivor";
 import { supplies, supplyResetAt } from "../lib/vault-supplies";
@@ -17,6 +21,35 @@ import {
 } from "../components/vault/vault-state";
 
 assert.equal(isProtectedAppPagePath("/player/compare"), true);
+const samples = fittingSamples();
+const previewById = new Map(samples.map(({ id, catalog }) => [id, catalog]));
+for (const item of [...supplies, ...editions]) {
+  const equipped = projectSurvivor(tryReward(item), previewById);
+  assert.equal(equipped[gearSlot(item)!]?.id, item.id, "Cannot try " + item.id);
+}
+for (const box of [...supplyCases, ...crateTiers]) {
+  const pool = "key" in box ? tierPool(box) : supplies.filter(item => item.id.startsWith("supply-" + box.id + "-"));
+  const count = pool.length;
+  for (const sample of [0, .49, .5, .999]) {
+    const draw = sampleCrate(box, () => sample);
+    assert.equal(draw.length, box.id === "mythic" && sample < .5 ? 4 : 3);
+    assert.equal(new Set(draw).size, draw.length);
+    assert.ok(draw.every(item => pool.some(known => known.id === item.id)));
+    assert.equal(pool.length, count);
+  }
+}
+assert.equal(previewById.size, samples.length);
+assert.ok(samples.every(item => item.id.startsWith("fit:")));
+for (const item of [...supplies, ...editions, ...streakGear]) {
+  assert.equal(previewById.get("fit:" + item.id), item);
+}
+for (const box of supplyCases) {
+  const kit = fittingKit(box.id);
+  const projected = projectSurvivor(kit, previewById);
+  assert.equal(projected.weapon?.name, box.names[0]);
+  assert.ok(projected.backdrop?.artUrl && projected.helmet && projected.vest && projected.frame);
+  for (const slot of gearSlots) if (kit[slot]) assert.ok(projected[slot], box.id + " " + slot);
+}
 assert.equal(isProtectedAppPagePath("/survivor-cards"), false);
 assert.match(readFileSync("components/player/player-matchup.tsx", "utf8"), /const path = "\/survivor-cards"/);
 assert.match(readFileSync("components/player/public-player-profile.tsx", "utf8"), /\/survivor-cards\?a=/);

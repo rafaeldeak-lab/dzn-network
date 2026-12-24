@@ -195,6 +195,9 @@
 @keyframes tide-pan { to { transform:translate(-48.5%,-50%) scale(1.06) } }
 @keyframes tide-motes { to { background-position:91px -312px, -132px -260px } }
 @keyframes tide-rim-pulse { to { border-color:var(--case); filter:drop-shadow(0 0 5px var(--case)) } }
+.tide-stage:has(.tide-weather) .tide-landscape::before { animation: none; }
+.tide-stage:has(.tide-weather) .tide-landscape::after { display: none; }
+.tide-stage .tide-weather { pointer-events: none; }
 .tide-stage[data-scenic="true"] .survivor-scene {
   background: transparent;
 }

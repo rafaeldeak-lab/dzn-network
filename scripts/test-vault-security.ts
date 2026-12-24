@@ -105,6 +105,27 @@ function expireCurrentSession(db: RaceD1) {
 }
 
 async function run() {
+  await scenario("only the sole platform owner's private player cabinet can offer preview gear", async ({ db, env }) => {
+    const before = await cabinet(await player(env));
+    assert.equal(before.ownerFitting, undefined);
+    const single = { ...env, DZN_PLATFORM_OWNER_DISCORD_IDS: "100000000000000001" };
+    const response = await player(single);
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    const preview = await cabinet(response);
+    assert.equal(preview.ownerFitting, true);
+    assert.deepEqual(preview.items, before.items);
+    assert.equal((await cabinet(await player(single, "GET", undefined, otherCookie))).ownerFitting, undefined);
+    assert.equal((await cabinet(await server(single))).ownerFitting, undefined);
+    assert.equal((await player(single, "GET", undefined, "")).status, 401);
+    const shared = { ...env, DZN_PLATFORM_OWNER_DISCORD_IDS: "100000000000000001,100000000000000002" };
+    assert.equal((await cabinet(await player(shared))).ownerFitting, undefined);
+    const fake = { ...emptyVaultSlots(), survivor: { ...starter(), weapon: "fit:supply-whiteout-weapon" } };
+    assert.equal((await player(single, "PUT", { expectedVersion: 0, published: true, slots: fake })).status, 400);
+    assert.equal((await player(single, "POST", { action: "open_test_crate" })).status, 400);
+    const visible = await handlePublicPlayerVault(new Request("https://local.test/public"), single, VAULT_LOCAL.handle);
+    assert.doesNotMatch(await visible.text(), /ownerFitting|fit:supply/);
+    noNativeWrites(db);
+  });
   await scenario("revoked session between initial authentication and welcome claim commits nothing", async ({ db, env }) => {
     beforeBatch(db, () => db.sqlite.exec("DELETE FROM sessions WHERE user_id = 'vault-player'"));
     assert.equal((await player(env, "POST", { action: "claim_welcome" })).status, 409);

@@ -51,6 +51,7 @@ import {
 import { backdropArt, gearStyle, SupplyArt, Wearable } from "./supply-art";
 import { supplyCaseFor } from "@/lib/vault-supplies";
 import { editionArt } from "@/lib/crate-editions";
+import { LiveAtmosphere } from "./live-atmosphere";
 
 export const sceneArt = new Map([
   ["nebula-chamber", "nebula"], ["supporter:dzn-field-sakhal-whiteout", "sakhal"],
@@ -90,7 +91,7 @@ function StationFrame({ frame }: { frame: VaultCatalogItem }) {
 
 export function StationBackdrop({ backdrop }: { backdrop: VaultCatalogItem }) {
   const scene = sceneArt.get(backdrop.id);
-  if (scene) return (
+  if (scene && scene !== "nebula") return (
     <div className="tide-landscape" data-scene={scene} aria-hidden="true" />
   );
   return (
@@ -219,7 +220,8 @@ export function SurvivorPanel({ outfit, onInspect, children }: { outfit: Outfit;
 }
 
 type EditorProps = {
-  items: VaultOwnedItem[];
+  items: Pick<VaultOwnedItem, "id" | "catalog">[];
+  exitTest?: () => void;
   demo?: boolean;
   value?: Survivor<string>;
   busy: boolean;
@@ -347,6 +349,7 @@ export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: bool
   return (
     <div ref={stage} className="tide-stage" data-status={status} data-bench={bench} data-scenic={!!backdrop}>
       {backdrop && <StationBackdrop backdrop={backdrop} />}
+      {backdrop && <LiveAtmosphere item={backdrop} />}
       <canvas
         key={generation}
         ref={canvas}
@@ -457,6 +460,7 @@ function Tile({ item, slot, base }: { item: VaultCatalogItem | null; slot: GearS
 
 export function SurvivorEditor({
   items,
+  exitTest,
   value,
   busy,
   dirty,
@@ -526,7 +530,7 @@ export function SurvivorEditor({
   }
   const mainAction = !value && !dirty ? "Choose this survivor" : dirty ? "Save loadout" : "Saved";
   const search = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
-  const found = options.filter((it) => search(it.catalog.name));
+  const found = options.filter(({ catalog }) => search(catalog.name) || search(catalog.edition));
   const slots = bench ? benchSlots : kit;
   const isNewWeapon = benchSlots.some((key) => actual[key] !== model[key]);
   return (
@@ -556,7 +560,7 @@ export function SurvivorEditor({
         </nav>
         <button className="tide-crates" onClick={onCrates}>
           <Box />
-          Crates
+          {exitTest ? "Test crates" : "Crates"}
           <ArrowUpRight />
         </button>
       </header>
@@ -709,7 +713,7 @@ export function SurvivorEditor({
               <>
                 <span>
                   {demo ? <Layers /> : published ? <Globe2 /> : <Shield />}
-                  {demo ? "Demo kit" : published ? "Public showcase" : "Private showcase"}
+                  {exitTest ? "Test kit" : demo ? "Demo kit" : published ? "Public showcase" : "Private showcase"}
                 </span>
                 {onCard && <button disabled={busy} onClick={onCard}><IdCard />Preview card</button>}
                 {undo && dirty && (
@@ -735,7 +739,7 @@ export function SurvivorEditor({
                     Clear
                   </button>
                 )}
-                <button
+                {exitTest ? <button className="tide-save" onClick={exitTest}><ArrowLeft />My gear</button> : <button
                   className="tide-save"
                   disabled={busy || missing.length > 0 || (!dirty && !!value)}
                   onClick={() => {
@@ -748,7 +752,7 @@ export function SurvivorEditor({
                 >
                   <Save />
                   {mainAction}
-                </button>
+                </button>}
               </>
             )}
           </div>

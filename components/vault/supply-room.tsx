@@ -20,15 +20,17 @@ type Props = {
   onRefresh: (dailyReset?: boolean) => Promise<void>;
   onInspect: (item: VaultCatalogItem) => void;
   onVault: () => void;
+  onTest?: () => void;
 };
 
-function CaseModel({ opening }: { opening: boolean }) {
-  return <div className="dzn-case-model" aria-hidden="true">
+export function CaseModel({ opening, tier = false }: { opening: boolean; tier?: boolean }) {
+  const surface = tier ? "tier-case" : "dzn-supply-render";
+  return <div className={tier ? "dzn-case-model tier-model" : "dzn-case-model"} aria-hidden="true">
     <div className="dzn-case-scan" />
     <div className="dzn-case-body">
-      <span className="dzn-supply-render case-base" />
+      <span className={surface + " case-base"} />
       <span className="case-light" />
-      <span className="dzn-supply-render case-lid" />
+      <span className={surface + " case-lid"} />
     </div>
     {opening && Array.from({ length: 40 }, (_, i) => {
       const angle = i * 2.4, distance = 95 + (i % 9) * 19;
@@ -91,7 +93,7 @@ function DailyClock({ resetAt, claimed, busy, onReset }: {
   </div>;
 }
 
-export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onInspect, onVault }: Props) {
+export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onInspect, onVault, onTest }: Props) {
   const state = data.supply;
   const prices = useLocalPrices();
   const [tiers, setTiers] = useState(0);
@@ -159,6 +161,7 @@ export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onI
     <div className="case-picker"><button aria-pressed="true" disabled={opening}>Daily · Free</button>
       {crateTiers.map((tier, index) =>
         <button key={tier.id} disabled={opening} onClick={() => setTiers(index + 1)}>{tier.name} · {prices.compact(tier.price)}</button>)}
+      {data.scope === "player" && data.ownerFitting && onTest && <button disabled={opening || busy} onClick={onTest}>Test crates</button>}
     </div>
     <CurrencyNote />
     {data.scope === "player" && collected < supplies.length && <DailyClock key={state.day}

@@ -13,6 +13,7 @@ import {
 import { SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES, serverLifecycleInSql, serverLifecycleSqlExpression } from "../../lib/server-lifecycle";
 import { hmacSha256 } from "./crypto";
 import { getSessionUser, SESSION_COOKIE } from "./db";
+import { isPlatformOwnerDiscordId, parsePlatformOwnerDiscordIds } from "./platform-owner";
 import { json, readBoundedJson, readCookie } from "./http";
 import { noStoreForErrorHeaders, privateNoStoreHeaders } from "./performance";
 import type { Env, SessionUser } from "./types";
@@ -88,8 +89,7 @@ export async function handlePrivateVault(request: Request, env: Env, scope: Vaul
         ]);
         cabinet.cardRead = { gameplay, progress: cardProgress(cabinet.items, xp), xpVisible };
       }
-      await authenticatedOwner(env, request, scope, serverId);
-      return privateReply(cabinet);
+      return privateCabinetReply(env, await authenticatedOwner(env, request, scope, serverId), cabinet);
     }
     if (!sameOrigin(request)) throw new VaultError(403, "FORBIDDEN", "This action must come from the DZN website.");
     if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
@@ -119,8 +119,7 @@ export async function handlePrivateVault(request: Request, env: Env, scope: Vaul
     // private collection if ownership changes immediately after the transaction.
     const currentOwner = await authenticatedOwner(env, request, scope, serverId);
     const cabinet = await readCabinet(env, currentOwner);
-    await authenticatedOwner(env, request, scope, serverId);
-    return privateReply(cabinet);
+    return privateCabinetReply(env, await authenticatedOwner(env, request, scope, serverId), cabinet);
   } catch (error) {
     return failure(error, true);
   }
@@ -641,6 +640,15 @@ function validId(value: unknown) { return typeof value === "string" && ID.test(v
 function sameOrigin(request: Request) { const origin = request.headers.get("origin"); if (!origin) return false; try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; } }
 function notFound() { return new VaultError(404, "VAULT_NOT_FOUND", "This public Vault or server is not available."); }
 function conflict() { return new VaultError(409, "VAULT_CONFLICT", "The showcase, ownership or session changed. Refresh before saving again."); }
+function privateCabinetReply(env: Env, owner: AuthenticatedOwner, cabinet: VaultCabinetResponse) {
+  // Fail closed if ownership is shared. Never mix fitting samples into the ledger,
+  // save validation, public projections, XP, or the list of real items.
+  if (owner.scope === "player" && isPlatformOwnerDiscordId(env, owner.user.discord_id)
+    && new Set(parsePlatformOwnerDiscordIds(env.DZN_PLATFORM_OWNER_DISCORD_IDS)).size === 1) {
+    cabinet.ownerFitting = true;
+  }
+  return privateReply(cabinet);
+}
 function privateReply(data: unknown, status = 200) { return json(data, { status, headers: privateNoStoreHeaders() }); }
 function publicReply(data: unknown, status = 200) { return json(data, { status, headers: noStoreForErrorHeaders() }); }
 function publicReadGuard(request: Request, env: Env) {
