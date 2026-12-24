@@ -4966,7 +4966,7 @@ function buildAdmAutoSyncTargetPayload(value: string): {
   if (parts.some((part) => !part)) return { error: "ADM file path contains an empty path segment." };
   const fileName = parts.at(-1) ?? "";
   if (!/^DayZServer_[A-Za-z0-9_-]+\.ADM$/i.test(fileName)) return { error: "Enter a valid DayZServer .ADM filename." };
-  const expectedPath = `dayzps/config/${fileName}`;
+  const expectedPath = /^dayzserver_(?:xb|xbox)/i.test(fileName) ? `dayzxb/config/${fileName}` : `dayzps/config/${fileName}`;
   const path = parts.length === 1 ? expectedPath : parts.join("/");
   if (path.toLowerCase() !== expectedPath.toLowerCase()) {
     return { error: "ADM file path must be the filename or dayzps/config/<filename>." };

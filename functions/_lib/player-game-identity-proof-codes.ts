@@ -1,3 +1,4 @@
+import { isPlatformOwnerDiscordId } from "./platform-owner";
 import { requireDb } from "./db";
 import { isDznAdminDiscordId } from "./admin";
 import { requireServerOwnerOrDznAdmin } from "./public-cache";
@@ -11,19 +12,21 @@ export async function issuePlayerGameIdentityProofCode(env: Env, actor: SessionU
   try {
     const db = requireDb(env);
     const claim = await db.prepare(
-      `SELECT id, linked_server_id, status FROM player_game_identity_claims WHERE id = ? LIMIT 1`,
-    ).bind(claimId).first<{ id: string; linked_server_id: string; status: string }>();
+      `SELECT id, user_id, linked_server_id, status FROM player_game_identity_claims WHERE id = ? LIMIT 1`,
+    ).bind(claimId).first<{ id: string; user_id: string; linked_server_id: string; status: string }>();
     if (!claim) return failure(404, "CLAIM_NOT_FOUND", "Link request not found.");
     const access = await requireServerOwnerOrDznAdmin(env, actor, claim.linked_server_id);
-    if (!access.allowed) return failure(403, "FORBIDDEN", "Only this server owner or a DZN admin can issue a proof code.");
-    if (claim.status !== "pending") return failure(409, "CLAIM_NOT_PENDING", "This link request is no longer pending.");
+    const legacyReview = claim.status === "approved" && isPlatformOwnerDiscordId(env,actor.discord_id);
+    if (!access.allowed && !legacyReview) return failure(403, "FORBIDDEN", "Only this server owner or a DZN admin can issue a proof code.");
+    if (actor.id === claim.user_id) return failure(403,"SELF_PROOF","A different reviewer must send the code.");
+    if (claim.status !== "pending" && claim.status !== "approved") return failure(409, "CLAIM_NOT_PENDING", "This link request is no longer pending.");
     const verified = await db.prepare(`SELECT 1 AS verified FROM player_game_identity_proof_codes WHERE claim_id = ? AND status = 'consumed' LIMIT 1`).bind(claim.id).first<{ verified: number }>();
     if (verified?.verified === 1) return failure(409, "PROOF_ALREADY_VERIFIED", "This request has already completed its one-time proof check.");
 
     const code = generateProofCode();
     const hash = await hashProofCode(code);
     const id = crypto.randomUUID();
-    const hasGlobalAccess = isDznAdminDiscordId(env, actor.discord_id) || env.MOCK_AUTH === "1" || env.MOCK_AUTH === "true";
+    const hasGlobalAccess = legacyReview || isDznAdminDiscordId(env, actor.discord_id) || env.MOCK_AUTH === "1" || env.MOCK_AUTH === "true";
     const currentAccess = `EXISTS (
       SELECT 1 FROM linked_servers server
       WHERE server.id = ? AND (? = 1 OR server.user_id = ?)
@@ -36,11 +39,13 @@ export async function issuePlayerGameIdentityProofCode(env: Env, actor: SessionU
       db.prepare(
         `INSERT INTO player_game_identity_proof_codes (id, claim_id, linked_server_id, issued_by_user_id, code_hash, status, expires_at)
          SELECT ?, ?, ?, ?, ?, 'active', datetime('now', '+${CODE_TTL_MINUTES} minutes')
-         WHERE EXISTS (SELECT 1 FROM player_game_identity_claims WHERE id = ? AND status = 'pending') AND ${currentAccess}`,
+         WHERE EXISTS (SELECT 1 FROM player_game_identity_claims c WHERE c.id = ? AND (c.status='pending' OR
+           (c.status='approved' AND EXISTS (SELECT 1 FROM player_game_identity_links l WHERE l.user_id=c.user_id
+            AND l.linked_server_id=c.linked_server_id AND l.player_id=c.player_id AND l.status='active' AND l.revoked_at IS NULL)))) AND ${currentAccess}`,
       ).bind(id, claim.id, claim.linked_server_id, actor.id, hash, claim.id, claim.linked_server_id, hasGlobalAccess ? 1 : 0, actor.id),
     ]);
     if (results[1].meta.changes !== 1) return failure(409, "CLAIM_CHANGED", "This link request changed. Refresh and try again.");
-    return { ok: true as const, status: 201 as const, code, expires_in_minutes: CODE_TTL_MINUTES, message: "One-time proof code created. Share it only with this requesting player." };
+    return { ok: true as const, status: 201 as const, code, expires_in_minutes: CODE_TTL_MINUTES, message: "One-time proof code created. Send only to the imported PlayStation account." };
   } catch {
     return failure(503, "PROOF_CODES_UNAVAILABLE", "Proof codes are not available in this environment yet.");
   }
@@ -60,7 +65,7 @@ export async function redeemPlayerGameIdentityProofCode(env: Env, user: SessionU
          AND EXISTS (
            SELECT 1 FROM player_game_identity_claims claims
            WHERE claims.id = player_game_identity_proof_codes.claim_id
-             AND claims.user_id = ? AND claims.discord_id = ? AND claims.status = 'pending'
+             AND claims.user_id = ? AND claims.discord_id = ? AND claims.status IN ('pending','approved') AND claims.user_id<>player_game_identity_proof_codes.issued_by_user_id
          )`,
     ).bind(user.id, claimId, hash, user.id, user.discord_id).run();
     if (result.meta.changes !== 1) return failure(409, "PROOF_CODE_REJECTED", "That code is invalid, expired, already used, or belongs to another request.");

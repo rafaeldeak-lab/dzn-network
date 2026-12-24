@@ -8294,7 +8294,7 @@ function sanitizeWorkerTargetAdmFilename(value: string | null | undefined) {
 }
 
 function sanitizeWorkerTargetAdmPath(value: string | null | undefined, filename: string) {
-  const expected = `dayzps/config/${filename}`;
+  const expected = /^dayzserver_(?:xb|xbox)/i.test(filename) ? `dayzxb/config/${filename}` : `dayzps/config/${filename}`;
   if (typeof value !== "string") return expected;
   const normalized = value.trim().replace(/\\/g, "/");
   if (!normalized || normalized.length > 320 || normalized.includes("..") || /[\u0000-\u001f]/.test(normalized)) return expected;
@@ -9553,7 +9553,7 @@ async function refreshAdmBuildReparsePublicCache(env: Env, linkedServerId: strin
 }
 
 function getAdmDateFromFilename(filename: string | null | undefined) {
-  const match = String(filename ?? "").match(/DayZServer_PS4_x64_(\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}\.ADM/i);
+  const match = String(filename ?? "").match(/DayZServer_(?:PS4|Xbox|XB|XB1|XboxOne)_x64_(\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}\.ADM/i);
   return match?.[1] ?? null;
 }
 

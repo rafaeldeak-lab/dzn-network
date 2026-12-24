@@ -1,4 +1,5 @@
 import { createSession, ensureMockUser, SESSION_COOKIE } from "../../../_lib/db";
+import { consoleReturn } from "../../../_lib/fair-binding";
 import { buildDiscordAuthorizeUrl } from "../../../_lib/discord";
 import { methodNotAllowed, redirect, setCookie } from "../../../_lib/http";
 import { isMockAuth } from "../../../_lib/mock";
@@ -25,7 +26,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   let destination: URL;
 
   try {
-    destination = new URL(buildDiscordAuthorizeUrl(env, state));
+    destination = new URL(buildDiscordAuthorizeUrl(env, state, returnTo === consoleReturn));
   } catch {
     return redirect("/login?error=discord_authorize");
   }

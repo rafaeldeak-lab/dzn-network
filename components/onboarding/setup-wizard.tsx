@@ -1418,7 +1418,7 @@ function TokenStep({
     <Step
       title="Connect Your Nitrado Server"
       icon={KeyRound}
-      description="To verify ownership and read DayZ server logs, DZN needs a Nitrado Long-Life Token and your Nitrado Service ID."
+      description="PlayStation supported. Xbox in testing. PC coming soon. To verify ownership and read DayZ server logs, DZN needs a Nitrado Long-Life Token and your Nitrado Service ID."
     >
       <div className="grid gap-5 xl:grid-cols-[1fr_330px]">
         <div className="space-y-5">

@@ -240,6 +240,8 @@ export function PlayerGameIdentityLinks() {
           </span>
           <div>
             <h2 className="text-lg font-black uppercase text-white">Link My Game Stats</h2>
+            <a className="inline-block py-2 font-bold text-cyan-200 underline" href="/player/fair-play">Verify PSN · Reports and appeals</a>
+            <p className="text-sm text-slate-300">Check your PSN connection first. Request a link below, then enter the code sent to your PlayStation account. Xbox in testing · PC coming soon.</p>
             <p className="mt-1 text-sm font-semibold leading-6 text-slate-300">
               Use one main DayZ account per Discord login. You can link that same account on more than one server. Each owner checks the imported game ID before stats connect.
             </p>

@@ -1,3 +1,4 @@
+import { consoleGate, recordSwitch } from "./fair-binding";
 import { isDznAdminDiscordId } from "./admin";
 import { requireDb } from "./db";
 import { isDiscordNotificationsEnabled } from "./feature-flags";
@@ -382,7 +383,7 @@ export async function readPlayerGameIdentityReadModel(env: Env, user: SessionUse
         match_rule: "A gamertag can only locate a review candidate. Stats link only after approval of the exact server profile and hidden game ID.",
       },
       boundary:
-        "Verified game links only decide which stats appear on your profile. They do not affect billing, ownership, scoring, rankings, discovery, reviews, events, XP, calling cards, Server Wars, CTF, or competitive eligibility.",
+        "Verified game links connect your profile stats and form part of Fair Play checks. They do not affect billing, ownership, scoring, rankings, discovery, reviews, events, XP, calling cards, Server Wars or CTF.",
     };
   } catch {
     return {
@@ -408,6 +409,7 @@ export async function createPlayerGameIdentityClaim(
   env: Env,
   user: SessionUser,
   input: CreateClaimInput,
+  requireConsole = false,
 ): Promise<CreatePlayerGameIdentityClaimResult> {
   const parsed = parsePlayerGameIdentityClaimInput(input);
   if (!parsed.ok) return { ok: false, status: 400, error: parsed.error, message: parsed.message };
@@ -528,6 +530,17 @@ export async function createPlayerGameIdentityClaim(
     }
 
     const main = mainIdentityGate(user.discord_id, profile.player_id, true);
+    if (requireConsole || await db.prepare("SELECT 1 FROM sqlite_master WHERE name='dzn_fair_accounts'").first()) {
+      const gate = consoleGate(user.id,profile.linked_server_id,profile.player_id,profile.id);
+      if (!(await db.prepare(`SELECT (${gate.sql}) AS ok`).bind(...gate.args).first<{ok:number}>())?.ok) {
+        const locked = await db.prepare("SELECT 1 FROM dzn_fair_accounts WHERE user_id=? AND game_id<>?").bind(user.id,profile.player_id).first();
+        if (locked) await recordSwitch(db,user.id);
+        return { ok:false, status:409, error:"CONSOLE_REQUIRED",
+          message:"Open Fair Play and check your main PlayStation connection. The server must have imported that same account. Request recovery for a changed account." };
+      }
+      main.sql += " AND " + gate.sql;
+      main.args.push(...gate.args);
+    }
     const account = await readMainAccount(env, user);
     if (account.state === "unavailable") {
       return { ok: false, status: 503, error: "MAIN_ACCOUNT_UNAVAILABLE",
@@ -784,6 +797,7 @@ export async function reviewPlayerGameIdentityClaim(
   actor: SessionUser,
   claimId: string,
   input: ReviewClaimInput,
+  requireConsole = false,
 ): Promise<ReviewPlayerGameIdentityClaimResult> {
   if (!isSafeOpaqueId(claimId)) {
     return { ok: false, status: 400, error: "INVALID_CLAIM_ID", message: "Invalid identity claim id." };
@@ -890,6 +904,15 @@ export async function reviewPlayerGameIdentityClaim(
     }
 
     const main = mainIdentityGate(claim.discord_id, claim.player_id, false);
+    const enforce = requireConsole || !!await db.prepare("SELECT 1 FROM sqlite_master WHERE name='dzn_fair_accounts'").first();
+    if (enforce) {
+      const gate = consoleGate(claim.user_id,claim.linked_server_id,claim.player_id,claim.player_profile_id,claim.id);
+      if (actor.id === claim.user_id || !(await db.prepare(`SELECT (${gate.sql}) AS ok`).bind(...gate.args).first<{ok:number}>())?.ok) {
+        return {ok:false,status:409,error:"PROOF_REQUIRED",message:"An independent reviewer, matching PSN check and redeemed PlayStation proof code are required."};
+      }
+      main.sql += " AND " + gate.sql;
+      main.args.push(...gate.args);
+    }
     if (!(await db.prepare(`SELECT (${main.sql}) AS allowed`).bind(...main.args).first<{ allowed: number }>())?.allowed) return mainConflict();
     const revokedLink = activeLink ? null : await readRestorableGameIdentityLink(db, claim);
     const linkId = revokedLink?.id ?? crypto.randomUUID();
@@ -986,6 +1009,8 @@ export async function reviewPlayerGameIdentityClaim(
         ? [preparePlayerLinkDiscordDelivery(db, claim, "approved", decisionId, discordDeliveryId, linkId)]
         : []),
       preparePlayerLinkReviewRequestNotificationResolution(db, claim.id, decisionId, "approved"),
+      ...(enforce ? [db.prepare(`UPDATE dzn_fair_accounts SET game_id=?,revision=revision+1 WHERE user_id=? AND ${decisionGate}`)
+        .bind(claim.player_id,claim.user_id,decisionId)] : []),
       db.prepare(
         `SELECT id FROM player_game_identity_links
          WHERE linked_server_id = ? AND player_id = ? AND status = 'active' AND revoked_at IS NULL AND ${decisionGate}`,
@@ -1420,7 +1445,7 @@ function sanitizeOwnerClaimRows(rows: OwnerPlayerGameIdentityClaimRow[]) {
       ],
       missing_evidence_guidance: "Do not approve from the gamertag or leaderboard position alone. Confirm ownership through the server owner's independent evidence, or reject the request.",
       boundary:
-        "This review can only connect existing stats display to the right account. It does not change billing, ownership, scoring, rankings, discovery, reviews, progression, events, or competitive eligibility.",
+        "This review links imported stats and supports Fair Play checks. It does not change billing, ownership, scoring, rankings, discovery, reviews, progression or server events.",
     },
   }));
 }

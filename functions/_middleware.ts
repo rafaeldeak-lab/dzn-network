@@ -82,7 +82,7 @@ export function isAutopilotOwnerPath(pathname: string) {
       normalized = decoded;
     }
   } catch { return false; }
-  return normalized === "/owner/autopilot" || normalized === "/owner/autopilot.html" || normalized === "/owner/autopilot.txt"
+  return /^\/owner\/fair-play(?:\.html|\.txt|\/.*)?$/.test(normalized) || normalized === "/owner/autopilot" || normalized === "/owner/autopilot.html" || normalized === "/owner/autopilot.txt"
     || normalized.startsWith("/owner/autopilot/");
 }
 

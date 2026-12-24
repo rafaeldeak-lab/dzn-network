@@ -287,7 +287,8 @@ const COMPETITION_FORMATS = new Set([
   "manual_referee",
 ]);
 
-const PLATFORMS = new Set(["playstation", "xbox", "pc", "cross_platform", "unsure"]);
+// Existing cross-platform proposals are ideas only and do not provision servers.
+const PLATFORMS = new Set(["playstation", "cross_platform", "unsure"]);
 const REPORT_REASONS = new Set(["spam", "abuse", "duplicate", "unsafe_content", "personal_information", "other"]);
 const CREATOR_PUBLIC_RESPONSE_ACTIONS = new Set<EventSuggestionModerationAction>(["approve_public_voting", "shortlist", "accept", "request_revision"]);
 
