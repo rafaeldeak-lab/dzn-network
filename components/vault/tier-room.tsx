@@ -40,7 +40,9 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   const latest = current?.key === tier.key ? current : paid.at(-1);
   const pool = tierPool(tier);
   const owned = new Set(data.items.map(item => item.catalog.id));
-  const available = pool.filter(item => !owned.has(item.id)).length;
+  const drawn = new Set(data.drawnEditions ?? []);
+  const ownedCount = pool.filter(item => owned.has(item.id)).length;
+  const available = pool.filter(item => !owned.has(item.id) && !drawn.has(item.id)).length;
   const visible = pool.filter(item => (!filter || item.kind === filter) && (!ownedOnly || owned.has(item.id))
     && (item.name + " " + item.edition).toLowerCase().includes(query.trim().toLowerCase()));
   const offer = data.purchaseSource === "ready" && offers.find(item => item.product_key === tier.key && item.unit_amount_minor === tier.price);
@@ -123,7 +125,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
             <strong>{option.name} · {money(option)}</strong></span><ChevronRight size={14}/></button>)}
       </div>
       <div className="case-stage tier-stage" ref={stage} aria-live="polite">
-        <div className="case-line"><small>{tier.name} / DZN</small><small>{72-available} / 72 owned</small></div>
+        <div className="case-line"><small>{tier.name} / DZN</small><small>{ownedCount} / 72 owned</small></div>
         {highlight ? <>
           <h3>{awards.length === 4 ? "Bonus unlocked · 4 Mythics" : "Your " + tier.name + " drop"}</h3>
           <div className="case-won" data-count={awards.length}>
@@ -159,7 +161,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
       </div>
     </div>
     <p className="case-policy">Each remaining edition has an equal chance. {available && !exhausted ? "Chance per item " + ((tier.id === "mythic" ? 350 : 300) / available).toFixed(2) + "% including any bonus. " : ""}
-      No duplicates. Up to {tier.cap} crates per account this tier. Cosmetics only, with no trading or cash value.</p>
+      Each finish is a separate edition. No repeat editions, even after refunds. Up to {tier.cap} crates per account this tier. Cosmetics only, with no trading or cash value.</p>
     {paid.length > 0 && <div className="case-history">{paid.map((row,i) => <button key={row.id} disabled={opening} onClick={() => reveal(row)}><RotateCcw size={14}/>{tier.name} #{i+1} · {row.date.slice(0,10)}</button>)}</div>}
     <div className="tier-filter"><h3>{visible.length} editions</h3>
       <input aria-label="Search rewards" placeholder="Search rewards" value={query} onChange={e => setQuery(e.target.value)}/>
@@ -171,7 +173,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
     </div>
     <div className="case-pool">{visible.map(item => <button key={item.id} onClick={() => onInspect(item)}>
       <span className="case-visual"><SupplyArt motion={false} item={item}/></span>
-      <span><small>{owned.has(item.id) ? "Owned" : item.kind}</small><strong>{item.name}</strong></span><Scan size={14}/></button>)}</div>
+      <span><small>{owned.has(item.id) ? "Owned" : drawn.has(item.id) ? "Previously drawn" : item.kind}</small><strong>{item.name}</strong></span><Scan size={14}/></button>)}</div>
     {!visible.length && <p className="case-policy">No matching items in this tier.</p>}
   </section>;
 }

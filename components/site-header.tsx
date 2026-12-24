@@ -26,6 +26,7 @@ import {
 import type { LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { LoginNotice } from "@/components/vault/login-streak";
 import { DznPulseBell, DznPulseProvider } from "@/components/dzn-pulse/dzn-pulse-provider";
 import { clearClientAuthState, logoutAndRedirect } from "@/components/onboarding/api";
 import type { AuthNavigationSummary } from "@/components/onboarding/types";
@@ -235,6 +236,7 @@ export function SiteHeader({
 
   return (
     <DznPulseProvider enableAccountDecisionPopups>
+      {resolvedAuthenticated && <LoginNotice />}
       <header className="dzn-header-shell">
       <nav
         className={`dzn-header-nav ${resolvedAuthenticated ? "dzn-header-nav--authenticated" : "dzn-header-nav--logged-out"}`}

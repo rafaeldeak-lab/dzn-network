@@ -1,4 +1,4 @@
-import { supplies, supplyCaseFor } from "./vault-supplies";
+import { originals, supplyCaseFor } from "./vault-supplies";
 import type { VaultCatalogItem } from "./vault";
 
 export const crateTiers = [
@@ -15,7 +15,7 @@ export const caseProducts = crateTiers.map(tier => ({
     (tier.id === "mythic" ? " A 50% chance of one extra Mythic cosmetic." : "") + " No duplicates within this series. No gameplay benefits.",
 }));
 export const editions: VaultCatalogItem[] = crateTiers.flatMap((tier, index) =>
-  tier.finishes.flatMap((finish, version) => supplies.map(item => ({
+  tier.finishes.flatMap((finish, version) => originals.map(item => ({
     ...item, id: tier.key + "-" + version + "-" + item.id, name: item.name + " · " + finish,
     edition: tier.name + " / " + item.edition,
     rarity: (["origin", "epic", "mythic"] as const)[index],

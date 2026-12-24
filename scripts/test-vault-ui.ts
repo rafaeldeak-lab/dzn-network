@@ -1,3 +1,4 @@
+import { starter } from "../lib/survivor";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
@@ -9,6 +10,19 @@ import {
   ownedShowcaseProjection, removeVaultItem,
 } from "../components/vault/vault-state";
 
+const survivorStyles = readFileSync("app/survivor.css", "utf8");
+const bodies = survivorStyles.match(/\.survivor-body\s*\{[^}]*\}/g) ?? [];
+assert.ok(bodies.length);
+for (const body of bodies) {
+  assert.doesNotMatch(body, /\bcqh\b|\dcqh/, "A saved survivor can have a zero container query height.");
+}
+const dressed = { slots: { ...emptyVaultSlots(), survivor: starter() }, version: 1, published: false, updatedAt: null };
+const kitDraft = draftFromShowcase(dressed);
+assert.equal(isVaultDraftChanged(kitDraft, dressed), false);
+kitDraft.slots.survivor!.base = "scout";
+assert.equal(isVaultDraftChanged(kitDraft, dressed), true);
+assert.equal(removeVaultItem(kitDraft.slots, "grant:sample").survivor?.base, "scout");
+assert.equal(ownedShowcaseProjection([], kitDraft.slots).survivor?.base, "scout");
 const card = VAULT_CATALOG.find((item) => item.id === "void-revenant-origin")!;
 const scene = VAULT_CATALOG.find((item) => item.id === "nebula-chamber")!;
 assert.equal(scene.artUrl, "/vault/scenes/nebula-chamber-v1.png", "The welcome scene must use its curated packaged artwork.");

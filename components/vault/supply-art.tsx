@@ -14,10 +14,28 @@ const finishes = [
   ["#ffda76", "sepia(.8) saturate(1.9)"], ["#ff90d7", "hue-rotate(210deg) saturate(1.9)"], ["#caafff", "hue-rotate(320deg) contrast(1.22)"],
 ];
 
+export function gearStyle(item: VaultCatalogItem) {
+  const edition = editionArt(item.id);
+  const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
+  const row = edition ? 1 + Math.floor(edition.finish / 3) : 0;
+  return { ...supplyStyle(box), "--case": edition ? finishes[edition.finish][0] : box.tone,
+    "--rail": row * 100 / 3 + "%", "--finish": edition ? finishes[edition.finish][1] :
+      item.id.startsWith("login-") && item.kind !== "character" ? "hue-rotate(225deg) contrast(1.2)" : "brightness(1)" } as CSSProperties;
+}
+
+export function Wearable({ item }: { item: VaultCatalogItem }) {
+  return <span className={`dzn-kit dzn-kit-${item.kind}`} style={gearStyle(item)} aria-hidden="true"/>;
+}
+
 export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: boolean }) {
   const edition = editionArt(item.id);
-  const box = edition?.box ?? supplyCaseFor(item.id);
-  if (!box) return null;
+  const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
+  if (["character","armband","helmet","vest","frame"].includes(item.kind)) return (
+    <span className="dzn-supply-art" style={gearStyle(item)} data-grade={edition?.tier.id}
+      data-motion={motion} data-kind={item.kind} aria-hidden="true">
+      {item.kind === "frame" ? <span className="dzn-forged">DZN</span> : <Wearable item={item}/>}
+    </span>
+  );
   const row = item.kind === "weapon" ? 1 : item.kind === "attachment" ? 2 : 3;
   const style = { ...supplyStyle(box), "--row": row * 100 / 3 + "%",
     "--portrait": `url("/store/cards/field/${box.card}.webp")`,
@@ -27,8 +45,7 @@ export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: bo
       "--portrait": `url("${fieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % fieldSeries.length].image}")` });
   }
   return <span aria-hidden="true" data-grade={edition?.tier.id} className="dzn-supply-art" style={style} data-kind={item.kind} data-motion={motion}>
-    {item.kind === "frame" ? <span className="dzn-supply-frame" data-edition={box.id}>DZN</span>
-      : item.kind === "card" ? <span className="dzn-supply-call"><b>{box.sector}</b><strong>{item.name}</strong></span>
+    {item.kind === "card" ? <span className="dzn-supply-call"><b>{box.sector}</b><strong>{item.name}</strong></span>
       : item.kind === "insignia" ? <span className="dzn-supply-crest" /> : <span className="dzn-supply-render" />}
   </span>;
 }
@@ -37,8 +54,6 @@ export function VaultInitials({ name, items, className }: {
   name: string; items: (VaultCatalogItem | null | undefined)[]; className: string;
 }) {
   const frame = items.find(item => item?.kind === "frame");
-  const edition = frame && editionArt(frame.id);
-  const box = edition?.box ?? (frame && supplyCaseFor(frame.id));
-  return <div className={className + (box ? " dzn-supply-frame" : "")} data-edition={box?.id}
-    style={box ? { ...supplyStyle(box), ...(edition ? { "--case": finishes[edition.finish][0] } : {}) } as CSSProperties : undefined} aria-hidden="true">{name.trim().slice(0,2).toUpperCase()}</div>;
+  return <div className={className + (frame ? " dzn-forged" : "")}
+    style={frame ? gearStyle(frame) : undefined} aria-hidden="true">{name.trim().slice(0,2).toUpperCase()}</div>;
 }

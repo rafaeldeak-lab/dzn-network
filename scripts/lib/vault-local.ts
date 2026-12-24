@@ -41,7 +41,11 @@ export async function createVaultLocalFixture(db: D1Database, options: { withVau
     VALUES (?, ?, 'DZN Vanguard · Local Preview', 'vault-vanguard', 'live', 'public', 'active_live')`)
     .bind(VAULT_LOCAL.serverId, VAULT_LOCAL.playerId).run();
   if (options.withStore !== false) await createPurchaseTables(db);
-  if (options.withVault !== false) await applyVaultMigration(db);
+  if (options.withVault !== false) {
+    await applyVaultMigration(db);
+    const streaks = readFileSync("migrations/0119_survivor_streaks.sql", "utf8").replace(/^--.*$/gm, "");
+    await db.prepare(streaks.trim().replace(/;$/, "")).run();
+  }
 }
 
 export async function applyVaultMigration(db: D1Database) {

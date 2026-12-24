@@ -21,7 +21,7 @@ const categories: readonly [VaultKind, VaultRarity, string][] = [
   ["card", "epic", "Calling card"], ["insignia", "rare", "Insignia"],
 ];
 
-export const supplies: VaultCatalogItem[] = supplyCases.flatMap(box => box.names.map((name, slot) => {
+export const originals: VaultCatalogItem[] = supplyCases.flatMap(box => box.names.map((name, slot) => {
   const [kind, rarity, label] = categories[slot];
   const description = kind === "frame"
     ? "Add this frame to your showcase to surround your Vault initials. The first displayed frame is used."
@@ -29,6 +29,19 @@ export const supplies: VaultCatalogItem[] = supplyCases.flatMap(box => box.names
   return { id: "supply-" + box.id + "-" + kind, name, edition: box.name + " · " + label, kind, rarity,
     artIndex: null, description, effect: box.effect as VaultEffect, availability: "earned" as const, scopes: ["player", "server"] as const };
 }));
+
+const wearableNames = [
+  ["Sleet Visor", "Snowdrift", "Glacier Band"], ["Rify Filter", "Containment Rig", "Acid Band"],
+  ["First Responder", "Triage Rig", "Trauma Band"], ["Iron Wolf", "Black Foundry", "Cinder Band"],
+];
+export const wearables = supplyCases.flatMap((box, artIndex) =>
+  (["helmet", "vest", "armband"] as const).map((kind, i): VaultCatalogItem => ({
+    id: "supply-" + box.id + "-" + kind, name: wearableNames[artIndex][i], kind, artIndex,
+    edition: box.name + " · " + kind, effect: box.effect, availability: "earned", scopes: ["player"],
+    rarity: i === 0 ? "legendary" : i === 1 ? "epic" : "rare",
+    description: "Wear this " + kind + " from " + box.sector + " on your DZN survivor.",
+  })));
+export const supplies = [...originals, ...wearables];
 
 export function supplyCaseFor(id: string) {
   return supplyCases.find(box => id.startsWith("supply-" + box.id + "-"));

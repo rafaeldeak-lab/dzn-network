@@ -1,9 +1,10 @@
+import { projectSurvivor } from "@/lib/survivor";
 import { emptyVaultSlots, type PublicVaultShowcase, type VaultCabinetResponse, type VaultOwnedItem, type VaultShowcase, type VaultSlots } from "@/lib/vault";
 
 export type VaultDraft = Pick<VaultShowcase, "published" | "slots">;
 
 export function copyVaultSlots(slots: VaultSlots): VaultSlots {
-  return { hero: slots.hero, supporting: [...slots.supporting], scene: slots.scene };
+  return { hero: slots.hero, supporting: [...slots.supporting], scene: slots.scene, ...(slots.survivor ? { survivor: { ...slots.survivor } } : {}) };
 }
 
 export function draftFromShowcase(showcase: VaultShowcase): VaultDraft {
@@ -11,7 +12,7 @@ export function draftFromShowcase(showcase: VaultShowcase): VaultDraft {
 }
 
 export function isVaultDraftChanged(draft: VaultDraft, showcase: VaultShowcase): boolean {
-  return draft.published !== showcase.published || JSON.stringify(draft.slots) !== JSON.stringify(showcase.slots);
+  return draft.published !== showcase.published || JSON.stringify(copyVaultSlots(draft.slots)) !== JSON.stringify(copyVaultSlots(showcase.slots));
 }
 
 export function mergeVaultOwnershipRefresh(current: VaultCabinetResponse, refreshed: VaultCabinetResponse): VaultCabinetResponse {
@@ -22,6 +23,7 @@ export function mergeVaultOwnershipRefresh(current: VaultCabinetResponse, refres
 
 export function removeVaultItem(slots: VaultSlots, id: string): VaultSlots {
   return {
+    ...copyVaultSlots(slots),
     hero: slots.hero === id ? null : slots.hero,
     supporting: slots.supporting.map((value) => value === id ? null : value) as VaultSlots["supporting"],
     scene: slots.scene === id ? null : slots.scene,
@@ -60,7 +62,7 @@ export function ownedShowcaseProjection(items: VaultOwnedItem[], slots: VaultSlo
     const item = id ? owned.get(id) : undefined;
     return item && (item.kind === "scene") === scene ? item : null;
   };
-  return { slots: {
+  return { ...(slots.survivor ? { survivor: projectSurvivor(slots.survivor, owned) } : {}), slots: {
     hero: safeItem(slots.hero, false),
     supporting: slots.supporting.map((id) => safeItem(id, false)) as PublicVaultShowcase["slots"]["supporting"],
     scene: safeItem(slots.scene, true),

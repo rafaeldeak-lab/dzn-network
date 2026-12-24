@@ -20,7 +20,23 @@ export function sampleUnique<T>(items: T[], count: number) {
 
 export function drawCrate(tier: CrateTier, remaining: string[], randomByte = crypto.getRandomValues(new Uint8Array(1))[0]) {
   const extra = tier.id === "mythic" && randomByte < 128;
-  return { version: crateTerms, key: tier.key, poolSize: remaining.length, extra, items: sampleUnique([...remaining], extra ? 4 : 3) };
+  const size = remaining.length, count = extra ? 4 : 3;
+  if (size < count || new Set(remaining).size !== size) throw new Error("Invalid crate pool");
+  // Systematic sampling with a uniform start gives every edition count/size odds.
+  // Keep the three finishes of each design adjacent in a randomly ordered ring.
+  // Spacing picks at least three apart guarantees different designs until the
+  // pool is nearly empty, when different finishes may be the only items left.
+  const [start] = sampleUnique(remaining.map((_, i) => i), 1);
+  const families = new Map<string, string[]>();
+  for (const id of sampleUnique([...remaining], size)) {
+    const design = id.slice(tier.key.length + 3);
+    const variants = families.get(design) ?? [];
+    variants.push(id);
+    families.set(design, variants);
+  }
+  const ring = Array.from(families.values()).flat();
+  const items = Array.from({ length: count }, (_, i) => ring[(start + Math.floor(i * size / count)) % size]);
+  return { version: crateTerms, key: tier.key, poolSize: size, extra, items };
 }
 
 // Only the server writes the sealed pack into the immutable order. Never return it from checkout.
@@ -28,23 +44,36 @@ export function drawCrate(tier: CrateTier, remaining: string[], randomByte = cry
 // simultaneous purchases and prevents drawing a copy of an existing reserved reward.
 const active = `FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id=o.id
   WHERE o.purchasing_user_id=? AND i.product_key=? AND o.stripe_mode='test' AND o.livemode=0
-  AND o.status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed','manual_review')`;
+  AND (o.fulfilled_at IS NOT NULL OR o.status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed','manual_review'))`;
 
 export async function reserveCrate(db: D1Database, buyer: string, tier: CrateTier) {
-  const rows = await db.prepare(`SELECT o.status, o.immutable_item_snapshot_json AS snapshot ${active}`)
-    .bind(buyer, tier.key).all<{status: string; snapshot: string}>();
+  const rows = await db.prepare(`SELECT o.status, o.fulfilled_at, o.immutable_item_snapshot_json AS snapshot ${active}`)
+    .bind(buyer, tier.key).all<{status: string; fulfilled_at: string | null; snapshot: string}>();
   const seen = new Set<string>();
   for (const row of rows.results ?? []) {
-    if (row.status !== "fulfilled") return null;
+    if (!row.fulfilled_at) return null;
     for (const id of JSON.parse(row.snapshot).crate.items) seen.add(id);
   }
   const remaining = tierPool(tier).map(item => item.id).filter(id => !seen.has(id));
   if (remaining.length < (tier.id === "mythic" ? 4 : 3)) return null;
   const crate = drawCrate(tier, remaining);
   const guard = db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 ${active}
-    AND (o.status <> 'fulfilled' OR EXISTS (
+    AND (o.fulfilled_at IS NULL OR EXISTS (
       SELECT 1 FROM json_each(o.immutable_item_snapshot_json, '$.crate.items') WHERE value IN (SELECT value FROM json_each(?))
     ))) THEN abs(-9223372036854775808) ELSE 1 END AS available`)
     .bind(buyer, tier.key, JSON.stringify(crate.items));
   return { crate, guard };
+}
+
+// Check again inside the fulfilment transaction. A checkout can expire while its
+// webhook is in flight, releasing its reservation to a different order.
+export function uniqueDelivery(db: D1Database, buyer: string, key: string, orderId: string) {
+  return db.prepare(`SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id=o.id
+    WHERE o.purchasing_user_id=? AND i.product_key=? AND o.id<>? AND o.stripe_mode='test' AND o.livemode=0
+      AND (o.fulfilled_at IS NOT NULL OR o.status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed'))
+      AND EXISTS (SELECT 1 FROM json_each(o.immutable_item_snapshot_json, '$.crate.items') other
+        JOIN store_commerce_orders target ON target.id=?
+        JOIN json_each(target.immutable_item_snapshot_json, '$.crate.items') pick ON pick.value=other.value)
+  ) THEN abs(-9223372036854775808) ELSE 1 END AS unique_delivery`).bind(buyer, key, orderId, orderId);
 }

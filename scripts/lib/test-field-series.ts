@@ -1,3 +1,4 @@
+import { mock } from "node:test";
 import { drawCrate } from "../../functions/_lib/crate-packs";
 import { crateTerms, crateTiers, editions, tierPool } from "../../lib/crate-editions";
 import assert from "node:assert/strict";
@@ -28,9 +29,9 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       STRIPE_STORE_WEBHOOK_SECRET: "whsec_local", DZN_APP_URL: "https://dzn.test" } as Env;
     const actor: SessionUser = { id: VAULT_LOCAL.playerId, discord_id: "100000000000000001", username: "Local", avatar: null };
     const request = new Request("https://dzn.test/api/owner/store/publish");
-    const cabinet = async (token: string = VAULT_LOCAL.playerToken) => {
+    const cabinet = async (token: string = VAULT_LOCAL.playerToken, settings = env) => {
       const response = await handlePrivateVault(new Request("https://dzn.test/api/player/vault",
-        { headers: { cookie: "dzn_session=" + token } }), env, "player");
+        { headers: { cookie: "dzn_session=" + token } }), settings, "player");
       assert.equal(response.status, 200);
       return await response.json() as VaultCabinetResponse;
     };
@@ -148,6 +149,29 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
         assert.equal(new Set(drop.items).size, drop.extra ? 4 : 3);
       }
       assert.equal(extras, tier.id === "mythic" ? 128 : 0);
+      // Enumerate each possible start against a fixed shuffle. Every item must
+      // occur exactly k times in n draws, including partially collected pools.
+      for (const size of [72, 59, 12, 9, 5, 4]) {
+        for (const count of tier.id === "mythic" ? [3,4] : [3]) {
+          const counts = new Map(pool.slice(0, size).map(id => [id, 0]));
+          let next = 0;
+          const rng = mock.method(crypto, "getRandomValues", (array: Uint32Array) => {
+            const index = next;
+            next = 0;
+            return array.fill(index);
+          });
+          try {
+            for (let start = 0; start < size; start++) {
+              next = start;
+              const { items } = drawCrate(tier, [...counts.keys()], count === 4 ? 0 : 255);
+              assert.equal(new Set(items).size, count);
+              if (size >= count * 3) assert.equal(new Set(items.map(id => id.slice(tier.key.length + 3))).size, count);
+              for (const id of items) counts.set(id, counts.get(id)! + 1);
+            }
+            assert.ok([...counts.values()].every(n => n === count));
+          } finally { rng.mock.restore(); }
+        }
+      }
       const release = { ...first, fieldKey: tier.key, expectedAmount: tier.price };
       assert.equal((await releaseFieldDesign(env, request, actor, release)).ok, false);
       assert.equal((await releaseFieldDesign({ ...testEnv, STRIPE_SECRET_KEY: "sk_live_disabled" }, request, actor, release)).ok, false);
@@ -209,8 +233,10 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const refund = { id: "evt_case_refund_" + tier.id, type: "charge.refunded", livemode: false,
         data: { object: { id: "ch_crate" + tier.id, payment_intent: intent, refunded: true, amount_refunded: tier.price, metadata } } };
       await reconcileStoreWebhook(testEnv, refund, JSON.stringify(refund));
-      const single = await cabinet();
+      const single = await cabinet(VAULT_LOCAL.playerToken, testEnv);
       assert.equal(single.paidCrates?.length, 1);
+      assert.ok(ids.every(id => single.drawnEditions?.includes(id)));
+      assert.deepEqual((await cabinet(VAULT_LOCAL.otherToken, testEnv)).drawnEditions, []);
       assert.equal(single.paidCrates?.[0]?.id, second.order.id);
       assert.ok(single.items.every(item => !ids.includes(item.catalog.id)));
       const reverseSecond = { ...refund, id: refund.id + "2", data: { object: {
@@ -218,6 +244,39 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       } } };
       await reconcileStoreWebhook(testEnv, reverseSecond, JSON.stringify(reverseSecond));
       assert.equal((await cabinet()).items.length, 0);
+
+      // Force the same selection on an expired order and its replacement in this isolated fixture.
+      if (tier.id === "origin") {
+        const reserve = async (suffix: string) => {
+          const rng = mock.method(crypto, "getRandomValues", (array: Uint32Array) => array.fill(0));
+          try {
+            const created = await createOrResumeStoreCheckout(testEnv, request, actor,
+              { ...paidInput, requestKey: input.requestKey + suffix }, { createCheckout: async params => ({
+                id: session + suffix, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
+                livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
+                metadata: { dzn_store_order_id: String(params.client_reference_id) },
+              }) });
+            assert.ok(created.ok, JSON.stringify(created));
+            return { ...event, id: event.id + suffix, data: { object: { ...event.data.object, id: session + suffix,
+              payment_intent: intent + suffix, metadata: { dzn_store_order_id: created.order.id } } } };
+          } finally { rng.mock.restore(); }
+        };
+        const late = await reserve("late");
+        const expired = { ...late, id: "evt_pack_expired", type: "checkout.session.expired" };
+        await reconcileStoreWebhook(testEnv, expired, JSON.stringify(expired));
+        const replacement = await reserve("replacement");
+        const result = await reconcileStoreWebhook(testEnv, late, JSON.stringify(late));
+        assert.equal(result.processingStatus, "manual_review");
+        assert.equal((await cabinet()).items.length, 0);
+        await reconcileStoreWebhook(testEnv, replacement, JSON.stringify(replacement));
+        const replaced = await cabinet();
+        assert.equal(replaced.items.length, 3);
+        assert.ok(replaced.items.every(row => !combined.items.some(prior => prior.catalog.id === row.catalog.id)));
+        const reverse = { ...refund, id: "evt_replacement_refund", data: { object: { ...refund.data.object,
+          id: "ch_replacement", payment_intent: intent + "replacement", metadata: replacement.data.object.metadata } } };
+        await reconcileStoreWebhook(testEnv, reverse, JSON.stringify(reverse));
+        assert.equal((await cabinet()).items.length, 0);
+      }
     }
     console.log("216 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
     console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");
