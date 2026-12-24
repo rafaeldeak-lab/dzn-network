@@ -20,7 +20,23 @@ export function sampleUnique<T>(items: T[], count: number) {
 
 export function drawCrate(tier: CrateTier, remaining: string[], randomByte = crypto.getRandomValues(new Uint8Array(1))[0]) {
   const extra = tier.id === "mythic" && randomByte < 128;
-  return { version: crateTerms, key: tier.key, poolSize: remaining.length, extra, items: sampleUnique([...remaining], extra ? 4 : 3) };
+  const size = remaining.length, count = extra ? 4 : 3;
+  if (size < count || new Set(remaining).size !== size) throw new Error("Invalid crate pool");
+  // Systematic sampling with a uniform start gives every edition count/size odds.
+  // Keep the three finishes of each design adjacent in a randomly ordered ring.
+  // Spacing picks at least three apart guarantees different designs until the
+  // pool is nearly empty, when different finishes may be the only items left.
+  const [start] = sampleUnique(remaining.map((_, i) => i), 1);
+  const families = new Map<string, string[]>();
+  for (const id of sampleUnique([...remaining], size)) {
+    const design = id.slice(tier.key.length + 3);
+    const variants = families.get(design) ?? [];
+    variants.push(id);
+    families.set(design, variants);
+  }
+  const ring = Array.from(families.values()).flat();
+  const items = Array.from({ length: count }, (_, i) => ring[(start + Math.floor(i * size / count)) % size]);
+  return { version: crateTerms, key: tier.key, poolSize: size, extra, items };
 }
 
 // Only the server writes the sealed pack into the immutable order. Never return it from checkout.

@@ -1,6 +1,6 @@
 import { gearSlots, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
 import { crateTerms, editionFor, tierFor, type CrateReceipt } from "../../lib/crate-editions";
-import { sampleUnique } from "./crate-packs";
+import { sampleUnique, testCratesEnabled } from "./crate-packs";
 import { casePool, supplies, supplyCases, type SupplyState } from "../../lib/vault-supplies";
 import { fieldSeries } from "../../lib/store-field-series";
 import {
@@ -188,7 +188,7 @@ async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetRes
     items: [...grants, ...purchaseRead.items], showcase: saved,
     welcomeAvailable: VAULT_WELCOME_ITEMS[owner.scope].some((id) => !claimedItems.has(id)),
     login: await loginStatus(env.DB, owner, supply),
-    purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, ...profile,
+    purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, drawnEditions: purchaseRead.drawn, ...profile,
   };
 }
 
@@ -206,7 +206,7 @@ async function readNativeItems(db: D1Database, owner: ScopeOwner, selected?: str
 }
 
 async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): Promise<{
-  items: VaultOwnedItem[]; source: VaultCabinetResponse["purchaseSource"]; packs?: CrateReceipt[];
+  items: VaultOwnedItem[]; source: VaultCabinetResponse["purchaseSource"]; packs?: CrateReceipt[]; drawn?: string[];
 }> {
   if (owner.scope === "server") return { items: [], source: "not_applicable" };
   const mode = vaultStoreMode(env);
@@ -243,7 +243,17 @@ async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): 
         packs.push({ id: row.order_id, key: tier.key, date: row.granted_at, items: pack.items });
       }
     }
-    return { source: "ready", items, packs };
+    // Only the private test cabinet needs the odds exclusions. A reversal removes
+    // ownership but never puts a delivered finish back into the draw.
+    let drawn: string[] | undefined;
+    if (!selected && mode === "test" && testCratesEnabled(env)) {
+      const history = await env.DB.prepare(`SELECT DISTINCT pick.value AS edition
+        FROM store_commerce_orders o JOIN json_each(o.immutable_item_snapshot_json, '$.crate.items') pick
+        WHERE o.purchasing_user_id=? AND o.stripe_mode='test' AND o.livemode=0 AND o.fulfilled_at IS NOT NULL`)
+        .bind(owner.id).all<{edition: string}>();
+      drawn = (history.results ?? []).map(row => row.edition).filter(id => editionFor(id));
+    }
+    return { source: "ready", items, packs, drawn };
   } catch {
     // A missing or temporarily failed paid ledger must not look like no purchases.
     return { items: [], source: "unavailable" };

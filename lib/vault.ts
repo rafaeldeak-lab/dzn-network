@@ -54,6 +54,7 @@ export type VaultCabinetResponse = {
   supply?: SupplyState;
   login?: LoginStreak;
   paidCrates?: CrateReceipt[];
+  drawnEditions?: string[];
   purchaseSource: "ready" | "unavailable" | "not_applicable";
   publicProfileEnabled: boolean;
   publicProfilePath: string | null;
