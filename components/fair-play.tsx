@@ -10,6 +10,7 @@ type Person={id:string;username:string;handle?:string;held?:number;main_name?:st
 type Case={id:string;user_id:string;kind:string;username?:string;reporter?:string;reviewer?:string;detail:string;created_at:string;response?:string;decision?:string};
 type View={
   profile?:Person;people?:Person[];cases:Case[];more?:boolean;
+  evidence?:{server:string;matches:number;first_at:string;last_at:string}[];
   counts?:{total:number;reports:number;appeals:number;recoveries:number};
   status?:{tier:string;connected?:number;days:number;seconds?:number;previous?:string;handle?:string;checked_at?:string};
   awards?:{kind:string;campaign:string;item:string;created_at:string}[];
@@ -177,6 +178,11 @@ export function FairPlay({owner}:{owner:boolean}) {
             <button className={css.cta} disabled={busy}>Submit privately</button>
           </form>}
         </article>
+        {owner && !!data.evidence?.length && <article><h2>Repeated opponents</h2>
+          <p>Totals per opponent over the last 24 hours. Check whether the server was hosting a deathmatch or a scheduled event.</p>
+          {data.evidence.map((row,i)=><div key={i} className={css.case}><small>{row.server}</small>
+            {row.matches} kills against one opponent<em>{stamp(row.first_at)} – {stamp(row.last_at)}</em></div>)}
+        </article>}
         <article><h2>{owner?"Account history":"My cases"}</h2>
           {!data.cases.length && <p>No cases to show.</p>}
           {data.cases.map(c=><div className={css.case} key={c.id}><small>{c.kind} · {c.decision||"Open"}</small>

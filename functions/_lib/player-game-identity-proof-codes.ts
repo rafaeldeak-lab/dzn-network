@@ -16,7 +16,8 @@ export async function issuePlayerGameIdentityProofCode(env: Env, actor: SessionU
     ).bind(claimId).first<{ id: string; user_id: string; linked_server_id: string; status: string }>();
     if (!claim) return failure(404, "CLAIM_NOT_FOUND", "Link request not found.");
     const access = await requireServerOwnerOrDznAdmin(env, actor, claim.linked_server_id);
-    if (!access.allowed && !isPlatformOwnerDiscordId(env,actor.discord_id)) return failure(403, "FORBIDDEN", "Only this server owner or a DZN admin can issue a proof code.");
+    const legacyReview = claim.status === "approved" && isPlatformOwnerDiscordId(env,actor.discord_id);
+    if (!access.allowed && !legacyReview) return failure(403, "FORBIDDEN", "Only this server owner or a DZN admin can issue a proof code.");
     if (actor.id === claim.user_id) return failure(403,"SELF_PROOF","A different reviewer must send the code.");
     if (claim.status !== "pending" && claim.status !== "approved") return failure(409, "CLAIM_NOT_PENDING", "This link request is no longer pending.");
     const verified = await db.prepare(`SELECT 1 AS verified FROM player_game_identity_proof_codes WHERE claim_id = ? AND status = 'consumed' LIMIT 1`).bind(claim.id).first<{ verified: number }>();
@@ -25,7 +26,7 @@ export async function issuePlayerGameIdentityProofCode(env: Env, actor: SessionU
     const code = generateProofCode();
     const hash = await hashProofCode(code);
     const id = crypto.randomUUID();
-    const hasGlobalAccess = isPlatformOwnerDiscordId(env,actor.discord_id) || isDznAdminDiscordId(env, actor.discord_id) || env.MOCK_AUTH === "1" || env.MOCK_AUTH === "true";
+    const hasGlobalAccess = legacyReview || isDznAdminDiscordId(env, actor.discord_id) || env.MOCK_AUTH === "1" || env.MOCK_AUTH === "true";
     const currentAccess = `EXISTS (
       SELECT 1 FROM linked_servers server
       WHERE server.id = ? AND (? = 1 OR server.user_id = ?)
@@ -38,7 +39,9 @@ export async function issuePlayerGameIdentityProofCode(env: Env, actor: SessionU
       db.prepare(
         `INSERT INTO player_game_identity_proof_codes (id, claim_id, linked_server_id, issued_by_user_id, code_hash, status, expires_at)
          SELECT ?, ?, ?, ?, ?, 'active', datetime('now', '+${CODE_TTL_MINUTES} minutes')
-         WHERE EXISTS (SELECT 1 FROM player_game_identity_claims WHERE id = ? AND status IN ('pending','approved')) AND ${currentAccess}`,
+         WHERE EXISTS (SELECT 1 FROM player_game_identity_claims c WHERE c.id = ? AND (c.status='pending' OR
+           (c.status='approved' AND EXISTS (SELECT 1 FROM player_game_identity_links l WHERE l.user_id=c.user_id
+            AND l.linked_server_id=c.linked_server_id AND l.player_id=c.player_id AND l.status='active' AND l.revoked_at IS NULL)))) AND ${currentAccess}`,
       ).bind(id, claim.id, claim.linked_server_id, actor.id, hash, claim.id, claim.linked_server_id, hasGlobalAccess ? 1 : 0, actor.id),
     ]);
     if (results[1].meta.changes !== 1) return failure(409, "CLAIM_CHANGED", "This link request changed. Refresh and try again.");

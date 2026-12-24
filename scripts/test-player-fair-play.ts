@@ -6,6 +6,8 @@ import {award,decide,scanKills,standing,submitCase} from "../functions/_lib/fair
 import {createPlayerGameIdentityClaim,reviewPlayerGameIdentityClaim} from "../functions/_lib/player-game-identities";
 import {issuePlayerGameIdentityProofCode,redeemPlayerGameIdentityProofCode} from "../functions/_lib/player-game-identity-proof-codes";
 import {trackingBlock} from "../functions/_lib/tracking-platform";
+import {onRequest as authStart} from "../functions/api/auth/discord/start";
+import {onRequest as authCallback} from "../functions/api/auth/discord/callback";
 import {onRequest as owner} from "../functions/api/owner/fair-play";
 import {onRequest as player} from "../functions/api/player/fair-play";
 import {hmacSha256} from "../functions/_lib/crypto";
@@ -44,8 +46,30 @@ export async function testFairPlay(){
     for(const invalid of [[{...record,verified:false}],[{...record,revoked:true}],[record,record],[{...record,type:"xbox"}]])assert.equal(verifiedPSN(invalid),null);
     const claim=()=>createPlayerGameIdentityClaim(f.env,p,{server_slug:"server-a",player_reference:"Survivor"},true);
     assert.equal((await claim()).status,409);
-    globalThis.fetch=async()=>Response.json([record]);
-    assert.equal(await checkConsole(f.env,p,"fixture"),"connected");
+    Object.assign(f.env,{DISCORD_CLIENT_ID:"local-client",DISCORD_CLIENT_SECRET:"synthetic",DISCORD_REDIRECT_URI:"https://dzn.test/api/auth/discord/callback"});
+    const oauth=(path:string,cookie="")=>({env:f.env,params:{},data:{},next:async()=>new Response(),waitUntil:()=>{},
+      request:new Request("https://dzn.test/api/auth/discord/"+path,{headers:{cookie}})});
+    const normal=await authStart(oauth("start?returnTo=/player"));
+    assert.equal(new URL(normal.headers.get("location")!).searchParams.get("scope"),"identify guilds");
+    const start=await authStart(oauth("start?returnTo=%2Fplayer%2Ffair-play%3Fconnect%3Dpsn"));
+    const authUrl=new URL(start.headers.get("location")!);
+    assert.equal(authUrl.searchParams.get("scope"),"identify connections");
+    const cookies=start.headers.getSetCookie().map(v=>v.split(";")[0]).join("; ")+"; dzn_session=local";
+    f.sqlite.prepare("INSERT INTO sessions VALUES('player-a',?,'2099-01-01')").run(await hmacSha256("local","local-test"));
+    let identity="discord-b",checks=0;
+    globalThis.fetch=async input=>{
+      const url=String(input);
+      if(url.endsWith("/oauth2/token"))return Response.json({access_token:"synthetic"});
+      if(url.endsWith("/users/@me"))return Response.json({id:identity});
+      if(url.endsWith("/users/@me/connections")){checks++;return Response.json([record])}
+      throw Error("Unexpected additional OAuth request");
+    };
+    const callback=()=>authCallback(oauth("callback?code=local&state="+authUrl.searchParams.get("state"),cookies));
+    assert.equal((await callback()).headers.get("location"),"/player/fair-play?result=session");
+    assert.equal(checks,0);
+    identity="discord-a";
+    assert.equal((await callback()).headers.get("location"),"/player/fair-play?result=connected");
+    assert.equal(checks,1);
     assert.equal(await checkConsole(f.env,identityTestUser("player-b","discord-b"),"fixture"),"conflict");
     globalThis.fetch=original;
     f.sqlite.exec("UPDATE linked_servers SET game='dayzxb'");

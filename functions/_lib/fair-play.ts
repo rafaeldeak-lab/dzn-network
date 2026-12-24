@@ -91,7 +91,7 @@ export async function decide(db:D1Database, reviewer:string, id:string, subject:
   if (action!=="dismiss") {
     batch.push(db.prepare(`INSERT INTO dzn_fair_accounts(user_id,held)
       SELECT ?,? WHERE changes()=1 ON CONFLICT(user_id) DO UPDATE SET
-      revision=revision+1,held=excluded.held ${reset ? ",game_id=NULL,handle=NULL,checked_at=NULL,provider_key=NULL":""}`)
+      revision=revision+1${reset ? ",game_id=NULL,handle=NULL,checked_at=NULL,provider_key=NULL":",held=excluded.held"}`)
       .bind(subject,action==="hold"?1:0));
     if (reset) batch.push(db.prepare("DELETE FROM player_main_accounts WHERE user_id=? AND changes()=1").bind(subject));
     if (action==="release") batch.push(db.prepare(`UPDATE dzn_fair_cases SET decision='release',reviewer=?,response=?,reviewed_at=CURRENT_TIMESTAMP

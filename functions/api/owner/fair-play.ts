@@ -33,12 +33,17 @@ export const onRequest: PagesFunction = async ({request,env}) => {
     if (user) {
       const profile=await db.prepare("SELECT id,username FROM users WHERE id=?").bind(user).first();
       if (!profile) return send({message:"Account unavailable."},404);
-      const [status,history,awards]=await Promise.all([standing(db,user),
+      const [status,history,evidence,awards]=await Promise.all([standing(db,user),
         db.prepare(`SELECT f.id,f.kind,f.user_id,f.created_at,f.detail,f.decision,f.response,f.reviewed_at,r.username reporter,o.username reviewer
           FROM dzn_fair_cases f LEFT JOIN users r ON r.id=f.reporter_id LEFT JOIN users o ON o.id=f.reviewer
           WHERE f.user_id=? ORDER BY f.decision IS NOT NULL,f.created_at DESC LIMIT 50`).bind(user).all(),
+        db.prepare(`SELECT s.server_name server, count(*) matches, min(k.occurred_at) first_at, max(k.occurred_at) last_at
+          FROM player_game_identity_links l JOIN kill_events k ON k.linked_server_id=l.linked_server_id AND k.killer_id=l.player_id
+          JOIN linked_servers s ON s.id=l.linked_server_id WHERE l.user_id=? AND l.status='active' AND l.revoked_at IS NULL
+          AND k.victim_id<>k.killer_id AND trim(k.victim_id)<>'' AND k.occurred_at>=strftime('%Y-%m-%dT%H:%M:%S','now','-24 hours')
+          GROUP BY k.linked_server_id,k.victim_id HAVING count(*)>=5 ORDER BY matches DESC LIMIT 8`).bind(user).all(),
         db.prepare("SELECT kind,campaign,item,created_at FROM dzn_fair_awards WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user).all()]);
-      return send({profile,status,cases:history.results,awards:awards.results});
+      return send({profile,status,evidence:evidence.results,cases:history.results,awards:awards.results});
     }
     const [queue,people,servers,counts]=await Promise.all([
       db.prepare(`SELECT f.id,f.user_id,u.username,f.kind,f.created_at,f.detail,f.decision,f.response,r.username reporter

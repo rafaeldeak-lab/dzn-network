@@ -1,3 +1,4 @@
+import { scanKills } from "../../../_lib/fair-play";
 import { checkConsole, consoleReturn, loginSignal } from "../../../_lib/fair-binding";
 import { getSessionUser, createSession, SESSION_COOKIE, storeDiscordOAuthToken, storeGuilds, upsertUser } from "../../../_lib/db";
 import {
@@ -60,7 +61,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
     await storePlayerDiscordCommunityMemberships(env, userId, guilds).catch(logOptionalPlayerCommunityMembershipFailure);
     await storeGuilds(env, userId, filterAdminGuilds(guilds));
     const session = await createSession(env, userId);
-    waitUntil?.(loginSignal(env, request, userId).catch(() => undefined));
+    waitUntil?.(Promise.allSettled([loginSignal(env, request, userId), scanKills(env.DB, userId)]));
 
     const location = await mainSignInPath(env, { id: userId, discord_id: user.id }, returnTo);
     const headers = secureHeaders({ location, "cache-control": "no-store" });
