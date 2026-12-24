@@ -1,4 +1,5 @@
 import { gearSlot, hasMounts, starter, streakGear } from "../lib/survivor";
+import { rivalPage } from "../functions/api/player/rivals";
 import { crateTerms, editions } from "../lib/crate-editions";
 import { supplies } from "../lib/vault-supplies";
 import assert from "node:assert/strict";
@@ -105,6 +106,20 @@ function expireCurrentSession(db: RaceD1) {
 }
 
 async function run() {
+  await scenario("rival picker only searches public names and active published handles", async ({ db, env }) => {
+    db.sqlite.exec(`ALTER TABLE player_profile_privacy_preferences ADD COLUMN show_display_name INTEGER DEFAULT 1;
+      UPDATE users SET username='North.Star' WHERE id='vault-player';
+      UPDATE users SET username='Private Alias' WHERE id='vault-other';
+      UPDATE player_public_profiles SET handle='frost-bite' WHERE user_id='vault-player';
+      UPDATE player_public_profiles SET handle='mist' WHERE user_id='vault-other';
+      UPDATE player_profile_privacy_preferences SET show_display_name=0 WHERE user_id='vault-other';`);
+    assert.deepEqual((await rivalPage(env.DB, "nrtstr", "")).players, [{name:"North.Star",handle:"frost-bite"}]);
+    assert.deepEqual((await rivalPage(env.DB, "", "frost-bite")).players, [{name:"DZN Player",handle:"mist"}]);
+    assert.equal((await rivalPage(env.DB, "private", "")).players.length, 0);
+    assert.equal((await rivalPage(env.DB, "%", "")).players.length, 0);
+    db.sqlite.exec("UPDATE player_public_profiles SET status='disabled' WHERE handle='mist'; UPDATE player_profile_privacy_preferences SET public_profile_enabled=0 WHERE user_id='vault-player'");
+    assert.deepEqual((await rivalPage(env.DB, "", "")).players, []);
+  });
   await scenario("only the sole platform owner's private player cabinet can offer preview gear", async ({ db, env }) => {
     const before = await cabinet(await player(env));
     assert.equal(before.ownerFitting, undefined);
