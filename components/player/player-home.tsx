@@ -248,6 +248,13 @@ type PlayerActionCard = {
 
 const playerActionCards: PlayerActionCard[] = [
   {
+    href: "/player/compare",
+    title: "Survivor Cards",
+    description: "Compare DayZ stats, Games XP and earned items with a friend.",
+    icon: <Trophy aria-hidden="true" className="h-5 w-5" />,
+    tone: "cyan",
+  },
+  {
     href: "/servers",
     title: "Server Network",
     description: "Browse public server profiles and save the ones you want to follow.",

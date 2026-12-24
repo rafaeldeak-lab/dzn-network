@@ -13,7 +13,7 @@ const defaultNames = { ranger: "Coast Ranger", scout: "Forest Scout" };
 const labels = { character: "Survivor", helmet: "Headgear", vest: "Vest", armband: "Armband", weapon: "Weapon", attachment: "Attachment", frame: "Frame", relic: "Relic", insignia: "Insignia" };
 const ordinals = { ranger: 0, scout: 1 };
 
-function StandingModel({ outfit }: { outfit: Outfit }) {
+export function StandingModel({ outfit }: { outfit: Outfit }) {
   const matte = useId().replace(/[^A-Za-z0-9_-]/g, "");
   const body = outfit.character?.artIndex ?? ordinals[outfit.base];
   const { helmet, vest, armband, frame, insignia } = outfit;

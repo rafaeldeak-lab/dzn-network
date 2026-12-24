@@ -10,6 +10,7 @@ import { supplyResetAt } from "@/lib/vault-supplies";
 import { CollectibleArt, CollectibleHero, VaultInspector, collectibleStyle } from "./collectible-art";
 import { useCrateView } from "./collection-navigation";
 import { recordVisit } from "./login-streak";
+import { CardStudio } from "@/components/player/survivor-card";
 import { SurvivorEditor } from "./survivor";
 import { SupplyRoom } from "./supply-room";
 import { VaultInitials } from "./supply-art";
@@ -21,7 +22,7 @@ import styles from "./vault-cabinet.module.css";
 
 type LoadState = { status: "loading" | "ready" | "login" | "unavailable" | "forbidden" | "error"; message: string };
 type VaultError = { error?: string; message?: string };
-type View = "survivor" | "collection" | "designs" | "saved";
+type View = "card" | "survivor" | "collection" | "designs" | "saved";
 
 export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?: string }) {
   const crates = useCrateView();
@@ -57,7 +58,9 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         setData(payload);
         setDraft(draftFromShowcase(payload.showcase));
         setSelectedId(payload.showcase.slots.hero ?? payload.items.find((item) => item.catalog.kind !== "scene")?.id ?? null);
-        setShowWelcomeFlow(payload.welcomeAvailable);
+        const cardView = scope === "player" && window.location.hash === "#card";
+        setShowWelcomeFlow(payload.welcomeAvailable && !cardView);
+        if (cardView) setView("card");
         setState({ status: "ready", message: "" });
         setError("");
         setConflict(false);
@@ -204,6 +207,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
   return <div className={`${styles.shell} ${!motion ? styles.motionOff : ""}`}>
     <nav className={styles.routeLinks} aria-label="Vault navigation">
       <Link href={scope === "player" ? "/player" : "/dashboard"}><ArrowLeft aria-hidden="true" />{scope === "player" ? "Player Hub" : "Server dashboard"}</Link>
+      {scope === "player" && <Link href="/player/compare"><Scan aria-hidden="true" />Survivor cards</Link>}
       <span className={styles.scopeLabel}><LockKeyhole aria-hidden="true" />{scope === "player" ? "Private player collection" : "Private server collection"}</span>
     </nav>
     <div className={styles.heading} id="vault">
@@ -240,13 +244,19 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         <button type="button" aria-pressed={view === "collection"} onClick={() => setView("collection")}>My collection</button>
         <button type="button" onClick={() => { window.location.hash = "crates"; }}><Gift size={15} className="mr-2 inline" />Crates</button>
         {scope === "player" && <button type="button" aria-pressed={view === "survivor"} onClick={() => setView("survivor")}>My survivor</button>}
+        {scope === "player" && <button type="button" aria-pressed={view === "card"} onClick={() => setView("card")}>Player card</button>}
         <button type="button" aria-pressed={view === "saved"} onClick={() => setView("saved")}>Saved showcase</button>
         <button type="button" aria-pressed={view === "designs"} onClick={() => setView("designs")}>Future designs</button>
         <span>{data.items.length} owned {data.items.length === 1 ? "item" : "items"}</span>
       </nav>
       {data.welcomeAvailable && <button className={styles.button} onClick={() => setShowWelcomeFlow(true)}>Open welcome cache</button>}
       {data.purchaseSource === "unavailable" && view !== "saved" ? <p className={styles.notice}>Purchased items cannot be verified right now. They are not shown here until the ownership check is available again. Your free and earned collection is still available.</p> : null}
-      {view === "survivor" && scope === "player" ? <SurvivorEditor items={data.items} value={draft.slots.survivor}
+      {view === "card" && scope === "player" ? <CardStudio data={data} slots={draft.slots} published={draft.published}
+        dirty={dirty} disabled={!!busy || conflict}
+        update={card => setDraft(previous => ({ ...previous, slots: { ...previous.slots, card } }))}
+        onPublish={published => setDraft(previous => ({ ...previous, published }))}
+        onSave={() => void mutate("save")} onOutfit={() => setView("survivor")}/>
+      : view === "survivor" && scope === "player" ? <SurvivorEditor items={data.items} value={draft.slots.survivor}
         busy={!!busy || conflict} dirty={dirty} published={draft.published}
         update={survivor => setDraft(previous => ({ ...previous, slots: { ...previous.slots, survivor } }))}
         save={() => void mutate("save")} onCrates={() => { window.location.hash = "crates"; }}/>

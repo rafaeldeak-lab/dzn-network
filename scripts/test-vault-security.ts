@@ -297,6 +297,57 @@ async function run() {
     assert.doesNotMatch(await readPublic(), /The Warden/);
   });
 
+  await scenario("survivor cards require explicit sharing, live public consent and active free grants", async ({ db, env }) => {
+    db.sqlite.exec(`ALTER TABLE player_profile_privacy_preferences ADD COLUMN show_xp_progress INTEGER DEFAULT 1;
+      CREATE TABLE player_profiles (id TEXT, linked_server_id TEXT, player_id TEXT, discord_id TEXT, kills INTEGER,
+        deaths INTEGER, suicides INTEGER, longest_kill_distance REAL, last_seen_at TEXT, updated_at TEXT, created_at TEXT);
+      CREATE TABLE kill_events (id TEXT, linked_server_id TEXT, killer_id TEXT, victim_id TEXT, distance REAL, occurred_at TEXT, created_at TEXT);
+      INSERT INTO player_profiles VALUES
+        ('one','vault-server','id-one','100000000000000001',19,4,1,307.1,NULL,NULL,NULL),
+        ('two','vault-server','id-two','100000000000000002',90,8,1,987,NULL,NULL,NULL);
+      INSERT INTO kill_events VALUES ('event','vault-server','id-one','id-two',341.5,NULL,NULL);
+      CREATE TABLE dzn_game_reward_ledger (user_id TEXT, xp INTEGER);
+      CREATE TABLE dzn_trivia_sessions (id TEXT);
+      CREATE TABLE dzn_trivia_reward_ledger (user_id TEXT, xp INTEGER);
+      INSERT INTO dzn_game_reward_ledger VALUES ('vault-player',100),('vault-other',900);
+      INSERT INTO dzn_trivia_reward_ledger VALUES ('vault-player',25);
+      INSERT INTO dzn_vault_grants (id,scope_type,scope_id,item_id,source_type,source_key)
+        VALUES ('private-id','player','vault-player','supply-whiteout-weapon','earned','daily-fixture');`);
+    const card = { finish: "phantom", tracker: "xp", share: true };
+    const save = (expectedVersion: number, value: unknown) => player(env, "PUT", {
+      expectedVersion, slots: { ...emptyVaultSlots(), card: value }, published: true,
+    });
+    const requestCard = new Request("https://local.test/api/player/vault?card=1", { headers: { cookie } });
+    const privateData = await cabinet(await handlePrivateVault(requestCard, env, "player"));
+    assert.deepEqual(privateData.cardRead?.gameplay, { kills: 19, deaths: 4, longest_kill_distance: 341.5, linked_public_servers: 1 });
+    assert.deepEqual(privateData.cardRead?.progress, { xp: 125, earned: 1, elite: 1 });
+    assert.equal((await cabinet(await player(env))).cardRead, undefined);
+    for (const value of [{ ...card, share: 1 }, { ...card, tracker: "fake" }, { ...card, earned: 100 },
+      { ...card, finish: "aurora" }, { ...card, finish: "__proto__" }]) assert.equal((await save(0, value)).status, 400);
+    assert.equal((await server(env, "PUT", { expectedVersion: 0, published: true, slots: { ...emptyVaultSlots(), card } })).status, 400);
+    const read = async (query = "?card=1") => handlePublicPlayerVault(new Request("https://local.test/public"+query), env, VAULT_LOCAL.handle);
+    assert.equal((await save(0, { ...card, share: false })).status, 200);
+    assert.doesNotMatch(await (await read()).text(), /progress|private-id|vault-player|daily-fixture/);
+    assert.equal((await save(1, card)).status, 200);
+    assert.doesNotMatch(await (await read("")).text(), /progress|private-id|vault-player|daily-fixture/);
+    const publicRead = await read();
+    assert.match(publicRead.headers.get("cache-control") ?? "", /no-store/);
+    const body = await publicRead.text();
+    assert.doesNotMatch(body, /private-id|vault-player|daily-fixture|supply-whiteout|share"|900|kills|341\.5|id-one/);
+    assert.deepEqual(JSON.parse(body).showcase.progress, { xp: 125, earned: 1, elite: 1 });
+    db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='private-id'");
+    assert.deepEqual(JSON.parse(await (await read()).text()).showcase.progress, { xp: 125, earned: 0, elite: 0 });
+    db.sqlite.exec("UPDATE player_profile_privacy_preferences SET show_xp_progress = 0");
+    assert.doesNotMatch(await (await read()).text(), /progress|125/);
+    db.sqlite.exec("UPDATE player_profile_privacy_preferences SET show_xp_progress = 1");
+    db.afterRead = sql => {
+      if (sql.includes("SUM(xp)")) db.sqlite.exec("UPDATE dzn_vault_showcases SET published = 0");
+    };
+    assert.deepEqual(await (await read()).json(), { ok: true, showcase: null });
+    db.sqlite.exec("UPDATE player_profile_privacy_preferences SET public_profile_enabled = 0");
+    assert.equal((await read()).status, 404);
+  });
+
   await scenario("withheld and earlier editions cannot be drawn again", async ({ db, env }) => {
     const day = (await cabinet(await player(env))).supply!.day;
     for (const kind of ["frame", "relic", "insignia", "helmet", "vest", "weapon"]) {
