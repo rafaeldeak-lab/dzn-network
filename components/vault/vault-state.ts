@@ -1,3 +1,4 @@
+import { cardProgress, cardStyle } from "@/lib/player-card";
 import { projectSurvivor } from "@/lib/survivor";
 import { emptyVaultSlots, type PublicVaultShowcase, type VaultCabinetResponse, type VaultOwnedItem, type VaultShowcase, type VaultSlots } from "@/lib/vault";
 
@@ -18,7 +19,7 @@ export function isVaultDraftChanged(draft: VaultDraft, showcase: VaultShowcase):
 export function mergeVaultOwnershipRefresh(current: VaultCabinetResponse, refreshed: VaultCabinetResponse): VaultCabinetResponse {
   // A claim refreshes ownership, but must not silently advance the revision that
   // the local draft was based on. Only an explicit reload or save rebases it.
-  return { ...refreshed, showcase: current.showcase };
+  return { ...refreshed, cardRead: refreshed.cardRead ?? current.cardRead, showcase: current.showcase };
 }
 
 export function removeVaultItem(slots: VaultSlots, id: string): VaultSlots {
@@ -62,7 +63,8 @@ export function ownedShowcaseProjection(items: VaultOwnedItem[], slots: VaultSlo
     const item = id ? owned.get(id) : undefined;
     return item && (item.kind === "scene") === scene ? item : null;
   };
-  return { ...(slots.survivor ? { survivor: projectSurvivor(slots.survivor, owned) } : {}), slots: {
+  return { ...(slots.card ? { card: cardStyle(slots.card, cardProgress(items, null).earned, items) } : {}),
+    ...(slots.survivor ? { survivor: projectSurvivor(slots.survivor, owned) } : {}), slots: {
     hero: safeItem(slots.hero, false),
     supporting: slots.supporting.map((id) => safeItem(id, false)) as PublicVaultShowcase["slots"]["supporting"],
     scene: safeItem(slots.scene, true),

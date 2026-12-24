@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { PublicVaultResponse, PublicVaultShowcase as PublicShowcaseData, VaultCatalogItem, VaultScope } from "@/lib/vault";
+import { useCardRefresh } from "@/components/player/card-sync";
 import { VaultInspector } from "./collectible-art";
 import { VaultShowcaseDisplay } from "./vault-showcase-display";
 import { useVaultMotion } from "./use-vault-motion";
@@ -11,20 +12,21 @@ export function PublicVaultShowcase({ scope, subjectId, displayName }: { scope: 
   const [loaded, setLoaded] = useState<{ subject: string; showcase: PublicShowcaseData | null } | null>(null);
   const motion = useVaultMotion();
   const [inspected, setInspected] = useState<{ subject: string; item: VaultCatalogItem } | null>(null);
+  const revision = useCardRefresh(scope === "player");
   const subject = `${scope}:${subjectId}`;
 
   useEffect(() => {
     const controller = new AbortController();
-    const endpoint = scope === "player" ? `/api/public/players/${encodeURIComponent(subjectId)}/vault` : `/api/public/servers/${encodeURIComponent(subjectId)}/vault`;
+    const endpoint = scope === "player" ? `/api/public/players/${encodeURIComponent(subjectId)}/vault?card=style` : `/api/public/servers/${encodeURIComponent(subjectId)}/vault`;
     void fetch(endpoint, { credentials: "omit", cache: "no-store", signal: controller.signal })
       .then(async (response) => response.ok ? await response.json() as PublicVaultResponse : null)
       .then((payload) => { if (!controller.signal.aborted) setLoaded({ subject, showcase: payload?.ok ? payload.showcase : null }); })
       .catch(() => { if (!controller.signal.aborted) setLoaded({ subject, showcase: null }); });
     return () => controller.abort();
-  }, [scope, subjectId, subject]);
+  }, [scope, subjectId, subject, revision]);
 
   const showcase = loaded?.subject === subject ? loaded.showcase : null;
-  if (!showcase || (!showcase.survivor && !showcase.slots.hero && !showcase.slots.scene && !showcase.slots.supporting.some(Boolean))) return null;
+  if (!showcase || (!showcase.card && !showcase.survivor && !showcase.slots.hero && !showcase.slots.scene && !showcase.slots.supporting.some(Boolean))) return null;
 
   return <section className={`${styles.publicShowcase} ${!motion ? styles.motionOff : ""}`} aria-label={`${displayName} collectible showcase`}>
     <div className={styles.publicHeading}>

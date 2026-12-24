@@ -137,8 +137,9 @@ export async function handlePublicPlayerVault(request: Request, env: Env, rawHan
       WHERE p.handle = ? AND p.status = 'active' AND prefs.public_profile_enabled = 1 LIMIT 1`)
       .bind(handle).first<{ id: string }>();
     if (!owner) throw notFound();
-    const withCard = new URL(request.url).searchParams.get("card") === "1";
-    const result = await readPublicShowcase(env, { scope: "player", id: owner.id, displayName: "" }, withCard);
+    const cardMode = new URL(request.url).searchParams.get("card");
+    const result = await readPublicShowcase(env, { scope: "player", id: owner.id, displayName: "" },
+      cardMode === "1" ? "full" : cardMode === "style" ? "style" : "none");
     if (result.showcase?.progress && !await showProgress(env.DB, owner.id)) delete result.showcase.progress;
     // Independent Vault publication is its consent. Legacy show_calling_cards
     // does not override it; the entire public profile's privacy still does.
@@ -323,9 +324,10 @@ async function publicServer(db: D1Database, id: string) {
     .bind(id).first<{ public_slug: string }>();
 }
 
-async function readPublicShowcase(env: Env, owner: ScopeOwner, withCard = false): Promise<PublicVaultResponse> {
+async function readPublicShowcase(env: Env, owner: ScopeOwner, cardMode: "full" | "style" | "none" = "none"): Promise<PublicVaultResponse> {
   const saved = await readShowcase(env.DB, owner);
   if (!saved.published) return { ok: true, showcase: null };
+  const withCard = cardMode !== "none";
   const references = selectedReferences(saved.slots);
   const [grants, purchases] = await Promise.all([
     readNativeItems(env.DB, owner, withCard && saved.slots.card ? undefined : references.filter((id) => id.startsWith("grant:")).map((id) => id.slice(6))),
@@ -337,7 +339,7 @@ async function readPublicShowcase(env: Env, owner: ScopeOwner, withCard = false)
     return item && (scene ? item.kind === "scene" : item.kind !== "scene") ? item : null;
   };
   const prefs = withCard ? saved.slots.card : undefined;
-  const share = prefs?.share && await showProgress(env.DB, owner.id);
+  const share = cardMode === "full" && prefs?.share && await showProgress(env.DB, owner.id);
   const progress = cardProgress(grants, share ? await readCardXp(env.DB, owner.id) : null);
   // Recheck publication after ownership reads. An unpublish or replacement
   // during this request cannot return the prior public selection.
@@ -346,7 +348,7 @@ async function readPublicShowcase(env: Env, owner: ScopeOwner, withCard = false)
   if (!current || current.published !== 1 || current.version !== saved.version) return { ok: true, showcase: null };
   const survivor = owner.scope === "player" && saved.slots.survivor ? projectSurvivor(saved.slots.survivor, available) : undefined;
   return { ok: true, showcase: {
-    ...(prefs ? { card: cardStyle(prefs, progress.earned) } : {}),
+    ...(prefs ? { card: cardStyle(prefs, progress.earned, grants) } : {}),
     ...(share ? { progress } : {}),
     ...(survivor ? { survivor } : {}), slots: {
     hero: itemFor(saved.slots.hero),
@@ -508,7 +510,7 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
     throw new VaultError(400, "INVALID_SLOT", "Scenes belong in the scene slot; other collectibles belong in display slots.");
   }
   if (input.slots.card && (owner.scope !== "player" ||
-    cardStyle(input.slots.card, cardProgress(cabinet.items, null).earned).finish !== input.slots.card.finish
+    cardStyle(input.slots.card, cardProgress(cabinet.items, null).earned, cabinet.items).finish !== input.slots.card.finish
       && input.slots.card.finish !== cabinet.showcase.slots.card?.finish)) {
     throw new VaultError(400, "INVALID_CARD", "Choose an unlocked player card finish.");
   }
