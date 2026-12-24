@@ -64,6 +64,7 @@ async function run() {
     assert.match(us.headers.get("cache-control") ?? "", /no-store/);
     assert.deepEqual(await us.json(), displayQuote("USD", table, now));
     assert.equal(outgoing?.url, "https://api.frankfurter.dev/v2/rates");
+    assert.equal(outgoing?.redirect, "manual", "Workers only support manual or follow");
     assert.deepEqual(Array.from(outgoing!.headers.keys()), []);
     const cached = await rateTable(request("US"), cache, waitUntil);
     assert.deepEqual(cached, table);
@@ -72,6 +73,8 @@ async function run() {
     assert.equal(calls, 2, "the edge cache shares the public table across countries");
     assert.ok(!key.includes("JPY"));
     Date.now = () => now + 7 * 3600000;
+    globalThis.fetch = async () => Response.redirect("https://other.example/rates");
+    assert.deepEqual(await (await handle("US")).json(), gbp);
     globalThis.fetch = async () => { throw new Error("offline"); };
     assert.deepEqual(await rateTable(request("JP"), cache, waitUntil), table);
     assert.deepEqual(await (await handle("US")).json(), gbp);

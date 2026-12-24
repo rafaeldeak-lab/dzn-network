@@ -96,7 +96,8 @@ export async function rateTable(request: Request, cache: Cache | undefined, wait
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2500);
   try {
-    const response = await fetch(feed, { signal: controller.signal, redirect: "error" });
+    // Cloudflare Workers support manual redirects. A 3xx fails the ok check.
+    const response = await fetch(feed, { signal: controller.signal, redirect: "manual" });
     if (response.ok) fresh = readRates(await response.json(), now);
   } catch { /* Retain recent quotes on timeouts and service failures. */ }
   finally { clearTimeout(timer); }
