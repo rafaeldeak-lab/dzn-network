@@ -279,7 +279,11 @@ async function run() {
     assert.equal(supporterCards[0]?.product_name, "Founding Supporter");
     assert.match(supporterCards[0]?.granted_at ?? "", /^\d{4}-\d{2}-\d{2}T/);
     assert.equal((await readActiveStoreSupporterCards(db as unknown as D1Database, buyer.id, true)).length, 0);
-    assert.equal((await listStorePurchases(env, buyer)).purchases.length, 1);
+    const buyerHistory = await listStorePurchases(env, buyer);
+    assert.equal(buyerHistory.purchases.length, 1);
+    assert.deepEqual(buyerHistory.ownedProductKeys, ["founding-supporter"]);
+    assert.deepEqual((await listStorePurchases(env, owner)).ownedProductKeys, []);
+    assert.deepEqual((await listStorePurchases({ ...env, STRIPE_SECRET_KEY: "sk_live_fixture" }, buyer)).ownedProductKeys, []);
 
     const disputed = event("evt_dispute_created", "charge.dispute.created", {
       id: "dp_test_001", object: "dispute", payment_intent: "pi_test_001", status: "needs_response", amount: 1200,
@@ -289,6 +293,7 @@ async function run() {
     });
     assert.equal((await db.prepare("SELECT status FROM store_commerce_orders").first<{ status: string }>())?.status, "disputed");
     assert.equal((await db.prepare("SELECT status FROM store_commerce_entitlements").first<{ status: string }>())?.status, "reversed");
+    assert.deepEqual((await listStorePurchases(env, buyer)).ownedProductKeys, []);
 
     const disputeWon = event("evt_dispute_won", "charge.dispute.closed", {
       id: "dp_test_001", object: "dispute", payment_intent: "pi_test_001", status: "won",
@@ -299,6 +304,7 @@ async function run() {
     assert.equal((await db.prepare("SELECT status FROM store_commerce_orders").first<{ status: string }>())?.status, "fulfilled");
     assert.equal((await db.prepare("SELECT status, reversed_at FROM store_commerce_entitlements").first<{ status: string; reversed_at: string | null }>())?.status, "active");
     assert.equal((await db.prepare("SELECT reversed_at FROM store_commerce_entitlements").first<{ reversed_at: string | null }>())?.reversed_at, null);
+    assert.deepEqual((await listStorePurchases(env, buyer)).ownedProductKeys, ["founding-supporter"]);
     assert.equal((await db.prepare("SELECT status FROM store_commerce_receipts").first<{ status: string }>())?.status, "issued");
 
     const partialDispute = event("evt_partial_dispute", "charge.dispute.created", {
