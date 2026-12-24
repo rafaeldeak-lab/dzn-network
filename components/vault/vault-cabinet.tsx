@@ -12,6 +12,7 @@ import { useCrateView } from "./collection-navigation";
 import { recordVisit } from "./login-streak";
 import { CardStudio } from "@/components/player/survivor-card";
 import { SurvivorEditor } from "./survivor";
+import { OwnerFitting } from "./owner-fitting";
 import { SupplyRoom } from "./supply-room";
 import { VaultInitials } from "./supply-art";
 import { VaultOpeningExperience } from "./vault-opening-experience";
@@ -22,7 +23,7 @@ import styles from "./vault-cabinet.module.css";
 
 type LoadState = { status: "loading" | "ready" | "login" | "unavailable" | "forbidden" | "error"; message: string };
 type VaultError = { error?: string; message?: string };
-type View = "card" | "survivor" | "collection" | "designs" | "saved";
+type View = "card" | "survivor" | "collection" | "designs" | "saved" | "fitting";
 
 export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?: string }) {
   const crates = useCrateView();
@@ -59,8 +60,10 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         setDraft(draftFromShowcase(payload.showcase));
         setSelectedId(payload.showcase.slots.hero ?? payload.items.find((item) => item.catalog.kind !== "scene")?.id ?? null);
         const cardView = scope === "player" && window.location.hash === "#card";
-        setShowWelcomeFlow(payload.welcomeAvailable && !cardView);
-        if (cardView) setView("card");
+        const fitting = scope === "player" && payload.ownerFitting === true && window.location.hash === "#test-gear";
+        setShowWelcomeFlow(payload.welcomeAvailable && !cardView && !fitting);
+        if (fitting) setView("fitting");
+        else if (cardView) setView("card");
         setState({ status: "ready", message: "" });
         setError("");
         setConflict(false);
@@ -244,6 +247,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         <button type="button" aria-pressed={view === "collection"} onClick={() => setView("collection")}>My collection</button>
         <button type="button" onClick={() => { window.location.hash = "crates"; }}><Gift size={15} className="mr-2 inline" />Crates</button>
         {scope === "player" && <button type="button" aria-pressed={view === "survivor"} onClick={() => setView("survivor")}>My survivor</button>}
+        {scope === "player" && data.ownerFitting && <button type="button" aria-pressed={view === "fitting"} onClick={() => setView("fitting")}>Test all gear</button>}
         {scope === "player" && <button type="button" aria-pressed={view === "card"} onClick={() => setView("card")}>Player card</button>}
         <button type="button" aria-pressed={view === "saved"} onClick={() => setView("saved")}>Saved showcase</button>
         <button type="button" aria-pressed={view === "designs"} onClick={() => setView("designs")}>Future designs</button>
@@ -251,7 +255,8 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       </nav>
       {data.welcomeAvailable && <button className={styles.button} onClick={() => setShowWelcomeFlow(true)}>Open welcome cache</button>}
       {data.purchaseSource === "unavailable" && view !== "saved" ? <p className={styles.notice}>Purchased items cannot be verified right now. They are not shown here until the ownership check is available again. Your free and earned collection is still available.</p> : null}
-      {view === "card" && scope === "player" ? <CardStudio data={data} slots={draft.slots} published={draft.published}
+      {view === "fitting" && scope === "player" && data.ownerFitting ? <OwnerFitting onExit={() => setView("survivor")} onCrates={() => { window.location.hash = "crates"; }}/>
+      : view === "card" && scope === "player" ? <CardStudio data={data} slots={draft.slots} published={draft.published}
         dirty={dirty} disabled={!!busy || conflict}
         update={card => setDraft(previous => ({ ...previous, slots: { ...previous.slots, card } }))}
         onPublish={published => setDraft(previous => ({ ...previous, published }))}

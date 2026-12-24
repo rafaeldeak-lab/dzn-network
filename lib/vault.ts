@@ -47,6 +47,8 @@ export type VaultShowcase = {
 };
 
 export type VaultCabinetResponse = {
+  /** Private player response only. Never an ownership grant. */
+  ownerFitting?: true;
   cardRead?: CardRead;
   ok: true;
   scope: VaultScope;
