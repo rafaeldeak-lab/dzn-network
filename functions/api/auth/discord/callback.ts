@@ -10,6 +10,7 @@ import { isCronSecretAuthorized } from "../../../_lib/cron-auth";
 import { methodNotAllowed, readCookie, redirect, secureHeaders, setCookie } from "../../../_lib/http";
 import { isValidOAuthState, OAUTH_RETURN_COOKIE, OAUTH_STATE_COOKIE, safeReturnTo } from "../../../_lib/oauth";
 import { storePlayerDiscordCommunityMemberships } from "../../../_lib/player-community-memberships";
+import { mainSignInPath } from "../../../_lib/player-main-account";
 import type { Env, PagesFunction } from "../../../_lib/types";
 
 export const onRequest: PagesFunction = async ({ request, env }) => {
@@ -49,7 +50,8 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     await storeGuilds(env, userId, filterAdminGuilds(guilds));
     const session = await createSession(env, userId);
 
-    const headers = secureHeaders({ location: returnTo, "cache-control": "no-store" });
+    const location = await mainSignInPath(env, { id: userId, discord_id: user.id }, returnTo);
+    const headers = secureHeaders({ location, "cache-control": "no-store" });
     headers.append("set-cookie", setCookie(SESSION_COOKIE, session.token, { maxAge: session.maxAge }));
     headers.append("set-cookie", setCookie(OAUTH_STATE_COOKIE, "", {
       maxAge: 0,

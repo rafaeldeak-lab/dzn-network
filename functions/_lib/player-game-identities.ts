@@ -2,6 +2,7 @@ import { isDznAdminDiscordId } from "./admin";
 import { requireDb } from "./db";
 import { isDiscordNotificationsEnabled } from "./feature-flags";
 import { isPlatformOwnerDiscordId } from "./platform-owner";
+import { readMainAccount } from "./player-main-account";
 import {
   hasOwnerRequestNotificationLedger,
   prepareOwnerRequestDiscordDelivery,
@@ -527,6 +528,20 @@ export async function createPlayerGameIdentityClaim(
     }
 
     const main = mainIdentityGate(user.discord_id, profile.player_id, true);
+    const account = await readMainAccount(env, user);
+    if (account.state === "unavailable") {
+      return { ok: false, status: 503, error: "MAIN_ACCOUNT_UNAVAILABLE",
+        message: "DZN couldn't confirm your main account. Please try again." };
+    }
+    if (account.state === "required" || (account.state === "declared" &&
+      account.name?.toLowerCase() !== profile.player_name?.trim().toLowerCase())) {
+      return { ok: false, status: 409, error: "CHECK_MAIN_NAME",
+        message: "Check your main DayZ name before requesting a link. It must match the name imported by this server." };
+    }
+    if (account.state === "declared" && account.name) {
+      main.sql += " AND EXISTS (SELECT 1 FROM player_main_accounts WHERE user_id=? AND discord_id=? AND main_name=?)";
+      main.args.push(user.id, user.discord_id, account.name);
+    }
     const pendingCount = await db
       .prepare(`SELECT COUNT(*) AS count, (${main.sql}) AS allowed FROM player_game_identity_claims WHERE user_id = ? AND status = 'pending'`)
       .bind(...main.args, user.id)
