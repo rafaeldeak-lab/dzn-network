@@ -51,7 +51,6 @@ import {
 import { backdropArt, gearStyle, SupplyArt, Wearable } from "./supply-art";
 import { supplyCaseFor } from "@/lib/vault-supplies";
 import { editionArt } from "@/lib/crate-editions";
-import sceneStyles from "@/components/player/survivor-card.module.css";
 
 export const sceneArt = new Map([
   ["nebula-chamber", "nebula"], ["supporter:dzn-field-sakhal-whiteout", "sakhal"],
@@ -81,7 +80,7 @@ const ordinals = { ranger: 0, scout: 1 };
 
 function StationFrame({ frame }: { frame: VaultCatalogItem }) {
   return (
-    <div className={"tide-rim " + sceneStyles.stationRim} aria-hidden="true" style={gearStyle(frame)}>
+    <div className="tide-rim" aria-hidden="true" style={gearStyle(frame)}>
       {Array.from({ length: 8 }, (_, i) => (
         <i key={i} />
       ))}
@@ -92,10 +91,7 @@ function StationFrame({ frame }: { frame: VaultCatalogItem }) {
 export function StationBackdrop({ backdrop }: { backdrop: VaultCatalogItem }) {
   const scene = sceneArt.get(backdrop.id);
   if (scene) return (
-    <div className={sceneStyles.portrait + " " + sceneStyles.stage} data-scene={scene} aria-hidden="true">
-      <div className={sceneStyles.world}><div className={sceneStyles.land}/><i/></div>
-      <div className={sceneStyles.sparks}/>
-    </div>
+    <div className="tide-landscape" data-scene={scene} aria-hidden="true" />
   );
   return (
     <div

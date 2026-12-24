@@ -87,9 +87,6 @@
 .settings select { flex:1; min-width:0; max-width:100%; text-overflow:ellipsis }
 .rail { display:flex; gap:5px; overflow-x:auto; scrollbar-width:thin; padding:7px 0 2px }
 .card .rail button { flex:0 0 clamp(44px,15cqw,64px); padding:0; aspect-ratio:1; position:relative; overflow:hidden; container-type:size }
-.portrait.stage { position:absolute; inset:0; height:100%; clip-path:none; --tint:#adf4ff }
-.stationRim::after { animation:pulseRim 3.5s ease-in-out alternate infinite }
-@keyframes pulseRim { to { border-color:var(--case); filter:drop-shadow(0 0 5px var(--case)) } }
 .card .inspect { position:absolute; z-index:3; right:5%; top:14px; background:#051322c9; box-shadow:0 2px 10px #02081244; border-color:#ffffff55; padding:6px 10px; min-height:40px; border-radius:20px }
 .card .inspect:hover { background:#041223 }
 .viewer { margin:auto; width:min(94vw,732px); max-height:94dvh; padding:0; overflow:auto; color:white; background:#08111e; border:1px solid #6ec8ed7d; border-radius:14px }
@@ -138,4 +135,4 @@
 @keyframes storm { 0%,48%,58%,100% { opacity:0 } 49% { opacity:.55 } 51% { opacity:.24 } 53% { opacity:.74 } }
 @keyframes refraction { to { background-position:90% 100% } }
 @keyframes sheen { 0%,55% { background-position:100% 0 } 92%,100% { background-position:0 0 } }
-@media(prefers-reduced-motion:reduce) { .card,.card *,.card *::after,.card *::before,.stage *,.stationRim::after { animation:none!important } }
+@media(prefers-reduced-motion:reduce) { .card,.card *,.card *::after,.card *::before { animation:none!important } }
