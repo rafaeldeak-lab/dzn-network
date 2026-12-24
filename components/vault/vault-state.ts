@@ -4,7 +4,7 @@ import { emptyVaultSlots, type PublicVaultShowcase, type VaultCabinetResponse, t
 export type VaultDraft = Pick<VaultShowcase, "published" | "slots">;
 
 export function copyVaultSlots(slots: VaultSlots): VaultSlots {
-  return { hero: slots.hero, supporting: [...slots.supporting], scene: slots.scene, ...(slots.survivor ? { survivor: { ...slots.survivor } } : {}) };
+  return { hero: slots.hero, supporting: [...slots.supporting], scene: slots.scene, ...(slots.survivor ? { survivor: { ...slots.survivor } } : {}), ...(slots.card ? { card: { ...slots.card } } : {}) };
 }
 
 export function draftFromShowcase(showcase: VaultShowcase): VaultDraft {

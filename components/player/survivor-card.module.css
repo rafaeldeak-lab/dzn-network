@@ -1,0 +1,76 @@
+.card, .settings button { --tint:#83eaff; --flare:#128abe; --foil:linear-gradient(130deg,#367499, var(--tint) 34%, #33526b 48%,#fff 62%,var(--flare) 92%) }
+.card[data-finish=wildfire], .settings button[data-finish=wildfire] { --tint:#ffbd71; --flare:#f44e1d }
+.card[data-finish=phantom], .settings button[data-finish=phantom] { --tint:#edacff; --flare:#9536de }
+.card[data-finish=aurora], .settings button[data-finish=aurora] { --tint:#92ffda; --flare:#2abaaa; --foil:linear-gradient(120deg,#fbaa54,#ff85d3,#b99cff,#67e4ff,#cbff97,#ffe5a4,#ff98af,#8fb5ff,#7bfdd1) }
+.card { min-width:0; container-type:inline-size; color:#f3f9ff; animation:deal .5s ease-out both }
+.foil { position:relative; isolation:isolate; padding:2px; background:var(--foil); background-size:180% 180%; clip-path:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px); animation:refraction 8s ease-in-out infinite alternate }
+.foil::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(112deg,transparent 35%,#e7f9ff0d 40%,#e7f9ff36 43%,transparent 45%,#fff1 47%,transparent 53%); background-size:350% 100%; animation:sheen 7s ease-in-out infinite; mix-blend-mode:screen }
+.card[data-finish=aurora] .foil { padding:4px; animation-duration:3s }
+.card[data-finish=aurora] .foil::after { background-image:linear-gradient(115deg,transparent 30%,#d1ff8b46 36%,#a3faff42 40%,#a098ff55 44%,#ff98d84a 48%,transparent 54%); animation-duration:5s }
+.card[data-lead=true] .foil { filter:brightness(1.12) }
+.card[data-lead=true] .track { box-shadow:inset 4px 0 var(--tint) }
+.portrait { height:clamp(222px,73cqw,342px); position:relative; isolation:isolate; overflow:hidden; background:linear-gradient(90deg,#05081680,transparent),url(/media/player-hub/network-events.webp) 50% 48% / cover; clip-path:polygon(15px 0,100% 0,100% 100%,0 100%,0 15px) }
+.portrait::before, .portrait::after { content:""; position:absolute; inset:0; pointer-events:none }
+.portrait::before { background:radial-gradient(ellipse at 65% 50%,var(--flare),transparent 65%),repeating-linear-gradient(90deg,#fff1 0 1px,transparent 1px 46px); mix-blend-mode:screen; opacity:.73 }
+.portrait::after { background:linear-gradient(0deg,#060d18 0%,#080f1da3 15%,transparent 44%),linear-gradient(90deg,#080e1b96,transparent 65%); z-index:1 }
+.figure, .figure :global(.survivor-scene) { position:absolute; inset:0; height:100%; min-height:0; background:none; border:0; overflow:hidden }
+.figure :global(.survivor-body) { height:min(185%,140cqw); left:64%; bottom:auto; top:6%; filter:drop-shadow(1px 1px 2px var(--tint)) drop-shadow(4px 6px 14px #01030b); animation:breathe 6s ease-in-out infinite; transform-origin:center 80% }
+.figure :global(.survivor-platform), .figure :global(.survivor-tag), .figure :global(.survivor-id:not(.dzn-forged)) { display:none }
+.figure :global(.survivor-id.dzn-forged) { width:15%; top:8%; right:6% }
+.sparks { position:absolute; inset:-50% 0; opacity:.78; background:radial-gradient(circle,var(--tint) 1px,transparent 2px) 0 0 / 81px 95px,radial-gradient(circle,white .7px,transparent 1.5px) 0 0 / 52px 137px; animation:drift 12s linear infinite; mask-image:linear-gradient(110deg,black,transparent 54%,#0009) }
+.serial,.identity,.accent { position:absolute; z-index:2; left:6% }
+.serial { top:8%; display:grid; gap:4px; color:var(--tint) }
+.serial b { font:950 clamp(17px,6cqw,29px)/1 Arial,sans-serif; letter-spacing:-.07em; transform:skewX(-9deg) }
+.serial span,.identity span,.strip,.track span,.settings small,.settings legend { font:800 clamp(10px,2.65cqw,12px)/1.3 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.09em }
+.accent { top:36%; height:21%; width:11px; background:repeating-linear-gradient(-45deg,var(--tint) 0 3px,transparent 3px 7px); opacity:.7 }
+.identity { bottom:5%; right:5%; text-shadow:0 2px 6px #000; overflow-wrap:anywhere }
+.identity span { color:var(--tint); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.identity h2 { font-weight:900; font-size:clamp(19px,8cqw,41px); line-height:1.04; margin:4px 0; letter-spacing:-.045em; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+.identity p { font-size:clamp(12px,3.4cqw,15px); line-height:1.3; color:#d3deeb; margin:0 }
+.track,.strip { display:flex; align-items:center; justify-content:space-between; gap:4px; color:var(--tint); padding:12px 6%; background:#08101e }
+.track { background:linear-gradient(110deg,#0d1829,#080f1c 64%,color-mix(in srgb,var(--flare) 26%,#080f1c)); border-top:1px solid color-mix(in srgb,var(--tint) 55%,transparent); animation:light .55s ease-out }
+.track strong { display:block; color:#fff; font-size:clamp(24px,9cqw,44px); letter-spacing:-.04em; font-weight:900; line-height:1.1; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.track i { flex:0 0 19%; max-width:68px; aspect-ratio:1; background:url(/images/games/field-insignia.png) no-repeat; background-size:300% 200% }
+.strip { min-height:38px; padding-block:7px; border-top:1px solid #ffffff1d; color:#dae3f1 }
+.strip b { color:var(--tint); white-space:nowrap }
+.tools,.settings fieldset>div { display:flex; gap:8px; flex-wrap:wrap; margin-top:9px }
+.tools>* { flex:1 }
+.card button,.card a,.settings button,.settings fieldset>div a,.settings select { cursor:pointer; background:#111a2c; color:white; display:inline-flex; align-items:center; justify-content:center; min-height:44px; gap:6px; font-size:13px; font-weight:750; padding:8px 12px; border-radius:7px; border:1px solid #ffffff29; text-decoration:none }
+.card :is(button,a):hover,.settings button[aria-pressed=true],.settings button:hover { border-color:var(--tint); color:var(--tint) }
+.kit { display:grid; margin-top:8px; gap:5px; overflow-wrap:anywhere }
+.kit button { display:flex; justify-content:flex-start; text-align:left; min-width:0 }
+.kit button>span { position:relative; overflow:hidden; flex:0 0 49px; aspect-ratio:1 }
+.kit small { display:block; color:#bbc8df; font-weight:500; text-transform:capitalize }
+.studio { display:grid; grid-template-columns:minmax(260px, .8fr) minmax(0,1.2fr); gap:clamp(16px,3vw,38px); align-items:center; padding:clamp(14px,3vw,32px); background:#0a101e; color:white; border:1px solid #ffffff29; border-radius:12px; margin:18px auto }
+.settings { --tint:#83eaff; min-width:0 }
+.settings small,.settings a { color:#93eaff }
+.settings h2 { margin:5px 0; font-weight:900; font-size:28px }
+.settings p,.kit p { font-size:13px; color:#bbc8df; line-height:1.6; margin:10px 0 }
+.settings fieldset { min-width:0; padding:0; margin:20px 0 0; border:none }
+.settings svg { display:inline; vertical-align:middle }
+.settings i { width:16px; height:16px; border-radius:50%; background:var(--foil) }
+.settings label { display:flex; align-items:center; gap:10px; min-height:44px; padding-block:6px; font-size:14px; cursor:pointer }
+.settings input { flex:none; width:18px; height:18px; accent-color:#81e7ff }
+.settings .primary { background:#94eaff; color:#031626 }
+.settings .primary:hover { color:#051425; background:#c6f4ff }
+.settings button:disabled { opacity:.55; cursor:default }
+@container (max-width:290px) {
+  .figure :global(.survivor-body) { height:148%; left:55%; top:12% }
+  .figure :global(.survivor-id.dzn-forged) { width:18% }
+  .identity h2 { font-size:clamp(16px,10cqw,21px) }
+  .portrait::after { background:linear-gradient(transparent 40%,#060d18e0 79%,#060d18) }
+  .serial span,.accent,.track i,.tools svg { display:none }
+  .strip { min-height:45px; font-size:10px; letter-spacing:0 }
+  .tools { gap:4px }
+  .card .tools>button,.card .tools>a { padding:4px 2px; font-size:clamp(11px,7cqw,13px); min-width:0; white-space:nowrap }
+  .card .tools svg { display:none }
+  .kit button { flex-direction:column; padding:6px; text-align:center }
+}
+@media(max-width:780px) { .studio { grid-template-columns:minmax(0,1fr) } .studio .card { max-width:440px; width:100%; margin:auto } }
+@keyframes breathe { 0%,100% { transform:translateX(-50%) } 47% { transform:translateX(-50%) translateY(-.5%) scale(1.012) } }
+@keyframes deal { from { opacity:0; transform:perspective(870px) rotateY(7deg) translateY(10px) } }
+@keyframes light { from { opacity:.5; transform:translateY(4px) } }
+@keyframes drift { to { background-position:46px -190px, -27px -137px } }
+@keyframes refraction { to { background-position:90% 100% } }
+@keyframes sheen { 0%,55% { background-position:100% 0 } 92%,100% { background-position:0 0 } }
+@media(prefers-reduced-motion:reduce) { .card,.card *,.card *::after,.card *::before { animation:none!important } }

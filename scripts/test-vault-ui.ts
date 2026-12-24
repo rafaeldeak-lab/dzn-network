@@ -1,3 +1,4 @@
+import { cardProgress, cardStyle, compareScores, defaultCard, parsePlayer, scores } from "../lib/player-card";
 import { starter } from "../lib/survivor";
 import { supplyResetAt } from "../lib/vault-supplies";
 import assert from "node:assert/strict";
@@ -10,6 +11,35 @@ import {
   addVaultItem, draftFromShowcase, featureVaultItem, isVaultDraftChanged, mergeVaultOwnershipRefresh,
   ownedShowcaseProjection, removeVaultItem,
 } from "../components/vault/vault-state";
+
+const prefs = { ...defaultCard, share: true };
+const styled = { slots: { ...emptyVaultSlots(), card: prefs }, version: 1, published: true, updatedAt: null };
+const styleDraft = draftFromShowcase(styled);
+assert.equal(isVaultDraftChanged(styleDraft, styled), false);
+styleDraft.slots.card!.share = false;
+assert.equal(prefs.share, true);
+assert.equal(isVaultDraftChanged(styleDraft, styled), true);
+assert.deepEqual(cardStyle({ ...prefs, finish: "aurora" }, 11), { finish: "glacier", tracker: "kills" });
+assert.equal(cardStyle({ ...prefs, finish: "aurora" }, 12).finish, "aurora");
+assert.equal(parsePlayer(" https://dayz-network.com/players/track-12?utm_source=chat "), "track-12");
+assert.equal(parsePlayer("@Coast-12"), "coast-12");
+for (const bad of ["me", "../owner", "a--b", "https://other.test/players/real", "abc#123", "a".repeat(49)]) {
+  assert.equal(parsePlayer(bad), null);
+}
+const row = { linked_public_servers: 1, kills: 4, deaths: 3, longest_kill_distance: 122.2 };
+const rank = scores(row, { xp: 0, earned: 9, elite: 2 });
+assert.equal(rank.ratio, 1.33);
+assert.equal(scores({ ...row, deaths: 0 }, null).ratio, null);
+assert.equal(scores({ ...row, linked_public_servers: 0 }, null).kills, null);
+assert.equal(compareScores(rank, scores(null, null), "xp"), null);
+assert.equal(compareScores(rank, scores({ ...row, longest_kill_distance: 122.4 }, null), "distance")?.winner, "draw");
+assert.deepEqual(compareScores(rank, scores({ ...row, kills: 3 }, null), "kills"), { winner: "left", gap: 1 });
+assert.deepEqual(compareScores(rank, scores(null, { xp: 25, earned: 5, elite: 0 }), "xp"), { winner: "right", gap: 25 });
+const earned: VaultOwnedItem = { id: "grant:1", source: "earned", acquiredAt: "", catalog: {
+  ...VAULT_CATALOG[0], availability: "earned", rarity: "mythic",
+} };
+assert.deepEqual(cardProgress([earned, earned, { ...earned, source: "purchase", catalog: { ...earned.catalog, id: "shop" } },
+  { ...earned, source: "welcome", catalog: { ...earned.catalog, id: "free" } }], 25), { xp: 25, earned: 1, elite: 1 });
 
 const survivorStyles = readFileSync("app/survivor.css", "utf8");
 const bodies = survivorStyles.match(/\.survivor-body\s*\{[^}]*\}/g) ?? [];

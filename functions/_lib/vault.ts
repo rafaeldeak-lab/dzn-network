@@ -1,3 +1,5 @@
+import { cardStyle, cardProgress, isCardPreference } from "../../lib/player-card";
+import { privateCardGameplay, readCardXp, showProgress } from "./player-card";
 import { gearSlots, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
 import { crateTerms, editionFor, tierFor, type CrateReceipt } from "../../lib/crate-editions";
 import { sampleUnique, testCratesEnabled } from "./crate-packs";
@@ -80,6 +82,12 @@ export async function handlePrivateVault(request: Request, env: Env, scope: Vaul
     const owner = await authenticatedOwner(env, request, scope, serverId);
     if (request.method === "GET") {
       const cabinet = await readCabinet(env, owner);
+      if (scope === "player" && new URL(request.url).searchParams.get("card") === "1") {
+        const [gameplay, xp, xpVisible] = await Promise.all([
+          privateCardGameplay(env.DB, owner.user.discord_id), readCardXp(env.DB, owner.id), showProgress(env.DB, owner.id),
+        ]);
+        cabinet.cardRead = { gameplay, progress: cardProgress(cabinet.items, xp), xpVisible };
+      }
       await authenticatedOwner(env, request, scope, serverId);
       return privateReply(cabinet);
     }
@@ -129,7 +137,9 @@ export async function handlePublicPlayerVault(request: Request, env: Env, rawHan
       WHERE p.handle = ? AND p.status = 'active' AND prefs.public_profile_enabled = 1 LIMIT 1`)
       .bind(handle).first<{ id: string }>();
     if (!owner) throw notFound();
-    const result = await readPublicShowcase(env, { scope: "player", id: owner.id, displayName: "" });
+    const withCard = new URL(request.url).searchParams.get("card") === "1";
+    const result = await readPublicShowcase(env, { scope: "player", id: owner.id, displayName: "" }, withCard);
+    if (result.showcase?.progress && !await showProgress(env.DB, owner.id)) delete result.showcase.progress;
     // Independent Vault publication is its consent. Legacy show_calling_cards
     // does not override it; the entire public profile's privacy still does.
     const stillPublic = await env.DB.prepare(`SELECT p.user_id FROM player_public_profiles p
@@ -309,12 +319,12 @@ async function publicServer(db: D1Database, id: string) {
     .bind(id).first<{ public_slug: string }>();
 }
 
-async function readPublicShowcase(env: Env, owner: ScopeOwner): Promise<PublicVaultResponse> {
+async function readPublicShowcase(env: Env, owner: ScopeOwner, withCard = false): Promise<PublicVaultResponse> {
   const saved = await readShowcase(env.DB, owner);
   if (!saved.published) return { ok: true, showcase: null };
   const references = selectedReferences(saved.slots);
   const [grants, purchases] = await Promise.all([
-    readNativeItems(env.DB, owner, references.filter((id) => id.startsWith("grant:")).map((id) => id.slice(6))),
+    readNativeItems(env.DB, owner, withCard && saved.slots.card ? undefined : references.filter((id) => id.startsWith("grant:")).map((id) => id.slice(6))),
     readPurchases(env, owner, references.filter((id) => id.startsWith("store:")).map((id) => id.slice(6))),
   ]);
   const available = new Map([...grants, ...purchases.items].map((item) => [item.id, item.catalog]));
@@ -322,13 +332,19 @@ async function readPublicShowcase(env: Env, owner: ScopeOwner): Promise<PublicVa
     const item = id ? available.get(id) : undefined;
     return item && (scene ? item.kind === "scene" : item.kind !== "scene") ? item : null;
   };
+  const prefs = withCard ? saved.slots.card : undefined;
+  const share = prefs?.share && await showProgress(env.DB, owner.id);
+  const progress = cardProgress(grants, share ? await readCardXp(env.DB, owner.id) : null);
   // Recheck publication after ownership reads. An unpublish or replacement
   // during this request cannot return the prior public selection.
   const current = await env.DB.prepare(`SELECT version, published FROM dzn_vault_showcases
     WHERE scope_type = ? AND scope_id = ?`).bind(owner.scope, owner.id).first<{ version: number; published: number }>();
   if (!current || current.published !== 1 || current.version !== saved.version) return { ok: true, showcase: null };
   const survivor = owner.scope === "player" && saved.slots.survivor ? projectSurvivor(saved.slots.survivor, available) : undefined;
-  return { ok: true, showcase: { ...(survivor ? { survivor } : {}), slots: {
+  return { ok: true, showcase: {
+    ...(prefs ? { card: cardStyle(prefs, progress.earned) } : {}),
+    ...(share ? { progress } : {}),
+    ...(survivor ? { survivor } : {}), slots: {
     hero: itemFor(saved.slots.hero),
     supporting: saved.slots.supporting.map((id) => itemFor(id)) as [VaultCatalogItem | null, VaultCatalogItem | null, VaultCatalogItem | null, VaultCatalogItem | null],
     scene: itemFor(saved.slots.scene, true),
@@ -472,6 +488,11 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
     || (input.slots.scene && owned.get(input.slots.scene)?.catalog.kind !== "scene"))) {
     throw new VaultError(400, "INVALID_SLOT", "Scenes belong in the scene slot; other collectibles belong in display slots.");
   }
+  if (input.slots.card && (owner.scope !== "player" ||
+    cardStyle(input.slots.card, cardProgress(cabinet.items, null).earned).finish !== input.slots.card.finish
+      && input.slots.card.finish !== cabinet.showcase.slots.card?.finish)) {
+    throw new VaultError(400, "INVALID_CARD", "Choose an unlocked player card finish.");
+  }
   const build = input.slots.survivor;
   if (build && (owner.scope !== "player" || (!unpublishOnly && gearSlots.some(slot => {
     const id = build[slot];
@@ -555,7 +576,7 @@ function parseSaveInput(value: unknown): SaveInput {
 }
 
 function parseSlots(value: unknown): VaultSlots {
-  if (!record(value) || !exactKeys(value, ["hero", "supporting", "scene", ...(Object.hasOwn(value, "survivor") ? ["survivor"] : [])])
+  if (!record(value) || !exactKeys(value, ["hero", "supporting", "scene", ...(Object.hasOwn(value, "survivor") ? ["survivor"] : []), ...(Object.hasOwn(value, "card") ? ["card"] : [])])
     || !Array.isArray(value.supporting) || value.supporting.length !== 4) {
     throw new VaultError(400, "INVALID_SLOTS", "Use one hero, four supporting slots and one scene.");
   }
@@ -579,6 +600,11 @@ function parseSlots(value: unknown): VaultSlots {
       build[slot] = id;
     }
     slots.survivor = build;
+  }
+  if (Object.hasOwn(value, "card")) {
+    if (!isCardPreference(value.card)) throw new VaultError(400, "INVALID_CARD", "Invalid player card settings.");
+    const { finish, tracker, share } = value.card;
+    slots.card = { finish, tracker, share };
   }
   return slots;
 }

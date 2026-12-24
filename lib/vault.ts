@@ -1,3 +1,4 @@
+import type { CardPreferences, CardProgress, CardRead, CardStyle } from "./player-card";
 import { streakGear, type Survivor, type LoginStreak } from "./survivor";
 import type { CrateReceipt } from "./crate-editions";
 import { supplies, type SupplyState } from "./vault-supplies";
@@ -24,6 +25,7 @@ export type VaultCatalogItem = {
 };
 
 export type VaultSlots = {
+  card?: CardPreferences;
   survivor?: Survivor<string>;
   hero: string | null;
   supporting: [string | null, string | null, string | null, string | null];
@@ -45,6 +47,7 @@ export type VaultShowcase = {
 };
 
 export type VaultCabinetResponse = {
+  cardRead?: CardRead;
   ok: true;
   scope: VaultScope;
   displayName: string;
@@ -62,8 +65,10 @@ export type VaultCabinetResponse = {
   publicProfilePath: string | null;
 };
 
-/** Published projection intentionally excludes grant IDs, owners, receipts and inventory counts. */
+/** Only selected cosmetics and explicitly shared earned totals. Never receipts or private item references. */
 export type PublicVaultShowcase = {
+  card?: CardStyle;
+  progress?: CardProgress;
   survivor?: Survivor<VaultCatalogItem>;
   slots: {
     hero: VaultCatalogItem | null;

@@ -43,7 +43,7 @@ const preferenceFields = [
   {
     key: "show_xp_progress",
     label: "XP progress",
-    description: "Show earned XP progress after trusted award rules exist.",
+    description: "Allow Games XP and earned item counts on your public survivor card when you also choose to share them in the Vault.",
     defaultValue: true,
   },
   {

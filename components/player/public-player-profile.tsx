@@ -104,7 +104,8 @@ function PublishedProfile({ data }: { data: PublicPlayerProfilePayload }) {
               </div>
             </div>
           </div>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+          <div className="grid w-full gap-2 sm:flex sm:w-auto sm:flex-wrap">
+            <Link href={"/player/compare?a=" + encodeURIComponent(data.handle)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-cyan-300/45 bg-cyan-300/15 px-4 text-xs font-black uppercase text-cyan-50"><Crosshair aria-hidden="true" className="h-4 w-4"/>Compare stats</Link>
             <PublicShareAction displayName={data.display_name} />
             <Link href="/player/profile" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-violet-300/45 bg-violet-400/15 px-4 text-xs font-black uppercase text-violet-50 transition hover:bg-violet-400/25"><UserRound aria-hidden="true" className="h-4 w-4" /> Manage My Profile</Link>
           </div>
