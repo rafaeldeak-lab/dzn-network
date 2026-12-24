@@ -299,6 +299,13 @@ async function run() {
 
   await scenario("survivor cards require explicit sharing, live public consent and active free grants", async ({ db, env }) => {
     db.sqlite.exec(`ALTER TABLE player_profile_privacy_preferences ADD COLUMN show_xp_progress INTEGER DEFAULT 1;
+      CREATE TABLE player_profiles (id TEXT, linked_server_id TEXT, player_id TEXT, discord_id TEXT, kills INTEGER,
+        deaths INTEGER, suicides INTEGER, longest_kill_distance REAL, last_seen_at TEXT, updated_at TEXT, created_at TEXT);
+      CREATE TABLE kill_events (id TEXT, linked_server_id TEXT, killer_id TEXT, victim_id TEXT, distance REAL, occurred_at TEXT, created_at TEXT);
+      INSERT INTO player_profiles VALUES
+        ('one','vault-server','id-one','100000000000000001',19,4,1,307.1,NULL,NULL,NULL),
+        ('two','vault-server','id-two','100000000000000002',90,8,1,987,NULL,NULL,NULL);
+      INSERT INTO kill_events VALUES ('event','vault-server','id-one','id-two',341.5,NULL,NULL);
       CREATE TABLE dzn_game_reward_ledger (user_id TEXT, xp INTEGER);
       CREATE TABLE dzn_trivia_sessions (id TEXT);
       CREATE TABLE dzn_trivia_reward_ledger (user_id TEXT, xp INTEGER);
@@ -312,6 +319,7 @@ async function run() {
     });
     const requestCard = new Request("https://local.test/api/player/vault?card=1", { headers: { cookie } });
     const privateData = await cabinet(await handlePrivateVault(requestCard, env, "player"));
+    assert.deepEqual(privateData.cardRead?.gameplay, { kills: 19, deaths: 4, longest_kill_distance: 341.5, linked_public_servers: 1 });
     assert.deepEqual(privateData.cardRead?.progress, { xp: 125, earned: 1, elite: 1 });
     assert.equal((await cabinet(await player(env))).cardRead, undefined);
     for (const value of [{ ...card, share: 1 }, { ...card, tracker: "fake" }, { ...card, earned: 100 },
@@ -325,7 +333,7 @@ async function run() {
     const publicRead = await read();
     assert.match(publicRead.headers.get("cache-control") ?? "", /no-store/);
     const body = await publicRead.text();
-    assert.doesNotMatch(body, /private-id|vault-player|daily-fixture|supply-whiteout|share"|900/);
+    assert.doesNotMatch(body, /private-id|vault-player|daily-fixture|supply-whiteout|share"|900|kills|341\.5|id-one/);
     assert.deepEqual(JSON.parse(body).showcase.progress, { xp: 125, earned: 1, elite: 1 });
     db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='private-id'");
     assert.deepEqual(JSON.parse(await (await read()).text()).showcase.progress, { xp: 125, earned: 0, elite: 0 });

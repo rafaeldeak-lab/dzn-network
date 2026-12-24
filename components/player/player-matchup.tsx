@@ -53,7 +53,7 @@ async function loadCard(handle: string | null, signal: AbortSignal): Promise<Ent
   } };
 }
 
-const path = "/player/compare";
+const path = "/survivor-cards";
 function link(a?: string | null, b?: string | null, stat?: Tracker) {
   const query = new URLSearchParams();
   if (a) query.set("a", a);

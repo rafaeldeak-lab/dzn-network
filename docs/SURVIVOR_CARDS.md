@@ -1,6 +1,6 @@
 # Survivor cards
 
-Open [Survivor cards](/player/compare) from Player Hub, the Vault or a published player profile. Pick a public handle or paste a DZN player link. A signed-in player sees their own saved card first. Guests can compare two published profiles. The first card's chosen tracker is featured when both players have that score. The selector and stat rows change the round without changing anyone's saved settings.
+Open [Survivor cards](/player/compare) from Player Hub, the Vault or a published player profile. Pick a public handle or paste a DZN player link. A signed-in player sees their own saved card first. [Public card links](/survivor-cards) open outside the signed-in Player Hub so guests can compare two published profiles. The first card's chosen tracker is featured when both players have that score. The selector and stat rows change the round without changing anyone's saved settings.
 
 ## Design research
 

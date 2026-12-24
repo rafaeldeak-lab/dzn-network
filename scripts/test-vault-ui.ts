@@ -1,3 +1,4 @@
+import { isProtectedAppPagePath } from "../functions/_middleware";
 import { cardProgress, cardStyle, compareScores, defaultCard, parsePlayer, scores } from "../lib/player-card";
 import { starter } from "../lib/survivor";
 import { supplyResetAt } from "../lib/vault-supplies";
@@ -12,6 +13,10 @@ import {
   ownedShowcaseProjection, removeVaultItem,
 } from "../components/vault/vault-state";
 
+assert.equal(isProtectedAppPagePath("/player/compare"), true);
+assert.equal(isProtectedAppPagePath("/survivor-cards"), false);
+assert.match(readFileSync("components/player/player-matchup.tsx", "utf8"), /const path = "\/survivor-cards"/);
+assert.match(readFileSync("components/player/public-player-profile.tsx", "utf8"), /\/survivor-cards\?a=/);
 const prefs = { ...defaultCard, share: true };
 const styled = { slots: { ...emptyVaultSlots(), card: prefs }, version: 1, published: true, updatedAt: null };
 const styleDraft = draftFromShowcase(styled);
