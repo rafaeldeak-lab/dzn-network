@@ -29,7 +29,7 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
       {scope === "player" && (showcase.survivor || showcase.card) &&
         <SurvivorPanel outfit={showcase.survivor ?? starter<VaultCatalogItem>()} onInspect={onInspect}>
           <div className={cardStyles.card} data-finish={finish}>
-            <CardPortrait name={displayName} caption="Survivor" showcase={showcase} finish={finish}/>
+            <CardPortrait name={displayName} caption={showcase.survivor?.showcase === "weapon" ? "Weapon showcase" : "Survivor"} showcase={showcase} finish={finish}/>
           </div>
         </SurvivorPanel>}
       {theme && <FieldBanner design={theme} label={displayName} motion={motion} />}
@@ -40,7 +40,7 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
           <div className={styles.inspection}>
             {callingCard?.type === "calling_card_pack" && <FieldBanner design={callingCard} label={displayName} motion={motion} />}
             <div className={styles.identity}>
-              <VaultInitials name={displayName} items={[showcase.survivor?.frame, hero, ...supporting]} className={styles.avatar} />
+              <VaultInitials name={displayName} items={[showcase.survivor?.showcase === "weapon" ? showcase.survivor.benchFrame : showcase.survivor?.frame, hero, ...supporting]} className={styles.avatar} />
               <div><strong>{displayName}</strong><small>{scope === "server" ? "Server showcase" : "Player showcase"}</small></div>
               <span className={styles.ownedTag}><Check aria-hidden="true" />Owned</span>
             </div>

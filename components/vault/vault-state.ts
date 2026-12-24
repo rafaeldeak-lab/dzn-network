@@ -1,13 +1,11 @@
 import { cardProgress, cardStyle } from "@/lib/player-card";
-import { projectSurvivor } from "@/lib/survivor";
+import { displayOutfit, projectSurvivor } from "@/lib/survivor";
 import { emptyVaultSlots, type PublicVaultShowcase, type VaultCabinetResponse, type VaultOwnedItem, type VaultShowcase, type VaultSlots } from "@/lib/vault";
 
 export type VaultDraft = Pick<VaultShowcase, "published" | "slots">;
 
 export function copyVaultSlots(slots: VaultSlots): VaultSlots {
-  // Clear only the retired reference in editable drafts. The same normalization
-  // is used for dirty checks so loading an old build does not prompt a save.
-  return { hero: slots.hero, supporting: [...slots.supporting], scene: slots.scene, ...(slots.survivor ? { survivor: { ...slots.survivor, benchBackdrop: null } } : {}), ...(slots.card ? { card: { ...slots.card } } : {}) };
+  return { hero: slots.hero, supporting: [...slots.supporting], scene: slots.scene, ...(slots.survivor ? { survivor: { ...slots.survivor } } : {}), ...(slots.card ? { card: { ...slots.card } } : {}) };
 }
 
 export function draftFromShowcase(showcase: VaultShowcase): VaultDraft {
@@ -66,7 +64,7 @@ export function ownedShowcaseProjection(items: VaultOwnedItem[], slots: VaultSlo
     return item && (item.kind === "scene") === scene ? item : null;
   };
   return { ...(slots.card ? { card: cardStyle(slots.card, cardProgress(items, null).earned, items) } : {}),
-    ...(slots.survivor ? { survivor: projectSurvivor(slots.survivor, owned) } : {}), slots: {
+    ...(slots.survivor ? { survivor: displayOutfit(projectSurvivor(slots.survivor, owned)) } : {}), slots: {
     hero: safeItem(slots.hero, false),
     supporting: slots.supporting.map((id) => safeItem(id, false)) as PublicVaultShowcase["slots"]["supporting"],
     scene: safeItem(slots.scene, true),

@@ -110,3 +110,15 @@
 @keyframes light { from { opacity:.5; transform:translateY(4px) } }
 @keyframes refraction { to { background-position:90% 100% } }
 @media(prefers-reduced-motion:reduce) { .card,.card *,.card *::after,.card *::before { animation:none!important } }
+
+.portrait[data-weapon=true] .world :global(.tide-backdrop) { transform:none; animation:none; background-position:center 32% }
+.portrait[data-weapon=true] .figure :global(.tide-blueprint) { inset:16% 3% 42% }
+.portrait[data-weapon=true] .figure :global(.tide-print) {
+  width:100%; filter:drop-shadow(0 0 1px var(--tint)) drop-shadow(0 7px 8px #040615);
+  animation:driftWeapon 6s ease-in-out infinite alternate;
+}
+.portrait[data-weapon=true] .figure :global(.tide-blueprint) > div { display:none }
+@keyframes driftWeapon {
+  from { transform:translateY(-3%) rotate(-19deg) }
+  to { transform:translateY(4%) rotate(-15deg) }
+}

@@ -1,17 +1,13 @@
 import type { VaultCatalogItem, VaultKind, VaultRarity } from "./vault";
 import { editionArt } from "./crate-editions";
+import { fitsModel, type WeaponModel } from "./weapon-models";
 import { supplyCaseFor } from "./vault-supplies";
 
 export const originalSlots = ["character", "helmet", "vest", "armband", "weapon", "attachment", "frame", "insignia", "relic"] as const;
 export const stationSlots = [...originalSlots, "light", "eyes", "card"] as const;
 export const gearSlots = [...stationSlots, "backdrop", "benchBackdrop", "benchFrame"] as const;
 export type GearSlot = typeof gearSlots[number];
-// Preserve the saved shape for older clients. The bench now always uses the
-// studio lockers, so a retired backdrop must never count as equipped.
-export const displayGearSlots = gearSlots.filter(key => key !== "benchBackdrop");
-export type DisplayGearSlot = typeof displayGearSlots[number];
-export const benchSlots: DisplayGearSlot[] = ["weapon", "attachment", "light", "benchFrame"];
-export type Survivor<T> = { base: "ranger" | "scout" } & Record<GearSlot, T | null>;
+export type Survivor<T> = { base: "ranger" | "scout"; showcase?: "weapon"; weaponModel?: WeaponModel } & Record<GearSlot, T | null>;
 export type LoginStreak = { day: string; streak: number; available: boolean; gift?: string };
 export const rarityNames: VaultRarity[] = ["origin", "rare", "epic", "legendary", "mythic"];
 
@@ -78,14 +74,33 @@ export function projectSurvivor(build: Survivor<string>, available: Map<string, 
   const projected = starter<VaultCatalogItem>();
   projected.base = build.base;
   const aligned = alignSlots(build, available);
-  for (const slot of displayGearSlots) {
+  for (const slot of gearSlots) {
     const gear = available.get(aligned[slot] ?? "");
     if (gear && fitsSlot(gear, slot)) projected[slot] = gear;
   }
   for (const slot of ["attachment", "light"] as const) {
     if (projected[slot] && !fitsWeapon(projected.weapon, projected[slot])) projected[slot] = null;
   }
+  if (build.weaponModel && fitsModel(gearFamily(projected.weapon), build.weaponModel)) projected.weaponModel = build.weaponModel;
+  if (build.showcase === "weapon") projected.showcase = "weapon";
   return projected;
+}
+
+export const benchSlots: GearSlot[] = ["weapon", "attachment", "light", "benchFrame", "benchBackdrop"];
+
+// Keep the private kit intact on save. A revoked weapon must never uncover the hidden survivor.
+export function displayOutfit(outfit: Survivor<VaultCatalogItem>) {
+  if (outfit.showcase !== "weapon") return outfit;
+  const display = starter<VaultCatalogItem>();
+  display.showcase = "weapon";
+  if (outfit.weaponModel) display.weaponModel = outfit.weaponModel;
+  for (const slot of benchSlots) display[slot] = outfit[slot];
+  return display;
+}
+
+export function byRarity(a: VaultCatalogItem, b: VaultCatalogItem) {
+  return rarityNames.indexOf(b.rarity) - rarityNames.indexOf(a.rarity) ||
+    a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id, "en");
 }
 
 const milestones: [string, VaultKind, number, VaultRarity][] = [
