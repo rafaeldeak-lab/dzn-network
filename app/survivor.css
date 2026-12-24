@@ -40,7 +40,9 @@
 @keyframes drifting-motes { to { background-position:105px -139px,-83px -168px } }
 .survivor-platform { position:absolute; bottom:10%; height:11%; width:78%; left:11%; border:1px solid #9ce5fc99; box-shadow:inset 0 0 30px #87dbf655,0 0 16px #73def44d; border-radius:50%; background:radial-gradient(ellipse,#02060e 23%,#81dbff3d 55%,transparent 56%) }
 .survivor-body,.survivor-head,.dzn-kit,.survivor-id>span { display:block; background-image:url("/vault/operatives.webp"); background-size:400% auto; background-repeat:no-repeat; background-position:var(--body) top }
-.survivor-body { width:min(69cqw,34cqh); aspect-ratio:313.5/730; position:absolute; bottom:14%; left:50%; transform:translateX(-50%); filter:drop-shadow(0 6px 5px #03091288) }
+/* Min-height alone can report 0cqh in compact saved showcases. Size the
+   absolute layer from the rendered scene, then let its aspect ratio set width. */
+.survivor-body { height:79%; width:auto; aspect-ratio:313.5/730; position:absolute; bottom:14%; left:50%; transform:translateX(-50%); filter:drop-shadow(0 6px 5px #03091288) }
 .survivor-scene .survivor-id { position:absolute; top:5%; right:7%; width:20%; max-width:82px; aspect-ratio:1; border:1px solid #adc4ce55; border-radius:9%; background:#091322 }
 .survivor-head,.survivor-id>span { background-size:720% auto; background-position:calc((var(--body) * .871) + 6.45%) top }
 .survivor-id>span { position:absolute; inset:0; border-radius:8%; overflow:hidden }
@@ -81,7 +83,6 @@
 @keyframes login-ping { from { transform:translate(-50%,-15px); opacity:0 } }
 @media(max-width:800px) {
   .survivor { grid-template-columns:1fr }
-  .survivor-body { width:min(56%,136px) }
   .survivor-scene { height:405px; min-height:405px; border-right:none; border-bottom:1px solid var(--rim) }
   .survivor .survivor-tag h3 { font-size:18px }
   .streak-strip ol { grid-template-columns:repeat(4,1fr) }

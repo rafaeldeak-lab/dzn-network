@@ -10,6 +10,12 @@ import {
   ownedShowcaseProjection, removeVaultItem,
 } from "../components/vault/vault-state";
 
+const survivorStyles = readFileSync("app/survivor.css", "utf8");
+const bodies = survivorStyles.match(/\.survivor-body\s*\{[^}]*\}/g) ?? [];
+assert.ok(bodies.length);
+for (const body of bodies) {
+  assert.doesNotMatch(body, /\bcqh\b|\dcqh/, "A saved survivor can have a zero container query height.");
+}
 const dressed = { slots: { ...emptyVaultSlots(), survivor: starter() }, version: 1, published: false, updatedAt: null };
 const kitDraft = draftFromShowcase(dressed);
 assert.equal(isVaultDraftChanged(kitDraft, dressed), false);
