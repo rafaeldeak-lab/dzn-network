@@ -4,6 +4,7 @@ import { fitsWeapon, gearFamily, type Survivor } from "@/lib/survivor";
 import { editionArt } from "@/lib/crate-editions";
 import { supplyCases } from "@/lib/vault-supplies";
 import { gearStyle } from "./supply-art";
+import { sculptWeapon } from "./weapon-sculpt";
 import { block } from "./tide-room";
 
 export type Outfit = Survivor<Item>;
@@ -33,14 +34,14 @@ function weaponOf(o: Outfit) {
 }
 export function requiredModels(o: Outfit, bench: boolean) {
   return [
-    (bench || !o.backdrop) && "tidelockers",
+    !(bench ? o.benchBackdrop : o.backdrop) && "tidelockers",
     !bench && bodies[bodyOf(o)],
     !bench && o.helmet && helmets[o.helmet.artIndex ?? 0],
     !bench && o.vest && vests[o.vest.artIndex ?? 0],
     !bench && relicOf(o),
     !bench && o.insignia && "badge-" + gearFamily(o.insignia),
     !bench && o.eyes && "nightshift",
-    weaponOf(o),
+    !o.weaponModel && weaponOf(o),
     o.attachment && (gearFamily(o.attachment) === "whiteout" ? "glacialglass" : "redline"),
     o.light && "wick",
   ].filter((n): n is string => !!n);
@@ -135,7 +136,8 @@ export function assemble(models: Models, o: Outfit) {
   gun.name = "assembly";
   const id = weaponOf(o);
   if (!id) return gun;
-  model(models, id, gun, 0, 0, 0, 1, undefined, undefined, o.weapon);
+  if (o.weaponModel && o.weapon) gun.add(sculptWeapon(o.weaponModel, dye(o.weapon)));
+  else model(models, id, gun, 0, 0, 0, 1, undefined, undefined, o.weapon);
   if (id === "firewatch") return gun;
   const bow = id === "vipercoil";
   // Upper surfaces sampled in local model space, with the artwork facing left.

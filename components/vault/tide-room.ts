@@ -130,6 +130,7 @@ export function room(locker: T.Object3D | undefined, bench: boolean, scenic = fa
     block(root, ice, 0, 1.175, -0.29, 0.64, 0.019, 0.15, true);
     glow(root, 0, 1.16, -0.2, 1.3, 0.52, ice, 0.49);
   }
+  if (bench && scenic) return root;
   if (bench) {
     block(root, black, 0, 0.292, 0, 2.7, 0.14, 1.62);
     block(root, steel, 0, 0.372, 0, 2.65, 0.02, 1.61);

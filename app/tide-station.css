@@ -525,9 +525,6 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
-.tide-slots[data-bench="true"] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
 .tide-slots button > span {
   text-align: center;
 }
@@ -920,4 +917,80 @@
   .tide.tide .tide-items .tide-art {
     width: 33px;
   }
+}
+
+/* Weapon display and model rail. The five columns match the five station slots. */
+.tide-stage[data-bench=true] .tide-backdrop {
+  background: center 33% / cover no-repeat;
+  mask-image: none;
+  transform: none;
+}
+.tide-print {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2;
+  position:relative;
+  filter:drop-shadow(0 5px 6px #030712b8);
+}
+.tide-print > i {
+  position:absolute;
+  inset:0;
+  background:url(/vault/weapon-models.webp) no-repeat 0 0 / 500% 400%;
+  filter:var(--finish);
+}
+.tide-print > .tide-mounted {
+  background-image:url(/vault/weapon-mounts.webp);
+  background-size:500% 1200%;
+}
+.tide-blueprint > .tide-print { position:absolute; width:min(100%, 145cqh); transform:rotate(-12deg) }
+.tide-blueprint { container-type:size }
+.survivor-body .tide-sling { position:absolute; top:52%; left:-21%; width:115%; transform:rotate(-47deg) }
+.tide-models {
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:5px;
+}
+.tide.tide .tide-models button {
+  flex-direction:column;
+  gap:2px;
+  font-size:11px;
+  padding:5px 2px 7px;
+  background-color:#0a111b;
+  border-color:#273547;
+}
+.tide.tide .tide-models button[aria-pressed=true] { border-color:var(--blue) }
+.tide-filters { display:flex; align-items:center; gap:7px; font-size:12px; color:#b0c8db }
+.tide-filters select {
+  background:#0a111b;
+  border:1px solid #384556;
+  border-radius:6px;
+  color:#eef7ff;
+  min-width:0;
+  padding:7px;
+  font:inherit;
+}
+.tide-filters span { margin-left:auto; font-variant-numeric:tabular-nums }
+.tide-items [data-rarity=mythic] { --grade:#ffcf6c }
+.tide-items [data-rarity=legendary] { --grade:#ff9067 }
+.tide-items [data-rarity=epic] { --grade:#c7a1ff }
+.tide-items [data-rarity=rare] { --grade:#6bcbff }
+.tide-items [data-rarity=origin] { --grade:#8ce3ce }
+.tide-items [data-rarity] small { color:var(--grade) }
+.tide-items [data-rarity] { box-shadow:inset 2px 0 var(--grade) }
+.tide-actions { flex-wrap:wrap }
+.tide .tide-actions .tide-feature { color:var(--blue); border-color:#4f8895; background:#0e2330 }
+.tide-stage[data-bench=true] + .tide-loadout:has(.tide-models) .tide-items { max-height:218px }
+@media(max-width:1050px) {
+  .tide-drag span { display:none }
+  .tide.tide .tide-actions button { font-size:12px; padding:10px 6px }
+}
+@media(max-width:480px) {
+  .tide.tide .tide-models button { font-size:10px }
+  .tide.tide .tide-actions:has(.tide-feature) { display:grid; grid-template-columns:auto 1fr 1.25fr; gap:5px }
+  .tide.tide .tide-actions:has(.tide-feature) button { font-size:11px; padding:11px 3px; text-align:center }
+  .tide-actions:has(.tide-feature) button svg { display:none }
+  .tide-filters { font-size:11px }
+  .tide-filters select { padding:8px 3px }
+  .tide-filters span { text-align:right }
+  .tide-stage[data-bench=true] + .tide-loadout:has(.tide-models) .tide-items { max-height:156px }
 }

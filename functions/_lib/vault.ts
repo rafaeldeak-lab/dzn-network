@@ -1,6 +1,7 @@
 import { cardStyle, cardProgress, isCardPreference } from "../../lib/player-card";
 import { privateCardGameplay, readCardXp, showProgress } from "./player-card";
-import { alignSlots, gearSlots, originalSlots, stationSlots, fitsSlot, fitsWeapon, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
+import { isModel, fitsModel } from "../../lib/weapon-models";
+import { alignSlots, gearFamily, displayOutfit, gearSlots, originalSlots, stationSlots, fitsSlot, fitsWeapon, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
 import { crateTerms, editionFor, tierFor, type CrateReceipt } from "../../lib/crate-editions";
 import { sampleUnique, testCratesEnabled } from "./crate-packs";
 import { casePool, supplies, supplyCases, type SupplyState } from "../../lib/vault-supplies";
@@ -345,7 +346,7 @@ async function readPublicShowcase(env: Env, owner: ScopeOwner, cardMode: "full" 
   const current = await env.DB.prepare(`SELECT version, published FROM dzn_vault_showcases
     WHERE scope_type = ? AND scope_id = ?`).bind(owner.scope, owner.id).first<{ version: number; published: number }>();
   if (!current || current.published !== 1 || current.version !== saved.version) return { ok: true, showcase: null };
-  const survivor = owner.scope === "player" && saved.slots.survivor ? projectSurvivor(saved.slots.survivor, available) : undefined;
+  const survivor = owner.scope === "player" && saved.slots.survivor ? displayOutfit(projectSurvivor(saved.slots.survivor, available)) : undefined;
   return { ok: true, showcase: {
     ...(prefs ? { card: cardStyle(prefs, progress.earned, grants) } : {}),
     ...(share ? { progress } : {}),
@@ -514,6 +515,9 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
     throw new VaultError(400, "INVALID_CARD", "Choose an unlocked player card finish.");
   }
   const build = input.slots.survivor;
+  if (!unpublishOnly && build?.weaponModel && !fitsModel(gearFamily(owned.get(build.weapon ?? "")?.catalog), build.weaponModel)) {
+    throw new VaultError(400, "INVALID_GEAR", "Choose a model for your unlocked weapon.");
+  }
   if (build && (owner.scope !== "player" || (!unpublishOnly && gearSlots.some(slot => {
     const id = build[slot];
     const item = id && owned.get(id)?.catalog;
@@ -612,7 +616,9 @@ function parseSlots(value: unknown): VaultSlots {
   const slots: VaultSlots = { hero: value.hero as string | null, supporting: [...value.supporting] as VaultSlots["supporting"], scene: value.scene as string | null };
   if (Object.hasOwn(value, "survivor")) {
     const raw = value.survivor;
-    const shape = record(raw) && [gearSlots, stationSlots, originalSlots].find(keys => exactKeys(raw, ["base", ...keys]));
+    const extras = record(raw) ? ["showcase", "weaponModel"].filter(key => Object.hasOwn(raw, key)) : [];
+    const shape = record(raw) && (extras.length ? [gearSlots] : [gearSlots, stationSlots, originalSlots])
+      .find(keys => exactKeys(raw, ["base", ...keys, ...extras]));
     if (!shape || !record(raw) || (raw.base !== "ranger" && raw.base !== "scout")) {
       throw new VaultError(400, "INVALID_GEAR", "Choose a valid survivor.");
     }
@@ -622,6 +628,14 @@ function parseSlots(value: unknown): VaultSlots {
       const id = raw[slot];
       if (id !== null && (typeof id !== "string" || !REFERENCE.test(id))) throw new VaultError(400, "INVALID_GEAR", "Invalid gear reference.");
       build[slot] = id;
+    }
+    if (extras.includes("showcase")) {
+      if (raw.showcase !== "weapon" || !build.weapon) throw new VaultError(400, "INVALID_GEAR", "Select a weapon to showcase.");
+      build.showcase = raw.showcase;
+    }
+    if (extras.includes("weaponModel")) {
+      if (!isModel(raw.weaponModel) || !build.weapon) throw new VaultError(400, "INVALID_GEAR", "Select a valid weapon model.");
+      build.weaponModel = raw.weaponModel;
     }
     slots.survivor = build;
   }

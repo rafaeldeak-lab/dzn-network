@@ -378,6 +378,45 @@ async function run() {
     assert.match(filtered,/Night Shift/);
   });
 
+  await scenario("Weapon-only display keeps the survivor private, validates models and survives a reversal", async ({ db, env }) => {
+    const grant = db.sqlite.prepare("INSERT INTO dzn_vault_grants (id,scope_type,scope_id,item_id,source_type,source_key) VALUES (?, 'player','vault-player',?,'earned',?)");
+    for (const id of ["whiteout-weapon", "whiteout-attachment", "ashfall-frame", "rescue-card", "quarantine-helmet"]) {
+      grant.run(id, "supply-" + id, "drop-" + id);
+    }
+    const kit = { ...starter(), base:"scout", helmet:"grant:quarantine-helmet", weapon:"grant:whiteout-weapon",
+      attachment:"grant:whiteout-attachment", benchFrame:"grant:ashfall-frame", benchBackdrop:"grant:rescue-card",
+      showcase:"weapon", weaponModel:"kestrel" };
+    const save = (survivor: unknown, expectedVersion = 0) => player(env, "PUT", {
+      expectedVersion, published:true, slots:{ ...emptyVaultSlots(), survivor },
+    });
+    for (const bad of [{ weaponModel:"raven" }, { weaponModel:"constructor" }, { weaponModel:null }, { showcase:true },
+      { showcase:"survivor" }, { weapon:null, attachment:null }, { weapon:"grant:locked" }, { benchBackdrop:"grant:locked" }]) {
+      assert.equal((await save({ ...kit, ...bad })).status, 400);
+    }
+    assert.deepEqual((await cabinet(await save(kit))).showcase.slots.survivor, kit);
+    const read = async () => (await (await handlePublicPlayerVault(
+      new Request("https://local.test/public?card=1"), env, VAULT_LOCAL.handle)).json() as PublicVaultResponse).showcase?.survivor;
+    const shown = await read();
+    assert.equal(shown?.showcase, "weapon");
+    assert.equal(shown?.weaponModel, "kestrel");
+    assert.equal(shown?.weapon?.name, "Permafrost");
+    assert.equal(shown?.attachment?.name, "Glacial Glass");
+    assert.equal(shown?.benchFrame?.name, "Cinder Crown");
+    assert.equal(shown?.benchBackdrop?.name, "First Response");
+    assert.equal(shown?.helmet, null);
+    assert.equal(shown?.base, "ranger");
+    assert.equal((await save({ ...kit, showcase:undefined }, 1)).status, 200);
+    assert.equal((await read())?.helmet?.name, "Rify Filter");
+    assert.equal((await save(kit, 2)).status, 200);
+    db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='whiteout-weapon'");
+    const hidden = await read();
+    assert.equal(hidden?.showcase, "weapon");
+    assert.equal(hidden?.weaponModel, undefined);
+    assert.equal(hidden?.weapon, null);
+    assert.equal(hidden?.attachment, null);
+    assert.equal(hidden?.helmet, null);
+  });
+
   await scenario("Cobalt kit resolves each earned crate pick and disappears on reversal", async ({ db, env }) => {
     await seedVaultPurchase(db as unknown as D1Database, { id: "cobalt" });
     const key = "dzn-case-origin-v1";
