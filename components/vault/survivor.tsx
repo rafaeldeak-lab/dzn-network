@@ -37,7 +37,8 @@ import {
 } from "lucide-react";
 import type { VaultOwnedItem, VaultCatalogItem } from "@/lib/vault";
 import {
-  gearSlots,
+  benchSlots,
+  displayGearSlots,
   starter,
   alignSlots,
   fitsSlot,
@@ -45,7 +46,7 @@ import {
   hasMounts,
   gearFamily,
   projectSurvivor,
-  type GearSlot,
+  type DisplayGearSlot,
   type Survivor,
 } from "@/lib/survivor";
 import { ArtMotion } from "./art-motion";
@@ -64,7 +65,6 @@ const defaultNames = { ranger: "Coast Ranger", scout: "Forest Scout" };
 const labels = {
   backdrop: "Backdrop",
   benchFrame: "Frame",
-  benchBackdrop: "Backdrop",
   eyes: "Goggles",
   light: "Light",
   card: "Calling card",
@@ -185,7 +185,7 @@ export function SurvivorPanel({ outfit, onInspect, children }: { outfit: Outfit;
   const [mode, setMode] = useState<"card" | "model" | "bench">(children ? "card" : "model");
   const bench = mode === "bench";
   const equipped = [
-    ...new Map(gearSlots.flatMap((slot) => outfit[slot] ?? []).map((item) => [item.id, item])).values(),
+    ...new Map(displayGearSlots.flatMap((slot) => outfit[slot] ?? []).map((item) => [item.id, item])).values(),
   ];
   return (
     <section className="survivor survivor-public">
@@ -196,7 +196,7 @@ export function SurvivorPanel({ outfit, onInspect, children }: { outfit: Outfit;
         <div className="survivor-footer">
           {children && <button aria-pressed={mode === "card"} onClick={() => setMode("card")}>Player card</button>}
           <button aria-pressed={mode === "model"} onClick={() => setMode("model")}>3D survivor</button>
-          {(outfit.weapon || outfit.benchFrame || outfit.benchBackdrop) && (
+          {(outfit.weapon || outfit.benchFrame) && (
             <button aria-pressed={bench} onClick={() => setMode("bench")}>Weapon bench</button>
           )}
         </div>
@@ -235,7 +235,7 @@ type EditorProps = {
   onCard?: () => void;
 };
 
-const kit: GearSlot[] = [
+const kit: DisplayGearSlot[] = [
   "character",
   "helmet",
   "vest",
@@ -247,11 +247,9 @@ const kit: GearSlot[] = [
   "card",
   "backdrop",
 ];
-const benchSlots: GearSlot[] = ["weapon", "attachment", "light", "benchFrame", "benchBackdrop"];
 const icons = {
   backdrop: ImageIcon,
   benchFrame: Scan,
-  benchBackdrop: ImageIcon,
   character: UserRound,
   helmet: HardHat,
   vest: Shirt,
@@ -276,7 +274,7 @@ const kindName = (item: VaultCatalogItem) => {
     return { whiteout: "Scope", rescue: "Reflex sight", ashfall: "Light", quarantine: "Night vision" }[family];
   return item.rarity;
 };
-export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; slot: GearSlot }) {
+export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; slot: DisplayGearSlot }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState<boolean | null>(null);
@@ -347,7 +345,7 @@ export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: bool
   };
   const name = bench ? (outfit.weapon?.name ?? "Weapon bench") : bodyName(outfit);
   const frame = bench ? outfit.benchFrame : outfit.frame;
-  const backdrop = bench ? outfit.benchBackdrop : outfit.backdrop;
+  const backdrop = bench ? null : outfit.backdrop;
   return (
     <div ref={stage} className="tide-stage" data-status={status} data-bench={bench} data-scenic={!!backdrop}>
       {backdrop && <StationBackdrop backdrop={backdrop} stage />}
@@ -445,7 +443,7 @@ export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: bool
   );
 }
 
-function Tile({ item, slot, base }: { item: VaultCatalogItem | null; slot: GearSlot; base: Outfit["base"] }) {
+function Tile({ item, slot, base }: { item: VaultCatalogItem | null; slot: DisplayGearSlot; base: Outfit["base"] }) {
   const Icon = icons[slot];
   return (
     <span className="tide-art">
@@ -473,7 +471,7 @@ export function SurvivorEditor({
   onCard,
   demo = false,
 }: EditorProps) {
-  const [slot, select] = useState<GearSlot>("character");
+  const [slot, select] = useState<DisplayGearSlot>("character");
   const [assembly, setAssembly] = useState<Survivor<string> | null>(null);
   const [undo, setUndo] = useState<{ prior?: Survivor<string> }>();
   const [query, setQuery] = useState("");
@@ -485,11 +483,11 @@ export function SurvivorEditor({
   const socket = slot === "attachment" || slot === "light";
   const compatible = (item: VaultCatalogItem) => fitsSlot(item, slot) && (!socket || fitsWeapon(outfit.weapon, item));
   const options = items.filter((it) => compatible(it.catalog));
-  const missing = gearSlots.filter((k) => actual[k] && !outfit[k]);
+  const missing = displayGearSlots.filter((k) => actual[k] && !outfit[k]);
   const capacity = !hasMounts(outfit.weapon) ? 0 : gearFamily(outfit.weapon) === "quarantine" ? 1 : 2;
   const blocked = socket && (!capacity || (slot === "light" && capacity === 1));
   const attached = [outfit.attachment, outfit.light].filter(Boolean).length;
-  function choose(key: GearSlot) {
+  function choose(key: DisplayGearSlot) {
     select(key);
     setQuery("");
   }
@@ -517,7 +515,6 @@ export function SurvivorEditor({
         weapon: assembly.weapon,
         attachment: assembly.attachment,
         light: assembly.light,
-        benchBackdrop: assembly.benchBackdrop,
         benchFrame: assembly.benchFrame,
       });
     }
@@ -576,7 +573,7 @@ export function SurvivorEditor({
                 ? capacity
                   ? attached + " / " + capacity + " fitted"
                   : "No mounts"
-                : gearSlots.filter((k) => outfit[k]).length + " equipped"}
+                : displayGearSlots.filter((k) => outfit[k]).length + " equipped"}
             </small>
           </div>
           {!bench && (
@@ -590,7 +587,7 @@ export function SurvivorEditor({
               <ChevronRight />
             </button>
           )}
-          <div className="tide-slots" aria-label="Equipment slots">
+          <div className="tide-slots" data-bench={bench} aria-label="Equipment slots">
             {slots.map((key) => (
               <button
                 key={key}
@@ -673,8 +670,8 @@ export function SurvivorEditor({
           <div className="tide-help" role="status">
             {missing.length ? (
               <span>Remove or replace unavailable {missing.map((key) => labels[key]).join(", ")}.</span>
-            ) : slot === "backdrop" || slot === "benchBackdrop" ? (
-              "Use a scene or project calling card art behind this station."
+            ) : slot === "backdrop" ? (
+              "Use a scene or calling card behind your survivor."
             ) : slot === "frame" || slot === "benchFrame" ? (
               "Frames surround this station in your showcase."
             ) : bench && capacity === 1 ? (

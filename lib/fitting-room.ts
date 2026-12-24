@@ -23,7 +23,7 @@ export function tryReward(item: VaultCatalogItem) {
   const kit = fittingKit(slot === "attachment" && family === "rescue" ? "ashfall" : family);
   kit[slot] = sample(item.id);
   if (slot === "frame") kit.benchFrame = kit.frame;
-  if (slot === "card") kit.benchBackdrop = kit.backdrop = kit.card;
+  if (slot === "card") kit.backdrop = kit.card;
   return kit;
 }
 export function fittingSamples() {
@@ -50,6 +50,6 @@ export function fittingKit(id: SupplyCase["id"]): Survivor<string> {
     weapon: piece("weapon"),
     attachment: id === "rescue" ? null : sample(id === "whiteout" ? "supply-whiteout-attachment" : "supply-rescue-attachment"),
     light: id === "whiteout" || id === "ashfall" ? sample("supply-ashfall-attachment") : null,
-    frame: piece("frame"), benchFrame: piece("frame"), backdrop: sample(scene), benchBackdrop: sample(scene),
+    frame: piece("frame"), benchFrame: piece("frame"), backdrop: sample(scene),
   };
 }

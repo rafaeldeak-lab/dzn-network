@@ -525,6 +525,9 @@
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
+.tide-slots[data-bench="true"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .tide-slots button > span {
   text-align: center;
 }

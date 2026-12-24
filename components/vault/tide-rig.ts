@@ -33,7 +33,7 @@ function weaponOf(o: Outfit) {
 }
 export function requiredModels(o: Outfit, bench: boolean) {
   return [
-    !(bench ? o.benchBackdrop : o.backdrop) && "tidelockers",
+    (bench || !o.backdrop) && "tidelockers",
     !bench && bodies[bodyOf(o)],
     !bench && o.helmet && helmets[o.helmet.artIndex ?? 0],
     !bench && o.vest && vests[o.vest.artIndex ?? 0],

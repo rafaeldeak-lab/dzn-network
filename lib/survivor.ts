@@ -6,6 +6,11 @@ export const originalSlots = ["character", "helmet", "vest", "armband", "weapon"
 export const stationSlots = [...originalSlots, "light", "eyes", "card"] as const;
 export const gearSlots = [...stationSlots, "backdrop", "benchBackdrop", "benchFrame"] as const;
 export type GearSlot = typeof gearSlots[number];
+// Preserve the saved shape for older clients. The bench now always uses the
+// studio lockers, so a retired backdrop must never count as equipped.
+export const displayGearSlots = gearSlots.filter(key => key !== "benchBackdrop");
+export type DisplayGearSlot = typeof displayGearSlots[number];
+export const benchSlots: DisplayGearSlot[] = ["weapon", "attachment", "light", "benchFrame"];
 export type Survivor<T> = { base: "ranger" | "scout" } & Record<GearSlot, T | null>;
 export type LoginStreak = { day: string; streak: number; available: boolean; gift?: string };
 export const rarityNames: VaultRarity[] = ["origin", "rare", "epic", "legendary", "mythic"];
@@ -73,7 +78,7 @@ export function projectSurvivor(build: Survivor<string>, available: Map<string, 
   const projected = starter<VaultCatalogItem>();
   projected.base = build.base;
   const aligned = alignSlots(build, available);
-  for (const slot of gearSlots) {
+  for (const slot of displayGearSlots) {
     const gear = available.get(aligned[slot] ?? "");
     if (gear && fitsSlot(gear, slot)) projected[slot] = gear;
   }

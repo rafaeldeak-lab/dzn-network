@@ -141,6 +141,7 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
       last?.bench !== view.bench ||
       Object.keys(view.outfit).some((key) => {
         const slot = key as keyof Outfit;
+        if (slot === "benchBackdrop" || (slot === "backdrop" && view.bench)) return false;
         if (slot === "frame" || slot === "benchFrame" || slot === "card") return false;
         return last?.outfit[slot] !== view.outfit[slot];
       });
@@ -170,7 +171,7 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
         }),
       );
       if (!alive || revision !== token) return;
-      const projected = !!(view.bench ? view.outfit.benchBackdrop : view.outfit.backdrop);
+      const projected = !view.bench && !!view.outfit.backdrop;
       if (!background || mode !== view.bench || scenic !== projected) {
         if (background) {
           scene.remove(background);

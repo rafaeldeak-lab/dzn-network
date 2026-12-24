@@ -7,7 +7,7 @@ import { Box, Check, ChevronDown, Crosshair, Frame, LockKeyhole, Shield, UserRou
 import { HUB_BADGES } from "@/lib/games-hub";
 import { cardProgress, cardStyle, defaultCard, displayScore, finishes, finishRemaining, foilTarget, scores, trackers,
   type CardProgress, type CardStyle, type Finish, type Gameplay, type Tracker } from "@/lib/player-card";
-import { gearSlots, starter } from "@/lib/survivor";
+import { displayGearSlots, starter } from "@/lib/survivor";
 import type { PublicVaultShowcase, VaultCabinetResponse, VaultCatalogItem, VaultSlots } from "@/lib/vault";
 import { ArtMotion } from "@/components/vault/art-motion";
 import { frameTile, gearStyle } from "@/components/vault/supply-art";
@@ -66,7 +66,7 @@ function LoadoutViewer({ name, outfit, close }: {
     onCancel={event => { event.preventDefault(); close(); }}>
     <header>
       <button aria-pressed={!bench} onClick={() => setBench(false)}>Survivor</button>
-      {(outfit.weapon || outfit.benchBackdrop || outfit.benchFrame) &&
+      {(outfit.weapon || outfit.benchFrame) &&
         <button aria-pressed={bench} onClick={() => setBench(true)}>Weapon bench</button>}
       <button onClick={close}>Close</button>
     </header>
@@ -82,7 +82,7 @@ export function SurvivorCard({ player, stat, leading = false, preview = false }:
   const [inspection, setInspection] = useState<VaultCatalogItem | null>(null);
   const { name, handle, showcase, style, progress, gameplay } = player;
   const outfit = showcase?.survivor ?? starter<VaultCatalogItem>();
-  const equipped = [...gearSlots.map(key => outfit[key]), showcase?.slots.hero,
+  const equipped = [...displayGearSlots.map(key => outfit[key]), showcase?.slots.hero,
     ...(showcase?.slots.supporting ?? []), showcase?.slots.scene].filter((it): it is VaultCatalogItem => !!it);
   const items = [...new Map(equipped.map(it => [it.id, it])).values()];
   const xp = progress?.xp;

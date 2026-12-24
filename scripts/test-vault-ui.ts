@@ -2,7 +2,7 @@ import { isProtectedAppPagePath } from "../functions/_middleware";
 import { fittingKit, fittingSamples, sampleCrate, tryReward } from "../lib/fitting-room";
 import { editions, crateTiers, tierPool } from "../lib/crate-editions";
 import { supplyCases } from "../lib/vault-supplies";
-import { gearSlot, gearSlots, streakGear } from "../lib/survivor";
+import { benchSlots, gearSlot, gearSlots, streakGear } from "../lib/survivor";
 import { cardProgress, cardStyle, compareScores, defaultCard, parsePlayer, scores } from "../lib/player-card";
 import { projectSurvivor, starter } from "../lib/survivor";
 import { supplies, supplyResetAt } from "../lib/vault-supplies";
@@ -23,6 +23,7 @@ import {
 } from "../components/vault/vault-state";
 
 assert.equal(isProtectedAppPagePath("/player/compare"), true);
+assert.deepEqual(benchSlots, ["weapon", "attachment", "light", "benchFrame"]);
 const samples = fittingSamples();
 const previewById = new Map(samples.map(({ id, catalog }) => [id, catalog]));
 for (const item of [...supplies, ...editions]) {
@@ -47,7 +48,10 @@ for (const item of [...supplies, ...editions, ...streakGear]) {
 }
 for (const box of supplyCases) {
   const kit = fittingKit(box.id);
-  const projected = projectSurvivor(kit, previewById);
+  assert.equal(kit.benchBackdrop, null);
+  const projected = projectSurvivor({ ...kit, benchBackdrop: kit.card }, previewById);
+  assert.equal(projected.benchBackdrop, null, "Old weapon scenery must not show as equipped");
+  assert.ok(projected.benchFrame && projected.backdrop);
   assert.equal(projected.weapon?.name, box.names[0]);
   assert.ok(projected.backdrop?.artUrl && projected.helmet && projected.vest && projected.frame);
   for (const slot of gearSlots) if (kit[slot]) assert.ok(projected[slot], box.id + " " + slot);
@@ -103,6 +107,12 @@ for (const body of bodies) {
   assert.doesNotMatch(body, /\bcqh\b|\dcqh/, "A saved survivor can have a zero container query height.");
 }
 const dressed = { slots: { ...emptyVaultSlots(), survivor: starter() }, version: 1, published: false, updatedAt: null };
+const oldBuild = { ...starter(), backdrop: "grant:scene", benchBackdrop: "grant:old", benchFrame: "grant:rim" };
+const previous = { ...dressed, slots: { ...dressed.slots, survivor: oldBuild } };
+const currentDraft = draftFromShowcase(previous);
+assert.deepEqual(currentDraft.slots.survivor, { ...oldBuild, benchBackdrop:null });
+assert.equal(isVaultDraftChanged(currentDraft, previous), false);
+assert.equal(oldBuild.benchBackdrop, "grant:old");
 const kitDraft = draftFromShowcase(dressed);
 assert.equal(isVaultDraftChanged(kitDraft, dressed), false);
 kitDraft.slots.survivor!.base = "scout";
