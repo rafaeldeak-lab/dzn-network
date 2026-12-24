@@ -2,7 +2,7 @@
 .card[data-finish=wildfire], .settings button[data-finish=wildfire] { --tint:#ffbd71; --flare:#f44e1d }
 .card[data-finish=phantom], .settings button[data-finish=phantom] { --tint:#edacff; --flare:#9536de }
 .card[data-finish=aurora], .settings button[data-finish=aurora] { --tint:#92ffda; --flare:#2abaaa; --foil:linear-gradient(120deg,#fbaa54,#ff85d3,#b99cff,#67e4ff,#cbff97,#ffe5a4,#ff98af,#8fb5ff,#7bfdd1) }
-.card { min-width:0; container-type:inline-size; color:#f3f9ff; animation:deal .5s ease-out both }
+.card { position:relative; min-width:0; container-type:inline-size; color:#f3f9ff; animation:deal .5s ease-out both }
 .foil { position:relative; isolation:isolate; padding:2px; background:var(--foil); background-size:180% 180%; clip-path:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px); animation:refraction 8s ease-in-out infinite alternate }
 .foil::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(112deg,transparent 35%,#e7f9ff0d 40%,#e7f9ff36 43%,transparent 45%,#fff1 47%,transparent 53%); background-size:350% 100%; animation:sheen 7s ease-in-out infinite; mix-blend-mode:screen }
 .card[data-finish=aurora] .foil { padding:2px; animation-duration:3s }
@@ -22,6 +22,8 @@
 .world,.world i,.sparks,.portrait::after,.frame,.frame::before,.frame::after { position:absolute; inset:0; pointer-events:none }
 .world { container-type:size; animation:light .45s ease-out }
 .land { position:absolute; top:50%; left:50%; width:max(101%,151cqh); height:max(101%,67cqw); background:var(--land) var(--sector)/200% 200%; transform:translate(-50%,-50%); animation:pan 18s ease-in-out alternate infinite }
+.portrait[data-scene=projection] .world :global(.tide-backdrop) { mask-image:none; background-position:75% 26%; animation:projection 12s ease-in-out alternate infinite }
+@keyframes projection { from { transform:scale(1.26) } to { transform:scale(1.34) translateX(-2%) } }
 .world i { background:radial-gradient(ellipse at 30% 60%,#e7f8ff80,transparent 55%); animation:fog 9s ease-in-out alternate infinite; mix-blend-mode:screen }
 .portrait::after { content:""; background:linear-gradient(0deg,#050913 0%,#050913a8 13%,transparent 45%),linear-gradient(110deg,#03091994,transparent 46%); z-index:1 }
 .figure, .figure :global(.survivor-scene) { position:absolute; inset:0; height:100%; min-height:0; background:none; border:0; overflow:hidden }
@@ -85,6 +87,18 @@
 .settings select { flex:1; min-width:0; max-width:100%; text-overflow:ellipsis }
 .rail { display:flex; gap:5px; overflow-x:auto; scrollbar-width:thin; padding:7px 0 2px }
 .card .rail button { flex:0 0 clamp(44px,15cqw,64px); padding:0; aspect-ratio:1; position:relative; overflow:hidden; container-type:size }
+.portrait.stage { position:absolute; inset:0; height:100%; clip-path:none; --tint:#adf4ff }
+.stationRim::after { animation:pulseRim 3.5s ease-in-out alternate infinite }
+@keyframes pulseRim { to { border-color:var(--case); filter:drop-shadow(0 0 5px var(--case)) } }
+.card .inspect { position:absolute; z-index:3; right:5%; top:14px; background:#051322c9; box-shadow:0 2px 10px #02081244; border-color:#ffffff55; padding:6px 10px; min-height:40px; border-radius:20px }
+.card .inspect:hover { background:#041223 }
+.viewer { margin:auto; width:min(94vw,732px); max-height:94dvh; padding:0; overflow:auto; color:white; background:#08111e; border:1px solid #6ec8ed7d; border-radius:14px }
+.viewer::backdrop { background:#020712dc }
+.viewer header { padding:8px; display:flex; gap:5px; position:sticky; top:0; background:#08111e; z-index:6 }
+.viewer header button { cursor:pointer; font-size:13px; min-height:44px; padding:6px 10px; border-radius:7px; background:#152237; color:#f1f6ff }
+.viewer header button[aria-pressed=true] { color:#06162b; background:#91e7ff }
+.viewer header button:last-child { margin-left:auto }
+.viewer :global(.tide-stage) { min-height:clamp(390px,76dvh,720px) }
 .card .rail button:focus-visible { outline-offset:-3px }
 .rail + .tools { margin-top:5px }
 @media(min-width:781px) { .studio .card { position:sticky; top:100px } }
@@ -95,6 +109,8 @@
 .settings button:disabled { opacity:.55; cursor:default }
 @container (max-width:290px) {
   .figure :global(.survivor-body) { left:59%; top:11%; height:min(86%,137cqw) }
+  .card .inspect { padding:6px 10px; top:9px; min-width:40px; font-size:11px }
+  .card .inspect svg { display:none }
   .identity h2 { font-size:clamp(16px,10cqw,21px) }
   .portrait::after { background:linear-gradient(transparent 40%,#060d18e0 79%,#060d18) }
   .serial span,.track i,.tools svg { display:none }
@@ -122,4 +138,4 @@
 @keyframes storm { 0%,48%,58%,100% { opacity:0 } 49% { opacity:.55 } 51% { opacity:.24 } 53% { opacity:.74 } }
 @keyframes refraction { to { background-position:90% 100% } }
 @keyframes sheen { 0%,55% { background-position:100% 0 } 92%,100% { background-position:0 0 } }
-@media(prefers-reduced-motion:reduce) { .card,.card *,.card *::after,.card *::before { animation:none!important } }
+@media(prefers-reduced-motion:reduce) { .card,.card *,.card *::after,.card *::before,.stage *,.stationRim::after { animation:none!important } }

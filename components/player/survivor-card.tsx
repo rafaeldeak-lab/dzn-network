@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { Check, ChevronDown, Crosshair, Frame, LockKeyhole, Shield, UserRound } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Box, Check, ChevronDown, Crosshair, Frame, LockKeyhole, Shield, UserRound } from "lucide-react";
 import { HUB_BADGES } from "@/lib/games-hub";
 import { cardProgress, cardStyle, defaultCard, displayScore, finishes, finishRemaining, foilTarget, scores, trackers,
   type CardProgress, type CardStyle, type Finish, type Gameplay, type Tracker } from "@/lib/player-card";
 import { gearSlots, starter } from "@/lib/survivor";
 import type { PublicVaultShowcase, VaultCabinetResponse, VaultCatalogItem, VaultSlots } from "@/lib/vault";
 import { gearStyle } from "@/components/vault/supply-art";
-import { StandingModel } from "@/components/vault/survivor";
+import { FlatKit, StationBackdrop, TideStage, sceneArt } from "@/components/vault/survivor";
 import { ownedShowcaseProjection } from "@/components/vault/vault-state";
 import { CollectibleArt, VaultInspector } from "@/components/vault/collectible-art";
 import s from "./survivor-card.module.css";
@@ -22,13 +23,10 @@ export type PlayerCard = {
 
 export const metrics = Object.keys(trackers) as Tracker[];
 
-const sceneArt = new Map([
-  ["nebula-chamber", "nebula"], ["supporter:dzn-field-sakhal-whiteout", "sakhal"],
-  ["supporter:dzn-field-livonia-ghost", "livonia"], ["supporter:dzn-field-cherno-black-ice", "cherno"],
-]);
-
 function environment(showcase: PublicVaultShowcase | null, finish: Finish) {
-  return sceneArt.get(showcase?.slots.scene?.id ?? "") ?? finish;
+  const backdrop = showcase?.survivor?.backdrop;
+  if (backdrop?.kind === "card") return "projection";
+  return sceneArt.get(backdrop?.id ?? "") ?? finish;
 }
 
 export function CardPortrait({ name, caption, showcase, finish }: {
@@ -39,24 +37,50 @@ export function CardPortrait({ name, caption, showcase, finish }: {
   const frame = outfit.frame;
   const scene = environment(showcase, finish);
   return <div className={s.portrait} data-scene={scene} data-framed={!!frame}>
-    <div key={scene} className={s.world} aria-hidden="true"><div className={s.land}/><i/></div>
-    <div aria-hidden="true" className={s.figure}><StandingModel outfit={outfit}/></div>
+    <div key={outfit.backdrop?.id ?? scene} className={s.world} aria-hidden="true">
+      {outfit.backdrop?.kind === "card" ? <StationBackdrop backdrop={outfit.backdrop}/> : <div className={s.land}/>}
+      <i/>
+    </div>
+    <div aria-hidden="true" className={s.figure + " tide-flat"}><FlatKit outfit={outfit} bench={false}/></div>
     <div className={s.sparks} aria-hidden="true"/>
     {frame && <div className={s.frame} data-rarity={frame.rarity} style={gearStyle(frame)} role="img" aria-label={frame.name + " frame"}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <rect x="3" y="3" width="94" height="94" rx="6" pathLength="100"/>
       </svg>
     </div>}
-    <div className={s.serial}><b>DZN</b><span>{showcase?.slots.scene?.name ?? finishes[finish]}</span></div>
+    <div className={s.serial}><b>DZN</b><span>{outfit.backdrop?.name ?? finishes[finish]}</span></div>
     <div className={s.identity}>
       <span>{caption}</span><h2>{name}</h2><p>{survivor}</p>
     </div>
   </div>;
 }
 
+function LoadoutViewer({ name, outfit, close }: {
+  name: string; outfit: NonNullable<PublicVaultShowcase["survivor"]>; close: () => void;
+}) {
+  const [bench, setBench] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return createPortal(<dialog className={s.viewer} ref={dialog} aria-label={name + " loadout"}
+    onCancel={event => { event.preventDefault(); close(); }}>
+    <header>
+      <button aria-pressed={!bench} onClick={() => setBench(false)}>Survivor</button>
+      {(outfit.weapon || outfit.benchBackdrop || outfit.benchFrame) &&
+        <button aria-pressed={bench} onClick={() => setBench(true)}>Weapon bench</button>}
+      <button onClick={close}>Close</button>
+    </header>
+    <TideStage outfit={outfit} bench={bench} slot={bench ? "weapon" : "character"}/>
+  </dialog>, document.body);
+}
+
 export function SurvivorCard({ player, stat, leading = false, preview = false }: {
   player: PlayerCard; stat: Tracker; leading?: boolean; preview?: boolean;
 }) {
+  const [viewer, setViewer] = useState(false);
   const [gear, setGear] = useState(false);
   const [inspection, setInspection] = useState<VaultCatalogItem | null>(null);
   const { name, handle, showcase, style, progress, gameplay } = player;
@@ -80,6 +104,8 @@ export function SurvivorCard({ player, stat, leading = false, preview = false }:
         {xp != null && <b>LV {1 + Math.floor(xp / 150)}</b>}
       </div>
     </div>
+    <button className={s.inspect} aria-label={"Inspect " + name + " in 3D"} onClick={() => setViewer(true)}><Box size={16}/>3D</button>
+    {viewer && <LoadoutViewer name={name} outfit={outfit} close={() => setViewer(false)}/>}
     {!!items.length && <div className={s.rail} aria-label="Equipped items">
       {items.map(item => <button key={item.id} title={item.name} aria-label={"Inspect " + item.name}
         onClick={() => setInspection(item)}><CollectibleArt item={item} motion /></button>)}
@@ -110,32 +136,34 @@ export function CardStudio({ data, slots, published, update, onPublish, onSave, 
   const scenes = data.items.filter(({ catalog }) => catalog.kind === "scene" && sceneArt.has(catalog.id));
   const frames = data.items.filter(({ catalog }) => catalog.kind === "frame");
   const current = environment(showcase, style.finish);
-  const stale = (slots.scene && !showcase.slots.scene) || (slots.survivor?.frame && !showcase.survivor?.frame);
+  const model = slots.survivor ?? starter();
+  const stale = (model.backdrop && !showcase.survivor?.backdrop) || (slots.survivor?.frame && !showcase.survivor?.frame);
   return <section className={s.studio}>
     <SurvivorCard preview stat={prefs.tracker} player={{ name: data.displayName, handle: null, mine: true,
       showcase, gameplay: data.cardRead?.gameplay ?? null, progress, style }}/>
     <div className={s.settings}>
       <small>Player Vault / Card design</small><h2>Make it yours</h2>
-      <p>Your background and survivor gear stay in sync across your card and showcase.</p>
+      <p>Your card uses your survivor’s backdrop and frame. Your weapon bench and gallery keep their own backgrounds.</p>
       <fieldset disabled={disabled}>
         <legend>Background</legend>
-        {prefs.finish !== style.finish && !slots.scene && <p role="status">Your saved finish is locked. Glacier is active until you unlock it again.</p>}
+        {prefs.finish !== style.finish && !model.backdrop && <p role="status">Your saved finish is locked. Glacier is active until you unlock it again.</p>}
         <div className={s.tiles}>{(Object.keys(finishes) as Finish[]).map(finish => {
           const left = finishRemaining(finish, progress.earned, data.items);
           return <button key={finish} data-scene={finish} disabled={left > 0} aria-pressed={current === finish}
-            onClick={() => update({ ...slots, scene: null, card: { ...prefs, finish } })}>
+            onClick={() => update({ ...slots, survivor: { ...model, backdrop: null }, card: { ...prefs, finish } })}>
             <i/>{finishes[finish]}{current === finish && <Check size={16}/>}
             {!!left && <span><LockKeyhole size={11}/>Earn {left} more</span>}
           </button>;
         })}
         {scenes.map(({ id, catalog }) => <button key={id} data-scene={sceneArt.get(catalog.id)}
-          aria-pressed={slots.scene === id} onClick={() => update({ ...slots, scene: id })}>
-          <i/>{catalog.name}{slots.scene === id && <Check size={16}/>}
+          aria-pressed={model.backdrop === id} onClick={() => update({ ...slots, survivor: { ...model, backdrop: id } })}>
+          <i/>{catalog.name}{model.backdrop === id && <Check size={16}/>}
         </button>)}</div>
+        {showcase.survivor?.backdrop?.kind === "card" && <p>Projecting {showcase.survivor.backdrop.name} from My survivor.</p>}
         {progress.earned < foilTarget && <p>Only unique daily and login rewards count. {progress.earned < 6 && !scenes.some(it => it.catalog.id === "nebula-chamber") && "The welcome cache also unlocks Phantom."}</p>}
         <label className={s.picker}><Frame size={16}/>Survivor frame
           <select disabled={!frames.length && !slots.survivor?.frame} value={slots.survivor?.frame ?? ""}
-            onChange={event => update({ ...slots, survivor: { ...(slots.survivor ?? starter()), frame: event.target.value || null } })}>
+            onChange={event => update({ ...slots, survivor: { ...model, frame: event.target.value || null } })}>
             <option value="">No frame</option>
             {slots.survivor?.frame && !showcase.survivor?.frame && <option value={slots.survivor.frame} disabled>Unavailable</option>}
             {frames.map(({id, catalog}) => <option key={id} value={id}>{catalog.name} · {catalog.rarity}</option>)}

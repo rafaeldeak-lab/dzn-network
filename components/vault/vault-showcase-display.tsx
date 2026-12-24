@@ -25,7 +25,7 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
   const callingCard = fieldFromVault(hero?.id);
   return (
     <>
-      {scope === "player" && (showcase.survivor || showcase.card || scene) &&
+      {scope === "player" && (showcase.survivor || showcase.card) &&
         <SurvivorPanel outfit={showcase.survivor ?? starter<VaultCatalogItem>()} onInspect={onInspect}>
           <div className={cardStyles.card} data-finish={finish}>
             <CardPortrait name={displayName} caption="Survivor" showcase={showcase} finish={finish}/>
