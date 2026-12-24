@@ -13,7 +13,77 @@ $PinnedSignerSha256 = '__DZN_RELEASE_SIGNER_SHA256__'
 $PinnedCommit = '__DZN_RELEASE_COMMIT__'
 $VerifierSha256 = 'e364fb40dd706dbc98ab9c71fd72bef409f8335eb3d47e36cf5f995cda7ef213'
 $locks = [Collections.Generic.List[IDisposable]]::new()
+$credentialFrames = $null
 $success = $false
+
+# Validate bounded private input before creating the protected host layout.
+# The five frames never go into arguments, environment variables or files.
+function Read-DznInstallFrames([IO.Stream] $InputStream) {
+  $frames = [Collections.Generic.List[byte[]]]::new()
+  try {
+    for ($index = 0; $index -lt 5; $index++) {
+      $header = [byte[]]::new(4); $offset = 0
+      while ($offset -lt 4) {
+        $read = $InputStream.ReadAsync($header, $offset, 4 - $offset)
+        if (-not $read.Wait(15000)) { throw 'unavailable' }
+        $count = $read.Result
+        if ($count -le 0) { throw 'unavailable' }; $offset += $count
+      }
+      [long] $length = ([long]$header[0] -shl 24) -bor ([long]$header[1] -shl 16) -bor ([long]$header[2] -shl 8) -bor [long]$header[3]
+      $maximum = if ($index -eq 4) { 32768 } else { 256 }
+      $minimum = if ($index -eq 4) { 1 } else { 32 }
+      if ($length -lt $minimum -or $length -gt $maximum) { throw 'unavailable' }
+      $value = [byte[]]::new([int]$length); $frames.Add($value); $offset = 0
+      while ($offset -lt $value.Length) {
+        $read = $InputStream.ReadAsync($value, $offset, $value.Length - $offset)
+        if (-not $read.Wait(15000)) { throw 'unavailable' }
+        $count = $read.Result
+        if ($count -le 0) { throw 'unavailable' }; $offset += $count
+      }
+      if ($index -lt 4) {
+        foreach ($character in $value) {
+          if (-not (($character -ge 48 -and $character -le 57) -or ($character -ge 65 -and $character -le 90) -or
+              ($character -ge 97 -and $character -le 122) -or $character -eq 45 -or $character -eq 95)) { throw 'unavailable' }
+        }
+        for ($other = 0; $other -lt $index; $other++) {
+          if ($value.Length -eq $frames[$other].Length) {
+            $different = 0
+            for ($j = 0; $j -lt $value.Length; $j++) { $different = $different -bor ($value[$j] -bxor $frames[$other][$j]) }
+            if ($different -eq 0) { throw 'unavailable' }
+          }
+        }
+      } else {
+        foreach ($character in $value) { if ($character -gt 127) { throw 'unavailable' } }
+        $text = [Text.Encoding]::ASCII.GetString($value)
+        try {
+          if ($text -cnotmatch '\A-----BEGIN (?<rsa>RSA )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END (?(rsa)RSA )PRIVATE KEY-----\r?\n?\z') { throw 'unavailable' }
+        } finally { $text = $null }
+      }
+    }
+    $trailing = [byte[]]::new(1)
+    $read = $InputStream.ReadAsync($trailing, 0, 1)
+    if (-not $read.Wait(15000) -or $read.Result -ne 0) { throw 'unavailable' }
+    return ,$frames
+  } catch {
+    foreach ($value in $frames) { [Array]::Clear($value, 0, $value.Length) }
+    throw 'unavailable'
+  }
+}
+
+function Send-DznInstallFrames([IO.Stream] $OutputStream, [Collections.Generic.List[byte[]]] $Frames) {
+  if ($Frames.Count -ne 5) { throw 'unavailable' }
+  foreach ($value in $Frames) {
+    $length = $value.Length
+    $header = [byte[]]@((($length -shr 24) -band 255), (($length -shr 16) -band 255), (($length -shr 8) -band 255), ($length -band 255))
+    $write = $OutputStream.WriteAsync($header, 0, $header.Length)
+    if (-not $write.Wait(15000)) { throw 'unavailable' }
+    $write = $OutputStream.WriteAsync($value, 0, $value.Length)
+    if (-not $write.Wait(15000)) { throw 'unavailable' }
+  }
+  $flush = $OutputStream.FlushAsync()
+  if (-not $flush.Wait(15000)) { throw 'unavailable' }
+}
+
 try {
   if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or [IntPtr]::Size -ne 8 -or -not [Console]::IsInputRedirected -or
       $PinnedSignerSha256 -cnotmatch '^[a-f0-9]{64}$' -or $PinnedCommit -cnotmatch '^[a-f0-9]{40}$') { throw 'unavailable' }
@@ -63,6 +133,7 @@ try {
   $stagePath = Join-Path $PSScriptRoot 'stage-windows-offline-package.ps1'
   $stageBytes = Read-Locked $stagePath 131072
   if (-not (Test-DznSignedReleaseArtifacts -Release $release -BundleManifest $bundleBytes -StageScript $stageBytes)) { throw 'unavailable' }
+  $credentialFrames = Read-DznInstallFrames ([Console]::OpenStandardInput())
   $result = & $powershell -NoProfile -NonInteractive -File $stagePath -PackageDirectory $PackageDirectory -ExpectedManifestSha256 $release.OfflineManifestSha256 -ExpectedBundleManifestSha256 $release.BundleManifestSha256
   if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
   # Keep both signed, installed helpers locked while they run. The first
@@ -75,14 +146,35 @@ try {
     if ($entries.Count -ne 1 -or $entries[0].name -cne $name -or $entries[0].size -ne $helperBytes.Length -or
         $entries[0].sha256 -cne (Hash-Bytes $helperBytes)) { throw 'unavailable' }
   }
-  $result = & $powershell -NoProfile -NonInteractive -File (Join-Path $installedBin 'provision-windows-credential-bundle.ps1')
-  if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
+  $start = [Diagnostics.ProcessStartInfo]::new()
+  $start.FileName = $powershell
+  $start.Arguments = '-NoProfile -NonInteractive -File "' + (Join-Path $installedBin 'provision-windows-credential-bundle.ps1') + '"'
+  $start.WorkingDirectory = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+  $start.UseShellExecute = $false; $start.CreateNoWindow = $true
+  $start.RedirectStandardInput = $true; $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
+  $windows = [Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)
+  $start.EnvironmentVariables.Clear(); $start.EnvironmentVariables['SystemRoot'] = $windows; $start.EnvironmentVariables['WINDIR'] = $windows
+  $start.EnvironmentVariables['PATH'] = (Join-Path $windows 'System32') + ';' + $windows
+  $process = [Diagnostics.Process]::Start($start)
+  try {
+    $outputTask = $process.StandardOutput.ReadToEndAsync()
+    $errorTask = $process.StandardError.ReadToEndAsync()
+    Send-DznInstallFrames $process.StandardInput.BaseStream $credentialFrames
+    $process.StandardInput.Close()
+    if (-not $process.WaitForExit(240000)) { try { $process.Kill() } catch { }; throw 'unavailable' }
+    $output = $outputTask.GetAwaiter().GetResult(); $errors = $errorTask.GetAwaiter().GetResult()
+    if ($process.ExitCode -ne 0 -or $errors.Length -ne 0 -or $output.Length -gt 1024 -or -not ($output | ConvertFrom-Json).ok) { throw 'unavailable' }
+  } finally {
+    try { if (-not $process.HasExited) { $process.Kill() } } catch { }
+    $process.Dispose()
+  }
   $result = & $powershell -NoProfile -NonInteractive -File (Join-Path $installedBin 'register-windows-services.ps1')
   if ($LASTEXITCODE -ne 0 -or -not ($result | ConvertFrom-Json).ok) { throw 'unavailable' }
   $success = $true
 } catch {
   # Do not disclose paths, release metadata or model contents.
 } finally {
+  if ($null -ne $credentialFrames) { foreach ($value in $credentialFrames) { [Array]::Clear($value, 0, $value.Length) } }
   foreach ($lock in $locks) { $lock.Dispose() }
 }
 if ($success) { Write-Output '{"ok":true}'; exit 0 }

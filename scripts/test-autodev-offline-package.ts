@@ -25,6 +25,11 @@ if (process.platform !== "win32") {
   assert.equal(signer.ca, false);
   assert.deepEqual(signer.keyUsage, ["1.3.6.1.5.5.7.3.3"], "The published identity is restricted to code signing.");
   const stager = readFileSync(resolve("scripts/autodev/stage-windows-offline-package.ps1"), "utf8");
+  const installer = readFileSync(resolve("scripts/autodev/install-windows-offline-package.template.ps1"), "utf8");
+  const credentialPreflight = installer.indexOf("$credentialFrames = Read-DznInstallFrames ([Console]::OpenStandardInput())");
+  const stageInvocation = installer.indexOf("$result = & $powershell -NoProfile -NonInteractive -File $stagePath");
+  assert.ok(credentialPreflight >= 0 && stageInvocation > credentialPreflight,
+    "Credential frames must be validated before any installation staging occurs.");
   assert.ok(stager.includes(sourceHash("read-windows-offline-package.ps1")), "The installer must pin its validator.");
   assert.ok(stager.includes(sourceHash("stage-windows-host-file.ps1")), "The installer must pin its file stager.");
   assert.ok(stager.includes(sourceHash("create-windows-host-layout.ps1")), "The installer must pin its protected layout builder.");
@@ -88,7 +93,7 @@ if (process.platform !== "win32") {
       assert.equal(denied.status, 1, "A non-administrator must not stage the package.");
       assert.deepEqual(JSON.parse(denied.stdout.trim()), { ok: false });
     }
-    for (const script of ["test-windows-signed-release.ps1", "test-windows-outer-installer.ps1", "test-windows-offline-bootstrap.ps1"]) {
+    for (const script of ["test-windows-signed-release.ps1", "test-windows-outer-installer.ps1", "test-windows-offline-bootstrap.ps1", "test-windows-install-credential-frames.ps1"]) {
       const test = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts", script)],
         { encoding: "utf8", windowsHide: true, timeout: 30_000, maxBuffer: 8_192 });
       assert.ifError(test.error);
