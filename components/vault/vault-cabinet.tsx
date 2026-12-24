@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { VAULT_CATALOG, type VaultCabinetResponse, type VaultCatalogItem, type VaultOwnedItem, type VaultScope, type VaultSlots } from "@/lib/vault";
 import { FieldBanner } from "@/components/store/field-art";
 import { fieldFromVault } from "@/lib/store-field-series";
+import { supplyResetAt } from "@/lib/vault-supplies";
 import { CollectibleArt, CollectibleHero, VaultInspector, collectibleStyle } from "./collectible-art";
 import { useCrateView } from "./collection-navigation";
 import { recordVisit } from "./login-streak";
@@ -28,6 +29,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
   const returnTo = (scope === "player" ? "/player/cabinet" : `/dashboard/vault${serverId ? `?serverId=${encodeURIComponent(serverId)}` : ""}`) + (crates ? "#crates" : "");
   const [state, setState] = useState<LoadState>({ status: "loading", message: "Opening your vault..." });
   const [data, setData] = useState<VaultCabinetResponse | null>(null);
+  const [resetAt, setResetAt] = useState(0);
   const [draft, setDraft] = useState<VaultDraft>(emptyVaultDraft);
   const [view, setView] = useState<View>("collection");
   const [inspected, setInspected] = useState<VaultCatalogItem | null>(null);
@@ -51,6 +53,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         const payload = await response.json().catch(() => null) as VaultCabinetResponse & VaultError | null;
         if (controller.signal.aborted) return;
         if (!response.ok || !payload?.ok) { setState(loadFailure(response.status, payload?.message)); return; }
+        setResetAt(supplyResetAt(payload.supply, Date.now()));
         setData(payload);
         setDraft(draftFromShowcase(payload.showcase));
         setSelectedId(payload.showcase.slots.hero ?? payload.items.find((item) => item.catalog.kind !== "scene")?.id ?? null);
@@ -99,6 +102,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       if (!response.ok || !payload?.ok) {
         throw new Error(payload?.message || (response.status === 503 ? "Ownership could not be verified right now. Your saved showcase is unchanged; try again shortly." : "The request could not be completed. Your saved showcase is unchanged."));
       }
+      setResetAt(supplyResetAt(payload.supply, Date.now()));
       if (kind === "save") {
         setData(payload);
         setDraft(draftFromShowcase(payload.showcase));
@@ -134,6 +138,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       const payload = await response.json() as VaultCabinetResponse & VaultError;
       if (!response.ok || !payload.ok) throw new Error(payload.message ?? "Unable to confirm this opening. Refresh your Vault.");
       if (controller.signal.aborted) return;
+      setResetAt(supplyResetAt(payload.supply, Date.now()));
       setData(current => current ? mergeVaultOwnershipRefresh(current, payload) : payload);
       if (payload.showcase.version !== data.showcase.version) {
         setConflict(true);
@@ -143,15 +148,25 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
     } finally { if (!controller.signal.aborted) setBusy(null); }
   }
 
-  async function reloadLatest() {
+  async function reloadLatest(dailyReset = false) {
     if (busy) return;
     const controller = new AbortController();
     activeRequest.current?.abort(); activeRequest.current = controller; setBusy("reload");
     try {
+      if (dailyReset && scope === "player") await recordVisit();
       const response = await fetch(endpoint, { credentials: "include", cache: "no-store", signal: controller.signal });
       const payload = await response.json().catch(() => null) as VaultCabinetResponse | null;
       if (!response.ok || !payload?.ok) throw new Error("The latest saved version is unavailable. Your draft is unchanged.");
       if (controller.signal.aborted) return;
+      setResetAt(supplyResetAt(payload.supply, Date.now()));
+      if (dailyReset) {
+        setData(current => current ? mergeVaultOwnershipRefresh(current, payload) : payload);
+        if (data && payload.showcase.version !== data.showcase.version) {
+          setConflict(true);
+          setError("Your saved showcase changed elsewhere. Reload before saving your draft.");
+        }
+        return;
+      }
       setData(payload); setConflict(false); setError("");
       setMessage("Latest saved version loaded. Your draft is unchanged. Review Saved showcase, then save when ready.");
     } catch (caught) { if (!controller.signal.aborted) setError(caught instanceof Error ? caught.message : "Unable to load the latest saved version."); }
@@ -205,7 +220,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       <p>{state.message}</p>
       <div className={styles.actions}>{state.status === "login" ? <Link className={`${styles.button} ${styles.primary}`} href={`/login?returnTo=${encodeURIComponent(returnTo)}`}>Sign in with Discord</Link> : <button type="button" className={styles.button} onClick={retry}><RefreshCw aria-hidden="true" />Try again</button>}<Link className={styles.button} href="/store#locker-preview">Preview cosmetics</Link></div>
     </section> : null}
-    {state.status === "ready" && data && crates ? <SupplyRoom data={data} motion={motion} busy={!!busy}
+    {state.status === "ready" && data && crates ? <SupplyRoom data={data} resetAt={resetAt} motion={motion} busy={!!busy}
       onOpen={openCase} onInspect={setInspected} onRefresh={reloadLatest}
       onVault={() => { setView("collection"); setShowWelcomeFlow(false); window.location.hash = "vault"; }} /> : null}
     {state.status === "ready" && data && !crates && showWelcomeFlow && scope === "player" &&

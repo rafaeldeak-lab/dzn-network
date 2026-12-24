@@ -1,4 +1,4 @@
-import { crateTerms, tierFor } from "../../lib/crate-editions";
+import { crateReview, tierFor } from "../../lib/crate-editions";
 import { reserveCrate, testCratesEnabled, uniqueDelivery } from "./crate-packs";
 import { fieldDesign, matchesFieldProduct, type StoreRuntime } from "../../lib/store-field-series";
 import { vaultEnabled, vaultStoreMode } from "./vault";
@@ -300,12 +300,16 @@ export async function createOrResumeStoreCheckout(
         const itemId = `store_item_${createId(options)}`;
         const orderNumber = `DZN-${now.toISOString().slice(0, 10).replaceAll("-", "")}-${createId(options).slice(0, 10).toUpperCase()}`;
         const tier = tierFor(publication.product_key);
-        if (tier && (input.crateConsent !== crateTerms || isTestStripeModeOnProductionHost(env, request))) {
+        if (tier && (!input.crateConsent || isTestStripeModeOnProductionHost(env, request))) {
           return failure(403, "CRATE_REVIEW_REQUIRED", "Review the crate terms and odds first.");
         }
-        const pack = tier ? await reserveCrate(db, user.id, tier) : null;
+        const pack = tier ? await reserveCrate(db, user.id, tier, access.mode) : null;
         if (tier && !pack) return failure(409, "CRATE_UNAVAILABLE", "Finish your earlier checkout or choose another tier.");
-        const snapshot = JSON.stringify({ ...(pack ? { crate: pack.crate } : {}), productKey: publication.product_key, name: publication.name,
+        const review = tier && pack ? crateReview(tier, pack.crate.poolSize) : null;
+        if (tier && (!review || review.consent !== input.crateConsent)) {
+          return failure(409, "CRATE_REVIEW_REQUIRED", "Refresh your Vault and confirm the current price and odds.");
+        }
+        const snapshot = JSON.stringify({ ...(pack ? { crate: pack.crate, crateReview: review } : {}), productKey: publication.product_key, name: publication.name,
           productType: publication.product_type, fulfilmentKind: publication.fulfilment_kind,
           publicationId, accountBound: true, noCompetitiveAdvantage: true,
           digitalDeliveryConsent: { version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT,
@@ -333,6 +337,7 @@ export async function createOrResumeStoreCheckout(
           order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
             .bind(user.id, requestKey).first<OrderRow>();
           if (!order) {
+            if (pack && /integer overflow/i.test(message)) return failure(409, "CRATE_REVIEW_REQUIRED", "Your available rewards changed. Refresh and review the current odds.");
             if (/sold out/i.test(message)) return failure(409, "PRODUCT_SOLD_OUT", "That Store item has just sold out.");
             if (/purchase limit/i.test(message)) return failure(409, "PURCHASE_LIMIT_REACHED", "This account has already reached the purchase limit for that item.");
             return failure(503, "ORDER_WRITE_FAILED", "The order could not be safely recorded.");
@@ -357,8 +362,14 @@ export async function createOrResumeStoreCheckout(
   if (publication.stripe_mode !== access.mode || Boolean(publication.livemode) !== access.livemode) {
     return failure(409, "PUBLICATION_MODE_CHANGED", "That Store item is not published for the active Stripe mode.");
   }
-  if (tierFor(publication.product_key) && (input.crateConsent !== crateTerms || isTestStripeModeOnProductionHost(env, request))) {
-    return failure(403, "CRATE_REVIEW_REQUIRED", "Review the crate terms and odds first.");
+  const orderTier = tierFor(publication.product_key);
+  if (orderTier) {
+    const snapshot = JSON.parse(order.immutable_item_snapshot_json);
+    const review = crateReview(orderTier, snapshot.crate?.poolSize);
+    if (!review || input.crateConsent !== review.consent || snapshot.crateReview?.consent !== review.consent ||
+        snapshot.crateReview?.terms !== review.terms || isTestStripeModeOnProductionHost(env, request)) {
+      return failure(403, "CRATE_REVIEW_REQUIRED", "Review the crate terms and odds first.");
+    }
   }
   if (order.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);
   const appUrl = getAppUrl(env, request);
@@ -486,7 +497,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
         const entitlementKey = `dzn_store_${productKey}_${order.id}`;
         if (tierFor(productKey)) {
           checkingCrate = true;
-          statements.push(uniqueDelivery(db, order.purchasing_user_id, productKey, order.id));
+          statements.push(uniqueDelivery(db, order.purchasing_user_id, productKey, order.id, order.stripe_mode));
         }
         statements.push(
           db.prepare(`UPDATE store_commerce_orders SET status = 'fulfilled', stripe_payment_intent_id = ?, paid_at = ?, fulfilled_at = ?, updated_at = ?
@@ -530,7 +541,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
       const entitlementKey = `dzn_store_${productKey}_${order.id}`;
       if (tierFor(productKey)) {
         checkingCrate = true;
-        statements.push(uniqueDelivery(db, order.purchasing_user_id, productKey, order.id));
+        statements.push(uniqueDelivery(db, order.purchasing_user_id, productKey, order.id, order.stripe_mode));
       }
       statements.push(
         db.prepare(`UPDATE store_commerce_orders SET status = 'fulfilled', stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?),

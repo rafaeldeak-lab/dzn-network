@@ -55,6 +55,7 @@ export type VaultCabinetResponse = {
   login?: LoginStreak;
   paidCrates?: CrateReceipt[];
   drawnEditions?: string[];
+  deliveredCrates?: Record<string, number>;
   purchaseSource: "ready" | "unavailable" | "not_applicable";
   publicProfileEnabled: boolean;
   publicProfilePath: string | null;

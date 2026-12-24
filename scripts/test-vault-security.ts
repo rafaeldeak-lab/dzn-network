@@ -240,8 +240,10 @@ async function run() {
     assert.equal(a.items.length, 5);
     assert.equal(a.supply!.history.length, 1);
     assert.equal(new Set(a.supply!.history[0].items).size, 3);
-    assert.deepEqual(a.supply, b.supply);
-    assert.deepEqual(a.supply, (await cabinet(await player(env, "POST", body))).supply);
+    for (const snapshot of [a.supply!, b.supply!, (await cabinet(await player(env, "POST", body))).supply!]) {
+      assert.equal(new Date(snapshot.serverTime!).toISOString().slice(0, 10), snapshot.day);
+      assert.deepEqual({ ...snapshot, serverTime: 0 }, { ...a.supply, serverTime: 0 });
+    }
     assert.equal((await cabinet(await player(env, "GET", undefined, otherCookie))).items.length, 0);
     assert.equal((await server(env, "POST", body)).status, 403);
     assert.equal((await cabinet(await server(env))).items.length, 0);

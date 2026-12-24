@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Maximize2, Pause, Play, X } from "lucide-react";
+import { Maximize2, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { fieldDesign, fieldTypes, type FieldDesign } from "@/lib/store-field-series";
 import { supporterCardArtworkUrl } from "@/lib/vault";
@@ -113,7 +113,6 @@ export function FieldBanner({ design, label, motion = true }: { design: FieldDes
 }
 
 export function ProductPreview({ productKey, name }: { productKey: string; name: string }) {
-  const [motion, setMotion] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const design = fieldDesign(productKey);
@@ -121,20 +120,19 @@ export function ProductPreview({ productKey, name }: { productKey: string; name:
   if (!artwork) return <div className="grid min-h-36 place-items-center rounded-lg border border-dashed border-white/15 p-4 text-center text-sm text-zinc-400">No artwork linked to this key. Choose a design to preview it.</div>;
   const art = (moving: boolean) => design ? <FieldArt design={design} motion={moving} /> :
     <Image src={artwork} width={1024} height={1536} alt={name + " artwork"} unoptimized className="h-full w-full object-contain" />;
-  const toggle = design ? <button type="button" aria-label={motion ? "Pause animation" : "Play animation"} onClick={() => setMotion(!motion)}>{motion ? <Pause /> : <Play />}</button> : null;
   const sample = design && ({
     chat_cosmetic_pack: "# General", group_branding_pack: "Your squad", calling_card_pack: "Your callsign",
     event_presentation_theme: "Competition Centre", profile_theme: "Your showcase", supporter_pack: "",
   })[design.type];
   return <div className="dzn-field-preview" style={{ "--tint": design?.colour ?? "#bc8fff" } as CSSProperties}>
     <div className="dzn-field-stage">
-      {art(motion && !expanded)}
-      <div className="dzn-art-tools">{toggle}<button type="button" aria-label={"Enlarge " + name} onClick={() => { setExpanded(true); dialog.current?.showModal(); }}><Maximize2 /></button></div>
+      {art(!expanded)}
+      <div className="dzn-art-tools"><button type="button" aria-label={"Enlarge " + name} onClick={() => { setExpanded(true); dialog.current?.showModal(); }}><Maximize2 /></button></div>
     </div>
-    {design && sample ? <FieldBanner design={design} label={sample} motion={motion && !expanded} /> : null}
+    {design && sample ? <FieldBanner design={design} label={sample} motion={!expanded} /> : null}
     <dialog className="dzn-art-dialog" ref={dialog} onClose={() => setExpanded(false)} aria-label={name}>
-      {expanded && <><div className="dzn-field-stage">{art(motion)}</div>
-        <div className="dzn-art-tools">{toggle}<button type="button" aria-label="Close preview" onClick={() => dialog.current?.close()}><X /></button></div>
+      {expanded && <><div className="dzn-field-stage">{art(true)}</div>
+        <div className="dzn-art-tools"><button type="button" aria-label="Close preview" onClick={() => dialog.current?.close()}><X /></button></div>
         <p className="mt-3 text-center text-sm font-bold">{name}{design && " · " + fieldTypes[design.type].title}</p></>}
     </dialog>
   </div>;

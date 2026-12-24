@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeft, Check, ChevronRight, PackageOpen, RotateCcw, Scan, ShieldCheck } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from "react";
+import { ArrowLeft, Check, ChevronRight, History, PackageOpen, Scan, ShieldCheck, Timer } from "lucide-react";
 import { casePool, supplies, supplyCaseFor, supplyCases, type SupplyCase, type SupplyHistory } from "@/lib/vault-supplies";
 import type { VaultCabinetResponse, VaultCatalogItem } from "@/lib/vault";
 import { StreakCalendar, claimedToday } from "./login-streak";
@@ -10,17 +10,17 @@ import { SupplyArt, supplyStyle } from "./supply-art";
 
 type Props = {
   data: VaultCabinetResponse;
+  resetAt: number;
   motion: boolean;
   busy: boolean;
   onOpen: (id: string, day: string) => Promise<SupplyHistory | undefined>;
-  onRefresh: () => Promise<void>;
+  onRefresh: (dailyReset?: boolean) => Promise<void>;
   onInspect: (item: VaultCatalogItem) => void;
   onVault: () => void;
 };
 
 function CaseModel({ opening }: { opening: boolean }) {
   return <div className="dzn-case-model" aria-hidden="true">
-    <div className="dzn-case-orbit" />
     <div className="dzn-case-scan" />
     <div className="dzn-case-body">
       <span className="dzn-supply-render case-base" />
@@ -35,7 +35,60 @@ function CaseModel({ opening }: { opening: boolean }) {
   </div>;
 }
 
-export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, onVault }: Props) {
+function DailyClock({ resetAt, claimed, busy, onReset }: {
+  resetAt: number; claimed: boolean; busy: boolean; onReset: () => void;
+}) {
+  const [seconds, setSeconds] = useState<number | null>(null);
+  const refreshed = useRef(false);
+  const refresh = useEffectEvent(onReset);
+  useEffect(() => {
+    let timer = 0;
+    function tick() {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      const ms = resetAt - Date.now();
+      const left = Math.max(0, Math.ceil(ms / 1000));
+      setSeconds(left);
+      if (!left) {
+        if (!busy && !refreshed.current) {
+          refreshed.current = true;
+          refresh();
+        }
+        return;
+      }
+      // Use the absolute deadline so delayed frames and suspended tabs can't accumulate drift.
+      timer = window.setTimeout(tick, claimed ? (ms % 1000 || 1000) : ms);
+    }
+    timer = window.setTimeout(tick, 0);
+    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("pageshow", tick);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("pageshow", tick);
+    };
+  }, [resetAt, claimed, busy]);
+  const units = seconds === null ? ["––","––","––"] :
+    [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map(value => String(value).padStart(2, "0"));
+  return <div className="case-clock" data-ready={!claimed && seconds !== 0}>
+    <div className="case-clock-label">
+      {claimed ? <Timer size={22} aria-hidden="true"/> : <PackageOpen size={22} aria-hidden="true"/>}
+      <div><strong>{claimed ? "Next free crate" : "Daily supply"}</strong><small>Reset · 00:00 UTC</small></div>
+    </div>
+    {seconds === 0 ? <strong role="status">{busy ? "Checking Vault…" : "Refresh to check availability"}</strong>
+      : !claimed ? <strong role="status">Free crate ready</strong>
+      : <>
+        <div className="case-clock-rail" aria-hidden="true"><i style={{width: (100 - (seconds ?? 86400) / 864) + "%"}}/></div>
+        <div className="case-clock-time" role="timer" aria-live="off"
+          aria-label={`Next free crate in ${units[0]} hours, ${units[1]} minutes and ${units[2]} seconds`}>
+          {units.map((value, i) => <span key={i}>{value}<small>{["HRS","MIN","SEC"][i]}</small></span>)}
+        </div>
+      </>}
+  </div>;
+}
+
+export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onInspect, onVault }: Props) {
   const state = data.supply;
   const [tiers, setTiers] = useState(0);
   useEffect(() => {
@@ -49,21 +102,16 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
   const [stage, setStage] = useState<"browse" | "pending" | "opening" | "revealed">("browse");
   const [result, setResult] = useState<SupplyHistory>();
   const [error, setError] = useState("");
-  const [skip, setSkip] = useState(false);
-  const [stale, setStale] = useState(false);
+  const [expiredDay, setExpiredDay] = useState("");
   const scene = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
   const day = state?.day;
+  const stale = day === expiredDay;
   useEffect(() => {
     if (stage !== "opening") return;
-    const timer = setTimeout(() => setStage("revealed"), motion && !skip ? 2340 : 0);
+    const timer = setTimeout(() => setStage("revealed"), motion ? 2340 : 0);
     return () => clearTimeout(timer);
-  }, [stage, motion, skip]);
-  useEffect(() => {
-    if (!day) return;
-    const timer = setTimeout(() => setStale(true), Math.max(1000, Date.parse(day + "T00:00:00Z") + 86401000 - Date.now()));
-    return () => clearTimeout(timer);
-  }, [day]);
+  }, [stage, motion]);
   if (tiers) return <TierRoom initial={tiers - 1} data={data} motion={motion} onBack={() => setTiers(0)} onInspect={onInspect} onRefresh={onRefresh} />;
   if (!state) return <p role="status">Opening data is unavailable. Refresh your Vault to try again.</p>;
   const today = state.history.find(entry => entry.day === state.day);
@@ -74,19 +122,19 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
   const revealed = stage === "revealed";
   const won = (result?.items ?? []).flatMap(id => data.items.find(item => item.catalog.id === id)?.catalog ?? []);
   function choose(choice: SupplyCase) {
-    setStage("browse"); setBox(choice); setError(""); setSkip(false); setResult(undefined);
+    setStage("browse"); setBox(choice); setError(""); setResult(undefined);
   }
   function present(entry: SupplyHistory, replay = true) {
     const source = supplyCaseFor(entry.items[0] ?? "");
     if (!source) { setStage("browse"); setError("The original rewards are no longer available."); return; }
-    setBox(source); setResult(entry); setError(""); setSkip(false);
+    setBox(source); setResult(entry); setError("");
     setStage(motion ? "opening" : "revealed");
     if (replay) scene.current?.scrollIntoView({ block: "nearest" });
   }
   async function open() {
-    if (busy || pending.current || opening || !available || !day || today) return;
+    if (busy || pending.current || opening || !available || !day || today || stale) return;
     pending.current = true;
-    setStage("pending"); setError(""); setSkip(false);
+    setStage("pending"); setError("");
     try {
       const drop = await onOpen(box.id, day);
       if (!drop) throw new Error("Refresh your Vault to check the result.");
@@ -97,7 +145,7 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
     } finally { pending.current = false; }
   }
   const collected = state.collected.length;
-  return <section className="dzn-crates" id="crates" aria-label="Supply crates" style={supplyStyle(box)} data-stage={stage} data-motion={motion && !skip}>
+  return <section className="dzn-crates" id="crates" aria-label="Supply crates" style={supplyStyle(box)} data-stage={stage} data-motion={motion}>
     <div className="case-toolbar">
       <div><small>DZN / SUPPLY DIVISION</small><h2>Supply crates</h2></div>
       <button onClick={onVault} disabled={opening}><ArrowLeft size={14} />My collection</button>
@@ -107,6 +155,9 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
       <button disabled={opening} onClick={() => setTiers(2)}>Elite · £2</button>
       <button disabled={opening} onClick={() => setTiers(3)}>Mythic · £3</button>
     </div>
+    {data.scope === "player" && collected < supplies.length && <DailyClock key={state.day}
+      resetAt={resetAt} claimed={!!today} busy={busy || opening}
+      onReset={() => { setExpiredDay(state.day); setError(""); void onRefresh(true); }} />}
     <div className="case-bay">
       <div className="case-shelf">
         <div className="case-line"><strong>Choose a crate</strong><small>{collected} / {supplies.length}</small></div>
@@ -123,11 +174,10 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
           <CaseModel opening={stage === "opening"} />
           <h3>{stage === "pending" ? "Checking your Vault…" : opening ? "Breaking the seal" : box.name}</h3>
           <p>{stage === "pending" ? "Waiting for confirmation" : opening ? "Rewards secured in your Vault" : box.story}</p>
-          {opening ? <button disabled={stage === "pending"} onClick={() => { setSkip(true); setStage("revealed"); }}>
-            {stage === "pending" ? "Confirming…" : "Skip animation"}</button>
-            : stale || error ? <button onClick={async () => { await onRefresh(); setStale(false); setError(""); }} disabled={busy}>Refresh Vault</button>
+          {opening ? <div className="case-opening-space" aria-hidden="true" />
+            : stale || error ? <button onClick={async () => { await onRefresh(stale); setError(""); }} disabled={busy}>Refresh Vault</button>
             : data.scope === "server" ? <a className="tier-link" href="/player/cabinet#crates">Open in Player Vault</a>
-            : today ? <button className="case-primary" disabled={!today.items.length} onClick={() => present(today)}><RotateCcw size={16}/>Replay today’s opening</button>
+            : today ? <button className="case-primary" disabled={!today.items.length} onClick={() => present(today)}><History size={16}/>View today’s rewards</button>
             : <button className="case-primary" disabled={busy || !available} onClick={() => void open()}><PackageOpen size={18}/>{available ? "Open free crate" : "Set complete"}</button>}
           {error && <p role="alert">{error}</p>}
         </> : <>
@@ -144,18 +194,18 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
         </>}
       </div>
     </div>
-    <div className="case-policy"><ShieldCheck size={17} /><span>{collected >= supplies.length ? "Daily collection complete." : today ? "Opened today. Next free opening at 00:00 UTC." : "One free crate per account each UTC day in the Player Vault."}
+    <div className="case-policy"><ShieldCheck size={17} /><span>{collected >= supplies.length ? "Daily collection complete." : today ? "Today’s free crate is in your Vault." : "One free crate per account each UTC day in the Player Vault."}
       {" "}Choose one crate for three different cosmetics. No duplicates, trades or gameplay changes.</span></div>
     {data.login && <StreakCalendar login={data.login}/>}
     <div className="case-line"><h3>{box.name} collection</h3><small>{remaining ? (300 / remaining).toFixed(0) + "% per remaining item" : "Set complete"}</small></div>
     <div className="case-pool">
       {pool.map(item => <button key={item.id} onClick={() => onInspect(item)}>
-        <span className="case-visual"><SupplyArt item={item} motion={false} /></span>
+        <span className="case-visual"><SupplyArt item={item} motion={motion} /></span>
         <span><small>{data.items.some(owned => owned.catalog.id === item.id) ? "Owned" : state.collected.includes(item.id) ? "Unavailable" : item.rarity}</small><strong>{item.name}</strong></span><Scan size={14}/>
       </button>)}
     </div>
     {state.history.length > 0 && <div className="case-history"><h3>Opening history</h3>
       {state.history.filter(entry => entry.items.length > 0).map(entry =>
-        <button key={entry.day} disabled={opening} onClick={() => present(entry)}><RotateCcw size={13}/>{supplyCaseFor(entry.items[0])?.name} · {entry.day}</button>)}</div>}
+        <button key={entry.day} disabled={opening} onClick={() => present(entry)}><History size={13}/>{supplyCaseFor(entry.items[0])?.name} · {entry.day}</button>)}</div>}
   </section>;
 }

@@ -29,7 +29,7 @@ function StandingModel({ outfit }: { outfit: Outfit }) {
       {vest && <Wearable item={vest}/>}
       {helmet && <Wearable item={helmet}/>}
       {armband && <Wearable item={armband}/>}
-      {insignia && <span className="survivor-pin"><SupplyArt item={insignia} motion={false}/></span>}
+      {insignia && <span className="survivor-pin"><SupplyArt item={insignia} motion /></span>}
       {(["weapon","attachment","relic"] as const).map((slot,row) => {
         const item = outfit[slot];
         if (!item || (!editionArt(item.id) && !supplyCaseFor(item.id))) return null;
@@ -51,7 +51,7 @@ export function SurvivorPanel({ outfit, onInspect }: { outfit: Outfit; onInspect
   return <section className="survivor survivor-public"><StandingModel outfit={outfit}/>
     <div className="survivor-choice"><small>PLAYER VAULT / EQUIPPED</small><h2>Survivor loadout</h2>
       <p>{equipped.length} collectibles equipped</p><div className="survivor-options">{equipped.map(item =>
-        <button key={item.id} onClick={() => onInspect(item)}><span className="case-visual"><SupplyArt item={item} motion={false}/></span>
+        <button key={item.id} onClick={() => onInspect(item)}><span className="case-visual"><SupplyArt item={item} motion /></span>
           <span>{item.name}<small>{item.kind} · {item.rarity}</small></span></button>)}</div></div></section>;
 }
 
@@ -88,7 +88,7 @@ export function SurvivorEditor({ items, value, busy, dirty, published, update, s
           </button>)}
         {options.map(({catalog,id})=><button key={id} aria-pressed={model[slot]===id} disabled={busy}
           onClick={()=>update({...model,[slot]:id})}>
-          <span className="case-visual"><SupplyArt item={catalog} motion={false}/></span>
+          <span className="case-visual"><SupplyArt item={catalog} motion /></span>
           <span>{catalog.name}<small>{catalog.rarity}</small></span></button>)}
       </div>
       {slot==="character" && options.length<2 && <p><LockKeyhole size={13}/> Unlock Sakhal Pathfinder on day 3 and The Warden on day 7.</p>}
