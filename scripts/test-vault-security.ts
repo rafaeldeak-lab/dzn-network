@@ -4,7 +4,7 @@ import { supplies } from "../lib/vault-supplies";
 import assert from "node:assert/strict";
 import { handlePrivateVault, handlePublicPlayerVault, vaultStoreMode } from "../functions/_lib/vault";
 import type { Env } from "../functions/_lib/types";
-import { emptyVaultSlots, type VaultCabinetResponse, type VaultSlots } from "../lib/vault";
+import { emptyVaultSlots, type PublicVaultResponse, type VaultCabinetResponse, type VaultSlots } from "../lib/vault";
 import { GamesLocalD1 } from "./lib/games-hub-local";
 import { createVaultLocalFixture, seedVaultPurchase, VAULT_LOCAL, vaultLocalEnv } from "./lib/vault-local";
 
@@ -427,7 +427,7 @@ async function run() {
     db.sqlite.exec("INSERT INTO dzn_night_run_reward_ledger VALUES ('vault-player',10)");
     let xpQuery = "";
     db.afterRead = sql => { if (sql.includes("SUM(xp)")) xpQuery = sql; };
-    const card = { finish: "phantom", tracker: "xp", share: true };
+    const card = { finish: "glacier", tracker: "xp", share: true };
     const save = (expectedVersion: number, value: unknown) => player(env, "PUT", {
       expectedVersion, slots: { ...emptyVaultSlots(), card: value }, published: true,
     });
@@ -439,13 +439,16 @@ async function run() {
     assert.doesNotMatch(xpQuery, /\bUNION\b/i);
     assert.equal((await cabinet(await player(env))).cardRead, undefined);
     for (const value of [{ ...card, share: 1 }, { ...card, tracker: "fake" }, { ...card, earned: 100 },
-      { ...card, finish: "aurora" }, { ...card, finish: "__proto__" }]) assert.equal((await save(0, value)).status, 400);
+      { ...card, finish: "wildfire" }, { ...card, finish: "phantom" }, { ...card, finish: "aurora" }, { ...card, finish: "__proto__" }]) assert.equal((await save(0, value)).status, 400);
     assert.equal((await server(env, "PUT", { expectedVersion: 0, published: true, slots: { ...emptyVaultSlots(), card } })).status, 400);
     const read = async (query = "?card=1") => handlePublicPlayerVault(new Request("https://local.test/public"+query), env, VAULT_LOCAL.handle);
     assert.equal((await save(0, { ...card, share: false })).status, 200);
     assert.doesNotMatch(await (await read()).text(), /progress|private-id|vault-player|daily-fixture/);
     assert.equal((await save(1, card)).status, 200);
     assert.doesNotMatch(await (await read("")).text(), /progress|private-id|vault-player|daily-fixture/);
+    const appearance = await (await read("?card=style")).json() as PublicVaultResponse;
+    assert.equal(appearance.showcase?.card?.finish, "glacier");
+    assert.equal(appearance.showcase?.progress, undefined);
     const publicRead = await read();
     assert.match(publicRead.headers.get("cache-control") ?? "", /no-store/);
     const body = await publicRead.text();
@@ -462,6 +465,37 @@ async function run() {
     assert.deepEqual(await (await read()).json(), { ok: true, showcase: null });
     db.sqlite.exec("UPDATE player_profile_privacy_preferences SET public_profile_enabled = 0");
     assert.equal((await read()).status, 404);
+  });
+
+  await scenario("card backgrounds and worn frames follow active player ownership", async ({ db, env }) => {
+    const scene = await seedVaultPurchase(db as unknown as D1Database, { id: "livonia" });
+    db.sqlite.exec(`UPDATE store_commerce_order_items SET product_key='dzn-field-livonia-ghost', fulfilment_kind='theme_pack';
+      UPDATE store_commerce_entitlements SET product_key='dzn-field-livonia-ghost', fulfilment_kind='theme_pack';
+      INSERT INTO dzn_vault_grants (id,scope_type,scope_id,item_id,source_type,source_key) VALUES
+        ('frame','player','vault-player','login-5-frame','earned','login-frame');`);
+    const welcome = await cabinet(await player(env, "POST", { action: "claim_welcome" }));
+    assert.ok(welcome.items.some(i => i.catalog.id === "nebula-chamber"));
+    const slots: VaultSlots = { ...emptyVaultSlots(), scene, survivor: { ...starter(), frame: "grant:frame", backdrop:scene },
+      card: { tracker:"kills", finish:"phantom", share:false } };
+    const save = (value: VaultSlots) => player(env, "PUT", { expectedVersion:0, slots:value, published:true });
+    assert.equal((await save({ ...slots, scene:"grant:frame" })).status, 400);
+    assert.equal((await save({ ...slots, survivor:{ ...starter(), frame:scene } })).status, 400);
+    assert.equal((await save(slots)).status, 200);
+    const read = async () => (await (await handlePublicPlayerVault(
+      new Request("https://local.test/public?card=1"), env, VAULT_LOCAL.handle)).json() as PublicVaultResponse).showcase;
+    const visible = await read();
+    assert.equal(visible?.slots.scene?.id, "supporter:dzn-field-livonia-ghost");
+    assert.equal(visible?.survivor?.frame?.id, "login-5-frame");
+    assert.equal(visible?.survivor?.backdrop?.id, "supporter:dzn-field-livonia-ghost");
+    assert.equal(visible?.card?.finish, "phantom");
+    assert.equal(visible?.progress, undefined);
+    db.sqlite.exec(`UPDATE store_commerce_entitlements SET status='reversed', reversed_at=CURRENT_TIMESTAMP;
+      UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE scope_id='vault-player';`);
+    const revoked = await read();
+    assert.equal(revoked?.slots.scene, null);
+    assert.equal(revoked?.survivor?.frame, null);
+    assert.equal(revoked?.survivor?.backdrop, null);
+    assert.equal(revoked?.card?.finish, "glacier");
   });
 
   await scenario("withheld and earlier editions cannot be drawn again", async ({ db, env }) => {

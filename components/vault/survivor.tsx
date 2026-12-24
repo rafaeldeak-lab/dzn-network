@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useRef, useEffect, type CSSProperties } from "react";
+import { useId, useState, useRef, useEffect, type CSSProperties, type ReactNode } from "react";
 import {
   Check,
   Save,
@@ -51,6 +51,12 @@ import {
 import { backdropArt, gearStyle, SupplyArt, Wearable } from "./supply-art";
 import { supplyCaseFor } from "@/lib/vault-supplies";
 import { editionArt } from "@/lib/crate-editions";
+import { LiveAtmosphere } from "./live-atmosphere";
+
+export const sceneArt = new Map([
+  ["nebula-chamber", "nebula"], ["supporter:dzn-field-sakhal-whiteout", "sakhal"],
+  ["supporter:dzn-field-livonia-ghost", "livonia"], ["supporter:dzn-field-cherno-black-ice", "cherno"],
+]);
 
 type Outfit = Survivor<VaultCatalogItem>;
 const defaultNames = { ranger: "Coast Ranger", scout: "Forest Scout" };
@@ -83,7 +89,11 @@ function StationFrame({ frame }: { frame: VaultCatalogItem }) {
   );
 }
 
-function StationBackdrop({ backdrop }: { backdrop: VaultCatalogItem }) {
+export function StationBackdrop({ backdrop }: { backdrop: VaultCatalogItem }) {
+  const scene = sceneArt.get(backdrop.id);
+  if (scene && scene !== "nebula") return (
+    <div className="tide-landscape" data-scene={scene} aria-hidden="true" />
+  );
   return (
     <div
       className="tide-backdrop"
@@ -169,22 +179,25 @@ export function FlatKit({ outfit, bench }: { outfit: Outfit; bench: boolean }) {
   );
 }
 
-export function SurvivorPanel({ outfit, onInspect }: { outfit: Outfit; onInspect: (item: VaultCatalogItem) => void }) {
-  const [bench, setBench] = useState(false);
+export function SurvivorPanel({ outfit, onInspect, children }: { outfit: Outfit; children?: ReactNode; onInspect: (item: VaultCatalogItem) => void }) {
+  const [mode, setMode] = useState<"card" | "model" | "bench">(children ? "card" : "model");
+  const bench = mode === "bench";
   const equipped = [
     ...new Map(gearSlots.flatMap((slot) => outfit[slot] ?? []).map((item) => [item.id, item])).values(),
   ];
   return (
     <section className="survivor survivor-public">
-      <TideStage outfit={outfit} bench={bench} slot={bench ? "weapon" : "character"} />
+      {mode === "card" && children ? children : <TideStage outfit={outfit} bench={bench} slot={bench ? "weapon" : "character"} />}
       <div className="survivor-choice">
         <small>PLAYER VAULT / EQUIPPED</small>
         <h2>{bench ? "Weapon bench" : "Survivor loadout"}</h2>
-        {(outfit.weapon || outfit.benchFrame || outfit.benchBackdrop) && (
-          <button className="tide-switch" onClick={() => setBench(!bench)}>
-            {bench ? "View survivor" : "View weapon bench"}
-          </button>
-        )}
+        <div className="survivor-footer">
+          {children && <button aria-pressed={mode === "card"} onClick={() => setMode("card")}>Player card</button>}
+          <button aria-pressed={mode === "model"} onClick={() => setMode("model")}>3D survivor</button>
+          {(outfit.weapon || outfit.benchFrame || outfit.benchBackdrop) && (
+            <button aria-pressed={bench} onClick={() => setMode("bench")}>Weapon bench</button>
+          )}
+        </div>
         <p>{equipped.length} collectibles equipped</p>
         <div className="survivor-options">
           {equipped.map((item) => (
@@ -217,6 +230,7 @@ type EditorProps = {
   update: (value?: Survivor<string>) => void;
   save: () => void;
   onCrates: () => void;
+  onCard?: () => void;
 };
 
 const kit: GearSlot[] = [
@@ -260,7 +274,7 @@ const kindName = (item: VaultCatalogItem) => {
     return { whiteout: "Scope", rescue: "Reflex sight", ashfall: "Light", quarantine: "Night vision" }[family];
   return item.rarity;
 };
-function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; slot: GearSlot }) {
+export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; slot: GearSlot }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState<boolean | null>(null);
@@ -335,6 +349,7 @@ function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; sl
   return (
     <div ref={stage} className="tide-stage" data-status={status} data-bench={bench} data-scenic={!!backdrop}>
       {backdrop && <StationBackdrop backdrop={backdrop} />}
+      {backdrop && <LiveAtmosphere item={backdrop} />}
       <canvas
         key={generation}
         ref={canvas}
@@ -453,6 +468,7 @@ export function SurvivorEditor({
   update,
   save,
   onCrates,
+  onCard,
   demo = false,
 }: EditorProps) {
   const [slot, select] = useState<GearSlot>("character");
@@ -544,7 +560,7 @@ export function SurvivorEditor({
         </nav>
         <button className="tide-crates" onClick={onCrates}>
           <Box />
-          Crates
+          {exitTest ? "Test crates" : "Crates"}
           <ArrowUpRight />
         </button>
       </header>
@@ -699,6 +715,7 @@ export function SurvivorEditor({
                   {demo ? <Layers /> : published ? <Globe2 /> : <Shield />}
                   {exitTest ? "Test kit" : demo ? "Demo kit" : published ? "Public showcase" : "Private showcase"}
                 </span>
+                {onCard && <button disabled={busy} onClick={onCard}><IdCard />Preview card</button>}
                 {undo && dirty && (
                   <button
                     aria-label="Undo last change"

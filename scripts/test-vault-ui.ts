@@ -1,8 +1,8 @@
 import { isProtectedAppPagePath } from "../functions/_middleware";
-import { fittingKit, fittingSamples } from "../lib/fitting-room";
-import { editions } from "../lib/crate-editions";
+import { fittingKit, fittingSamples, sampleCrate, tryReward } from "../lib/fitting-room";
+import { editions, crateTiers, tierPool } from "../lib/crate-editions";
 import { supplyCases } from "../lib/vault-supplies";
-import { gearSlots, streakGear } from "../lib/survivor";
+import { gearSlot, gearSlots, streakGear } from "../lib/survivor";
 import { cardProgress, cardStyle, compareScores, defaultCard, parsePlayer, scores } from "../lib/player-card";
 import { projectSurvivor, starter } from "../lib/survivor";
 import { supplies, supplyResetAt } from "../lib/vault-supplies";
@@ -23,6 +23,21 @@ import {
 assert.equal(isProtectedAppPagePath("/player/compare"), true);
 const samples = fittingSamples();
 const previewById = new Map(samples.map(({ id, catalog }) => [id, catalog]));
+for (const item of [...supplies, ...editions]) {
+  const equipped = projectSurvivor(tryReward(item), previewById);
+  assert.equal(equipped[gearSlot(item)!]?.id, item.id, "Cannot try " + item.id);
+}
+for (const box of [...supplyCases, ...crateTiers]) {
+  const pool = "key" in box ? tierPool(box) : supplies.filter(item => item.id.startsWith("supply-" + box.id + "-"));
+  const count = pool.length;
+  for (const sample of [0, .49, .5, .999]) {
+    const draw = sampleCrate(box, () => sample);
+    assert.equal(draw.length, box.id === "mythic" && sample < .5 ? 4 : 3);
+    assert.equal(new Set(draw).size, draw.length);
+    assert.ok(draw.every(item => pool.some(known => known.id === item.id)));
+    assert.equal(pool.length, count);
+  }
+}
 assert.equal(previewById.size, samples.length);
 assert.ok(samples.every(item => item.id.startsWith("fit:")));
 for (const item of [...supplies, ...editions, ...streakGear]) {
@@ -94,6 +109,13 @@ assert.equal(removeVaultItem(kitDraft.slots, "grant:sample").survivor?.base, "sc
 assert.equal(ownedShowcaseProjection([], kitDraft.slots).survivor?.base, "scout");
 const card = VAULT_CATALOG.find((item) => item.id === "void-revenant-origin")!;
 const scene = VAULT_CATALOG.find((item) => item.id === "nebula-chamber")!;
+for (const [finish, count] of [["wildfire",3], ["phantom",6], ["aurora",12]] as const) {
+  assert.equal(cardStyle({ ...prefs, finish }, count-1).finish, "glacier");
+  assert.equal(cardStyle({ ...prefs, finish }, count).finish, finish);
+}
+const welcome: VaultOwnedItem = { id:"grant:welcome", catalog:scene, acquiredAt:"", source:"welcome" };
+assert.equal(cardStyle({ ...prefs, finish:"phantom" }, 0, [welcome]).finish, "phantom");
+assert.equal(cardStyle({ ...prefs, finish:"phantom" }, 0, [{ ...welcome, source:"purchase" }]).finish, "glacier");
 assert.equal(scene.artUrl, "/vault/scenes/nebula-chamber-v1.png", "The welcome scene must use its curated packaged artwork.");
 const items: VaultOwnedItem[] = Array.from({ length: 6 }, (_, index) => ({
   id: `grant:owned-${index}`, catalog: { ...card, id: `catalog-${index}`, name: `Collectible ${index}` },

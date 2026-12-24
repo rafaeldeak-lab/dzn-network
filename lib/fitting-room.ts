@@ -1,11 +1,31 @@
-import { editions } from "./crate-editions";
+import { editions, tierPool, type CrateTier } from "./crate-editions";
 import { fieldSeries } from "./store-field-series";
-import { gearSlot, starter, streakGear, type Survivor } from "./survivor";
-import { legacySupporterCatalog, VAULT_CATALOG } from "./vault";
-import { supplies, type SupplyCase } from "./vault-supplies";
+import { gearFamily, gearSlot, starter, streakGear, type Survivor } from "./survivor";
+import { legacySupporterCatalog, VAULT_CATALOG, type VaultCatalogItem } from "./vault";
+import { casePool, supplies, type SupplyCase } from "./vault-supplies";
 
 // These IDs deliberately cannot pass the grant:/store: reference parser.
 const sample = (id: string) => "fit:" + id;
+
+// Only for a private visual preview. Each draw starts with a fresh pool and
+// has no access to receipts, daily claims, checkout or persistence.
+export function sampleCrate(box: SupplyCase | CrateTier, random = Math.random) {
+  const pool = "key" in box ? [...tierPool(box)] : casePool(box);
+  const count = box.id === "mythic" && random() < 0.5 ? 4 : 3;
+  return Array.from({ length: count }, () => pool.splice(Math.floor(random() * pool.length), 1)[0]);
+}
+
+export function tryReward(item: VaultCatalogItem) {
+  const family = gearFamily(item);
+  const slot = gearSlot(item);
+  if (!family || !slot) return starter();
+  // The rescue crate's reflex sight needs a weapon with an optic socket.
+  const kit = fittingKit(slot === "attachment" && family === "rescue" ? "ashfall" : family);
+  kit[slot] = sample(item.id);
+  if (slot === "frame") kit.benchFrame = kit.frame;
+  if (slot === "card") kit.benchBackdrop = kit.backdrop = kit.card;
+  return kit;
+}
 export function fittingSamples() {
   const scenes = fieldSeries.filter(design => design.type === "profile_theme")
     .map(design => legacySupporterCatalog(design.key, design.name));
