@@ -39,7 +39,7 @@ export function ServerVaultPage() {
     setSelectedId(value);
     setRequestedUnavailable(false);
     const next = `/dashboard/vault${value ? `?serverId=${encodeURIComponent(value)}` : ""}`;
-    window.history.replaceState(window.history.state, "", next);
+    window.history.replaceState(window.history.state, "", next + window.location.hash);
     setReturnTo(next);
   }
 

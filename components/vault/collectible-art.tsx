@@ -1,5 +1,6 @@
 "use client";
 
+import { SupplyArt } from "./supply-art";
 import { FieldArt } from "@/components/store/field-art";
 import { fieldFromVault } from "@/lib/store-field-series";
 import { Crown, Play, ShieldCheck, X } from "lucide-react";
@@ -17,6 +18,7 @@ export function collectibleStyle(item: VaultCatalogItem): CSSProperties {
 }
 
 export function CollectibleArt({ item, motion = false }: { item: VaultCatalogItem; motion?: boolean }) {
+  if (item.id.startsWith("login-") || item.id.startsWith("supply-") || item.id.startsWith("dzn-case-")) return <SupplyArt item={item} motion={motion} />;
   const design = fieldFromVault(item.id);
   if (design) return <span className="dzn-field-vault"><FieldArt design={design} motion={motion} /></span>;
   const index = item.artIndex;

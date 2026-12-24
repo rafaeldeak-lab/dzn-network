@@ -1,3 +1,5 @@
+import { caseProducts, tierFor } from "../../lib/crate-editions";
+import { testCratesEnabled } from "./crate-packs";
 import { fieldDesign } from "../../lib/store-field-series";
 import { createStoreCatalogDraft, storeDraftAdminEnabled } from "./store-catalog-admin";
 import { publishStoreProduct, storeRuntime } from "./store-commerce";
@@ -14,7 +16,9 @@ type PriceRef = { id: string; lookup_key: string };
 // The client cannot supply the selling price, fulfilment contract, Stripe ID or stock limits.
 export async function releaseFieldDesign(env: Env, request: Request, actor: SessionUser, input: Record<string, unknown>) {
   const fail = (status: number, message: string) => ({ ok: false as const, status, message });
-  const design = typeof input.fieldKey === "string" && fieldDesign(input.fieldKey);
+  const tier = typeof input.fieldKey === "string" ? tierFor(input.fieldKey) : undefined;
+  if (tier && !testCratesEnabled(env)) return fail(403, "Crate publication is restricted to the approved test environment.");
+  const design = typeof input.fieldKey === "string" && (fieldDesign(input.fieldKey) ?? caseProducts.find(item => item.key === input.fieldKey));
   if (!design || input.publish !== true || input.expectedAmount !== design.price || !storeDraftAdminEnabled(env)) {
     return fail(400, "Review the selected item and its one-time price.");
   }
@@ -60,7 +64,7 @@ export async function releaseFieldDesign(env: Env, request: Request, actor: Sess
     }, { idempotencyKey: "dzn-release-v1-" + design.key, apiVersion: "2026-12-16.endive" });
     if (!price.id || price.lookup_key !== design.key) return fail(409, "Stripe price verification failed.");
     return await publishStoreProduct(env, actor, {
-      productId: row.id, priceId: row.price_id, stripePriceId: price.id, publish: true, lifetimeLimit: 1,
+      productId: row.id, priceId: row.price_id, stripePriceId: price.id, publish: true, lifetimeLimit: tier?.cap ?? 1,
     }, { reviewedFieldKey: design.key });
   } catch {
     return fail(503, "Publication could not be confirmed. Refresh the catalogue before retrying.");

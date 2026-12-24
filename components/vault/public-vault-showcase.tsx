@@ -24,7 +24,7 @@ export function PublicVaultShowcase({ scope, subjectId, displayName }: { scope: 
   }, [scope, subjectId, subject]);
 
   const showcase = loaded?.subject === subject ? loaded.showcase : null;
-  if (!showcase || (!showcase.slots.hero && !showcase.slots.scene && !showcase.slots.supporting.some(Boolean))) return null;
+  if (!showcase || (!showcase.survivor && !showcase.slots.hero && !showcase.slots.scene && !showcase.slots.supporting.some(Boolean))) return null;
 
   return <section className={`${styles.publicShowcase} ${!motion ? styles.motionOff : ""}`} aria-label={`${displayName} collectible showcase`}>
     <div className={styles.publicHeading}>

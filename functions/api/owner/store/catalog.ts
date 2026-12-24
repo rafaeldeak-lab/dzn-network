@@ -49,8 +49,8 @@ export const onRequestPost: PagesFunction = async ({ env, request }) => {
   if (!body.ok) return json({ ok: false, error: body.error, message: body.message }, { status: body.status, headers: privateNoStoreHeaders() });
   const product = body.value?.product;
   if (product && typeof product === "object" && "productKey" in product &&
-    typeof product.productKey === "string" && product.productKey.trim().toLowerCase().replaceAll("_", "-").startsWith("dzn-field-")) {
-    return json({ ok: false, error: "RESERVED_DESIGN_KEY", message: "Select this Field series design in the catalogue." },
+    typeof product.productKey === "string" && /^dzn-(field|case)-/.test(product.productKey.trim().toLowerCase().replaceAll("_", "-"))) {
+    return json({ ok: false, error: "RESERVED_DESIGN_KEY", message: "This product key is reserved for a reviewed release." },
       { status: 400, headers: privateNoStoreHeaders() });
   }
   const result = await createStoreCatalogDraft(env, auth.user, body.value);
