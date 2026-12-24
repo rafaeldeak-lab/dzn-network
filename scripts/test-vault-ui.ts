@@ -122,17 +122,13 @@ assert.doesNotMatch(readFileSync("app/vault-supplies.css", "utf8"), /dzn-case-or
 assert.match(rooms, /role="timer" aria-live="off"/);
 assert.match(rooms, /<CollectibleHero item=\{item\} motion=\{motion\} revealing \/>/);
 const tiers = readFileSync("components/vault/tier-room.tsx", "utf8");
-const catalogue = tiers.slice(tiers.indexOf('<div className="case-bay">'), tiers.indexOf("<dialog "));
-const purchase = tiers.slice(tiers.indexOf("<dialog "), tiers.indexOf("</dialog>"));
+const catalogue = tiers.slice(tiers.indexOf('<div className="case-bay">'), tiers.indexOf("{paid.length > 0"));
 assert.match(catalogue, /review\.odds/);
-assert.match(catalogue, /aria-haspopup="dialog"[\s\S]*showModal\(\)/);
-assert.doesNotMatch(catalogue, /review\.terms|tier-consent|crateDeclaration|STORE_DELIVERY_CONSENT_TEXT|type="checkbox"|void buy\(/);
-assert.match(purchase, /onClose=\{clearReview\}/);
-assert.match(purchase, /crateDeclaration[\s\S]*STORE_DELIVERY_CONSENT_TEXT/);
-assert.match(purchase, /disabled=\{checking \|\| !accepted\} onClick=\{\(\) => void buy\(\)\}/);
-assert.doesNotMatch(purchase, /defaultChecked/);
+assert.match(catalogue, /disabled=\{checking\} onClick=\{\(\) => void buy\(\)\}[\s\S]*Buy with Stripe/);
+assert.doesNotMatch(catalogue, /type="checkbox"|review\.terms|#supply-crates/);
+assert.doesNotMatch(tiers, /<dialog|showModal|Review purchase|tier-consent|crateDeclaration|digitalDeliveryConsent|crateEligibility/);
+assert.match(tiers, /crateOffer: review\.consent/);
 for (const route of ["terms", "refunds"]) {
-  assert.ok(purchase.includes('href="/' + route + '#supply-crates"'));
   assert.match(readFileSync("app/" + route + "/page.tsx", "utf8"), /<PolicySection id="supply-crates"/);
 }
 const midnight = Date.parse("2027-01-01T00:00:00Z");
