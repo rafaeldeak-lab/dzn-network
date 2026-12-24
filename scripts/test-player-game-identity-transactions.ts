@@ -9,6 +9,7 @@ import { hmacSha256 } from "../functions/_lib/crypto";
 import { readMainAccount, mainName, mainSignInPath, mainDestination } from "../functions/_lib/player-main-account";
 import { onRequest as mainRoute } from "../functions/api/player/main-account";
 import { onRequest as middleware } from "../functions/_middleware";
+import { eraseOrRetainAccountUser } from "../functions/_lib/deletion";
 
 type Row = Record<string, unknown>;
 type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): {
@@ -49,7 +50,7 @@ export function identityTransactionFixture(migrated = true) {
   let writes = 0;
   const prepare = (sql: string, bindings: unknown[] = []) => {
     const execute = () => {
-      if (/^\s*SELECT/i.test(sql)) return { results: sqlite.prepare(sql).all(...bindings), success: true, meta: { changes: 0 } };
+      if (/^\s*(?:SELECT|PRAGMA)/i.test(sql)) return { results: sqlite.prepare(sql).all(...bindings), success: true, meta: { changes: 0 } };
       writes++;
       const result = sqlite.prepare(sql).run(...bindings);
       return { results: [], success: true, meta: { changes: Number(result.changes) } };
@@ -143,6 +144,23 @@ async function testMainAccountSignIn() {
 
 export async function testPlayerGameIdentityTransactions() {
   await testMainAccountSignIn();
+  for (const retained of [false, true]) {
+    const f = identityTransactionFixture();
+    try {
+      f.sqlite.exec(`INSERT INTO player_main_accounts(user_id,discord_id,main_name) VALUES ('player-b','discord-b','Other');
+        CREATE TABLE store_orders (purchasing_user_id TEXT REFERENCES users(id) ON DELETE RESTRICT);`);
+      if (retained) f.sqlite.exec("INSERT INTO store_orders VALUES('player-a')");
+      assert.equal(await eraseOrRetainAccountUser(f.env.DB, "player-a"), 1);
+      assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM player_main_accounts WHERE user_id='player-a'").get()?.n, 0);
+      assert.equal(f.sqlite.prepare("SELECT main_name FROM player_main_accounts WHERE user_id='player-b'").get()?.main_name, "Other");
+      const row = f.sqlite.prepare("SELECT discord_id FROM users WHERE id='player-a'").get();
+      if (retained) {
+        assert.match(String(row?.discord_id), /^deleted-/);
+        assert.equal(f.sqlite.prepare("SELECT purchasing_user_id FROM store_orders").get()?.purchasing_user_id, "player-a");
+      } else assert.equal(row, undefined);
+      assert.deepEqual(f.sqlite.prepare("PRAGMA foreign_key_check").all(), []);
+    } finally { f.close(); }
+  }
   const owner = identityTestUser("owner-a");
   const mainUser = identityTestUser("player-a", "discord-a");
   const another = identityTestUser("player-b", "discord-b");
