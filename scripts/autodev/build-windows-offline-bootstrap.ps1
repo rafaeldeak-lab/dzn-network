@@ -55,7 +55,7 @@ try {
 } finally { $certificate.Dispose() }
 $installerPin = Hash-Bytes (Read-ReleaseInput $InstallerPath 262144)
 $template = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'bootstrap-windows-offline-package.template.ps1')).Replace("`r`n", "`n")
-if ((Hash-Bytes ([Text.Encoding]::UTF8.GetBytes($template))) -cne 'd12828d1d2e2f72c9564f75f639b013c037cdd28cdedea092d35f867945085f8') { throw 'Bootstrap template has changed.' }
+if ((Hash-Bytes ([Text.Encoding]::UTF8.GetBytes($template))) -cne 'c72045c79e88af6d0ce6f638fc73186fcf6c387e478987e1d29c478436b501a4') { throw 'Bootstrap template has changed.' }
 $signerToken = '__DZN_BOOTSTRAP_SIGNER_SHA256__'; $installerToken = '__DZN_BOOTSTRAP_INSTALLER_SHA256__'
 if ($template.Split(@($signerToken), [StringSplitOptions]::None).Count -ne 2 -or
     $template.Split(@($installerToken), [StringSplitOptions]::None).Count -ne 2) { throw 'Invalid bootstrap template.' }
