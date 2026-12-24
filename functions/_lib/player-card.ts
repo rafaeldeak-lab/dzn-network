@@ -13,8 +13,9 @@ export async function readCardXp(db: D1Database, userId: string): Promise<number
       signalShift: "signal_shift", circuitForge: "circuit_forge", rangerRange: "ranger_range", nightRun: "night_run",
     } satisfies Record<Exclude<keyof typeof schemas, "commandCentreSpending">, string>;
     const names = ["game", ...(Object.keys(ledgers) as (keyof typeof ledgers)[]).filter(k => schemas[k]).map(k => ledgers[k])];
-    const sql = names.map(name => "SELECT SUM(xp) AS xp FROM dzn_" + name + "_reward_ledger WHERE user_id = ?").join(" UNION ALL ");
-    const row = await db.prepare("SELECT COALESCE(SUM(xp),0) AS total FROM (" + sql + ")")
+    // Scalar sums fit D1's compound SELECT limit even with every game installed.
+    const sql = names.map(name => "(SELECT COALESCE(SUM(xp),0) FROM dzn_" + name + "_reward_ledger WHERE user_id = ?)").join(" + ");
+    const row = await db.prepare("SELECT " + sql + " AS total")
       .bind(...names.map(() => userId)).first<{ total: number }>();
     return row?.total ?? null;
   } catch { return null; }
