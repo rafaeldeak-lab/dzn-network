@@ -21,13 +21,25 @@ export default function TermsPage() {
 
       <PolicySection title="Digital supporter items">
         <p>Optional supporter cards and digital cosmetics are one-time purchases for display on DZN. They belong to the purchasing account and give no gameplay or competitive advantage.</p>
-        <p><PriceCopy>Paid crates are available internationally to eligible adults aged 18 or over with an authorised payment method. The purchase must be allowed where you live and where you buy it. Regional and payment restrictions apply. We charge in pounds sterling. Origin costs £1, Elite costs £2 and Mythic costs £3. Your bank may apply exchange rates or fees.</PriceCopy></p>
+        <p>We deliver digital items to the purchasing account once payment is confirmed. See <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds">cancellations and refunds</Link> for information about immediate delivery and your rights.</p>
+      </PolicySection>
+
+      <PolicySection id="supply-crates" title="Terms of sale for supply crates">
+        <p>You must be at least 18 and authorised to use the payment method. The purchase must be allowed both where you live and where you are when you buy. Regional and payment restrictions apply.</p>
+        <p>Each crate is a one-time purchase in pounds sterling. Local prices are estimates. Your bank may apply its own exchange rate and fees. These limits apply per account for this series.</p>
+        <ul className="space-y-1 border-l-2 border-violet-300/50 pl-4">
+          <li><strong className="text-white">Origin</strong> · <PriceCopy>£1 per crate · Up to 24 crates (£24)</PriceCopy></li>
+          <li><strong className="text-white">Elite</strong> · <PriceCopy>£2 per crate · Up to 24 crates (£48)</PriceCopy></li>
+          <li><strong className="text-white">Mythic</strong> · <PriceCopy>£3 per crate · Up to 18 crates (£54)</PriceCopy></li>
+        </ul>
+        <p><PriceCopy>The combined limit is £126. Refunds do not reset these limits. You can reach the Mythic limit without collecting every edition.</PriceCopy></p>
         <CurrencyNote />
-        <p>Random crates deliver three editions to your Player Vault. Each random Mythic has a 50% chance of a fourth edition at no extra cost. You see the remaining pool and odds before checkout.</p>
-        <p>In Belgium, Brazil and mainland China we offer fixed crates. You see the exact editions before payment. Each contains three editions and every second fixed Mythic includes a fourth at no extra cost. Random Mythics do not count towards that sequence.</p>
-        <p>Each tier has 24 designs with three finishes each. Different finishes count separately. A delivered edition cannot appear again in either format in this series, even after a refund. No edition can be transferred, sold or redeemed for money. Opening the crate displays the original allocation and never rerolls it.</p>
-        <p><PriceCopy>Per account, the series limits are 24 Origin, 24 Elite and 18 Mythic crates, a maximum of £126 across all three tiers. Refunds do not reset the limits. You may reach the Mythic limit without collecting every edition. Daily free crates have a separate reward pool.</PriceCopy></p>
-        <p>When available, digital items are delivered to the purchasing account after payment is confirmed. If you ask for immediate delivery and acknowledge the effect on your cancellation right, you may lose that right once delivery begins, where applicable. Rights concerning faulty or misdescribed digital content are not affected. See <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds">cancellations and refunds</Link> for help.</p>
+        <p><strong className="text-white">Random crates.</strong> Each crate delivers three different editions from the selected tier. A random Mythic crate has a 50% chance of including a fourth edition at no extra cost. The catalogue shows the remaining editions and the chance of receiving each one before checkout.</p>
+        <p>Each remaining edition has the same chance of appearing. For Origin and Elite, divide 3 by the number left. For Mythic, divide 3.5 by the number left to include the bonus chance. With all 72 editions left, that works out to 4.17% per edition for Origin and Elite and 4.86% for Mythic, rounded to two decimal places.</p>
+        <p><strong className="text-white">Fixed crates.</strong> In Belgium, Brazil and mainland China you see exactly which editions you will receive before payment. Each crate includes three editions. Every second fixed Mythic crate includes a fourth at no extra cost. Random Mythic purchases do not count towards that sequence.</p>
+        <p><strong className="text-white">Editions and ownership.</strong> Each tier has 24 designs in three finishes. Different finishes of a design count as separate editions. Delivered editions never repeat in either format within this series, even after a refund. Daily free crates use a separate pool.</p>
+        <p>These cosmetics belong to your DZN profile and give no gameplay advantage. You cannot trade, transfer, sell or redeem them for money. Opening or replaying a crate shows the original allocation and never rerolls the rewards.</p>
+        <p>At checkout you confirm the price and the contents or odds. To proceed, you must request immediate digital delivery and acknowledge the effect on your cancellation rights. Read <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds#supply-crates">supply crate cancellations and refunds</Link> before paying.</p>
       </PolicySection>
 
       <PolicySection title="Seller details">

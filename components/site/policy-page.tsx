@@ -29,9 +29,9 @@ export function PolicyPage({ eyebrow, title, updated, children }: {
   );
 }
 
-export function PolicySection({ title, children }: { title: string; children: ReactNode }) {
+export function PolicySection({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
-    <section className="border-b border-white/10 py-6 first:pt-0 last:border-b-0">
+    <section id={id} className="scroll-mt-24 border-b border-white/10 py-6 first:pt-0 last:border-b-0">
       <h2 className="text-lg font-black text-white">{title}</h2>
       <div className="mt-3 space-y-3">{children}</div>
     </section>

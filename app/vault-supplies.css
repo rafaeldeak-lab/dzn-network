@@ -145,12 +145,29 @@
 .tier-model .case-lid { clip-path:inset(0 0 55.7%) }
 .tier-model .case-light { inset:35% 10% 45% }
 .tier-stage p strong { color:var(--case); font-weight:800 }
-.tier-link, .tier-consent a { color:var(--case); text-decoration:underline; font-size:13px; margin-block:10px }
-.tier-consent { max-width:540px; text-align:left; padding:12px; margin-top:12px; font-size:13px; color:#c7cee1; line-height:1.55 }
-.tier-consent label,.tier-consent a { display:block }
-.tier-consent label + label { margin-top:12px }
-.tier-consent input { accent-color:var(--case); width:16px; height:16px; vertical-align:middle }
-.tier-consent button:disabled { opacity:.5; cursor:not-allowed }
+.tier-link, .tier-consent a { color:var(--case); text-decoration:underline; text-underline-offset:3px; font-size:13px }
+.tier-link { margin-block:10px }
+.tier-consent {
+  position:fixed; inset:0; margin:auto; padding:clamp(16px,4vw,26px); width:min(480px,calc(100% - 24px));
+  max-height:calc(100dvh - 32px); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  border:1px solid color-mix(in srgb,var(--case) 38%,#161825); border-radius:18px;
+  background:radial-gradient(ellipse at 14% 0%,color-mix(in srgb,var(--case) 12%,transparent),transparent 42%),#0b0e19;
+  box-shadow:0 28px 100px #000b; color:#d8dceb; text-align:left; font-size:13px; line-height:1.5;
+}
+.tier-consent::backdrop { background:#03040ad9; backdrop-filter:blur(5px) }
+.tier-review-head { display:flex; align-items:center; gap:12px; margin-bottom:15px }
+.tier-review-head .tier-case { width:clamp(50px,15vw,72px) }
+.tier-review-head h3 { color:white; font-size:clamp(19px,5vw,24px); letter-spacing:-.03em }
+.tier-review-head button { margin-left:auto; width:40px; height:40px; padding:0; flex:none }
+.tier-summary { padding:12px 14px; border:1px solid var(--line); border-radius:10px; background:#0003 }
+.tier-summary > strong { color:var(--case); display:block; font-size:15px }
+.tier-summary ul { list-style:disc; padding-left:18px; overflow-wrap:anywhere }
+.tier-policies { display:flex; flex-wrap:wrap; gap:6px 16px; margin:14px 0 }
+.tier-consent label { display:grid; grid-template-columns:18px 1fr; gap:11px; padding:11px 0; border-top:1px solid var(--line); cursor:pointer }
+.tier-consent input { accent-color:var(--case); width:18px; height:18px; margin-top:1px }
+.tier-consent .case-primary { width:100%; margin-top:8px }
+.tier-consent button:disabled { opacity:.55; cursor:not-allowed }
+.tier-stage .case-actions { margin-top:6px }
 .tier-odds { width:min(100%,540px); margin:12px auto 0; font-variant-numeric:tabular-nums }
 .tier-odds > div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid var(--line); padding-block:10px; margin-bottom:12px }
 .tier-odds span { font:600 11px/1.4 ui-monospace,monospace; color:#c9d2e1 }
@@ -185,6 +202,5 @@
 }
 
 .tier-stage > .case-primary + small { margin-top:12px }
-.dzn-crates .case-stage:has(.tier-consent) { padding-top:48px }
 .dzn-crates .case-actions { flex-wrap:wrap; justify-content:center }
 .case-shelf button span, .case-pool button span { min-width:0; overflow-wrap:anywhere }
