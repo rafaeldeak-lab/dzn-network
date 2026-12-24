@@ -4,6 +4,7 @@ import { performance } from "node:perf_hooks";
 import type { Readable, Writable } from "node:stream";
 import type { AuthorityController } from "./standing-authority";
 import { hasAuthorityStoreCheckpoint, isWindowsWatchdogLauncher, type WatchdogLaunchBinding } from "./windows-watchdog-launcher";
+import { checkProtectedOfflinePermit, claimProtectedOfflineController } from "./protected-offline-permit";
 
 type HostController = Pick<AuthorityController, "acquireTaskLease" | "transitionTask" | "runCandidateValidation">;
 
@@ -42,12 +43,21 @@ function result(stage: SessionResult["stage"], code: string, ok = false): Sessio
  * host-owned zero-extra-spend boundary. In particular, a callback returning
  * true is not proof of that boundary and must not be allowed to start work.
  */
-export async function runWindowsWatchdogSession(options: Parameters<typeof runBoundRunnerSession>[0]): Promise<SessionResult> {
+export async function runWindowsWatchdogSession(options: Parameters<typeof runBoundRunnerSession>[0], permit?: unknown): Promise<SessionResult> {
   if (!options) return result("launch", "untrusted_launcher");
   const launcher = options.launcher;
   if (!isWindowsWatchdogLauncher(launcher)) return result("launch", "untrusted_launcher");
   if (!hasAuthorityStoreCheckpoint(launcher)) return result("launch", "checkpoint_required");
-  return result("usage", "spending_boundary_unavailable");
+  if (!windowsOfflineDispatchEnabled()) return result("usage", "spending_boundary_unavailable");
+  const controller = options.stopSignal instanceof AbortSignal
+    ? claimProtectedOfflineController(permit, launcher, options.taskId, options.stopSignal) : undefined;
+  if (!controller) {
+    return result("usage", "dispatch_reservation_unavailable");
+  }
+  // Never trust a caller-supplied usage callback. The host-created permit is
+  // bound to one launcher, durable reservation, task and protected journal.
+  return runBoundRunnerSession({ ...options, controller,
+    authorizeUsage: async (signal) => windowsOfflineDispatchEnabled() && checkProtectedOfflinePermit(permit, launcher, options.taskId, signal) });
 }
 
 async function bounded<T>(operation: Promise<T>, milliseconds: number): Promise<{ completed: true; value: T } | { completed: false }> {

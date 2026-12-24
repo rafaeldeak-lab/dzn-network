@@ -5,7 +5,7 @@ import { assessDispatchCandidate, assessOwnerPublishCandidate, makeTaskDeduplica
 import { isCleanupProtocolReady, isNamedJobReady } from "./named-job-readiness";
 import { consumeOwnerAuthorization, isConsumedOwnerAuthorization } from "./host-owner-authorization";
 import { initialiseCloudflareReservations } from "./cloudflare-capacity-reservations";
-import { initialiseFixedRequestBudget, reserveFixedRequest, reserveOfflineDispatch, type FixedRequestKind } from "./fixed-request-budget";
+import { hasCurrentOfflineDispatch, initialiseFixedRequestBudget, reserveFixedRequest, reserveOfflineDispatch, type FixedRequestKind } from "./fixed-request-budget";
 import { isProtectedAuthorityStore } from "./protected-authority-store";
 import { isPublisherConfirmation, type PublisherConfirmation } from "./protected-github-publisher";
 import type { WatchdogLaunchRecord } from "./windows-watchdog-launcher";
@@ -816,6 +816,9 @@ export function openAuthorityRecordStore(path: string, options?: {
     /** Durable start count only; this is not authorization to incur Cloudflare charges. */
     reserveOfflineDispatch(authorityId: string, taskId: string): boolean {
       return checkpointFileBacked && isProtectedAuthorityStore(store) && reserveOfflineDispatch(db, authorityId, taskId);
+    },
+    hasCurrentOfflineDispatch(authorityId: string, taskId: string): boolean {
+      return checkpointFileBacked && isProtectedAuthorityStore(store) && hasCurrentOfflineDispatch(db, authorityId, taskId);
     },
     listOwnerPublishIntents(authorityId: string, taskId: string) {
       return db.prepare(`SELECT p.authorization_id, p.pull_request_number, p.base_sha, p.head_sha, p.state, p.started_at, p.completed_at,

@@ -3,6 +3,7 @@ import { createAuthorityController } from "./standing-authority";
 import { runWindowsWatchdogSession, windowsOfflineDispatchEnabled } from "./host-runner-session";
 import { hasBoundAuthorityStoreCheckpoint } from "./windows-watchdog-launcher";
 import { isOfflineProposalLauncher } from "./offline-proposal-launcher";
+import { reserveProtectedOfflinePermit } from "./protected-offline-permit";
 
 type SessionOptions = Parameters<typeof runWindowsWatchdogSession>[0];
 type SessionResult = Awaited<ReturnType<typeof runWindowsWatchdogSession>>;
@@ -35,8 +36,9 @@ export async function dispatchNextProtectedJob(options: {
     if (next.status !== "ready") return denied("lease", "queue_unavailable");
     if (!isOfflineProposalLauncher(launcher) || !hasBoundAuthorityStoreCheckpoint(launcher, store, authorityId, next.taskId)) return denied("launch", "checkpoint_required");
     if (!windowsOfflineDispatchEnabled()) return denied("usage", "spending_boundary_unavailable");
-    if (!store.reserveOfflineDispatch(authorityId, next.taskId)) return denied("usage", "dispatch_reservation_unavailable");
+    const permit = reserveProtectedOfflinePermit(store, authorityId, next.taskId, launcher);
+    if (!permit) return denied("usage", "dispatch_reservation_unavailable");
     return await runWindowsWatchdogSession({ controller: createAuthorityController(authorityId, store.records),
-      taskId: next.taskId, launcher, stopSignal, maxRuntimeMs });
+      taskId: next.taskId, launcher, stopSignal, maxRuntimeMs }, permit);
   } catch { return denied("lease", "queue_unavailable"); }
 }

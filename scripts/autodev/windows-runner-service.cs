@@ -109,9 +109,10 @@ internal sealed class DznRunnerService : ServiceBase {
         } catch { return false; }
     }
 
-    // Cloudflare requests can be metered. A blocked service must not send even
-    // a status report until a real no-extra-spend boundary is established.
-    static bool StatusSpendingBoundaryVerified() { return false; }
+    // This existence check only avoids starting an unnecessary local process.
+    // The bridge independently checks the permit's complete ACL chain, fixed
+    // contents, service identity and durable request reservation before send.
+    static bool StatusPermitPresent() { return File.Exists(Path.Combine(Root, "private", "runner", "status.permit")); }
 
     // No task or configuration is supplied on stdin or the command line.
     // The dispatcher remains blocked until a protected launcher and spend
@@ -143,7 +144,7 @@ internal sealed class DznRunnerService : ServiceBase {
     void Monitor() {
         do {
             if (!stopping.WaitOne(0) && localBroker != null) localBroker.RecordRunnerBlocked();
-            if (!stopping.WaitOne(0) && StatusSpendingBoundaryVerified() && localBroker != null) {
+            if (!stopping.WaitOne(0) && StatusPermitPresent() && localBroker != null) {
                 DateTime? runner, watchdog;
                 if (localBroker.TryGetBlockedObservations(out runner, out watchdog)) SendCombinedSnapshot(runner, watchdog);
             }

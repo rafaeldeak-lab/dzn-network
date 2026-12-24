@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { AUTOPILOT_STATUS_STALE_MS } from "../../lib/autopilot-status";
+import { protectedStatusReportingPermitted } from "./protected-status-permit";
 
 type Database = { exec(sql: string): void; prepare(sql: string): {
   run(...params: string[]): unknown; all(...params: string[]): Record<string, unknown>[];
@@ -54,9 +55,9 @@ export function heartbeatBudgetReadiness() {
   return Object.freeze({ intervalMs: HEARTBEAT_INTERVAL_MS, requests: SNAPSHOT_REGULAR,
     retryAllowance: SNAPSHOT_RETRIES, required: Object.freeze(required),
     adequate: HEARTBEAT_INTERVAL_MS === 60_000 && SNAPSHOT_REGULAR === Math.ceil(WINDOW_MS / HEARTBEAT_INTERVAL_MS),
-    // There is no production CPU measurement or trusted account-wide usage
-    // source yet. Do not interpret adequate planning as permission to send.
-    networkEnabled: false });
+    // This protected local permission is not a provider-side cost guarantee.
+    // It is absent until the installed host is deliberately enabled.
+    networkEnabled: protectedStatusReportingPermitted() });
 }
 
 export function initialiseFixedRequestBudget(db: Database): void {
@@ -97,6 +98,26 @@ export function reserveOfflineDispatch(db: Database, authorityId: string, taskId
       db.exec("COMMIT");
       return true;
     } catch { db.exec("ROLLBACK"); return false; }
+  } catch { return false; }
+}
+
+/** Check a previously reserved local start without creating another start.
+ * This is not a Cloudflare usage or billing assertion. */
+export function hasCurrentOfflineDispatch(db: Database, authorityId: string, taskId: string): boolean {
+  try {
+    if (![authorityId, taskId].every((id) => typeof id === "string" && id.length > 0 && id.length <= 200 && !/[\x00-\x1f]/.test(id))) return false;
+    const now = Date.now();
+    if (!Number.isSafeInteger(now) || now < 0) return false;
+    const invalid = db.prepare(`SELECT COUNT(*) AS count FROM autopilot_offline_dispatches
+      WHERE typeof(authority_id) <> 'text' OR length(authority_id) < 1 OR length(authority_id) > 200
+      OR typeof(task_id) <> 'text' OR length(task_id) < 1 OR length(task_id) > 200
+      OR typeof(reserved_at) <> 'integer' OR reserved_at < 0 OR reserved_at > ?`).all(String(now))[0]?.count;
+    const count = db.prepare("SELECT COUNT(*) AS count FROM autopilot_offline_dispatches WHERE reserved_at > ?").all(String(now - WINDOW_MS))[0]?.count;
+    const rows = db.prepare("SELECT reserved_at FROM autopilot_offline_dispatches WHERE authority_id = ? AND task_id = ?").all(authorityId, taskId);
+    const reserved = rows[0]?.reserved_at;
+    return invalid === 0 && typeof count === "number" && Number.isSafeInteger(count) && count > 0 && count <= 20
+      && rows.length === 1 && typeof reserved === "number" && Number.isSafeInteger(reserved)
+      && reserved <= now && now - reserved <= 300_000;
   } catch { return false; }
 }
 

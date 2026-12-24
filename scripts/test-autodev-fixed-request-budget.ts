@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { heartbeatBudgetReadiness, initialiseFixedRequestBudget, reserveFixedRequest, reserveOfflineDispatch } from "./autodev/fixed-request-budget";
+import { hasCurrentOfflineDispatch, heartbeatBudgetReadiness, initialiseFixedRequestBudget, reserveFixedRequest, reserveOfflineDispatch } from "./autodev/fixed-request-budget";
 import { AUTOPILOT_STATUS_STALE_MS } from "../lib/autopilot-status";
 import { readFileSync } from "node:fs";
 
@@ -27,12 +27,18 @@ let now = Date.parse("2026-12-23T12:00:00.000Z");
 Date.now = () => now;
 try {
   assert.equal(reserveOfflineDispatch(db, "owner", "offline-0"), true);
+  assert.equal(hasCurrentOfflineDispatch(db, "owner", "offline-0"), true, "A reserved start can be checked without spending another start.");
+  assert.equal(hasCurrentOfflineDispatch(db, "owner", "another-task"), false, "A reservation belongs to one task.");
   assert.equal(reserveOfflineDispatch(db, "owner", "offline-0"), false, "One task cannot reserve a second start.");
   for (let i = 1; i < 20; i++) assert.equal(reserveOfflineDispatch(db, "owner", `offline-${i}`), true);
   assert.equal(reserveOfflineDispatch(db, "owner", "offline-overflow"), false, "Offline starts have their own rolling cap.");
   now -= 1;
   assert.equal(reserveOfflineDispatch(db, "owner", "clock-rollback"), false);
+  assert.equal(hasCurrentOfflineDispatch(db, "owner", "offline-0"), false, "A reservation cannot survive a clock rollback.");
   now += 1;
+  now += 300_001;
+  assert.equal(hasCurrentOfflineDispatch(db, "owner", "offline-0"), false, "An offline permit expires with the maximum job duration.");
+  now -= 300_001;
   assert.equal(reserveFixedRequest(db, "status", "job-a"), false, "Individual status requests are disabled.");
   assert.equal(reserveFixedRequest(db, "snapshot", "snapshot-a"), true);
   assert.equal(reserveFixedRequest(db, "snapshot", "snapshot-a"), true, "One retry is reserved separately.");

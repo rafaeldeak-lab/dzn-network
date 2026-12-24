@@ -36,6 +36,8 @@ if (process.platform !== "win32") {
   for (const file of ["build-windows-service-bundle.ps1", "stage-windows-offline-package.ps1", "stage-windows-host-file.ps1"]) {
     assert.ok(readFileSync(resolve("scripts/autodev", file), "utf8").includes("get-windows-owner-credential.ps1"),
       `${file} must include the fixed owner credential reader.`);
+    assert.ok(readFileSync(resolve("scripts/autodev", file), "utf8").includes("provision-windows-status-permit.ps1"),
+      `${file} must include the protected status-permit provisioner.`);
   }
   mkdirSync(modelDir); mkdirSync(runtimeDir);
   const modelContents = "synthetic model", exeContents = "synthetic executable", dllContents = "synthetic library";
@@ -92,6 +94,10 @@ if (process.platform !== "win32") {
         "-PackageDirectory", directory, "-ExpectedManifestSha256", "0".repeat(64), "-ExpectedBundleManifestSha256", "0".repeat(64)], { encoding: "utf8", windowsHide: true, timeout: 10_000 });
       assert.equal(denied.status, 1, "A non-administrator must not stage the package.");
       assert.deepEqual(JSON.parse(denied.stdout.trim()), { ok: false });
+      const deniedPermit = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/autodev/provision-windows-status-permit.ps1")],
+        { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+      assert.equal(deniedPermit.status, 1, "A non-administrator must not enable status reporting.");
+      assert.deepEqual(JSON.parse(deniedPermit.stdout.trim()), { ok: false });
     }
     for (const script of ["test-windows-signed-release.ps1", "test-windows-outer-installer.ps1", "test-windows-offline-bootstrap.ps1", "test-windows-install-credential-frames.ps1"]) {
       const test = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts", script)],

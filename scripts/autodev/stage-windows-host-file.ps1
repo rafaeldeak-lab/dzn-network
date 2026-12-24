@@ -34,7 +34,7 @@ try {
 
   # Only the fixed service binaries, model and offline runtime can be staged.
   $binNames = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1',
-    'provision-windows-status-credential.ps1', 'provision-windows-credential-bundle.ps1', 'register-windows-services.ps1', 'get-windows-github-app-key.ps1', 'get-windows-broker-credential.ps1', 'get-windows-owner-credential.ps1', 'offline-proposal-worker.mjs', 'job-watchdog.exe',
+    'provision-windows-status-credential.ps1', 'provision-windows-credential-bundle.ps1', 'provision-windows-status-permit.ps1', 'register-windows-services.ps1', 'get-windows-github-app-key.ps1', 'get-windows-broker-credential.ps1', 'get-windows-owner-credential.ps1', 'offline-proposal-worker.mjs', 'job-watchdog.exe',
     'dzn-autopilot-runner.exe', 'dzn-autopilot-watchdog.exe', 'runner-host.mjs', 'watchdog-host.mjs', 'runner-snapshot.cjs', 'runner-dispatch.cjs', 'runner-publish.cjs', 'offline-runtime-manifest.json', 'offline-runtime-manifest.sha256', 'service-bundle-manifest.json', 'service-bundle-manifest.sha256')
   $parts = $Target -split '\\'
   if ($parts.Count -ne 2 -or $parts[1] -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' -or

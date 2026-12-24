@@ -354,6 +354,24 @@ export function assessDispatchCandidate(authority: StandingAuthority, task: Auth
   } catch { return deny("authority_scope_denied", "The job or authority record is invalid."); }
 }
 
+/** Recheck the host-owned task while a reserved offline job is running. */
+export function assessContinuingDispatch(authority: StandingAuthority, task: AuthorityTask): AuthorityDecision {
+  try {
+    if (!authority || !task || !["authorised", "implementing"].includes(task.state)
+      || !Array.isArray(task.requestedActions) || !task.requestedActions.includes("implement-in-branch")
+      || !task.requestedActions.includes("validate")) return deny("invalid_transition", "The reserved job is no longer active.");
+    if (task.state === "implementing") {
+      const acquired = Date.parse(task.lease?.acquiredAt ?? ""), expires = Date.parse(task.lease?.expiresAt ?? "");
+      const deadline = Date.parse(task.lease?.runtimeDeadline ?? task.lease?.expiresAt ?? ""), now = Date.now();
+      if (!task.lease || !Number.isSafeInteger(authority.maxRuntimeMinutes) || authority.maxRuntimeMinutes < 1
+        || !Number.isFinite(acquired) || !Number.isFinite(expires) || !Number.isFinite(deadline)
+        || acquired > now || Math.min(expires, deadline, acquired + authority.maxRuntimeMinutes * 60_000) <= now
+        || task.lease.runnerId !== task.implementerId) return deny("lease_inactive", "The reserved job no longer has its live lease.");
+    }
+    return assessTaskAuthority(authority, task);
+  } catch { return deny("authority_scope_denied", "The reserved job or authority record is invalid."); }
+}
+
 /** Queue inspection only; the owner decision and publish checks remain separate. */
 export function assessOwnerPublishCandidate(authority: StandingAuthority, task: AuthorityTask): AuthorityDecision {
   try {
