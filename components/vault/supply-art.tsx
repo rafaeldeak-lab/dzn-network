@@ -1,3 +1,4 @@
+import { ArtMotion } from "./art-motion";
 import { editionArt } from "@/lib/crate-editions";
 import { fieldSeries } from "@/lib/store-field-series";
 import type { CSSProperties } from "react";
@@ -23,6 +24,13 @@ const finishes = [
   ["#af8af7", "sepia(.72) hue-rotate(211deg) saturate(2.5) contrast(1.45)"], ["#36ffbe", "hue-rotate(302deg) saturate(2.1)"],
   ["#ffd6fa", "sepia(.9) hue-rotate(266deg) saturate(2.8) brightness(1.24)"], ["#ffd16a", "sepia(1) saturate(2.6) contrast(1.24)"],
 ];
+
+// Match the 4×4 frame atlas, including the original tile under edition finishes.
+export function frameTile(item: VaultCatalogItem) {
+  const edition = editionArt(item.id);
+  const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
+  return (edition?.rail ?? 0) * 4 + supplyCases.indexOf(box);
+}
 
 export function gearStyle(item: VaultCatalogItem) {
   const edition = editionArt(item.id);
@@ -52,11 +60,11 @@ export function backdropArt(item: VaultCatalogItem) {
 export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: boolean }) {
   const edition = editionArt(item.id);
   const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
-  if (item.kind === "scene") return <span aria-hidden="true" className="dzn-supply-art tide-scenery" style={{ backgroundImage: `url("${backdropArt(item)}")` }} />;
+  if (item.kind === "scene") return <span aria-hidden="true" className="dzn-supply-art tide-scenery" style={{ backgroundImage: `url("${backdropArt(item)}")` }}><ArtMotion scene="portal"/></span>;
   if (["character","armband","helmet","vest","frame"].includes(item.kind)) return (
     <span className="dzn-supply-art" style={gearStyle(item)} data-grade={edition?.tier.id}
       data-motion={motion} data-kind={item.kind} aria-hidden="true">
-      {item.kind === "frame" ? <span className="dzn-forged">DZN</span> : <Wearable item={item}/>}
+      {item.kind === "frame" ? <span className="dzn-forged">DZN<ArtMotion frame={frameTile(item)}/></span> : <Wearable item={item}/>}
     </span>
   );
   const row = item.kind === "weapon" ? 1 : item.kind === "attachment" ? 2 : 3;
@@ -81,5 +89,5 @@ export function VaultInitials({ name, items, className }: {
 }) {
   const frame = items.find(item => item?.kind === "frame");
   return <div className={className + (frame ? " dzn-forged" : "")}
-    style={frame ? gearStyle(frame) : undefined} aria-hidden="true">{name.trim().slice(0,2).toUpperCase()}</div>;
+    style={frame ? gearStyle(frame) : undefined} aria-hidden="true">{name.trim().slice(0,2).toUpperCase()}{frame && <ArtMotion frame={frameTile(frame)}/>}</div>;
 }

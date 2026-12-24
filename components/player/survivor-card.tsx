@@ -7,9 +7,10 @@ import { Box, Check, ChevronDown, Crosshair, Frame, LockKeyhole, Shield, UserRou
 import { HUB_BADGES } from "@/lib/games-hub";
 import { cardProgress, cardStyle, defaultCard, displayScore, finishes, finishRemaining, foilTarget, scores, trackers,
   type CardProgress, type CardStyle, type Finish, type Gameplay, type Tracker } from "@/lib/player-card";
-import { gearSlots, starter } from "@/lib/survivor";
+import { displayGearSlots, starter } from "@/lib/survivor";
 import type { PublicVaultShowcase, VaultCabinetResponse, VaultCatalogItem, VaultSlots } from "@/lib/vault";
-import { gearStyle } from "@/components/vault/supply-art";
+import { ArtMotion } from "@/components/vault/art-motion";
+import { frameTile, gearStyle } from "@/components/vault/supply-art";
 import { FlatKit, StationBackdrop, TideStage, sceneArt } from "@/components/vault/survivor";
 import { ownedShowcaseProjection } from "@/components/vault/vault-state";
 import { CollectibleArt, VaultInspector } from "@/components/vault/collectible-art";
@@ -38,15 +39,11 @@ export function CardPortrait({ name, caption, showcase, finish }: {
   const scene = environment(showcase, finish);
   return <div className={s.portrait} data-scene={scene} data-framed={!!frame}>
     <div key={outfit.backdrop?.id ?? scene} className={s.world} aria-hidden="true">
-      {outfit.backdrop?.kind === "card" ? <StationBackdrop backdrop={outfit.backdrop}/> : <div className={s.land}/>}
-      <i/>
+      {outfit.backdrop?.kind === "card" ? <StationBackdrop backdrop={outfit.backdrop}/> : <div className={s.land}><ArtMotion scene={scene}/></div>}
     </div>
     <div aria-hidden="true" className={s.figure + " tide-flat"}><FlatKit outfit={outfit} bench={false}/></div>
-    <div className={s.sparks} aria-hidden="true"/>
     {frame && <div className={s.frame} data-rarity={frame.rarity} style={gearStyle(frame)} role="img" aria-label={frame.name + " frame"}>
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <rect x="3" y="3" width="94" height="94" rx="6" pathLength="100"/>
-      </svg>
+      <ArtMotion frame={frameTile(frame)}/>
     </div>}
     <div className={s.serial}><b>DZN</b><span>{outfit.backdrop?.name ?? finishes[finish]}</span></div>
     <div className={s.identity}>
@@ -69,7 +66,7 @@ function LoadoutViewer({ name, outfit, close }: {
     onCancel={event => { event.preventDefault(); close(); }}>
     <header>
       <button aria-pressed={!bench} onClick={() => setBench(false)}>Survivor</button>
-      {(outfit.weapon || outfit.benchBackdrop || outfit.benchFrame) &&
+      {(outfit.weapon || outfit.benchFrame) &&
         <button aria-pressed={bench} onClick={() => setBench(true)}>Weapon bench</button>}
       <button onClick={close}>Close</button>
     </header>
@@ -85,7 +82,7 @@ export function SurvivorCard({ player, stat, leading = false, preview = false }:
   const [inspection, setInspection] = useState<VaultCatalogItem | null>(null);
   const { name, handle, showcase, style, progress, gameplay } = player;
   const outfit = showcase?.survivor ?? starter<VaultCatalogItem>();
-  const equipped = [...gearSlots.map(key => outfit[key]), showcase?.slots.hero,
+  const equipped = [...displayGearSlots.map(key => outfit[key]), showcase?.slots.hero,
     ...(showcase?.slots.supporting ?? []), showcase?.slots.scene].filter((it): it is VaultCatalogItem => !!it);
   const items = [...new Map(equipped.map(it => [it.id, it])).values()];
   const xp = progress?.xp;
@@ -151,13 +148,13 @@ export function CardStudio({ data, slots, published, update, onPublish, onSave, 
           const left = finishRemaining(finish, progress.earned, data.items);
           return <button key={finish} data-scene={finish} disabled={left > 0} aria-pressed={current === finish}
             onClick={() => update({ ...slots, survivor: { ...model, backdrop: null }, card: { ...prefs, finish } })}>
-            <i/>{finishes[finish]}{current === finish && <Check size={16}/>}
+            <i><ArtMotion scene={finish}/></i>{finishes[finish]}{current === finish && <Check size={16}/>}
             {!!left && <span><LockKeyhole size={11}/>Earn {left} more</span>}
           </button>;
         })}
         {scenes.map(({ id, catalog }) => <button key={id} data-scene={sceneArt.get(catalog.id)}
           aria-pressed={model.backdrop === id} onClick={() => update({ ...slots, survivor: { ...model, backdrop: id } })}>
-          <i/>{catalog.name}{model.backdrop === id && <Check size={16}/>}
+          <i><ArtMotion scene={sceneArt.get(catalog.id) ?? "nebula"}/></i>{catalog.name}{model.backdrop === id && <Check size={16}/>}
         </button>)}</div>
         {showcase.survivor?.backdrop?.kind === "card" && <p>Projecting {showcase.survivor.backdrop.name} from My survivor.</p>}
         {progress.earned < foilTarget && <p>Only unique daily and login rewards count. {progress.earned < 6 && !scenes.some(it => it.catalog.id === "nebula-chamber") && "The welcome cache also unlocks Phantom."}</p>}

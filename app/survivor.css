@@ -2,8 +2,14 @@
 .dzn-forged::after { content:""; position:absolute; inset:-13%; background:url("/vault/forged.webp") var(--col) var(--rail)/400% 400% no-repeat; pointer-events:none; filter:var(--finish); z-index:3 }
 .dzn-supply-art .dzn-forged { width:min(73cqw,73cqh); background:radial-gradient(circle at 50% 65%,color-mix(in srgb,var(--case) 23%,#090d17),#050610); font:900 min(18cqw,18cqh) Arial; letter-spacing:-.07em }
 .dzn-supply-art[data-kind=frame]::after { z-index:4 }
-.dzn-supply-art[data-motion=true] .dzn-forged::after,.survivor-id.dzn-forged::after { animation:forged-sheen 5s ease-in-out infinite }
-@keyframes forged-sheen { 0%,40%,61%,100% { filter:var(--finish) brightness(1) } 51% { filter:var(--finish) brightness(1.4) drop-shadow(0 0 4px var(--case)) } }
+/* Motion stays aligned with the artwork and never intercepts touch or drag. */
+canvas.dzn-art-motion { display:block; position:absolute; inset:0; width:100%; height:100%; max-width:none; pointer-events:none; user-select:none }
+.dzn-art-motion[data-rim] { z-index:4; filter:var(--finish,none) }
+.dzn-profile-frame.dzn-profile-frame > canvas.dzn-art-motion { position:absolute; inset:-4%; width:108%; height:108%; z-index:3; border-radius:0 }
+.dzn-forged > canvas.dzn-art-motion { inset:-13%; width:126%; height:126% }
+.dzn-theme-banner > canvas.dzn-art-motion { z-index:1; opacity:.63 }
+.dzn-supply-art[data-kind=frame]::after,.dzn-supply-art.tide-scenery::after { display:none }
+.dzn-portrait > canvas.dzn-art-motion { z-index:1 }
 
 .survivor,.streak-strip,.survivor-notice { --rim:#aab3da35; --ice:#89e6ff; color:#f5f7ff; background:#0d111c; border:1px solid var(--rim); border-radius:15px }
 .survivor { display:grid; grid-template-columns:minmax(0, .84fr) minmax(0,1.16fr); margin:16px 0 24px; overflow:hidden }
@@ -98,5 +104,5 @@
   .survivor-options .case-visual,.survivor-head { width:40px; height:40px }
 }
 @media(prefers-reduced-motion:reduce) {
-  .survivor-scene::after,.survivor-notice,.survivor-id.dzn-forged::after,.dzn-supply-art[data-motion=true] .dzn-forged::after { animation:none }
+  .survivor-scene::after,.survivor-notice { animation:none }
 }

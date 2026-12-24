@@ -15,6 +15,7 @@ import { CardStudio } from "@/components/player/survivor-card";
 import { SurvivorEditor } from "./survivor";
 import { OwnerFitting } from "./owner-fitting";
 import { SupplyRoom } from "./supply-room";
+import { ArtMotion } from "./art-motion";
 import { VaultInitials } from "./supply-art";
 import { VaultOpeningExperience } from "./vault-opening-experience";
 import { VaultShowcaseDisplay } from "./vault-showcase-display";
@@ -292,6 +293,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         {profilePath && data.publicProfileEnabled ? <Link className={styles.button} href={profilePath}><Eye aria-hidden="true" />Open public profile</Link> : null}
       </> : <>
         {hero ? <section className={styles.stage} data-scene={data.items.find((item) => item.id === draft.slots.scene)?.catalog.effect ?? "none"} style={{ ...collectibleStyle(hero), ...(equippedTheme ? { background: `linear-gradient(90deg,#07091290,#070912f2), url("${equippedTheme.image}") center 22% / cover` } : {}) }} aria-label={view === "designs" ? "Collectible design preview" : "Collectible inspection"}>
+          {equippedTheme && <ArtMotion scene={equippedTheme.weather}/>}
           <CollectibleHero item={hero} motion={motion} />
           <div className={styles.inspection}>
             {fieldFromVault(hero.id) && <FieldBanner design={fieldFromVault(hero.id)!} label={data.displayName} motion={motion} />}

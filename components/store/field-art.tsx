@@ -1,5 +1,6 @@
 "use client";
 
+import { ArtMotion } from "@/components/vault/art-motion";
 import Image from "next/image";
 import { Maximize2, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -108,6 +109,7 @@ export function FieldArt({ design, motion = true }: { design: FieldDesign; motio
 export function FieldBanner({ design, label, motion = true }: { design: FieldDesign; label: string; motion?: boolean }) {
   return <div className="dzn-field-banner" data-motion={motion} style={{ "--tint": design.colour, "--portrait": `url("${design.image}")`,
     "--focal": design.y + "%" } as CSSProperties}>
+    {motion && <ArtMotion scene={design.weather}/>}
     <div><small>{design.edition}</small><strong>{label}</strong></div>
   </div>;
 }

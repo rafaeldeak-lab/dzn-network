@@ -180,23 +180,6 @@
 .tide-landscape[data-scene=sakhal] { --sector:100% 0 }
 .tide-landscape[data-scene=livonia] { --sector:0 100% }
 .tide-landscape[data-scene=cherno] { --sector:100% 100% }
-.tide-landscape::after {
-  content:"";
-  position:absolute;
-  inset:0;
-  background:radial-gradient(circle,#fff9 1px,transparent 2px) 0 0/91px 104px,radial-gradient(circle,#eaf4ff80 1px,transparent 2px) 0 0/132px 130px;
-}
-@media (prefers-reduced-motion:no-preference) {
-  .tide-landscape::before { animation:tide-pan 15s ease-in-out alternate infinite }
-  .tide-landscape::after { animation:tide-motes 12s linear infinite }
-  .tide-landscape[data-scene=sakhal]::after { animation-direction:reverse; animation-duration:3s }
-  .tide-rim::after { animation:tide-rim-pulse 3.5s ease-in-out alternate infinite }
-}
-@keyframes tide-pan { to { transform:translate(-48.5%,-50%) scale(1.06) } }
-@keyframes tide-motes { to { background-position:91px -312px, -132px -260px } }
-@keyframes tide-rim-pulse { to { border-color:var(--case); filter:drop-shadow(0 0 5px var(--case)) } }
-.tide-stage:has(.tide-weather) .tide-landscape::before { animation: none; }
-.tide-stage:has(.tide-weather) .tide-landscape::after { display: none; }
 .tide-stage .tide-weather { pointer-events: none; }
 .tide-stage[data-scenic="true"] .survivor-scene {
   background: transparent;
@@ -541,6 +524,9 @@
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
+}
+.tide-slots[data-bench="true"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .tide-slots button > span {
   text-align: center;

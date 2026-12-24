@@ -1,5 +1,6 @@
 "use client";
 
+import { ArtMotion } from "@/components/vault/art-motion";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Crown, Flame, Medal, ShieldCheck, Sparkles, Star, Trophy, Zap } from "lucide-react";
 
@@ -160,7 +161,7 @@ export function PremiumBadge({ badge }: { badge: VisualBadge }) {
 export function ServerProfileFrame({ frame, children, compact = false, className = "" }: { frame: ProfileFrameVisual | null | undefined; children: ReactNode; compact?: boolean; className?: string }) {
   const [frameImageFailed, setFrameImageFailed] = useState(false);
   if (!frame) return <>{children}</>;
-  const frameImageUrl = frame.isAnimated ? frame.animatedImageOverlayUrl || frame.imageOverlayUrl : frame.imageOverlayUrl;
+  const frameImageUrl = frame.imageOverlayUrl || frame.animatedImageOverlayUrl;
   const style: GlowStyle = {
     "--dzn-frame-glow": frame.glowColour,
   };
@@ -190,6 +191,7 @@ export function ServerProfileFrame({ frame, children, compact = false, className
           onError={() => setFrameImageFailed(true)}
         />
       ) : null}
+      <ArtMotion frame={frame.key}/>
     </span>
   );
 }
@@ -203,13 +205,13 @@ export function ServerThemeBanner({ theme, children, overlay = false, className 
   if (overlay) {
     return (
       <span className={`dzn-theme-banner dzn-theme-banner--overlay dzn-theme-banner--${theme.key} ${className}`} style={style} aria-hidden="true">
-        <span className="dzn-theme-banner__wash" />
+        <span className="dzn-theme-banner__wash" /><ArtMotion scene={theme.key}/>
       </span>
     );
   }
   return (
     <div className={`dzn-theme-banner dzn-theme-banner--block dzn-theme-banner--${theme.key} ${className}`} style={style}>
-      <div className="dzn-theme-banner__wash" />
+      <div className="dzn-theme-banner__wash" /><ArtMotion scene={theme.key}/>
       <div className="dzn-theme-banner__content">{children}</div>
     </div>
   );
