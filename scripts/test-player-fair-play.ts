@@ -21,6 +21,7 @@ export function fairFixture(){
     UPDATE users SET discord_id='12345678' WHERE id='admin';
     ALTER TABLE linked_servers ADD COLUMN game TEXT DEFAULT 'dayzps';
     ALTER TABLE linked_servers ADD COLUMN platform TEXT;
+    ALTER TABLE linked_servers ADD COLUMN lifecycle_status TEXT DEFAULT 'active_live';
     CREATE TABLE player_events(linked_server_id,player_id,event_type,occurred_at);
     CREATE TABLE kill_events(linked_server_id,killer_id,victim_id,occurred_at);
     CREATE TABLE dzn_vault_grants(id,scope_type,scope_id,item_id,source_type,source_key,UNIQUE(scope_id,item_id));
@@ -74,7 +75,9 @@ export async function testFairPlay(){
     globalThis.fetch=original;
     f.sqlite.exec("UPDATE linked_servers SET game='dayzxb'");
     assert.equal((await claim()).status,409);
-    f.sqlite.exec("UPDATE linked_servers SET game='dayzps'");
+    f.sqlite.exec("UPDATE linked_servers SET game='dayzps',lifecycle_status='legacy_offline'");
+    assert.equal((await claim()).status,409,"A retired server must never grant a new verified main");
+    f.sqlite.exec("UPDATE linked_servers SET lifecycle_status='active_live'");
     const c=await claim();
     assert.ok(c.ok,JSON.stringify(c));
     const id=c.claim.id;

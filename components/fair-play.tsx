@@ -108,7 +108,7 @@ export function FairPlay({owner}:{owner:boolean}) {
     {counts && <>
       <section className={css.metrics}>{[["Open cases",counts.total],["Reports",counts.reports],["Appeals",counts.appeals],["Recoveries",counts.recoveries]].map(([k,v])=><div key={k}><small>{k}</small><strong>{v||0}</strong></div>)}</section>
       <div className={css.bar}>
-        <form onSubmit={e=>{const f=form(e);setData(undefined);setSearch(String(f.q).trim());setPage(0)}}>
+        <form onSubmit={e=>{const f=form(e);setNotice("");setData(undefined);setSearch(String(f.q).trim());setPage(0);refresh(n=>n+1)}}>
           <input name="q" defaultValue={search} aria-label="Search players and cases" placeholder="Discord name, main name, handle or case type" maxLength={64}/><button>Search</button>
         </form>
         <Link href="/owner/player-game-identity-claims">Review stat claims <ChevronRight/></Link>

@@ -2,7 +2,9 @@ import { hmacSha256 } from "./crypto";
 import type { Env, SessionUser } from "./types";
 
 export const consoleReturn = "/player/fair-play?connect=psn";
-export const psServer = `(lower(s.status) IN ('live','active') AND lower(coalesce(s.platform,'')) NOT IN ('xbox','pc','steam')
+export const psServer = `(lower(s.status) IN ('live','active')
+  AND lower(coalesce(s.lifecycle_status,'active_live')) NOT IN ('legacy_offline','archived_hidden','final_sync_pending','final_sync_complete')
+  AND coalesce(s.merged_into_server_id,'')='' AND lower(coalesce(s.platform,'')) NOT IN ('xbox','pc','steam')
   AND (lower(replace(s.game,' ','')) IN ('dayzps','dayzps4','dayzps5','dayzplaystation','dayzplaystation4','dayzplaystation5')
   OR (lower(s.platform) IN ('playstation','playstation4','playstation5','ps','ps4','ps5') AND lower(s.game)='dayz')))`;
 export const fresh = "a.checked_at >= datetime('now','-30 days') AND a.provider_key IS NOT NULL";

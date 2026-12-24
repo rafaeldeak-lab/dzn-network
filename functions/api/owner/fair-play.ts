@@ -61,7 +61,9 @@ export const onRequest: PagesFunction = async ({request,env}) => {
         (SELECT max(e.occurred_at) FROM player_events e WHERE e.linked_server_id=s.id) last_event,
         (SELECT count(*) FROM kill_events k WHERE k.linked_server_id=s.id) kills
         FROM linked_servers s LEFT JOIN adm_sync_state a ON a.linked_server_id=s.id
-        WHERE s.status='live' ORDER BY a.last_sync_at DESC LIMIT 100`).all(),
+        WHERE s.status='live' AND coalesce(s.merged_into_server_id,'')=''
+          AND lower(coalesce(s.lifecycle_status,'active_live')) NOT IN ('legacy_offline','archived_hidden','final_sync_pending','final_sync_complete')
+        ORDER BY a.last_sync_at DESC LIMIT 100`).all(),
       db.prepare(`SELECT count(*) total,sum(kind='report') reports,sum(kind='appeal') appeals,
         sum(kind='recovery') recoveries FROM dzn_fair_cases WHERE decision IS NULL`).first(),
     ]);
