@@ -1,5 +1,6 @@
 "use client";
 
+import { ArtMotion } from "@/components/vault/art-motion";
 import { LockKeyhole } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { ArtworkPreview } from "./artwork-preview";
@@ -158,7 +159,8 @@ function Portrait({ frame }: { frame: typeof frames[number] }) {
   return <span className="dzn-portrait" data-frame={frame.key}>
     <span style={{ backgroundPosition: `${5 + frame.portrait * 45}% 4%` }} />
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={`/frames/${frame.key}-animated.svg`} width={256} height={256} alt="" />
+    <img src={`/frames/${frame.key}.svg`} width={256} height={256} alt="" />
+    <ArtMotion frame={frame.key}/>
   </span>;
 }
 

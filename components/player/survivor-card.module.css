@@ -4,9 +4,7 @@
 .card[data-finish=aurora], .settings button[data-finish=aurora] { --tint:#92ffda; --flare:#2abaaa; --foil:linear-gradient(120deg,#fbaa54,#ff85d3,#b99cff,#67e4ff,#cbff97,#ffe5a4,#ff98af,#8fb5ff,#7bfdd1) }
 .card { position:relative; min-width:0; container-type:inline-size; color:#f3f9ff; animation:deal .5s ease-out both }
 .foil { position:relative; isolation:isolate; padding:2px; background:var(--foil); background-size:180% 180%; clip-path:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px); animation:refraction 8s ease-in-out infinite alternate }
-.foil::after { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(112deg,transparent 35%,#e7f9ff0d 40%,#e7f9ff36 43%,transparent 45%,#fff1 47%,transparent 53%); background-size:350% 100%; animation:sheen 7s ease-in-out infinite; mix-blend-mode:screen }
 .card[data-finish=aurora] .foil { padding:2px; animation-duration:3s }
-.card[data-finish=aurora] .foil::after { background-image:linear-gradient(115deg,transparent 30%,#d1ff8b46 36%,#a3faff42 40%,#a098ff55 44%,#ff98d84a 48%,transparent 54%); animation-duration:5s }
 .card[data-lead=true] .foil { filter:brightness(1.12) }
 .card[data-lead=true] .track { box-shadow:inset 4px 0 var(--tint) }
 .portrait, .settings button[data-scene] { --land:url(/vault/survivor-scenes.webp); --sector:0 0 }
@@ -19,32 +17,18 @@
 .portrait[data-scene=cherno], .settings button[data-scene=cherno] { --land:url(/vault/vault-scenes.webp); --sector:100% 100%; --tint:#8cdeff }
 
 .portrait { height:clamp(236px,91cqw,428px); position:relative; isolation:isolate; overflow:hidden; background:#0b1221; clip-path:polygon(15px 0,100% 0,100% 100%,0 100%,0 15px) }
-.world,.world i,.sparks,.portrait::after,.frame,.frame::before,.frame::after { position:absolute; inset:0; pointer-events:none }
+.world,.portrait::after,.frame,.frame::before { position:absolute; inset:0; pointer-events:none }
 .world { container-type:size; animation:light .45s ease-out }
-.land { position:absolute; top:50%; left:50%; width:max(101%,151cqh); height:max(101%,67cqw); background:var(--land) var(--sector)/200% 200%; transform:translate(-50%,-50%); animation:pan 18s ease-in-out alternate infinite }
+.land { position:absolute; top:50%; left:50%; width:max(101%,151cqh); height:max(101%,67cqw); background:var(--land) var(--sector)/200% 200%; transform:translate(-50%,-50%) }
 .portrait[data-scene=projection] .world :global(.tide-backdrop) { mask-image:none; background-position:75% 26%; animation:projection 12s ease-in-out alternate infinite }
 @keyframes projection { from { transform:scale(1.26) } to { transform:scale(1.34) translateX(-2%) } }
-.world i { background:radial-gradient(ellipse at 30% 60%,#e7f8ff80,transparent 55%); animation:fog 9s ease-in-out alternate infinite; mix-blend-mode:screen }
 .portrait::after { content:""; background:linear-gradient(0deg,#050913 0%,#050913a8 13%,transparent 45%),linear-gradient(110deg,#03091994,transparent 46%); z-index:1 }
 .figure, .figure :global(.survivor-scene) { position:absolute; inset:0; height:100%; min-height:0; background:none; border:0; overflow:hidden }
 .figure :global(.survivor-body) { height:min(91%,120cqw); left:65%; bottom:auto; top:5%; filter:drop-shadow(1px 0 1px var(--tint)) drop-shadow(4px 6px 8px #01030b); animation:breathe 6s ease-in-out infinite; transform-origin:center 95% }
 .figure :global(.survivor-scene)::before, .figure :global(.survivor-scene)::after, .figure :global(.survivor-platform), .figure :global(.survivor-tag), .figure :global(.survivor-id) { display:none }
-.sparks { background:radial-gradient(circle at 14% 25%,white 1px,transparent 2px) 0 0 / 81px 95px,radial-gradient(circle at 65% 40%,var(--tint) .8px,transparent 1.4px) 0 0 / 52px 137px,radial-gradient(circle,#fff9 1.5px,transparent 3px) 0 0/143px 103px; animation:snow 6s linear infinite; opacity:.78; mask-image:linear-gradient(110deg,black,transparent 61%,#000b) }
-.portrait[data-scene=sakhal] .sparks { animation-duration:2.8s; filter:blur(.5px) }
-.portrait[data-scene=wildfire] .world i { background:radial-gradient(ellipse at 19% 47%,#ff641cdc,transparent 54%); animation:flicker 2.3s ease-in-out infinite }
-.portrait[data-scene=wildfire] .sparks { animation:embers 4s linear infinite; background:radial-gradient(ellipse 1px 2px,#ffe384,transparent) 0 0/41px 54px,radial-gradient(ellipse 2px 4px,#ff7534,transparent) 0 0/69px 75px; filter:drop-shadow(0 0 3px #ff5b00) }
-.portrait[data-scene=phantom] .world i { background:radial-gradient(ellipse at 63% 34%,#ecd3ffad,transparent 48%); animation:storm 8s linear infinite }
-.portrait[data-scene=phantom] .sparks { background:radial-gradient(ellipse at 23% 61%,#debaff83,transparent 35%),radial-gradient(ellipse at 72% 76%,#c285fe70,transparent 38%); animation:fog 7s ease-in-out infinite alternate; mask-image:none }
-.portrait[data-scene=aurora] .world i { background:linear-gradient(117deg,transparent 22%,#63ffda96 35%,transparent 44%,#f48eff7a 53%,transparent 64%,#44ffda98 73%,transparent 83%); mask-image:linear-gradient(#000 6%,transparent 64%); animation:curtain 6s ease-in-out alternate infinite }
-.portrait:is([data-scene=aurora],[data-scene=nebula],[data-scene=livonia]) .sparks { background:radial-gradient(circle,#fff 1px,transparent 2px) 0 0 / 81px 95px,radial-gradient(circle,var(--tint) 1px,transparent 2px) 0 0/52px 137px; animation:drift 13s linear infinite; filter:drop-shadow(0 0 4px var(--tint)) }
-.portrait[data-scene=livonia] .world i { background:linear-gradient(130deg,transparent 32%,#eeff9b86 41%,transparent 44%,#eeff9b55 50%,transparent 65%); animation:curtain 12s ease-in-out alternate infinite }
-.portrait[data-scene=nebula] .world i { background:radial-gradient(ellipse at 42% 36%,#ff74fba8,transparent 46%); animation:beacon 5s ease-in-out alternate infinite }
-.portrait[data-scene=cherno] .world i { background:radial-gradient(ellipse at 54% 18%,#ffa458d9,transparent 19%); animation:flicker 5.5s ease-in-out infinite }
+.frame canvas[data-rim] { inset:-6%; width:112%; height:112% }
 .frame { z-index:2; isolation:isolate; overflow:hidden }
 .frame::before { content:""; inset:-6%; background:url(/vault/forged.webp) var(--col) var(--rail)/400% 400% no-repeat; filter:var(--finish); mask-image:linear-gradient(90deg,#000 12%,transparent 21% 79%,#000 88%),linear-gradient(#000 12%,transparent 21% 79%,#000 88%) }
-.frame::after { content:""; background:linear-gradient(120deg,transparent 41%,#fff9 47%,var(--case) 49%,transparent 55%) 0% 0%/300% 100%; mask-image:linear-gradient(90deg,#000,transparent 11% 89%,#000),linear-gradient(#000,transparent 11% 89%,#000); mix-blend-mode:screen; animation:sheen 4s ease-in-out infinite }
-.frame svg { position:absolute; width:100%; height:100%; fill:none; stroke:var(--case); stroke-width:.6; stroke-linecap:round; stroke-dasharray:5 1 .6 43.4; filter:drop-shadow(0 0 3px var(--case)); animation:pulse 6s linear infinite }
-.frame:is([data-rarity=mythic],[data-rarity=legendary]) svg { animation-duration:4s; stroke:#fff; filter:drop-shadow(0 0 4px var(--case)) drop-shadow(0 0 2px var(--case)) }
 .serial,.identity { position:absolute; z-index:3; left:6%; text-shadow:0 1px 5px #000,0 1px 12px #030711 }
 .serial { top:7%; display:grid; gap:4px; color:var(--tint); max-width:45% }
 .portrait[data-framed=true] .figure { inset:10% 6% 9% }
@@ -81,6 +65,7 @@
 .settings fieldset>.tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:10px 0 14px }
 .tiles button { position:relative; flex-direction:column; overflow:hidden; isolation:isolate; min-height:86px; padding:8px 4px; justify-content:flex-end; text-shadow:0 1px 4px black; line-height:1.15 }
 .tiles i { position:absolute; inset:0; z-index:-1; background:linear-gradient(#0001 15%,#030919e6 100%),var(--land) var(--sector)/200% 200% }
+.tiles i canvas { mask-image:linear-gradient(black 40%,transparent 96%) }
 .tiles button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--tint) }
 .tiles button>svg { position:absolute; top:6px; right:6px; background:var(--tint); color:#04101b; border-radius:50% }
 .tiles span { font-size:11px; color:white }
@@ -123,16 +108,5 @@
 @keyframes breathe { 0%,100% { transform:translateX(-50%) } 47% { transform:translateX(-50%) translateY(-.5%) scale(1.012) } }
 @keyframes deal { from { opacity:0; transform:perspective(870px) rotateY(7deg) translateY(10px) } }
 @keyframes light { from { opacity:.5; transform:translateY(4px) } }
-@keyframes drift { to { background-position:81px -190px,-52px -137px } }
-@keyframes pan { to { transform:translate(-48.5%,-50%) scale(1.06) } }
-@keyframes snow { to { background-position:81px 285px,52px 137px,143px 412px } }
-@keyframes embers { to { background-position:41px -216px,-69px -300px } }
-@keyframes pulse { to { stroke-dashoffset:-100 } }
-@keyframes fog { from { opacity:.38; transform:translateX(-35%) } to { opacity:.92; transform:translateX(30%) } }
-@keyframes beacon { from { opacity:.4 } to { opacity:.9; transform:scale(1.16) } }
-@keyframes curtain { from { transform:translateX(-12%) skewX(8deg); opacity:.44 } to { transform:translateX(12%) skewX(-9deg); opacity:1 } }
-@keyframes flicker { 0%,100%,40%,65% { opacity:.52 } 12%,47%,70% { opacity:.8 } 28%,58% { opacity:.25 } 80% { opacity:1 } }
-@keyframes storm { 0%,48%,58%,100% { opacity:0 } 49% { opacity:.55 } 51% { opacity:.24 } 53% { opacity:.74 } }
 @keyframes refraction { to { background-position:90% 100% } }
-@keyframes sheen { 0%,55% { background-position:100% 0 } 92%,100% { background-position:0 0 } }
 @media(prefers-reduced-motion:reduce) { .card,.card *,.card *::after,.card *::before { animation:none!important } }

@@ -8,6 +8,8 @@ import { projectSurvivor, starter } from "../lib/survivor";
 import { supplies, supplyResetAt } from "../lib/vault-supplies";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { frameTile, SupplyArt } from "../components/vault/supply-art";
+import { frameTiles } from "../components/vault/motion/frames";
 import { FlatKit } from "../components/vault/survivor";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -238,4 +240,19 @@ for (const clock of [midnight, midnight - 6 * 3600000, midnight + 3 * 3600000]) 
 }
 assert.match(preference, /!window\.matchMedia\(query\)\.matches/);
 assert.match(preference, /prefers-reduced-motion: reduce/);
+const frames = [...supplies, ...editions, ...streakGear].filter(item => item.kind === "frame");
+const activeTiles = new Set(frames.map(frameTile));
+assert.deepEqual(Array.from(activeTiles).sort((a,b) => a-b), Array.from({length:16},(_,i) => i));
+const profileKeys = Object.keys(JSON.parse(readFileSync("public/frames/frame-assets.json","utf8")));
+assert.deepEqual(Object.keys(frameTiles).sort(),profileKeys.sort());
+for (const tile of Object.values(frameTiles)) assert.ok(activeTiles.has(tile));
+for (const item of frames) {
+  const markup = renderToStaticMarkup(createElement(SupplyArt, { item, motion: true }));
+  assert.ok(markup.includes('data-rim="' + frameTile(item) + '"'),item.name);
+}
+for (const file of ["truebearing","deadair"]) {
+  const asset = readFileSync("public/vault/motion/" + file + ".webp");
+  assert.equal(asset.toString("ascii",8,12),"WEBP");
+  assert.ok(asset.length < 220_000);
+}
 console.log("DZN Vault UI state and public request boundary tests passed.");

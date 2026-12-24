@@ -1,5 +1,6 @@
 "use client";
 
+import { ArtMotion } from "./art-motion";
 import { SupplyArt } from "./supply-art";
 import { FieldArt } from "@/components/store/field-art";
 import { fieldFromVault } from "@/lib/store-field-series";
@@ -28,7 +29,7 @@ export function CollectibleArt({ item, motion = false }: { item: VaultCatalogIte
     <>
       {directArtwork ? (
         <div aria-hidden="true" className={`${styles.art} ${item.kind === "scene" ? styles.sceneArt : ""}`} style={{ backgroundImage: `url(${directArtwork})`, backgroundPosition: "center", backgroundSize: item.kind === "scene" ? "cover" : "contain" }}>
-          {item.kind === "scene" && motion ? <span className={styles.scenePortalMotion}><span className={styles.sceneGalaxySpin} /></span> : null}
+          {item.kind === "scene" && motion ? <ArtMotion scene="space"/> : null}
         </div>
       ) : index !== null && Number.isInteger(index) && index >= 0 && index < 6 ? (
         <div aria-hidden="true" className={styles.art} style={{

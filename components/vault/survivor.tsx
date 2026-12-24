@@ -48,7 +48,8 @@ import {
   type GearSlot,
   type Survivor,
 } from "@/lib/survivor";
-import { backdropArt, gearStyle, SupplyArt, Wearable } from "./supply-art";
+import { ArtMotion } from "./art-motion";
+import { backdropArt, frameTile, gearStyle, SupplyArt, Wearable } from "./supply-art";
 import { supplyCaseFor } from "@/lib/vault-supplies";
 import { editionArt } from "@/lib/crate-editions";
 import { LiveAtmosphere } from "./live-atmosphere";
@@ -85,14 +86,15 @@ function StationFrame({ frame }: { frame: VaultCatalogItem }) {
       {Array.from({ length: 8 }, (_, i) => (
         <i key={i} />
       ))}
+      <ArtMotion frame={frameTile(frame)} />
     </div>
   );
 }
 
-export function StationBackdrop({ backdrop }: { backdrop: VaultCatalogItem }) {
+export function StationBackdrop({ backdrop, stage = false }: { backdrop: VaultCatalogItem; stage?: boolean }) {
   const scene = sceneArt.get(backdrop.id);
   if (scene && scene !== "nebula") return (
-    <div className="tide-landscape" data-scene={scene} aria-hidden="true" />
+    <div className="tide-landscape" data-scene={scene} aria-hidden="true"><ArtMotion scene={scene} /></div>
   );
   return (
     <div
@@ -100,7 +102,7 @@ export function StationBackdrop({ backdrop }: { backdrop: VaultCatalogItem }) {
       aria-hidden="true"
       data-chamber={backdrop.id === "nebula-chamber"}
       style={{ ...gearStyle(backdrop), backgroundImage: `url("${backdropArt(backdrop)}")` }}
-    />
+    >{!stage && <ArtMotion scene={scene === "nebula" ? "space" : backdrop.effect}/>}</div>
   );
 }
 
@@ -348,8 +350,8 @@ export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: bool
   const backdrop = bench ? outfit.benchBackdrop : outfit.backdrop;
   return (
     <div ref={stage} className="tide-stage" data-status={status} data-bench={bench} data-scenic={!!backdrop}>
-      {backdrop && <StationBackdrop backdrop={backdrop} />}
-      {backdrop && <LiveAtmosphere item={backdrop} />}
+      {backdrop && <StationBackdrop backdrop={backdrop} stage />}
+      {backdrop && (backdrop.kind === "card" || backdrop.id === "nebula-chamber") && <LiveAtmosphere item={backdrop} />}
       <canvas
         key={generation}
         ref={canvas}

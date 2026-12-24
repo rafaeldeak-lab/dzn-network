@@ -4,6 +4,7 @@ import { CardPortrait } from "@/components/player/survivor-card";
 import cardStyles from "@/components/player/survivor-card.module.css";
 import { starter } from "@/lib/survivor";
 import { SurvivorPanel } from "./survivor";
+import { ArtMotion } from "./art-motion";
 import { VaultInitials } from "./supply-art";
 import { FieldBanner } from "@/components/store/field-art";
 import { fieldFromVault } from "@/lib/store-field-series";
@@ -34,6 +35,7 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
       {theme && <FieldBanner design={theme} label={displayName} motion={motion} />}
       {hero ? (
         <section className={styles.stage} data-scene={scene?.effect ?? "none"} style={{ ...collectibleStyle(hero), ...(theme ? { background: `linear-gradient(90deg,#07091290,#070912f2), url("${theme.image}") center 22% / cover` } : {}) }} aria-label="Featured collectible">
+          {theme && <ArtMotion scene={theme.weather}/>}
           <CollectibleHero item={hero} motion={motion} />
           <div className={styles.inspection}>
             {callingCard?.type === "calling_card_pack" && <FieldBanner design={callingCard} label={displayName} motion={motion} />}
