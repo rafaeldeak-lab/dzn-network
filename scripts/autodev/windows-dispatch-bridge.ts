@@ -22,10 +22,10 @@ async function main(): Promise<boolean> {
       if (!authorityId) return false;
       const selected = store.nextDispatchableTask(authorityId);
       if (selected.status !== "ready") return false;
-      const offline = readInstalledOfflineManifest(), bundle = readInstalledServiceBundle();
       // Even local workspace creation stays disabled until the installed host
       // has proved its isolation and spending boundary.
       if (!windowsOfflineDispatchEnabled()) return false;
+      const offline = readInstalledOfflineManifest(), bundle = readInstalledServiceBundle();
       const workspace = prepareProtectedJobWorkspace(store, authorityId, selected.taskId);
       if (!workspace) return false;
       const checkpoint = store.createWatchdogCheckpoint(authorityId, selected.taskId);

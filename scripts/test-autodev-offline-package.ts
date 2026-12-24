@@ -58,7 +58,8 @@ if (process.platform !== "win32") {
   const serviceBundle = { version: 1, kind: "release-service-bundle", readyToInstall: true,
     files: [entry("job-watchdog.exe", exeContents), entry("offline-proposal-worker.mjs", dllContents)],
     hostExecutables: { node: { path: "C:\\Program Files\\nodejs\\node.exe", sha256: hash(exeContents) },
-      sandbox: { path: "C:\\Program Files\\DZN\\codex.exe", sha256: hash(exeContents) } } };
+      sandbox: { path: "C:\\Program Files\\DZN\\codex.exe", sha256: hash(exeContents) },
+      git: { root: "C:\\Program Files\\DZN-Autopilot\\git", sha256: hash(exeContents), files: 3, directories: 3, bytes: 42 } } };
   const serviceBytes = Buffer.from(JSON.stringify(serviceBundle));
   const servicePin = createHash("sha256").update(serviceBytes).digest("hex");
   assert.equal(parseServiceBundle(serviceBytes, servicePin).watchdog.sha256, hash(exeContents));
@@ -66,6 +67,11 @@ if (process.platform !== "win32") {
   const wrongSandbox = Buffer.from(JSON.stringify({ ...serviceBundle, hostExecutables: { ...serviceBundle.hostExecutables,
     sandbox: { path: "C:\\Program Files\\DZN\\other.exe", sha256: hash(exeContents) } } }));
   assert.throws(() => parseServiceBundle(wrongSandbox, createHash("sha256").update(wrongSandbox).digest("hex")), /unavailable/);
+  const missingGit = Buffer.from(JSON.stringify({ ...serviceBundle, hostExecutables: { node: serviceBundle.hostExecutables.node, sandbox: serviceBundle.hostExecutables.sandbox } }));
+  assert.throws(() => parseServiceBundle(missingGit, createHash("sha256").update(missingGit).digest("hex")), /unavailable/, "A release without the complete Git pin must be rejected.");
+  const wrongGitRoot = Buffer.from(JSON.stringify({ ...serviceBundle, hostExecutables: { ...serviceBundle.hostExecutables,
+    git: { ...serviceBundle.hostExecutables.git, root: "D:\\Git" } } }));
+  assert.throws(() => parseServiceBundle(wrongGitRoot, createHash("sha256").update(wrongGitRoot).digest("hex")), /unavailable/);
   function check(manifest: unknown, expected?: string) {
     const json = JSON.stringify(manifest);
     writeFileSync(manifestFile, json);

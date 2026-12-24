@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { pathsAreProtected } from "./protected-install-paths";
+import { scanGitRuntime } from "./git-runtime-fingerprint";
 
 const BIN = "C:\\Program Files\\DZN-Autopilot\\bin";
 const MANIFEST = join(BIN, "offline-runtime-manifest.json");
@@ -74,7 +75,8 @@ export function readInstalledOfflineManifest(): ReturnType<typeof parseOfflineMa
 type ExecutablePin = Readonly<{ path: string; sha256: string }>;
 
 /** Parsing and hashing do not establish trust in a caller-supplied pin. */
-export function parseServiceBundle(bytes: Uint8Array, pin: string): Readonly<{ watchdog: ExecutablePin; node: ExecutablePin; sandbox: ExecutablePin; worker: ExecutablePin }> {
+type GitRuntimePin = Readonly<{ root: string; sha256: string; files: number; directories: number; bytes: number }>;
+export function parseServiceBundle(bytes: Uint8Array, pin: string): Readonly<{ watchdog: ExecutablePin; node: ExecutablePin; sandbox: ExecutablePin; worker: ExecutablePin; git: GitRuntimePin }> {
   try {
     if (!(bytes instanceof Uint8Array) || bytes.length < 2 || bytes.length > 131_072 || typeof pin !== "string"
       || !HASH.test(pin) || createHash("sha256").update(bytes).digest("hex") !== pin) throw new Error("unavailable");
@@ -84,7 +86,7 @@ export function parseServiceBundle(bytes: Uint8Array, pin: string): Readonly<{ w
     if (!manifest || manifest.version !== 1 || manifest.kind !== "release-service-bundle" || manifest.readyToInstall !== true
       || !Array.isArray(manifest.files) || manifest.files.length < 1 || manifest.files.length > 256
       || !manifest.hostExecutables || typeof manifest.hostExecutables !== "object" || Array.isArray(manifest.hostExecutables)
-      || Object.keys(manifest.hostExecutables).sort().join(",") !== "node,sandbox") throw new Error("unavailable");
+      || Object.keys(manifest.hostExecutables).sort().join(",") !== "git,node,sandbox") throw new Error("unavailable");
     function hostPin(value: unknown, expectedName: string): ExecutablePin {
       if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).sort().join(",") !== "path,sha256") throw new Error("unavailable");
       const item = value as { path?: unknown; sha256?: unknown };
@@ -102,9 +104,18 @@ export function parseServiceBundle(bytes: Uint8Array, pin: string): Readonly<{ w
         || !Number.isSafeInteger(item.size) || (item.size as number) < 1 || (item.size as number) > 536_870_912) throw new Error("unavailable");
       return Object.freeze({ path: join(BIN, name), sha256: item.sha256 });
     }
-    const host = manifest.hostExecutables as { node: unknown; sandbox: unknown };
+    const host = manifest.hostExecutables as { node: unknown; sandbox: unknown; git: unknown };
+    if (!host.git || typeof host.git !== "object" || Array.isArray(host.git)
+      || Object.keys(host.git).sort().join(",") !== "bytes,directories,files,root,sha256") throw new Error("unavailable");
+    const git = host.git as { root: unknown; sha256: unknown; files: unknown; directories: unknown; bytes: unknown };
+    if (typeof git.root !== "string" || git.root.toLowerCase() !== "c:\\program files\\dzn-autopilot\\git"
+      || typeof git.sha256 !== "string" || !HASH.test(git.sha256)
+      || !Number.isSafeInteger(git.files) || (git.files as number) < 3 || (git.files as number) > 30_000
+      || !Number.isSafeInteger(git.directories) || (git.directories as number) < 1 || (git.directories as number) > 30_000
+      || !Number.isSafeInteger(git.bytes) || (git.bytes as number) < 1 || (git.bytes as number) > 2_147_483_648) throw new Error("unavailable");
     return Object.freeze({ watchdog: bundlePin("job-watchdog.exe"), worker: bundlePin("offline-proposal-worker.mjs"),
-      node: hostPin(host.node, "node.exe"), sandbox: hostPin(host.sandbox, "codex.exe") });
+      node: hostPin(host.node, "node.exe"), sandbox: hostPin(host.sandbox, "codex.exe"),
+      git: Object.freeze({ root: git.root, sha256: git.sha256, files: git.files as number, directories: git.directories as number, bytes: git.bytes as number }) });
   } catch { throw new Error("Installed service bundle unavailable."); }
 }
 
@@ -113,6 +124,14 @@ export function readInstalledServiceBundle(): ReturnType<typeof parseServiceBund
   if (process.platform !== "win32" || !pathsAreProtected([BIN, BUNDLE_PIN, BUNDLE])) throw new Error("Installed service bundle unavailable.");
   try {
     const pin = new TextDecoder("utf-8", { fatal: true }).decode(readProtectedFile(BUNDLE_PIN, 64));
-    return parseServiceBundle(readProtectedFile(BUNDLE, 131_072), pin);
+    const bundle = parseServiceBundle(readProtectedFile(BUNDLE, 131_072), pin);
+    const first = scanGitRuntime(bundle.git.root);
+    if (first.sha256 !== bundle.git.sha256 || first.files !== bundle.git.files || first.directories !== bundle.git.directories
+      || first.bytes !== bundle.git.bytes || !pathsAreProtected(first.paths)) throw new Error("unavailable");
+    // Re-scan after the ACL check so a concurrent insertion or replacement
+    // cannot be accepted as part of the verified distribution.
+    const after = scanGitRuntime(bundle.git.root);
+    if (after.sha256 !== first.sha256 || after.files !== first.files || after.directories !== first.directories || after.bytes !== first.bytes) throw new Error("unavailable");
+    return bundle;
   } catch { throw new Error("Installed service bundle unavailable."); }
 }

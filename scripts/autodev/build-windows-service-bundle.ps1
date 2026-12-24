@@ -44,6 +44,31 @@ if ($codexSignature.Status -ne 'Valid' -or $codexSignature.SignerCertificate.Sub
   throw 'The sandbox executable signature is unavailable or invalid.'
 }
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$gitRoot = Join-Path $programFiles 'Git'
+$git = Join-Path $gitRoot 'cmd\git.exe'
+$gitSignature = Get-AuthenticodeSignature -LiteralPath $git
+if ($gitSignature.Status -ne 'Valid') { throw 'The Git runtime signature is unavailable or invalid.' }
+# A valid signature on one executable does not authenticate its helpers. Do
+# not sign a tree whose files or ancestor paths are writable by ordinary users.
+$guardText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'check-windows-host-state.ps1')).Replace("`r`n", "`n")
+$guardHash = [Security.Cryptography.SHA256]::Create()
+try { $observedGuardHash = ([BitConverter]::ToString($guardHash.ComputeHash([Text.Encoding]::UTF8.GetBytes($guardText)))).Replace('-', '').ToLowerInvariant() }
+finally { $guardHash.Dispose() }
+if ($observedGuardHash -cne '8a0777c1c23cf9345195dd1053c0b84a5244085c21c1d749e04c88a8c661dc7f') { throw 'The host verifier is unavailable.' }
+$guard = [ScriptBlock]::Create($guardText)
+$gitItems = @(Get-Item -LiteralPath $gitRoot -Force) + @(Get-ChildItem -LiteralPath $gitRoot -Force -Recurse -ErrorAction Stop)
+if ($gitItems.Count -lt 4 -or $gitItems.Count -gt 30001) { throw 'The Git runtime is unavailable.' }
+foreach ($item in $gitItems) {
+  $observed = (& $guard -Path $item.FullName -NoExitOnFailure | ConvertFrom-Json)
+  if (-not $observed.ok -or $observed.reason -ne 'protected_acl_observed') { throw 'The Git runtime source is not protected.' }
+}
+# Fingerprint the complete distribution, including every helper and DLL. The
+# release installer must authenticate this metadata and verify the installed
+# tree and its ACLs before the host can use Git.
+$gitFingerprint = & $node -e "const p=require(process.argv[1]); process.stdout.write(JSON.stringify(p.fingerprintGitRuntime(process.argv[2])))" (Join-Path $PSScriptRoot 'git-runtime-fingerprint.ts') $gitRoot
+if ($LASTEXITCODE -ne 0) { throw 'The Git runtime fingerprint is unavailable.' }
+$gitPin = $gitFingerprint | ConvertFrom-Json
+if ($gitPin.sha256 -cnotmatch '^[a-f0-9]{64}$' -or $gitPin.files -lt 3 -or $gitPin.directories -lt 1 -or $gitPin.bytes -lt 1) { throw 'The Git runtime fingerprint is invalid.' }
 $bridge = Join-Path $output 'runner-snapshot.cjs'
 $entry = Join-Path $PSScriptRoot 'windows-snapshot-bridge.ts'
 $dispatchBridge = Join-Path $output 'runner-dispatch.cjs'
@@ -106,7 +131,8 @@ $entries = foreach ($name in $files) {
 }
 $manifest = [ordered]@{ version = 1; readyToInstall = $false; kind = 'development-service-bundle';
   hostExecutables = [ordered]@{ node = [ordered]@{ path = $node; sha256 = $nodeHash };
-    sandbox = [ordered]@{ path = $codex; sha256 = (Get-FileHash -LiteralPath $codex -Algorithm SHA256).Hash.ToLowerInvariant() } };
+    sandbox = [ordered]@{ path = $codex; sha256 = (Get-FileHash -LiteralPath $codex -Algorithm SHA256).Hash.ToLowerInvariant() };
+    git = [ordered]@{ root = (Join-Path $programFiles 'DZN-Autopilot\git'); sha256 = $gitPin.sha256; files = $gitPin.files; directories = $gitPin.directories; bytes = $gitPin.bytes } };
   files = @($entries) }
 $manifestPath = Join-Path $output 'manifest.json'
 [IO.File]::WriteAllText($manifestPath, (($manifest | ConvertTo-Json -Depth 5) + "`n"), [Text.UTF8Encoding]::new($false))
