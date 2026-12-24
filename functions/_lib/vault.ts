@@ -1,3 +1,6 @@
+import { crateTerms, editionFor, tierFor, type CrateReceipt } from "../../lib/crate-editions";
+import { sampleUnique } from "./crate-packs";
+import { casePool, supplyCases, type SupplyState } from "../../lib/vault-supplies";
 import { fieldSeries } from "../../lib/store-field-series";
 import {
   emptyVaultSlots, getVaultCatalogItem, legacySupporterCatalog, VAULT_WELCOME_ITEMS,
@@ -44,7 +47,9 @@ const PURCHASE_FROM = `FROM store_commerce_entitlements e
   JOIN store_commerce_receipts r ON r.order_id = e.order_id
     AND r.purchasing_user_id = e.purchasing_user_id AND r.status = 'issued'
   WHERE e.purchasing_user_id = ? AND e.status = 'active' AND e.reversed_at IS NULL
-    AND ((e.fulfilment_kind = 'supporter_card' AND e.product_key NOT LIKE 'dzn-field-%') OR ${fieldPairs})
+    AND ((e.fulfilment_kind = 'supporter_card' AND e.product_key NOT LIKE 'dzn-field-%' AND e.product_key NOT LIKE 'dzn-case-%')
+      OR (e.product_key IN ('dzn-case-origin-v1','dzn-case-elite-v1','dzn-case-mythic-v1') AND e.fulfilment_kind='cosmetic_entitlement' AND o.stripe_mode='test')
+      OR ${fieldPairs})
     AND o.status = 'fulfilled'
     AND o.livemode = ? AND o.stripe_mode = ?`;
 
@@ -84,10 +89,13 @@ export async function handlePrivateVault(request: Request, env: Env, scope: Vaul
     const body = await readBoundedJson<unknown>(request, MAX_BODY_BYTES);
     if (!body.ok) throw new VaultError(body.status, body.error, body.message);
     if (request.method === "POST") {
-      if (!record(body.value) || !exactKeys(body.value, ["action"]) || body.value.action !== "claim_welcome") {
-        throw new VaultError(400, "INVALID_ACTION", "Choose the welcome collection action.");
+      if (record(body.value) && exactKeys(body.value, ["action"]) && body.value.action === "claim_welcome") {
+        await claimWelcome(env, owner);
+      } else if (record(body.value) && exactKeys(body.value, ["action", "crate", "day"]) && body.value.action === "open_supply") {
+        await openSupply(env, owner, body.value.crate, body.value.day);
+      } else {
+        throw new VaultError(400, "INVALID_ACTION", "Choose a valid Vault action.");
       }
-      await claimWelcome(env, owner);
     } else {
       await saveShowcase(env, owner, parseSaveInput(body.value));
     }
@@ -160,18 +168,18 @@ async function authenticatedOwner(env: Env, request: Request, scope: VaultScope,
 }
 
 async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetResponse> {
-  const [grants, purchaseRead, saved, claimed, profile] = await Promise.all([
+  const [grants, purchaseRead, saved, claimed, profile, supply] = await Promise.all([
     readNativeItems(env.DB, owner), readPurchases(env, owner), readShowcase(env.DB, owner),
     env.DB.prepare(`SELECT item_id FROM dzn_vault_grants WHERE scope_type = ? AND scope_id = ? AND source_type = 'welcome'`)
       .bind(owner.scope, owner.id).all<{ item_id: string }>(),
-    publicProfileLocation(env.DB, owner),
+    publicProfileLocation(env.DB, owner), supplyState(env.DB, owner),
   ]);
   const claimedItems = new Set((claimed.results ?? []).map((item) => item.item_id));
   return {
     ok: true, scope: owner.scope, displayName: owner.displayName,
     items: [...grants, ...purchaseRead.items], showcase: saved,
     welcomeAvailable: VAULT_WELCOME_ITEMS[owner.scope].some((id) => !claimedItems.has(id)),
-    purchaseSource: purchaseRead.source, ...profile,
+    purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, ...profile,
   };
 }
 
@@ -189,7 +197,7 @@ async function readNativeItems(db: D1Database, owner: ScopeOwner, selected?: str
 }
 
 async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): Promise<{
-  items: VaultOwnedItem[]; source: VaultCabinetResponse["purchaseSource"];
+  items: VaultOwnedItem[]; source: VaultCabinetResponse["purchaseSource"]; packs?: CrateReceipt[];
 }> {
   if (owner.scope === "server") return { items: [], source: "not_applicable" };
   const mode = vaultStoreMode(env);
@@ -197,14 +205,36 @@ async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): 
   try {
     const filter = selected ? ` AND e.id IN (${selected.length ? selected.map(() => "?").join(",") : "NULL"})` : "";
     const rows = await env.DB.prepare(`SELECT e.id, e.product_key, i.product_name, e.granted_at ${PURCHASE_FROM}${filter}
-      ORDER BY e.granted_at, e.id`).bind(owner.id, mode === "live" ? 1 : 0, mode, ...(selected ?? [])).all<PurchaseRow>();
-    return {
-      source: "ready",
-      items: (rows.results ?? []).map((row) => ({
-        id: `store:${row.id}`, catalog: legacySupporterCatalog(row.product_key, row.product_name),
-        acquiredAt: row.granted_at, source: "purchase",
-      })),
-    };
+      ORDER BY e.granted_at, e.id`).bind(owner.id, mode === "live" ? 1 : 0, mode, ...(selected ?? []).map(id => id.replace(/_pick[0-3]$/, ""))).all<PurchaseRow>();
+    const items: VaultOwnedItem[] = [], packs: CrateReceipt[] = [];
+    const crates = (rows.results ?? []).filter(row => tierFor(row.product_key));
+    for (const row of rows.results ?? []) {
+      if (tierFor(row.product_key)) continue;
+      items.push({ id: `store:${row.id}`, catalog: legacySupporterCatalog(row.product_key, row.product_name),
+        acquiredAt: row.granted_at, source: "purchase" });
+    }
+    if (crates.length && mode === "test") {
+      const verified = await env.DB.prepare(`SELECT e.id, e.product_key, e.granted_at, o.id AS order_id,
+        json_extract(o.immutable_item_snapshot_json, '$.crate') AS pack ${PURCHASE_FROM}
+        AND e.id IN (SELECT value FROM json_each(?)) ORDER BY e.granted_at, o.id`)
+        .bind(owner.id, 0, "test", JSON.stringify(crates.map(row => row.id)))
+        .all<PurchaseRow & {order_id: string; pack: string}>();
+      for (const row of verified.results ?? []) {
+        const pack = JSON.parse(row.pack);
+        const tier = tierFor(row.product_key);
+        if (!tier || pack?.version !== crateTerms || pack.key !== tier.key || !Array.isArray(pack.items)
+          || pack.items.length !== (tier.id === "mythic" && pack.extra === true ? 4 : 3)
+          || new Set(pack.items).size !== pack.items.length) throw new Error("Invalid crate");
+        for (const [slot, id] of pack.items.entries()) {
+          const catalog = editionFor(id);
+          if (!catalog || !catalog.id.startsWith(tier.key + "-")) throw new Error("Invalid edition");
+          const ref = row.id + "_pick" + slot;
+          if (!selected || selected.includes(ref)) items.push({ id: "store:" + ref, catalog, acquiredAt: row.granted_at, source: "purchase" });
+        }
+        packs.push({ id: row.order_id, key: tier.key, date: row.granted_at, items: pack.items });
+      }
+    }
+    return { source: "ready", items, packs };
   } catch {
     // A missing or temporarily failed paid ledger must not look like no purchases.
     return { items: [], source: "unavailable" };
@@ -261,6 +291,52 @@ async function readPublicShowcase(env: Env, owner: ScopeOwner): Promise<PublicVa
     supporting: saved.slots.supporting.map((id) => itemFor(id)) as [VaultCatalogItem | null, VaultCatalogItem | null, VaultCatalogItem | null, VaultCatalogItem | null],
     scene: itemFor(saved.slots.scene, true),
   } } };
+}
+
+// The existing grants ledger has two unique keys per scope: item and source.
+// A day always uses the same three source keys across all case choices.
+async function supplyState(db: D1Database, owner: ScopeOwner): Promise<SupplyState> {
+  const day = new Date().toISOString().slice(0, 10);
+  const rows = await db.prepare(`SELECT source_key, item_id, status FROM dzn_vault_grants
+    WHERE scope_type = ? AND scope_id = ? AND source_type = 'earned' AND source_key GLOB 'supply-v1:*'
+    ORDER BY source_key DESC`).bind(owner.scope, owner.id).all<{source_key: string; item_id: string; status: string}>();
+  const history = new Map<string, string[]>();
+  const collected: string[] = [];
+  for (const row of rows.results ?? []) {
+    const key = row.source_key.split(":")[1];
+    const ids = history.get(key) ?? [];
+    collected.push(row.item_id);
+    // Reversed rewards consume their original draw but never appear in replays.
+    if (row.status === "active") ids.unshift(row.item_id);
+    history.set(key, ids);
+  }
+  return { day, history: Array.from(history, ([day, items]) => ({ day, items })), collected };
+}
+
+async function openSupply(env: Env, owner: AuthenticatedOwner, crate: unknown, day: unknown) {
+  const box = supplyCases.find(option => option.id === crate);
+  if (!box) throw new VaultError(400, "UNKNOWN_CRATE", "Choose a supply crate.");
+  const state = await supplyState(env.DB, owner);
+  if (day !== state.day) throw new VaultError(409, "DAY_CHANGED", "Refresh your Vault for the new daily opening.");
+  if (state.history.some(entry => entry.day === day)) return;
+  const pool = casePool(box).filter(item => !state.collected.includes(item.id));
+  if (pool.length < 3) throw new VaultError(409, "SET_COMPLETE", "This set is complete. Choose another crate.");
+  const guard = ownerGuard(owner);
+  const now = new Date().toISOString();
+  const statements = [assertion(env.DB, guard)];
+  for (const [slot, reward] of sampleUnique(pool, 3).entries()) {
+    statements.push(env.DB.prepare(`INSERT INTO dzn_vault_grants
+      (id, scope_type, scope_id, item_id, source_type, source_key, status, granted_at)
+      VALUES (?, ?, ?, ?, 'earned', ?, 'active', ?)`)
+      .bind(crypto.randomUUID(), owner.scope, owner.id, reward.id, `supply-v1:${day}:${slot}`, now));
+  }
+  statements.push(assertion(env.DB, guard));
+  try { await guardedBatch(env.DB, statements); }
+  catch (error) {
+    // A concurrent request may already have committed the entire daily drop.
+    if (!/UNIQUE constraint failed: dzn_vault_grants/i.test(String(error)) ||
+      !(await supplyState(env.DB, owner)).history.some(entry => entry.day === day)) throw error;
+  }
 }
 
 async function claimWelcome(env: Env, owner: AuthenticatedOwner) {
@@ -355,7 +431,7 @@ function ownershipGuard(owner: ScopeOwner, references: string[], mode: "live" | 
       values: [reference.slice(6), owner.scope, owner.id],
     };
     if (owner.scope !== "player" || !mode) return { sql: "0", values: [] };
-    return { sql: `EXISTS (SELECT 1 ${PURCHASE_FROM} AND e.id = ?)`, values: [owner.id, mode === "live" ? 1 : 0, mode, reference.slice(6)] };
+    return { sql: `EXISTS (SELECT 1 ${PURCHASE_FROM} AND e.id = ?)`, values: [owner.id, mode === "live" ? 1 : 0, mode, reference.slice(6).replace(/_pick[0-3]$/, "")] };
   }));
 }
 

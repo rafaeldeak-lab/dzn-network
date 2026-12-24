@@ -227,6 +227,35 @@ async function run() {
     assert.equal(auditCount(db), 2);
   });
 
+  await scenario("a daily drop is atomic, replayable and scoped to its real owner", async ({ env }) => {
+    const first = await cabinet(await player(env, "POST", { action: "claim_welcome" }));
+    const body = { action: "open_supply", day: first.supply!.day, crate: "whiteout" };
+    assert.equal((await player(env, "POST", { ...body, itemId: "supply-whiteout-weapon" })).status, 400);
+    assert.equal((await player(env, "POST", { ...body, day: "2000-01-01" })).status, 409);
+    assert.equal((await player(env, "POST", { ...body, crate: "fake" })).status, 400);
+    assert.equal((await server(env, "POST", body, otherCookie)).status, 403);
+    const opens = await Promise.all([player(env, "POST", body), player(env, "POST", { ...body, crate: "ashfall" })]);
+    const [a, b] = await Promise.all(opens.map(cabinet));
+    assert.equal(a.items.length, 5);
+    assert.equal(a.supply!.history.length, 1);
+    assert.equal(new Set(a.supply!.history[0].items).size, 3);
+    assert.deepEqual(a.supply, b.supply);
+    assert.deepEqual(a.supply, (await cabinet(await player(env, "POST", body))).supply);
+    assert.equal((await cabinet(await player(env, "GET", undefined, otherCookie))).items.length, 0);
+    const independent = await cabinet(await server(env, "POST", body));
+    assert.equal(independent.items.length, 3);
+    assert.ok(independent.items.every(item => item.source === "earned" && item.catalog.id.startsWith("supply-whiteout-")));
+    await cabinet(await server(env, "PUT", { expectedVersion: 0, published: true, slots: nativeSelection(independent) }));
+    assert.equal((await cabinet(await server(env, "POST", { action: "claim_welcome" }))).items.length, 5);
+  });
+
+  await scenario("server ownership must still be current when the reward is granted", async ({ db, env }) => {
+    const day = (await cabinet(await server(env))).supply!.day;
+    beforeBatch(db, () => db.sqlite.exec("UPDATE linked_servers SET user_id = 'vault-other' WHERE id = 'vault-server'"));
+    assert.equal((await server(env, "POST", { action: "open_supply", crate: "ashfall", day })).status, 409);
+    assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM dzn_vault_grants").get()?.n, 0);
+  });
+
   console.log("Vault independent security and concurrency tests passed.");
 }
 

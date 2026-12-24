@@ -7,7 +7,7 @@
 .dzn-collection-heading h1 { margin-bottom: 16px; font-size: 13px; font-weight: 850; text-transform: uppercase; letter-spacing: .12em; color: #9ceffa; }
 .dzn-collection-nav {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0,1fr));
+  grid-template-columns: repeat(6, minmax(0,1fr));
   gap: 6px;
   margin: 0 0 20px;
 }
@@ -265,7 +265,6 @@
   .dzn-art-caption h4 { font-size: 14px; }
   .dzn-art-caption p { font-size: 12px; }
   .dzn-collection-nav > * { grid-column: span 2; font-size: 12px; }
-  .dzn-collection-nav > :nth-child(n+4) { grid-column: span 3; }
   .dzn-collection-nav small { font-size: 11px; }
   .dzn-catalogue-tabs button { flex: auto; font-size: 11px; padding: 9px; }
 }

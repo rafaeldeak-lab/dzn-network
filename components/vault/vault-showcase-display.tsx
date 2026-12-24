@@ -1,5 +1,6 @@
 "use client";
 
+import { VaultInitials } from "./supply-art";
 import { FieldBanner } from "@/components/store/field-art";
 import { fieldFromVault } from "@/lib/store-field-series";
 import { Check, Scan, ShieldCheck } from "lucide-react";
@@ -26,7 +27,7 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
           <div className={styles.inspection}>
             {callingCard?.type === "calling_card_pack" && <FieldBanner design={callingCard} label={displayName} motion={motion} />}
             <div className={styles.identity}>
-              <div className={styles.avatar} aria-hidden="true">{displayName.trim().slice(0, 2).toUpperCase()}</div>
+              <VaultInitials name={displayName} items={[hero, ...supporting]} className={styles.avatar} />
               <div><strong>{displayName}</strong><small>{scope === "server" ? "Server showcase" : "Player showcase"}</small></div>
               <span className={styles.ownedTag}><Check aria-hidden="true" />Owned</span>
             </div>
