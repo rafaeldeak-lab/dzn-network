@@ -1,4 +1,6 @@
-﻿"use client";
+"use client";
+
+import { CurrencyNote, PriceCopy } from "../billing/local-price";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { StarterCheckoutButton } from "./starter-checkout-button";
@@ -4545,7 +4547,7 @@ function DashboardPackageGuide({
       <div className="mt-3 grid gap-2">
         {packageState.included.map((item) => (
           <p key={item} className="rounded border border-white/10 bg-black/24 px-2.5 py-2 text-[11px] font-bold leading-4 text-zinc-300">
-            {item}
+            <PriceCopy>{item}</PriceCopy>
           </p>
         ))}
       </div>
@@ -5705,10 +5707,11 @@ function BillingPlanPanel({ billing, plans, readiness, message, onRefresh }: { b
       </div>
 
       <BillingReadinessWarning readiness={readiness} plans={plans} />
+      <CurrencyNote />
       <div className="mt-4 space-y-2 text-sm leading-6 text-zinc-300">
-        <p>{PAYMENT_COPY.starterTerms}</p>
-        <p>{PAYMENT_COPY.returningStarter}</p>
-        <p>{PAYMENT_COPY.proTerms}</p>
+        <p><PriceCopy>{PAYMENT_COPY.starterTerms}</PriceCopy></p>
+        <p><PriceCopy>{PAYMENT_COPY.returningStarter}</PriceCopy></p>
+        <p><PriceCopy>{PAYMENT_COPY.proTerms}</PriceCopy></p>
         <p>{PAYMENT_COPY.cancellation}</p>
         <p>{PAYMENT_COPY.recovery}</p>
         <a href="/pricing" className="inline-flex min-h-10 items-center text-cyan-200 underline">All payment and trial details</a>
@@ -5721,7 +5724,7 @@ function BillingPlanPanel({ billing, plans, readiness, message, onRefresh }: { b
             <div key={plan.plan_key} className="rounded-lg border border-white/10 bg-black/24 p-3">
               <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
                 <div className="min-w-0">
-                  <p className="text-sm font-black uppercase text-white">{billingPlanDisplayName(plan)} <span className="text-violet-200">{billingPlanDisplayPrice(plan)}</span></p>
+                  <p className="text-sm font-black uppercase text-white">{billingPlanDisplayName(plan)} <span className="text-violet-200"><PriceCopy>{billingPlanDisplayPrice(plan)}</PriceCopy></span></p>
                   <p className="mt-1 text-xs leading-5 text-zinc-400">
                     {billingPlanListingSummary(plan)}
                   </p>

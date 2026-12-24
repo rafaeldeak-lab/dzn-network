@@ -25,6 +25,7 @@ import {
 import { PricingCheckout, PricingCheckoutStatus } from "../../components/onboarding/pricing-checkout";
 import { PublicContact } from "../../components/site/public-contact";
 import { getSubscriptionPlanPublicContracts } from "../../lib/billing/plans";
+import { CurrencyNote, LocalPrice, PriceCopy } from "../../components/billing/local-price";
 import { PAYMENT_COPY, PAYMENT_FAQS } from "../../lib/billing/payment-copy";
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "../../lib/public-discord";
 import { DZN_SUPPORT_EMAIL, DZN_SUPPORT_EMAIL_HREF } from "../../lib/support";
@@ -192,13 +193,14 @@ export default function PricingPage() {
             <h2 id="choose-plan-title" className="mt-2 text-3xl font-black uppercase sm:text-4xl">Start small or run the full DZN toolkit</h2>
             <p className="mt-4 text-sm font-semibold leading-6 text-zinc-300">Players use DZN for free. These subscriptions are for server owners who want connected tracking, publishing and community-growth tools.</p>
             <p className="mt-2 text-sm leading-6 text-zinc-200">To link a Discord server in DZN, use the account that owns the server or has Administrator permission.</p>
+            <CurrencyNote />
           </div>
           <div className="mt-9 grid items-stretch gap-4 lg:grid-cols-[0.82fr_1.18fr]">
             <article className="flex flex-col border border-cyan-200/35 bg-[linear-gradient(145deg,#081721,#07101a)] p-5 sm:p-7">
               <div className="flex items-start justify-between gap-4"><div><p className="text-xs font-black uppercase text-cyan-200">Try the owner workflow</p><h3 className="mt-2 text-3xl font-black uppercase">{starter.name}</h3></div><Shield aria-hidden="true" className="h-8 w-8 text-cyan-200" /></div>
-              <p className="mt-5 text-4xl font-black">{PAYMENT_COPY.starterPrice}</p>
-              <p className="mt-2 text-sm font-bold text-cyan-100">{PAYMENT_COPY.starterOffer}</p>
-              <p className="mt-4 text-sm leading-6 text-zinc-400">{PAYMENT_COPY.starterTerms}</p>
+              <p className="mt-5 text-4xl font-black"><LocalPrice pence={starter.monthlyPriceGbp * 100} monthly>{PAYMENT_COPY.starterPrice}</LocalPrice></p>
+              <p className="mt-2 text-sm font-bold text-cyan-100"><PriceCopy>{PAYMENT_COPY.starterOffer}</PriceCopy></p>
+              <p className="mt-4 text-sm leading-6 text-zinc-400"><PriceCopy>{PAYMENT_COPY.starterTerms}</PriceCopy></p>
               <ul className="my-7 space-y-3 text-sm font-semibold leading-5 text-zinc-200">
                 {["1 linked DayZ server", "Public profile and basic stats", "Basic leaderboards", "4 basic Discord post types", "Earned badge showcase up to 3", "Standard listing and search placement"].map((feature) => <li key={feature} className="flex items-start gap-3"><Check aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />{feature}</li>)}
               </ul>
@@ -208,16 +210,16 @@ export default function PricingPage() {
               <Image src="/media/pricing/dzn-pricing-command-outpost-v1.webp" alt="" fill sizes="(min-width: 1024px) 58vw, 100vw" className="object-cover opacity-20" />
               <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(18,15,9,0.96),rgba(13,13,15,0.9))]" aria-hidden="true" />
               <div className="absolute right-0 top-0 bg-amber-300 px-4 py-2 text-xs font-black uppercase text-slate-950">Recommended</div>
-              <div className="relative flex items-start justify-between gap-4 pr-24"><div><p className="text-xs font-black uppercase text-amber-200">For ambitious communities</p><h3 className="mt-2 text-4xl font-black uppercase">DZN {pro.name}</h3></div><Crown aria-hidden="true" className="hidden h-10 w-10 text-amber-200 sm:block" /></div>
-              <div className="relative mt-5 flex flex-wrap items-end gap-x-3 gap-y-1"><p className="text-5xl font-black">{PAYMENT_COPY.proPrice}</p><p className="pb-1 text-sm font-bold uppercase text-zinc-300">cancel anytime</p></div>
-              <p className="relative mt-4 max-w-2xl text-sm leading-6 text-zinc-200">{PAYMENT_COPY.proTerms}</p>
+              <div className="relative flex items-start justify-between gap-4 pt-4 sm:pt-0 sm:pr-24"><div><p className="text-xs font-black uppercase text-amber-200">For ambitious communities</p><h3 className="mt-2 text-4xl font-black uppercase">DZN {pro.name}</h3></div><Crown aria-hidden="true" className="hidden h-10 w-10 text-amber-200 sm:block" /></div>
+              <div className="relative mt-5 flex flex-wrap items-end gap-x-3 gap-y-1"><p className="min-w-0 max-w-full text-4xl font-black sm:text-5xl"><LocalPrice pence={pro.monthlyPriceGbp * 100} monthly>{PAYMENT_COPY.proPrice}</LocalPrice></p><p className="pb-1 text-sm font-bold uppercase text-zinc-300">cancel anytime</p></div>
+              <p className="relative mt-4 max-w-2xl text-sm leading-6 text-zinc-200"><PriceCopy>{PAYMENT_COPY.proTerms}</PriceCopy></p>
               <div className="relative my-7 grid gap-3 sm:grid-cols-2">
                 {["Up to 3 linked servers", "Advanced analytics and stats", "Custom banner and gallery", "24 Discord post and feed types", "Faster eligible sync cadences", "Featured and spotlight eligibility", "Server Wars hosting tools", "2 promotion credits per billing period", "Event leaderboard detail", "Up to 8 earned showcase badges"].map((feature) => <div key={feature} className="flex items-start gap-3 border-b border-white/10 pb-3 text-sm font-bold leading-5 text-white"><Sparkles aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" /><span>{feature}</span></div>)}
               </div>
               <div className="relative mt-auto"><PricingCheckout planKey="pro" /></div>
             </article>
           </div>
-          <p className="mt-6 border-y border-white/15 py-5 text-sm leading-6 text-zinc-300">{PAYMENT_COPY.consent} {PAYMENT_COPY.returningStarter}</p>
+          <p className="mt-6 border-y border-white/15 py-5 text-sm leading-6 text-zinc-300">{PAYMENT_COPY.consent} <PriceCopy>{PAYMENT_COPY.returningStarter}</PriceCopy></p>
         </div>
       </section>
 
@@ -272,7 +274,7 @@ export default function PricingPage() {
       <section aria-labelledby="billing-answers" className="border-t border-white/10 bg-[#070912] py-14">
         <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-8">
           <h2 id="billing-answers" className="text-3xl font-black uppercase">Payment and trial questions</h2>
-          <div className="mt-6 divide-y divide-white/15">{PAYMENT_FAQS.map((faq) => <details key={faq.question} className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-black"><span>{faq.question}</span><span className="text-cyan-200 transition group-open:rotate-45">+</span></summary><p className="mt-4 max-w-4xl text-sm leading-6 text-zinc-300">{faq.answer}</p></details>)}</div>
+          <div className="mt-6 divide-y divide-white/15">{PAYMENT_FAQS.map((faq) => <details key={faq.question} className="group py-5"><summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-sm font-black"><span>{faq.question}</span><span className="text-cyan-200 transition group-open:rotate-45">+</span></summary><p className="mt-4 max-w-4xl text-sm leading-6 text-zinc-300"><PriceCopy>{faq.answer}</PriceCopy></p></details>)}</div>
           <p className="mt-6 text-sm leading-6 text-zinc-400">Review the amount, currency and billing schedule shown in Stripe before agreeing to pay. For a private billing problem, email DZN support. Do not post card details or invoices in public channels.</p>
           <div className="mt-4 flex flex-wrap gap-x-5 gap-y-3 text-sm font-bold text-cyan-200">
             <a href={DZN_SUPPORT_EMAIL_HREF} className="inline-flex min-h-11 items-center underline underline-offset-4">Email {DZN_SUPPORT_EMAIL}</a>

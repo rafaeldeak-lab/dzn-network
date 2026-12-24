@@ -181,7 +181,7 @@
     "test:billing-plans": "tsx scripts/test-billing-plans.ts && npm run test:payment-copy && npm run test:owner-onboarding-access && npm run test:checkout-price-contract && npm run test:billing-payment-recovery && npm run test:checkout-retry-safety && npm run test:billing-webhook-atomic && npm run test:billing-reminders && npm run test:stripe-test-mode-origin-isolation",
     "test:checkout-sandbox-deploy-contract": "tsx scripts/test-checkout-sandbox-deploy-contract.ts",
     "test:pages-preview-host-guard": "tsx scripts/test-pages-preview-host-guard.ts",
-    "test:payment-copy": "tsx scripts/test-payment-copy.ts",
+    "test:payment-copy": "tsx scripts/test-payment-copy.ts && tsx scripts/test-local-prices.ts",
     "test:checkout-price-contract": "tsx scripts/test-checkout-price-contract.ts",
     "qa:payment-copy": "node scripts/qa-payment-copy.mjs",
     "qa:billing-policy-readiness": "node scripts/qa-billing-policy-readiness.mjs",

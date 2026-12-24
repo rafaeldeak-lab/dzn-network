@@ -133,7 +133,8 @@
 }
 
 .case-picker,.tier-filter { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:16px 0 }
-.case-picker button { min-height:42px; flex:1; white-space:nowrap }
+.case-picker button { min-height:42px; flex:1; min-width:0; white-space:normal; overflow-wrap:anywhere }
+.tier-shelf button strong, .tier-stage h3, .tier-consent button { overflow-wrap:anywhere; white-space:normal }
 .case-shelf.tier-shelf { grid-template-rows:auto repeat(3,1fr) }
 .tier-case { display:block; aspect-ratio:1; width:clamp(66px,7vw,105px); background:var(--chest) center/contain no-repeat; flex:none; filter:drop-shadow(0 6px 8px #0007) }
 .tier-stage { padding-top:42px; min-height:470px }
@@ -174,7 +175,7 @@
 @media(max-width:580px) {
  .tier-stage { min-height:360px }
  .tier-model { width:180px }
- .case-picker { display:grid; grid-template-columns:1fr 1fr }
+ .case-picker { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
  .case-picker button { font-size:12px; padding:7px }
  .tier-filter h3 { flex-basis:100% }
  .tier-filter input:not([type=checkbox]) { width:100% }

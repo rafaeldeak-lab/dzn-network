@@ -1,5 +1,7 @@
 "use client";
 
+import { CurrencyNote, PriceCopy, useLocalPrices } from "../billing/local-price";
+
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ChevronRight, PackageOpen, History, Scan } from "lucide-react";
 import { crateDeclaration, crateMarket, crateReview, crateTiers, editionFor, fixedContents, tierFor, tierPool, type CrateReceipt, type CrateTier } from "@/lib/crate-editions";
@@ -16,7 +18,6 @@ type Props = {
 function art(tier: CrateTier) {
   return { "--case": tier.colour, "--chest": `url("/vault/caches/${tier.art}-v1.png")` } as CSSProperties;
 }
-const money = (tier: CrateTier) => "£" + tier.price / 100;
 
 function EditionList({ items, preview, motion, onInspect, tier }: Pick<Props, "motion" | "onInspect"> & {
   items: string[]; preview?: boolean; tier: CrateTier;
@@ -33,6 +34,8 @@ function EditionList({ items, preview, motion, onInspect, tier }: Pick<Props, "m
 }
 
 export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }: Props) {
+  const prices = useLocalPrices();
+  const money = (tier: CrateTier) => prices.compact(tier.price);
   const [tier, setTier] = useState<CrateTier>(crateTiers[initial]);
   const [offers, setOffers] = useState<Offer[]>([]);
   const [mode, setMode] = useState<"loading" | "live" | "fixed" | "test" | "restricted" | "paused">("loading");
@@ -149,9 +152,10 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
     </div>
     {returnOrder && !current && <div className="case-policy">Waiting for a verified receipt. You can check again without paying twice.
       <button onClick={() => void onRefresh()}>Check order</button></div>}
+    <CurrencyNote />
     <div className="case-bay">
       <div className="case-shelf tier-shelf">
-        <div className="case-line"><strong>Choose a tier</strong><small>GBP</small></div>
+        <div className="case-line"><strong>Choose a tier</strong><small>{prices.currency}</small></div>
         {crateTiers.map(option => <button key={option.id} aria-pressed={tier.id === option.id} style={art(option)}
           disabled={opening || checking} onClick={() => choose(option)}>
           <span className="tier-case" /><span><small>{option.id !== "mythic" ? "3 rewards" : fixed ? "3 or 4 · fixed" :
@@ -178,7 +182,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
           {!opening && !exhausted && review && offer && <div className="tier-odds">
             <div><span><b>{available}</b> remaining</span>{contents ? <span><b>{contents.length}</b> included</span> : <span><b>{review.odds}%</b> per edition</span>}
               <span><b>{delivered} / {tier.cap}</b> delivered</span></div>
-            <p>{review.terms}</p>
+            <p><PriceCopy>{review.terms}</PriceCopy></p>
           </div>}
           {!opening && <>
               {latest && <button className="case-primary" onClick={() => reveal(latest)}>
@@ -203,7 +207,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
         </>}
       </div>
     </div>
-    <p className="case-policy">18+ · Prices in GBP. Your bank may charge for currency conversion. Contents depend on location. Each tier has 24 designs in three finishes. The combined series limit is £126 per account. Opening history always shows the original rewards.</p>
+    <p className="case-policy"><span>18+ · Charged in GBP. Your bank may charge for currency conversion. Contents depend on location. Each tier has 24 designs in three finishes. The combined series limit is <PriceCopy>£126</PriceCopy> per account. Opening history always shows the original rewards.</span></p>
     {paid.length > 0 && <div className="case-history">{paid.map((row,i) => <button key={row.id} disabled={opening} onClick={() => reveal(row)}><History size={14}/>{tier.name} #{i+1} · {row.date.slice(0,10)}</button>)}</div>}
     <div className="tier-filter"><h3>{visible.length} editions</h3>
       <input aria-label="Search rewards" placeholder="Search rewards" value={query} onChange={e => setQuery(e.target.value)}/>

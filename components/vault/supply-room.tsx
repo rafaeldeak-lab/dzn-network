@@ -1,10 +1,13 @@
 "use client";
 
+import { CurrencyNote, useLocalPrices } from "../billing/local-price";
+
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, Check, ChevronRight, History, PackageOpen, Scan, ShieldCheck, Timer } from "lucide-react";
 import { casePool, supplies, supplyCaseFor, supplyCases, type SupplyCase, type SupplyHistory } from "@/lib/vault-supplies";
 import type { VaultCabinetResponse, VaultCatalogItem } from "@/lib/vault";
 import { StreakCalendar, claimedToday } from "./login-streak";
+import { crateTiers } from "@/lib/crate-editions";
 import { TierRoom } from "./tier-room";
 import { SupplyArt, supplyStyle } from "./supply-art";
 
@@ -90,6 +93,7 @@ function DailyClock({ resetAt, claimed, busy, onReset }: {
 
 export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onInspect, onVault }: Props) {
   const state = data.supply;
+  const prices = useLocalPrices();
   const [tiers, setTiers] = useState(0);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has("drop")) {
@@ -151,10 +155,10 @@ export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onI
       <button onClick={onVault} disabled={opening}><ArrowLeft size={14} />My collection</button>
     </div>
     <div className="case-picker"><button aria-pressed="true" disabled={opening}>Daily · Free</button>
-      <button disabled={opening} onClick={() => setTiers(1)}>Origin · £1</button>
-      <button disabled={opening} onClick={() => setTiers(2)}>Elite · £2</button>
-      <button disabled={opening} onClick={() => setTiers(3)}>Mythic · £3</button>
+      {crateTiers.map((tier, index) =>
+        <button key={tier.id} disabled={opening} onClick={() => setTiers(index + 1)}>{tier.name} · {prices.compact(tier.price)}</button>)}
     </div>
+    <CurrencyNote />
     {data.scope === "player" && collected < supplies.length && <DailyClock key={state.day}
       resetAt={resetAt} claimed={!!today} busy={busy || opening}
       onReset={() => { setExpiredDay(state.day); setError(""); void onRefresh(true); }} />}

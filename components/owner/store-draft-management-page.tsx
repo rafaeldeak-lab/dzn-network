@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalPrice, PriceCopy } from "../billing/local-price";
+
 import {
   AlertTriangle,
   ArrowLeft,
@@ -342,7 +344,7 @@ export function StoreDraftManagementPage() {
               </div> : <ProductPreview key={key} productKey={key} name={name} />}
               <div className="mt-4 flex items-start justify-between gap-3 text-xl font-black">
                 <h3 className="min-w-0 [overflow-wrap:anywhere]">{name}</h3>
-                <span className="text-cyan-100">{amount ? formatPrice(amount) : "—"}</span>
+                <span className="text-cyan-100">{amount ? <LocalPrice pence={amount}>{formatPrice(amount)}</LocalPrice> : "—"}</span>
               </div>
               <p className="mt-2 text-sm leading-6 text-zinc-300 [overflow-wrap:anywhere]">{creating ? form.description : choice.description}</p>
               {crate && <p className="mt-2 text-sm text-cyan-200">In Belgium, Brazil and mainland China the buyer sees the exact contents before paying. Every second fixed Mythic includes a fourth edition.</p>}
@@ -379,12 +381,12 @@ export function StoreDraftManagementPage() {
               {!design && choice.status === "Live" && <p className="rounded-lg border border-emerald-300/20 bg-emerald-300/5 p-3 text-sm text-emerald-100">This item is published and available to buy.</p>}
               <div className="mt-5 border-t border-white/10 pt-5">
                 <h3 className="font-black">Supply crates · International · 18+</h3>
-                <p className="mt-2 text-sm leading-6 text-zinc-400">Origin £1 · Elite £2 · Mythic £3. Random crates deliver three editions with a 50% chance of a fourth for Mythic. Some locations receive fixed contents or preview access only.</p>
+                <p className="mt-2 text-sm leading-6 text-zinc-400"><PriceCopy>Origin £1 · Elite £2 · Mythic £3.</PriceCopy> Random crates deliver three editions with a 50% chance of a fourth for Mythic. Some locations receive fixed contents or preview access only.</p>
                 {pendingCrates.length > 0 && <button className={secondary + " mt-3 w-full"} disabled={!canRelease} onClick={() => openReview(pendingCrates)}>Review unpublished crates ({pendingCrates.length})</button>}
               </div>
               <div className="mt-5 border-t border-white/10 pt-5">
                 <h3 className="font-black">Field series</h3>
-                <p className="mt-2 text-sm leading-6 text-zinc-400">18 designs across six product types. Supporter cards cost £3 each. All others cost £2 each.</p>
+                <p className="mt-2 text-sm leading-6 text-zinc-400">18 designs across six product types. <PriceCopy>Supporter cards cost £3 each. All others cost £2 each.</PriceCopy></p>
                 {pending.length > 0 && <button className={secondary + " mt-3 w-full"} disabled={!canRelease} onClick={() => openReview(pending)}>Review all unpublished designs ({pending.length})</button>}
                 {!canRelease && !busy && <p className="mt-3 text-xs text-amber-200">{nextCursor ? "Load all catalogue pages before publishing." : "Publishing requires verified checkout, publication status and Player Vault delivery in the same mode."}</p>}
                 <p className="mt-4 text-xs leading-5 text-zinc-400"><ShieldCheck className="mr-1 inline text-emerald-300" size={15} />Account-bound cosmetics. No effect on XP, rank, or eligibility.</p>
