@@ -123,6 +123,20 @@ export function PlayerGameIdentityLinks() {
   const [manualServerRef, setManualServerRef] = useState("");
   const [serverSearch, setServerSearch] = useState("");
   const [playerId, setPlayerId] = useState("");
+  const [declared, setDeclared] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/player/main-account", { cache: "no-store", signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (data?.state === "declared" && data.name && !controller.signal.aborted) {
+          setDeclared(data.name);
+          setPlayerId(data.name);
+        }
+      }).catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     let activeRequest = true;
@@ -209,6 +223,7 @@ export function PlayerGameIdentityLinks() {
       setManualServerRef("");
       setServerSearch("");
       setPlayerId("");
+      setDeclared("");
       const nextState = await loadIdentityLinks();
       setIdentityState(nextState);
     } catch {
@@ -395,12 +410,14 @@ export function PlayerGameIdentityLinks() {
             </label>
             <input
               id="game-identity-player-id"
+                readOnly={Boolean(declared)}
               value={playerId}
               onChange={(event) => setPlayerId(event.target.value)}
               autoComplete="off"
               className="mt-2 min-h-11 w-full rounded-md border border-white/12 bg-slate-950/80 px-3 text-sm font-semibold text-white outline-none transition focus:border-cyan-200"
               placeholder="For example: xAKA-MINI_KickAs"
             />
+              {declared && <a className="mt-2 inline-block text-sm text-cyan-200 underline" href="/player/main-account?next=/player/profile">Correct my main name</a>}
             <button
               type="submit"
               disabled={!canSubmit}
