@@ -102,7 +102,7 @@ export function StationBackdrop({ backdrop, stage = false }: { backdrop: VaultCa
       aria-hidden="true"
       data-chamber={backdrop.id === "nebula-chamber"}
       style={{ ...gearStyle(backdrop), backgroundImage: `url("${backdropArt(backdrop)}")` }}
-    >{!stage && <ArtMotion scene={scene === "nebula" ? "space" : backdrop.effect}/>}</div>
+    >{!stage && <ArtMotion scene={scene === "nebula" ? "portal" : backdrop.effect}/>}</div>
   );
 }
 

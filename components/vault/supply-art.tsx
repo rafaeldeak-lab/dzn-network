@@ -60,7 +60,7 @@ export function backdropArt(item: VaultCatalogItem) {
 export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: boolean }) {
   const edition = editionArt(item.id);
   const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
-  if (item.kind === "scene") return <span aria-hidden="true" className="dzn-supply-art tide-scenery" style={{ backgroundImage: `url("${backdropArt(item)}")` }}><ArtMotion scene="space"/></span>;
+  if (item.kind === "scene") return <span aria-hidden="true" className="dzn-supply-art tide-scenery" style={{ backgroundImage: `url("${backdropArt(item)}")` }}><ArtMotion scene="portal"/></span>;
   if (["character","armband","helmet","vest","frame"].includes(item.kind)) return (
     <span className="dzn-supply-art" style={gearStyle(item)} data-grade={edition?.tier.id}
       data-motion={motion} data-kind={item.kind} aria-hidden="true">

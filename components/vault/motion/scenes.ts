@@ -187,6 +187,16 @@ function background(c: Brush,t: number,key: string) {
     case "chernarus": case "forest": grove(c,t); break;
     case "neon_city": case "storm": case "night_ops": storm(c,t); rain(c,t); break;
     case "island": case "military": birds(c,t); plume(c,t*.52,672,337,175,46,-578,"#b4ceca",.35); break;
+    case "portal": {
+      // The chamber print is portrait and centre-cropped. Keep the orbit
+      // inside the opening and preserve round geometry across aspect ratios.
+      const ratio = c.canvas.width / c.canvas.height;
+      c.translate(360,220);
+      const zoom = Math.min(1, 1.5 * ratio);
+      c.scale(zoom/(1.5*ratio),zoom);
+      debris(c,t,95*cos(.63*t),42*sin(.63*t),28);
+      break;
+    }
     case "signal": case "space": debris(c,t,480+46*sin(t*.25),155+23*cos(t*.25),63); break;
     case "apocalypse": case "ember": case "gold":
       plume(c,t,552,437,131,370,115,"#594037",.72);
