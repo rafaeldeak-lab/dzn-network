@@ -185,7 +185,7 @@ async function authenticatedOwner(env: Env, request: Request, scope: VaultScope,
   return { scope, id: server.id, displayName: server.server_name || "DZN Server", user, sessionHash };
 }
 
-async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetResponse> {
+async function readCabinet(env: Env, owner: ScopeOwner, alignForDisplay = true): Promise<VaultCabinetResponse> {
   const [grants, purchaseRead, saved, claimed, profile, supply] = await Promise.all([
     readNativeItems(env.DB, owner), readPurchases(env, owner), readShowcase(env.DB, owner),
     env.DB.prepare(`SELECT item_id FROM dzn_vault_grants WHERE scope_type = ? AND scope_id = ? AND source_type = 'welcome'`)
@@ -194,7 +194,7 @@ async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetRes
   ]);
   const claimedItems = new Set((claimed.results ?? []).map((item) => item.item_id));
   const items = [...grants, ...purchaseRead.items];
-  if (saved.slots.survivor) {
+  if (alignForDisplay && saved.slots.survivor) {
     saved.slots.survivor = alignSlots(saved.slots.survivor, new Map(items.map(item => [item.id, item.catalog])));
   }
   return {
@@ -473,13 +473,28 @@ async function claimWelcome(env: Env, owner: AuthenticatedOwner) {
   await guardedBatch(env.DB, statements);
 }
 
+// A displayed legacy save can move one attachment to its dedicated slot.
+// Compare with the stored reference even after revocation or a Store outage.
+// On this path we persist only the stored slots, never the submitted placement.
+function unchangedDisplay(submitted: VaultSlots, stored: VaultSlots): boolean {
+  const original = JSON.stringify(stored);
+  if (JSON.stringify(submitted) === original) return true;
+  const before = stored.survivor;
+  const after = submitted.survivor;
+  if (!before?.attachment || !after || after.attachment !== null) return false;
+  return (["eyes", "light"] as const).some(slot => before[slot] === null &&
+    after[slot] === before.attachment && JSON.stringify({ ...submitted,
+      survivor: { ...after, attachment: before.attachment, [slot]: null },
+    }) === original);
+}
+
 async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInput) {
-  const cabinet = await readCabinet(env, owner);
+  const cabinet = await readCabinet(env, owner, false);
   if (cabinet.showcase.version !== input.expectedVersion) throw conflict();
   const references = selectedReferences(input.slots);
   // Privacy-reducing unpublication keeps all saved references unchanged and must
   // remain possible during an ownership-source outage or after a reversal.
-  const unpublishOnly = !input.published && JSON.stringify(input.slots) === JSON.stringify(cabinet.showcase.slots);
+  const unpublishOnly = !input.published && unchangedDisplay(input.slots, cabinet.showcase.slots);
   if (!unpublishOnly && cabinet.purchaseSource === "unavailable" && [...references, ...selectedReferences(cabinet.showcase.slots)].some((id) => id.startsWith("store:"))) {
     throw new VaultError(503, "PURCHASE_SOURCE_UNAVAILABLE", "Your purchased collection is temporarily unavailable. Your saved showcase has been kept.");
   }
@@ -514,7 +529,8 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
   });
   const nextVersion = input.expectedVersion + 1;
   const now = new Date().toISOString();
-  const slotsJson = JSON.stringify(input.slots);
+  const savedSlots = unpublishOnly ? cabinet.showcase.slots : input.slots;
+  const slotsJson = JSON.stringify(savedSlots);
   await guardedBatch(env.DB, [
     assertion(env.DB, guard),
     env.DB.prepare(`INSERT INTO dzn_vault_showcases (scope_type, scope_id, version, published, slots_json, updated_by_user_id, updated_at)
@@ -526,7 +542,7 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
       (id, scope_type, scope_id, actor_user_id, action, previous_version, next_version, detail_json, created_at)
       VALUES (?, ?, ?, ?, 'showcase_saved', ?, ?, ?, ?)`)
       .bind(crypto.randomUUID(), owner.scope, owner.id, owner.user.id, input.expectedVersion, nextVersion,
-        JSON.stringify({ published: input.published, slots: input.slots }), now),
+        JSON.stringify({ published: input.published, slots: savedSlots }), now),
     assertion(env.DB, combineGuards(access, entitlementGuard)),
   ]);
 }

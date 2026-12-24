@@ -36,17 +36,19 @@ function simplifyMesh(data, bin, primitive, target) {
     attributes[i * 5 + 3] = uv[i * 2];
     attributes[i * 5 + 4] = uv[i * 2 + 1];
   }
+  // Never collapse across UV seams. Otherwise the fitted asset still has
+  // correct bounds, but close-ups sample unrelated regions of the atlas.
   const [ix, error] = MeshoptSimplifier.simplifyWithAttributes(
     original,
     p,
     3,
     attributes,
     5,
-    [0.006, 0.006, 0.006, 0.04, 0.04],
+    [0.006, 0.006, 0.006, 0.35, 0.35],
     null,
     target * 3,
     0.015,
-    ["Permissive", "Prune"],
+    ["Prune"],
   );
   const [remap, count] = MeshoptSimplifier.compactMesh(ix);
   assert(ix.length && count && error <= 0.016);

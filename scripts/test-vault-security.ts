@@ -370,7 +370,11 @@ async function run() {
     db.sqlite.prepare("UPDATE dzn_vault_showcases SET slots_json=?").run(JSON.stringify({...slots,survivor:old}));
     const reopened=await cabinet(await player(env));
     assert.deepEqual(reopened.showcase.slots.survivor,{...starter(),eyes:"grant:goggles"});
+    db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='goggles'");
+    const tampered = { ...reopened.showcase.slots, survivor:{ ...starter(), eyes:"grant:goggles", base:"scout" } };
+    assert.equal((await player(env,"PUT",{expectedVersion:1,published:false,slots:tampered})).status,400);
     const hidden=await cabinet(await player(env,"PUT",{expectedVersion:1,published:false,slots:reopened.showcase.slots}));
+    assert.deepEqual(hidden.showcase.slots.survivor, { ...starter(), attachment:"grant:goggles" });
     assert.equal(hidden.showcase.published,false);
   });
 
