@@ -3,6 +3,7 @@
 @import "./store-field.css";
 @import "./vault-supplies.css";
 @import "./survivor.css";
+@import "./tide-station.css";
 
 :root {
   --background: #02030a;

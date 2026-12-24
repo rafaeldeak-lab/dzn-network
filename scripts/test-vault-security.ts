@@ -1,4 +1,6 @@
-import { starter } from "../lib/survivor";
+import { gearSlot, hasMounts, starter, streakGear } from "../lib/survivor";
+import { crateTerms, editions } from "../lib/crate-editions";
+import { supplies } from "../lib/vault-supplies";
 import assert from "node:assert/strict";
 import { handlePrivateVault, handlePublicPlayerVault, vaultStoreMode } from "../functions/_lib/vault";
 import type { Env } from "../functions/_lib/types";
@@ -295,6 +297,77 @@ async function run() {
     assert.doesNotMatch(projection, /grant:|login-v1|vault-player|streak":/);
     db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE item_id='login-7-character'");
     assert.doesNotMatch(await readPublic(), /The Warden/);
+  });
+
+  for (const item of [...supplies, ...editions, ...streakGear]) {
+    assert.ok(gearSlot(item), "No loadout slot for " + item.id);
+    if (item.kind === "weapon") assert.equal(hasMounts(item), !item.id.endsWith("rescue-weapon"));
+    if (item.kind === "attachment") {
+      const slot = item.id.endsWith("ashfall-attachment") ? "light" :
+        item.id.endsWith("quarantine-attachment") ? "eyes" : "attachment";
+      assert.equal(gearSlot(item), slot, item.id);
+    }
+  }
+
+  await scenario("Tide Station validates each owned mount and drops orphaned public parts", async ({ db, env }) => {
+    const grant = db.sqlite.prepare("INSERT INTO dzn_vault_grants (id,scope_type,scope_id,item_id,source_type,source_key) VALUES (?, 'player','vault-player',?,'earned',?)");
+    for (const id of ["whiteout-weapon","rescue-weapon","whiteout-attachment","ashfall-attachment","quarantine-attachment","rescue-card"]) {
+      grant.run(id,"supply-"+id,"drop-"+id);
+    }
+    const survivor = { ...starter(), weapon:"grant:whiteout-weapon", attachment:"grant:whiteout-attachment",
+      light:"grant:ashfall-attachment", eyes:"grant:quarantine-attachment", card:"grant:rescue-card" };
+    const save = (build:unknown) => player(env, "PUT", {expectedVersion:0,published:true,slots:{...emptyVaultSlots(),survivor:build}});
+    for (const bad of [{light:survivor.attachment},{eyes:survivor.light},{weapon:null},{weapon:"grant:rescue-weapon"},
+      {light:"grant:unowned"},{eyes:"grant:not-owned"},{card:survivor.eyes},{other:true}]) {
+      assert.equal((await save({...survivor,...bad})).status,400);
+    }
+    assert.equal(savedCount(db),0);
+    assert.deepEqual((await cabinet(await save(survivor))).showcase.slots.survivor,survivor);
+    const published = async () => (await handlePublicPlayerVault(new Request("https://local.test/public"),env,VAULT_LOCAL.handle)).text();
+    const result = await published();
+    for (const name of ["Glacial Glass","Night Shift","Wick","Permafrost","First Response"]) assert.ok(result.includes(name));
+    assert.doesNotMatch(result,/grant:|vault-player/);
+    db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='whiteout-weapon'");
+    const filtered=await published();
+    assert.doesNotMatch(filtered,/Permafrost|Glacial Glass|Wick/);
+    assert.match(filtered,/Night Shift/);
+  });
+
+  await scenario("Cobalt kit resolves each earned crate pick and disappears on reversal", async ({ db, env }) => {
+    await seedVaultPurchase(db as unknown as D1Database, { id: "cobalt" });
+    const key = "dzn-case-origin-v1";
+    const items = ["whiteout-weapon", "whiteout-attachment", "ashfall-attachment"].map(id => key + "-0-supply-" + id);
+    const pack = JSON.stringify({ crate: { version: crateTerms, key, items, extra: false } });
+    db.sqlite.prepare("UPDATE store_commerce_orders SET fulfilled_at=CURRENT_TIMESTAMP, immutable_item_snapshot_json=? WHERE id='order-cobalt'").run(pack);
+    for (const table of ["store_commerce_entitlements", "store_commerce_order_items"]) {
+      db.sqlite.prepare(`UPDATE ${table} SET product_key=?, fulfilment_kind='cosmetic_entitlement' WHERE order_id='order-cobalt'`).run(key);
+    }
+    const survivor = { ...starter(), weapon: "store:cobalt_pick0", attachment: "store:cobalt_pick1", light: "store:cobalt_pick2" };
+    const slots = { ...emptyVaultSlots(), survivor };
+    const save = (build: typeof survivor) => player(env, "PUT", {
+      expectedVersion: 0, published: true, slots: { ...slots, survivor: build },
+    });
+    assert.equal((await save({ ...survivor, light: "store:cobalt_pick3" })).status, 400);
+    assert.deepEqual((await cabinet(await save(survivor))).showcase.slots.survivor, survivor);
+    const readPublic = async () => (await handlePublicPlayerVault(new Request("https://local.test/public"), env, VAULT_LOCAL.handle)).text();
+    const published = await readPublic();
+    for (const id of items) assert.ok(published.includes(id));
+    assert.doesNotMatch(published, /store:cobalt|order-cobalt/);
+    db.sqlite.exec("UPDATE store_commerce_entitlements SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='cobalt'");
+    assert.doesNotMatch(await readPublic(), /Permafrost|Glacial Glass|Wick/);
+  });
+
+  await scenario("legacy single-attachment saves reopen with the correct socket", async ({ db,env }) => {
+    db.sqlite.exec("INSERT INTO dzn_vault_grants (id,scope_type,scope_id,item_id,source_type,source_key) VALUES ('goggles','player','vault-player','supply-quarantine-attachment','earned','old-drop')");
+    const slots={...emptyVaultSlots(),survivor:starter()};
+    await cabinet(await player(env,"PUT",{expectedVersion:0,published:true,slots}));
+    const old={base:"ranger",character:null,helmet:null,vest:null,armband:null,weapon:null,
+      attachment:"grant:goggles",frame:null,insignia:null,relic:null};
+    db.sqlite.prepare("UPDATE dzn_vault_showcases SET slots_json=?").run(JSON.stringify({...slots,survivor:old}));
+    const reopened=await cabinet(await player(env));
+    assert.deepEqual(reopened.showcase.slots.survivor,{...starter(),eyes:"grant:goggles"});
+    const hidden=await cabinet(await player(env,"PUT",{expectedVersion:1,published:false,slots:reopened.showcase.slots}));
+    assert.equal(hidden.showcase.published,false);
   });
 
   await scenario("withheld and earlier editions cannot be drawn again", async ({ db, env }) => {

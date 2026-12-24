@@ -1,4 +1,4 @@
-import { gearSlots, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
+import { alignSlots, gearSlots, originalSlots, gearSlot, hasMounts, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
 import { crateTerms, editionFor, tierFor, type CrateReceipt } from "../../lib/crate-editions";
 import { sampleUnique, testCratesEnabled } from "./crate-packs";
 import { casePool, supplies, supplyCases, type SupplyState } from "../../lib/vault-supplies";
@@ -183,9 +183,13 @@ async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetRes
     publicProfileLocation(env.DB, owner), supplyState(env.DB, owner),
   ]);
   const claimedItems = new Set((claimed.results ?? []).map((item) => item.item_id));
+  const items = [...grants, ...purchaseRead.items];
+  if (saved.slots.survivor) {
+    saved.slots.survivor = alignSlots(saved.slots.survivor, new Map(items.map(item => [item.id, item.catalog])));
+  }
   return {
     ok: true, scope: owner.scope, displayName: owner.displayName,
-    items: [...grants, ...purchaseRead.items], showcase: saved,
+    items, showcase: saved,
     welcomeAvailable: VAULT_WELCOME_ITEMS[owner.scope].some((id) => !claimedItems.has(id)),
     login: await loginStatus(env.DB, owner, supply),
     purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, drawnEditions: purchaseRead.drawn,
@@ -475,7 +479,9 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
   const build = input.slots.survivor;
   if (build && (owner.scope !== "player" || (!unpublishOnly && gearSlots.some(slot => {
     const id = build[slot];
-    return id && owned.get(id)?.catalog.kind !== slot;
+    const item = id && owned.get(id)?.catalog;
+    return id && (!item || gearSlot(item) !== slot ||
+      ((slot === "light" || slot === "attachment") && !hasMounts(owned.get(build.weapon ?? "")?.catalog)));
   })))) throw new VaultError(400, "INVALID_GEAR", "Select owned gear for the matching survivor slot.");
   const access = ownerGuard(owner);
   const entitlementGuard = ownershipGuard(owner, unpublishOnly ? [] : references, vaultStoreMode(env));
@@ -568,12 +574,12 @@ function parseSlots(value: unknown): VaultSlots {
   const slots: VaultSlots = { hero: value.hero as string | null, supporting: [...value.supporting] as VaultSlots["supporting"], scene: value.scene as string | null };
   if (Object.hasOwn(value, "survivor")) {
     const raw = value.survivor;
-    if (!record(raw) || !exactKeys(raw, ["base", ...gearSlots]) || (raw.base !== "ranger" && raw.base !== "scout")) {
+    if (!record(raw) || (!exactKeys(raw, ["base", ...gearSlots]) && !exactKeys(raw, ["base", ...originalSlots])) || (raw.base !== "ranger" && raw.base !== "scout")) {
       throw new VaultError(400, "INVALID_GEAR", "Choose a valid survivor.");
     }
     const build = starter();
     build.base = raw.base;
-    for (const slot of gearSlots) {
+    for (const slot of Object.hasOwn(raw, "light") ? gearSlots : originalSlots) {
       const id = raw[slot];
       if (id !== null && (typeof id !== "string" || !REFERENCE.test(id))) throw new VaultError(400, "INVALID_GEAR", "Invalid gear reference.");
       build[slot] = id;
