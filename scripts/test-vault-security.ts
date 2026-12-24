@@ -117,6 +117,11 @@ async function run() {
     assert.deepEqual((await rivalPage(env.DB, "", "frost-bite")).players, [{name:"DZN Player",handle:"mist"}]);
     assert.equal((await rivalPage(env.DB, "private", "")).players.length, 0);
     assert.equal((await rivalPage(env.DB, "%", "")).players.length, 0);
+    db.sqlite.exec("UPDATE users SET username='Élite' WHERE id='vault-player'");
+    for (const search of ["Élite", "élite", "elite", "Eli", "élt"]) {
+      assert.deepEqual((await rivalPage(env.DB, search, "")).players, [{name:"Élite",handle:"frost-bite"}]);
+    }
+    assert.equal((await rivalPage(env.DB, "unrelated", "")).players.length, 0);
     db.sqlite.exec("UPDATE player_public_profiles SET status='disabled' WHERE handle='mist'; UPDATE player_profile_privacy_preferences SET public_profile_enabled=0 WHERE user_id='vault-player'");
     assert.deepEqual((await rivalPage(env.DB, "", "")).players, []);
   });
