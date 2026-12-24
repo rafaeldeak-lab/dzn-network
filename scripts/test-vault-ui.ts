@@ -121,6 +121,20 @@ assert.doesNotMatch(rooms, /dzn-case-orbit|Play reveal|Skip reveal|Skip animatio
 assert.doesNotMatch(readFileSync("app/vault-supplies.css", "utf8"), /dzn-case-orbit/);
 assert.match(rooms, /role="timer" aria-live="off"/);
 assert.match(rooms, /<CollectibleHero item=\{item\} motion=\{motion\} revealing \/>/);
+const tiers = readFileSync("components/vault/tier-room.tsx", "utf8");
+const catalogue = tiers.slice(tiers.indexOf('<div className="case-bay">'), tiers.indexOf("<dialog "));
+const purchase = tiers.slice(tiers.indexOf("<dialog "), tiers.indexOf("</dialog>"));
+assert.match(catalogue, /review\.odds/);
+assert.match(catalogue, /aria-haspopup="dialog"[\s\S]*showModal\(\)/);
+assert.doesNotMatch(catalogue, /review\.terms|tier-consent|crateDeclaration|STORE_DELIVERY_CONSENT_TEXT|type="checkbox"|void buy\(/);
+assert.match(purchase, /onClose=\{clearReview\}/);
+assert.match(purchase, /crateDeclaration[\s\S]*STORE_DELIVERY_CONSENT_TEXT/);
+assert.match(purchase, /disabled=\{checking \|\| !accepted\} onClick=\{\(\) => void buy\(\)\}/);
+assert.doesNotMatch(purchase, /defaultChecked/);
+for (const route of ["terms", "refunds"]) {
+  assert.ok(purchase.includes('href="/' + route + '#supply-crates"'));
+  assert.match(readFileSync("app/" + route + "/page.tsx", "utf8"), /<PolicySection id="supply-crates"/);
+}
 const midnight = Date.parse("2027-01-01T00:00:00Z");
 const snapshot = { day: "2026-12-31", serverTime: midnight - 900, collected: [], history: [] };
 for (const clock of [midnight, midnight - 6 * 3600000, midnight + 3 * 3600000]) {

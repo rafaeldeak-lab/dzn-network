@@ -1,4 +1,5 @@
 import { CurrencyNote, PriceCopy } from "@/components/billing/local-price";
+import Link from "next/link";
 import type { Metadata } from "next";
 import { PolicyPage, PolicySection } from "@/components/site/policy-page";
 import { DZN_SUPPORT_EMAIL, DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
@@ -13,10 +14,17 @@ export default function RefundsPage() {
   return (
     <PolicyPage eyebrow="DZN Network policies" title="Cancellations and Refunds" updated="24 December 2026">
       <PolicySection title="Digital supporter items">
-        <p>For a paid supply crate, delivery is the addition of the allocated editions to your Player Vault after payment confirmation. Viewing the opening animation is optional. A refund or reversal can remove the whole allocation, including any bonus. Previously delivered editions remain excluded from future draws and the account limit does not reset.</p>
         <p>Supporter cards and other digital cosmetics are optional one-time purchases. If you request immediate delivery and acknowledge that you may lose the right to cancel, your cancellation right may end once delivery begins, where applicable.</p>
         <p>This does not remove your rights if digital content is faulty, not delivered, or not as described. Contact <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a> if you need help with a purchase.</p>
       </PolicySection>
+
+      <PolicySection id="supply-crates" title="Supply crate cancellations and refunds">
+        <p>Review the price and either the current odds or the exact editions before you pay. You can close the purchase review without placing an order. See the <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#supply-crates">terms of sale for supply crates</Link> for age and payment requirements, finishes, bonuses and account limits.</p>
+        <p><strong className="text-white">Immediate delivery.</strong> Before paying, you must expressly request immediate delivery and acknowledge that, where applicable, you lose the right to cancel once delivery begins. Delivery means adding the allocated editions to your Player Vault after payment confirmation. You do not have to watch the opening animation to receive them.</p>
+        <p><strong className="text-white">Refunds and reversals.</strong> A refund or reversal can remove the full allocation, including any bonus. Previously delivered editions stay out of the pool and account limits do not reset. Replaying the opening shows the same rewards.</p>
+        <p>Your rights if the content is faulty, missing or not as described are unaffected. If something is wrong, contact <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a> with the purchase details listed below. Never send card details or passwords.</p>
+      </PolicySection>
+
       <PolicySection title="Cancel a subscription">
         <p>Open <strong className="text-white">Dashboard &gt; Billing &amp; Plan &gt; Manage Billing</strong> and use Stripe&apos;s customer portal to turn off renewal. You can do this at any time.</p>
         <p><PriceCopy>For an eligible Starter trial, cancel before the trial deadline shown by Stripe to avoid the first GBP 2 payment. Pro has no trial and its first GBP 10 payment is due when you confirm Checkout. Both plans otherwise renew monthly.</PriceCopy></p>

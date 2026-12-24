@@ -1,9 +1,9 @@
 "use client";
 
-import { CurrencyNote, PriceCopy, useLocalPrices } from "../billing/local-price";
+import { CurrencyNote, useLocalPrices } from "../billing/local-price";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowLeft, ChevronRight, PackageOpen, History, Scan } from "lucide-react";
+import { ArrowLeft, ChevronRight, PackageOpen, History, Scan, ShoppingBag, X } from "lucide-react";
 import { crateDeclaration, crateMarket, crateReview, crateTiers, editionFor, fixedContents, tierFor, tierPool, type CrateReceipt, type CrateTier } from "@/lib/crate-editions";
 import { STORE_DELIVERY_CONSENT_TEXT } from "@/lib/store-purchase-consent";
 import type { VaultCabinetResponse, VaultCatalogItem } from "@/lib/vault";
@@ -52,6 +52,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   const [returnOrder, setReturnOrder] = useState("");
   const [opened, setOpened] = useState<string[]>([]);
   const stage = useRef<HTMLDivElement>(null);
+  const checkout = useRef<HTMLDialogElement>(null);
   const sent = useRef(false);
   const receipts = data.paidCrates ?? [];
   const paid = receipts.filter(row => row.key === tier.key);
@@ -104,8 +105,11 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
     return () => clearTimeout(timer);
   }, [opening, motion]);
 
+  function clearReview() {
+    setConsent(""); setDelivery(""); setEligibility("");
+  }
   function choose(next: CrateTier) {
-    setTier(next); setShown(undefined); setConsent(""); setDelivery(""); setEligibility(""); setQuery(""); setFilter(""); setNotice(""); setOwnedOnly(false);
+    setTier(next); setShown(undefined); clearReview(); setQuery(""); setFilter(""); setNotice(""); setOwnedOnly(false);
   }
   function reveal(entry: CrateReceipt) {
     setOpened(list => list.includes(entry.id) ? list : [...list, entry.id]);
@@ -113,7 +117,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
     stage.current?.scrollIntoView({ block: "nearest" });
   }
   async function buy() {
-    if (!offer || !accepted || !review || sent.current || data.scope !== "player" || exhausted) return;
+    if (!checkout.current?.open || !offer || !accepted || !review || sent.current || data.scope !== "player" || exhausted) return;
     sent.current = true; setChecking(true); setNotice("");
     const key = "dzn-case-retry:" + offer.publication_id;
     try {
@@ -131,7 +135,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
       const result = await response.json();
       if (result.error === "ORDER_EXPIRED" || result.error === "ORDER_CONSENT_RESTART_REQUIRED") sessionStorage.removeItem(key);
       if (["CRATE_REVIEW_REQUIRED", "CRATE_REGION", "ORDER_CONSENT_RESTART_REQUIRED"].includes(result.error)) {
-        setConsent(""); setDelivery(""); setEligibility("");
+        clearReview();
         await onRefresh();
       }
       if (!response.ok || !result.checkout?.url) throw new Error(result.message ?? "Checkout is currently unavailable.");
@@ -140,6 +144,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
       if (result.order?.id) sessionStorage.setItem(key + ":order", result.order.id);
       window.location.assign(url.href);
     } catch (error) {
+      checkout.current?.close();
       setNotice(error instanceof Error ? error.message : "Could not confirm checkout. Retry this order.");
       sent.current = false; setChecking(false);
     }
@@ -152,7 +157,6 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
     </div>
     {returnOrder && !current && <div className="case-policy">Waiting for a verified receipt. You can check again without paying twice.
       <button onClick={() => void onRefresh()}>Check order</button></div>}
-    <CurrencyNote />
     <div className="case-bay">
       <div className="case-shelf tier-shelf">
         <div className="case-line"><strong>Choose a tier</strong><small>{prices.currency}</small></div>
@@ -182,32 +186,61 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
           {!opening && !exhausted && review && offer && <div className="tier-odds">
             <div><span><b>{available}</b> remaining</span>{contents ? <span><b>{contents.length}</b> included</span> : <span><b>{review.odds}%</b> per edition</span>}
               <span><b>{delivered} / {tier.cap}</b> delivered</span></div>
-            <p><PriceCopy>{review.terms}</PriceCopy></p>
           </div>}
           {!opening && <>
-              {latest && <button className="case-primary" onClick={() => reveal(latest)}>
-                <PackageOpen size={15}/>{opened.includes(latest.id) ? "View latest rewards" : "Open purchased crate"}</button>}
-              {data.scope !== "player" ? <a className="tier-link" href="/player/cabinet#crates">Go to Player Vault for purchases</a>
-                : exhausted ? <p>Purchase limit reached for this series.</p>
-                : returnOrder && !current ? null : offer && review ? <div className="tier-consent">
-                  {live && <label><input type="checkbox" checked={eligibility === review.consent} disabled={checking}
-                    onChange={e => setEligibility(e.target.checked ? review.consent : "")}/> {crateDeclaration}</label>}
-                  <label><input type="checkbox" checked={consent === review.consent} disabled={checking}
-                    onChange={e => setConsent(e.target.checked ? review.consent : "")}/> {fixed ? "I confirm the exact editions and price shown above." : "I understand the random contents, finishes, price and odds shown above."}</label>
-                  <label><input type="checkbox" checked={delivery === review.consent} disabled={checking}
-                    onChange={e => setDelivery(e.target.checked ? review.consent : "")}/> {STORE_DELIVERY_CONSENT_TEXT}</label>
-                  <div className="case-actions"><a href="/terms">Terms of sale</a><a href="/refunds">Cancellations and refunds</a></div>
-                  <button className="case-primary" disabled={checking || !accepted} onClick={() => void buy()}>
-                    {checking ? "Opening checkout…" : (live ? "Buy with Stripe · " : "Test checkout · ") + money(tier)}
-                  </button>
-                </div> : <small>{mode === "restricted" ? "Paid crates are unavailable for this location. You can still browse the collection." :
-                  mode === "loading" ? "Checking availability…" : "Preview · Checkout unavailable"}</small>}
+              <div className="case-actions">
+                {latest && <button onClick={() => reveal(latest)}>
+                  <PackageOpen size={15}/>{opened.includes(latest.id) ? "View latest rewards" : "Open purchased crate"}</button>}
+                {data.scope !== "player" ? <a className="tier-link" href="/player/cabinet#crates">Go to Player Vault for purchases</a>
+                  : exhausted ? <p>Purchase limit reached for this series.</p>
+                  : returnOrder && !current ? null : offer && review ?
+                    <button type="button" className="case-primary" aria-haspopup="dialog" disabled={checking}
+                      onClick={() => { clearReview(); setNotice(""); checkout.current?.showModal(); }}>
+                      <ShoppingBag size={16} aria-hidden="true" />Review purchase<ChevronRight size={16} aria-hidden="true" />
+                    </button> : <small>{mode === "restricted" ? "Paid crates are unavailable for this location. You can still browse the collection." :
+                    mode === "loading" ? "Checking availability…" : "Preview · Checkout unavailable"}</small>}
+              </div>
               {notice && <p role="alert">{notice}</p>}
             </>}
         </>}
       </div>
     </div>
-    <p className="case-policy"><span>18+ · Charged in GBP. Your bank may charge for currency conversion. Contents depend on location. Each tier has 24 designs in three finishes. The combined series limit is <PriceCopy>£126</PriceCopy> per account. Opening history always shows the original rewards.</span></p>
+    {data.scope === "player" && !exhausted && offer && review &&
+      <dialog ref={checkout} className="tier-consent" key={[mode, offer.publication_id, review.consent].join(":")}
+        aria-label={`Review ${tier.name} crate purchase`} onClose={clearReview}
+        onCancel={event => { if (checking) event.preventDefault(); }}>
+        <div className="tier-review-head">
+          <span className="tier-case" aria-hidden="true" />
+          <div><small>Review purchase</small><h3>{tier.name} crate</h3></div>
+          <button type="button" aria-label="Close review" disabled={checking} onClick={() => checkout.current?.close()}><X size={18} /></button>
+        </div>
+        <div className="tier-summary">
+          <strong>£{tier.price / 100} GBP · One-time payment</strong>
+          {prices.currency !== "GBP" && <span>{money(tier)} {prices.currency}</span>}
+          {contents ? <>
+            <p>{contents.length} fixed editions</p>
+            <ul>{contents.map(id => <li key={id}>{editionFor(id)!.name}</li>)}</ul>
+          </> : <>
+            <p>3 random editions{tier.id === "mythic" && " · 50% chance of a fourth"}</p>
+            <p>{available} left · {review.odds}% per edition{tier.id === "mythic" && " including the bonus"}</p>
+            <p>Different finishes count as separate editions.</p>
+          </>}
+          <CurrencyNote />
+        </div>
+        <div className="tier-policies">
+          <a href="/terms#supply-crates" target="_blank" rel="noopener noreferrer">Terms of sale</a>
+          <a href="/refunds#supply-crates" target="_blank" rel="noopener noreferrer">Cancellations and refunds</a>
+        </div>
+        {live && <label><input type="checkbox" checked={eligibility === review.consent} disabled={checking}
+          onChange={e => setEligibility(e.target.checked ? review.consent : "")}/> {crateDeclaration}</label>}
+        <label><input type="checkbox" checked={consent === review.consent} disabled={checking}
+          onChange={e => setConsent(e.target.checked ? review.consent : "")}/> {fixed ? "I confirm the exact editions and price shown above." : "I understand the random contents, finishes, price and odds shown above."}</label>
+        <label><input type="checkbox" checked={delivery === review.consent} disabled={checking}
+          onChange={e => setDelivery(e.target.checked ? review.consent : "")}/> {STORE_DELIVERY_CONSENT_TEXT}</label>
+        <button type="button" className="case-primary" disabled={checking || !accepted} onClick={() => void buy()}>
+          {checking ? "Opening checkout…" : (live ? "Buy with Stripe · " : "Test checkout · ") + money(tier)}
+        </button>
+      </dialog>}
     {paid.length > 0 && <div className="case-history">{paid.map((row,i) => <button key={row.id} disabled={opening} onClick={() => reveal(row)}><History size={14}/>{tier.name} #{i+1} · {row.date.slice(0,10)}</button>)}</div>}
     <div className="tier-filter"><h3>{visible.length} editions</h3>
       <input aria-label="Search rewards" placeholder="Search rewards" value={query} onChange={e => setQuery(e.target.value)}/>
