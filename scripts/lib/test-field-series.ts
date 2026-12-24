@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { fieldSeries, fieldTypes } from "../../lib/store-field-series";
-import { createOrResumeStoreCheckout, listPublishedStore, reconcileStoreWebhook, storeRuntime } from "../../functions/_lib/store-commerce";
+import { createOrResumeStoreCheckout, listPublishedStore, listStorePurchases, reconcileStoreWebhook, storeRuntime } from "../../functions/_lib/store-commerce";
 import { releaseFieldDesign } from "../../functions/_lib/store-field-release";
 import { handlePrivateVault } from "../../functions/_lib/vault";
 import { onRequestGet as catalogue, onRequestPost as saveDraft } from "../../functions/api/owner/store/catalog";
@@ -109,6 +109,11 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
         data: { object: { id: session, payment_status: "paid", payment_intent: intent, amount_total: design.price, currency: "gbp", metadata } } };
       await reconcileStoreWebhook(env, event, JSON.stringify(event));
       assert.ok((await reconcileStoreWebhook(env, event, JSON.stringify(event))).duplicate);
+      assert.deepEqual((await listStorePurchases(env, actor)).ownedProductKeys, [design.key]);
+      const repeat = await createOrResumeStoreCheckout(env, request, actor, {
+        publicationId: item.publication_id, requestKey: "test-second-attempt-" + i, digitalDeliveryConsent: true,
+      }, { createCheckout: async () => assert.fail("A second purchase must stop before Stripe") });
+      assert.ok(!repeat.ok && repeat.error === "PURCHASE_LIMIT_REACHED");
       const vault = await cabinet();
       assert.equal(vault.items.length, 1);
       assert.equal(vault.items[0].catalog.artUrl, design.image);
@@ -127,6 +132,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const refund = { id: "evt_field_refund" + i, type: "charge.refunded", livemode: false,
         data: { object: { id: "ch_field" + i, payment_intent: intent, refunded: true, amount_refunded: design.price, metadata } } };
       await reconcileStoreWebhook(env, refund, JSON.stringify(refund));
+      assert.deepEqual((await listStorePurchases(env, actor)).ownedProductKeys, []);
       assert.equal((await cabinet()).items.length, 0);
     }
     assert.equal(prices.size, 18);

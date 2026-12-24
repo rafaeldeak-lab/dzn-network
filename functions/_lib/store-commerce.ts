@@ -673,15 +673,26 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
 }
 
 export async function listStorePurchases(env: Env, user: SessionUser) {
-  const result = await requireDb(env).prepare(`SELECT o.id, o.order_number, o.status, o.currency, o.total_amount_minor,
+  const db = requireDb(env);
+  const mode = configuredStripeMode(env);
+  const history = db.prepare(`SELECT o.id, o.order_number, o.status, o.currency, o.total_amount_minor,
     o.created_at, o.paid_at, o.fulfilled_at, i.product_name, i.fulfilment_kind,
     r.receipt_number, r.status AS receipt_status, r.issued_at,
     e.entitlement_key, e.status AS entitlement_status, e.granted_at AS entitlement_granted_at
     FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id = o.id
     LEFT JOIN store_commerce_receipts r ON r.order_id = o.id
     LEFT JOIN store_commerce_entitlements e ON e.order_id = o.id
-    WHERE o.purchasing_user_id = ? ORDER BY o.created_at DESC LIMIT 100`).bind(user.id).all();
-  return { ok: true as const, purchases: result.results ?? [] };
+    WHERE o.purchasing_user_id = ? ORDER BY o.created_at DESC LIMIT 100`).bind(user.id);
+  // A permanent unlock can be older than the latest 100 checkout attempts.
+  const ownership = db.prepare(`SELECT DISTINCT e.product_key
+    FROM store_commerce_entitlements e
+    JOIN store_commerce_orders o ON o.id = e.order_id AND o.purchasing_user_id = e.purchasing_user_id
+    WHERE e.purchasing_user_id = ? AND e.status = 'active' AND e.reversed_at IS NULL
+      AND o.status = 'fulfilled' AND o.stripe_mode = ? AND o.livemode = ?`)
+    .bind(user.id, mode, mode === "live" ? 1 : 0);
+  const [result, owned] = await db.batch<Record<string, unknown>>([history, ownership]);
+  return { ok: true as const, purchases: result.results ?? [],
+    ownedProductKeys: (owned.results ?? []).map(row => row.product_key).filter(key => typeof key === "string") };
 }
 
 async function expireAbandonedStoreOrders(db: D1Database, now: Date) {
