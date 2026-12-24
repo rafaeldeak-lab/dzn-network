@@ -554,6 +554,30 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       ...unconfirmed.data.object, consent: { terms_of_service: "accepted" },
     } } })).processingStatus, "processed");
     assert.ok(await hasGrant());
+
+    // Dispute opens first, payment with acceptance arrives second, then the dispute closes.
+    const held = await createOrResumeStoreCheckout(uk, british, actor,
+      { ...direct, requestKey: "direct-checkout-held", crateOffer: crateReview(elite, 66)!.consent },
+      { createCheckout: async params => ({
+        ...session(params), id: "cs_live_held", consent_collection: { terms_of_service: "required" },
+      }) });
+    assert.ok(held.ok, JSON.stringify(held));
+    const heldRefs = { payment_intent: "pi_held", metadata: { dzn_store_order_id: held.order.id } };
+    const opened = { id: "evt_held_open", type: "charge.dispute.created", livemode: true,
+      data: { object: { ...heldRefs, id: "dp_held", amount: elite.price } } };
+    const accepted = { id: "evt_held_paid", type: "checkout.session.completed", livemode: true,
+      data: { object: { ...unconfirmed.data.object, ...heldRefs, id: "cs_live_held", consent: { terms_of_service: "accepted" } } } };
+    const closed = { id: "evt_held_won", type: "charge.dispute.closed", livemode: true,
+      data: { object: { ...opened.data.object, status: "won" } } };
+    const heldCount = () => db.prepare("SELECT COUNT(*) FROM store_commerce_entitlements WHERE order_id=? AND status='active'")
+      .bind(held.order.id).first<number>("COUNT(*)");
+    assert.equal((await settle(opened)).processingStatus, "processed");
+    assert.equal((await settle(accepted)).processingStatus, "processed");
+    assert.equal((await settle(accepted)).duplicate, true);
+    assert.equal(await heldCount(), 0);
+    assert.equal((await settle(closed)).processingStatus, "processed");
+    assert.equal((await settle(closed)).duplicate, true);
+    assert.equal(await heldCount(), 1);
     console.log("Live-mode fixtures passed for international checkout, fixed contents, market changes, reversals and final-slot replacement.");
     console.log("216 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
     console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");

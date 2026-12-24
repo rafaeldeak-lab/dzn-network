@@ -508,11 +508,13 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
       .bind(paidPaymentIntent, paymentStatus, now, now, order.id));
   }
   else if (order && event.type === "checkout.session.completed"
-    && (["checkout_ready", "expired"].includes(order.status) || completionAfterFavorableClose)) {
+    && (["checkout_ready", "expired"].includes(order.status) || completionAfterFavorableClose
+      || (crateCheckout && order.status === "disputed"))) {
     const amount = Number(object.amount_total);
     const paymentStatus = text(object.payment_status);
     const sessionId = stripeId(object.id);
-    if (!sessionId || (crateCheckout && record(object.consent).terms_of_service !== "accepted")
+    if (!sessionId || (crateCheckout && (record(object.consent).terms_of_service !== "accepted"
+      || !paymentIntentId || (order.stripe_payment_intent_id && order.stripe_payment_intent_id !== paymentIntentId)))
       || sessionId !== order.stripe_checkout_session_id || paymentStatus !== "paid" || amount !== order.total_amount_minor || text(object.currency)?.toLowerCase() !== "gbp") {
       processingStatus = "manual_review";
       const paidPaymentIntent = paymentStatus === "paid" ? stripeId(object.payment_intent) : null;
@@ -521,6 +523,10 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
           paid_at = CASE WHEN ? = 'paid' THEN COALESCE(paid_at, ?) ELSE paid_at END, updated_at = ?
         WHERE id = ? AND status IN ('checkout_ready','expired')`)
         .bind(paidPaymentIntent, paymentStatus, now, now, order.id));
+    } else if (order.status === "disputed") {
+      // Record the verified payment in this event, but defer any grant to a favourable close.
+      confirmed = true;
+      processingStatus = "processed";
     } else {
       confirmed = Boolean(crateCheckout);
       const publication = await db.prepare(`SELECT stock_mode, stock_limit, reserved_quantity, sold_quantity
