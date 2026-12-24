@@ -1,6 +1,7 @@
 import { getSessionUser } from "./_lib/db";
 import { redirect } from "./_lib/http";
 import { requirePlatformOwner } from "./_lib/platform-owner";
+import { mainSignInPath } from "./_lib/player-main-account";
 import type { PagesFunction } from "./_lib/types";
 
 const protectedAppPagePrefixes = [
@@ -52,7 +53,13 @@ export const onRequest: PagesFunction = async ({ request, env, next }) => {
 
   try {
     const user = await getSessionUser(env, request);
-    if (user) return next();
+    if (user) {
+      if (/^\/player(?:\/|$)/.test(url.pathname) && !/^\/player\/(main-account|privacy|settings)(?:[./]|$)/.test(url.pathname)) {
+        const target = await mainSignInPath(env, user, url.pathname + url.search);
+        if (target.startsWith("/player/main-account?")) return redirect(target);
+      }
+      return next();
+    }
   } catch {
     // Treat unreadable/invalid session state as logged out for page navigation.
   }

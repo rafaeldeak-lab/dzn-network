@@ -5,6 +5,11 @@ import { createPlayerGameIdentityClaim, reviewPlayerGameIdentityClaim } from "..
 import { dispatchQueuedOwnerRequestNotifications } from "../functions/_lib/player-game-identity-owner-notifications";
 import { revokePlayerGameIdentityLink } from "../functions/_lib/player-game-identity-revocation";
 import type { Env, SessionUser } from "../functions/_lib/types";
+import { hmacSha256 } from "../functions/_lib/crypto";
+import { readMainAccount, mainName, mainSignInPath, mainDestination } from "../functions/_lib/player-main-account";
+import { onRequest as mainRoute } from "../functions/api/player/main-account";
+import { onRequest as middleware } from "../functions/_middleware";
+import { eraseOrRetainAccountUser } from "../functions/_lib/deletion";
 
 type Row = Record<string, unknown>;
 type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): {
@@ -14,7 +19,7 @@ type Sqlite = { exec(sql: string): void; close(): void; prepare(sql: string): {
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (path: string) => Sqlite };
 export const identityTestUser = (id: string, discordId = id): SessionUser => ({ id, discord_id: discordId, username: id, avatar: null });
 
-export function identityTransactionFixture() {
+export function identityTransactionFixture(migrated = true) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`PRAGMA foreign_keys = ON;
     CREATE TABLE users (id TEXT PRIMARY KEY, discord_id TEXT, username TEXT, avatar TEXT);
@@ -30,6 +35,11 @@ export function identityTransactionFixture() {
     INSERT INTO player_profiles (id,linked_server_id,player_id,player_name) VALUES ('profile-a','server-a','game-a','Survivor');
   `);
   sqlite.exec(readFileSync("migrations/0064_player_game_identity_links.sql", "utf8"));
+  sqlite.exec("CREATE UNIQUE INDEX test_unique_discord ON users(discord_id)");
+  if (migrated) {
+    sqlite.exec(readFileSync("migrations/0120_player_main_accounts.sql", "utf8"));
+    sqlite.exec("INSERT INTO player_main_accounts(user_id,discord_id,main_name) VALUES ('player-a','discord-a','Survivor')");
+  }
   sqlite.exec("CREATE TABLE competitive_events (id TEXT PRIMARY KEY)");
   sqlite.exec(readFileSync("migrations/0052_dzn_pulse.sql", "utf8"));
   sqlite.exec(`INSERT INTO player_game_identity_claims
@@ -40,7 +50,7 @@ export function identityTransactionFixture() {
   let writes = 0;
   const prepare = (sql: string, bindings: unknown[] = []) => {
     const execute = () => {
-      if (/^\s*SELECT/i.test(sql)) return { results: sqlite.prepare(sql).all(...bindings), success: true, meta: { changes: 0 } };
+      if (/^\s*(?:SELECT|PRAGMA)/i.test(sql)) return { results: sqlite.prepare(sql).all(...bindings), success: true, meta: { changes: 0 } };
       writes++;
       const result = sqlite.prepare(sql).run(...bindings);
       return { results: [], success: true, meta: { changes: Number(result.changes) } };
@@ -74,7 +84,83 @@ export function identityTransactionFixture() {
   };
 }
 
+async function testMainAccountSignIn() {
+  const f = identityTransactionFixture(false);
+  const user = identityTestUser("player-a", "discord-a");
+  try {
+    const path = "/player/compare?b=other";
+    assert.equal(await mainSignInPath(f.env, user, path), path, "Unmigrated schema must not break login");
+    f.sqlite.exec(readFileSync("migrations/0120_player_main_accounts.sql", "utf8"));
+    assert.equal((await readMainAccount(f.env, user)).state, "pending");
+    f.sqlite.exec("DELETE FROM player_game_identity_claims");
+    assert.equal(await mainSignInPath(f.env, user, path), "/player/main-account?next=%2Fplayer%2Fcompare%3Fb%3Dother");
+    assert.equal(await mainSignInPath(f.env, identityTestUser("owner-a", "owner-discord"), path), path);
+    assert.equal(await mainSignInPath(f.env, identityTestUser("admin", "platform-discord"), path), path);
+    assert.equal(await mainSignInPath(f.env, user, "/setup"), "/setup");
+    for (const bad of ["//elsewhere.test", "/..//elsewhere.test", "/\\site", "/api/auth/discord", "/player/main-account", "https://elsewhere.test"]) {
+      assert.equal(mainDestination(bad), "/player");
+    }
+    for (const bad of [null, "", "   ", "\u202eAdmin", "name\n", "S".repeat(65), "<script>", "\u200b"]) assert.equal(mainName(bad), null);
+    assert.equal(mainName("  Élite_42  "), "Élite_42");
+    f.sqlite.exec("CREATE TABLE sessions(user_id TEXT,session_token_hash TEXT,expires_at TEXT)");
+    f.env.SESSION_SECRET = "fixture";
+    f.sqlite.prepare("INSERT INTO sessions VALUES ('player-a', ?, '2099-01-01')").run(await hmacSha256("local", "fixture"));
+    const origin = "https://dzn.test";
+    const context = (route: string, data?: object, site = origin, signedIn = true) => ({
+      env: f.env, params: {}, data: {}, waitUntil: () => {}, next: async () => new Response("ok"),
+      request: new Request(origin + route, {
+        method: data ? "POST" : "GET", body: JSON.stringify(data),
+        headers: { Origin: site, "Content-Type": "application/json", Cookie: signedIn ? "dzn_session=local" : "" },
+      }),
+    });
+    const api = "/api/player/main-account?next=%2Fplayer%2Fcompare";
+    const post = { name: "Survivor", confirmed: true, user_id: "owner-b", discord_id: "discord-b" };
+    assert.equal((await mainRoute(context(api, undefined, origin, false))).status, 401);
+    assert.equal((await mainRoute(context(api, post, "https://outside.test"))).status, 403);
+    assert.equal((await mainRoute(context(api, { ...post, confirmed: false }))).status, 400);
+    assert.equal((await mainRoute(context(api, { ...post, name: "x".repeat(1100) }))).status, 413);
+    assert.equal((await middleware(context(path))).headers.get("location"), "/player/main-account?next=%2Fplayer%2Fcompare%3Fb%3Dother");
+    assert.equal((await middleware(context("/player/main-account"))).status, 200);
+    const link = () => createPlayerGameIdentityClaim(f.env, user, { server_slug: "server-a", player_reference: "Survivor" });
+    assert.equal((await link()).status, 409);
+    assert.equal((await mainRoute(context(api, { ...post, name: "Survivr" }))).status, 200);
+    assert.equal((await mainRoute(context(api, post))).status, 409, "A stale browser tab cannot override the declaration");
+    assert.equal((await link()).status, 409);
+    assert.equal((await mainRoute(context(api, { ...post, previous: "Survivr" }))).status, 200);
+    const response = await mainRoute(context(api));
+    assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+    assert.deepEqual(await response.json(), { ok: true, state: "declared", name: "Survivor", next: "/player/compare" });
+    assert.equal((await readMainAccount(f.env, identityTestUser("player-b","discord-b"))).state, "required");
+    assert.equal((await middleware(context(path))).status, 200);
+    assert.equal(f.state().links.length, 0, "Typing a name must never grant statistics");
+    assert.equal((await link()).status, 201);
+    assert.equal((await mainRoute(context(api, { ...post, name: "Other", previous: "Survivor" }))).status, 409);
+    const id = String(f.state().claim[0].id);
+    assert.equal((await reviewPlayerGameIdentityClaim(f.env, identityTestUser("owner-a"), id, { action: "approve" })).status, 200);
+    assert.equal((await readMainAccount(f.env, user)).state, "linked");
+    assert.equal((await mainRoute(context(api, { ...post, name: "Other", previous: "Survivor" }))).status, 409);
+  } finally { f.close(); }
+}
+
 export async function testPlayerGameIdentityTransactions() {
+  await testMainAccountSignIn();
+  for (const retained of [false, true]) {
+    const f = identityTransactionFixture();
+    try {
+      f.sqlite.exec(`INSERT INTO player_main_accounts(user_id,discord_id,main_name) VALUES ('player-b','discord-b','Other');
+        CREATE TABLE store_orders (purchasing_user_id TEXT REFERENCES users(id) ON DELETE RESTRICT);`);
+      if (retained) f.sqlite.exec("INSERT INTO store_orders VALUES('player-a')");
+      assert.equal(await eraseOrRetainAccountUser(f.env.DB, "player-a"), 1);
+      assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM player_main_accounts WHERE user_id='player-a'").get()?.n, 0);
+      assert.equal(f.sqlite.prepare("SELECT main_name FROM player_main_accounts WHERE user_id='player-b'").get()?.main_name, "Other");
+      const row = f.sqlite.prepare("SELECT discord_id FROM users WHERE id='player-a'").get();
+      if (retained) {
+        assert.match(String(row?.discord_id), /^deleted-/);
+        assert.equal(f.sqlite.prepare("SELECT purchasing_user_id FROM store_orders").get()?.purchasing_user_id, "player-a");
+      } else assert.equal(row, undefined);
+      assert.deepEqual(f.sqlite.prepare("PRAGMA foreign_key_check").all(), []);
+    } finally { f.close(); }
+  }
   const owner = identityTestUser("owner-a");
   const mainUser = identityTestUser("player-a", "discord-a");
   const another = identityTestUser("player-b", "discord-b");
