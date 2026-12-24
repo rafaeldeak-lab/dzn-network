@@ -69,7 +69,7 @@ try {
   $watchdogSid = 'S-1-5-80-4264948623-3904248776-1230429841-1964764225-1604068292'
   $full = 'CCDCLCSWRPWPDTLOCRSDRCWDWO'
   $services = @(
-    @{ name = 'DznAutopilotRunner'; exe = (Join-Path $bin 'dzn-autopilot-runner.exe'); sddl = "D:P(A;;$full;;;SY)(A;;$full;;;BA)(A;;LCRP;;;$watchdogSid)(A;;LC;;;$runnerSid)" },
+    @{ name = 'DznAutopilotRunner'; exe = (Join-Path $bin 'dzn-autopilot-runner.exe'); sddl = "D:P(A;;$full;;;SY)(A;;$full;;;BA)(A;;CCLCRP;;;$watchdogSid)(A;;LC;;;$runnerSid)" },
     @{ name = 'DznAutopilotWatchdog'; exe = (Join-Path $bin 'dzn-autopilot-watchdog.exe'); sddl = "D:P(A;;$full;;;SY)(A;;$full;;;BA)(A;;LC;;;$watchdogSid)" }
   )
   function Invoke-FixedSc([string] $Arguments) {

@@ -38,6 +38,10 @@ if (process.platform !== "win32") {
       `${file} must include the fixed owner credential reader.`);
     assert.ok(readFileSync(resolve("scripts/autodev", file), "utf8").includes("provision-windows-status-permit.ps1"),
       `${file} must include the protected status-permit provisioner.`);
+    assert.ok(readFileSync(resolve("scripts/autodev", file), "utf8").includes("provision-windows-recovery-permit.ps1"),
+      `${file} must include the protected recovery-permit provisioner.`);
+    assert.ok(readFileSync(resolve("scripts/autodev", file), "utf8").includes("watchdog-recovery.cjs"),
+      `${file} must include the pinned watchdog recovery bridge.`);
   }
   mkdirSync(modelDir); mkdirSync(runtimeDir);
   const modelContents = "synthetic model", exeContents = "synthetic executable", dllContents = "synthetic library";
@@ -98,6 +102,10 @@ if (process.platform !== "win32") {
         { encoding: "utf8", windowsHide: true, timeout: 10_000 });
       assert.equal(deniedPermit.status, 1, "A non-administrator must not enable status reporting.");
       assert.deepEqual(JSON.parse(deniedPermit.stdout.trim()), { ok: false });
+      const deniedRecovery = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts/autodev/provision-windows-recovery-permit.ps1")],
+        { encoding: "utf8", windowsHide: true, timeout: 10_000 });
+      assert.equal(deniedRecovery.status, 1, "A non-administrator must not enable watchdog recovery.");
+      assert.deepEqual(JSON.parse(deniedRecovery.stdout.trim()), { ok: false });
     }
     for (const script of ["test-windows-signed-release.ps1", "test-windows-outer-installer.ps1", "test-windows-offline-bootstrap.ps1", "test-windows-install-credential-frames.ps1"]) {
       const test = spawnSync(powershell, ["-NoProfile", "-NonInteractive", "-File", resolve("scripts", script)],

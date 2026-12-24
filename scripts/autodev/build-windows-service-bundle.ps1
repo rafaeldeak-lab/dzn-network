@@ -4,7 +4,7 @@ param([Parameter(Mandatory = $true)] [string] $OutputDirectory)
 # Builds the real Windows service entry points and their fixed helper scripts.
 # This is a development artifact, not an installer or an authenticated release
 # bundle. Its manifest detects accidental changes, not a hostile replacement.
-# The bundle deliberately contains no model, credentials or write provider.
+# It contains the gated publisher code but no model or credentials.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -50,6 +50,8 @@ $dispatchBridge = Join-Path $output 'runner-dispatch.cjs'
 $dispatchEntry = Join-Path $PSScriptRoot 'windows-dispatch-bridge.ts'
 $publishBridge = Join-Path $output 'runner-publish.cjs'
 $publishEntry = Join-Path $PSScriptRoot 'windows-publish-bridge.ts'
+$recoveryBridge = Join-Path $output 'watchdog-recovery.cjs'
+$recoveryEntry = Join-Path $PSScriptRoot 'windows-recovery-bridge.ts'
 Push-Location -LiteralPath $repo
 try {
   & $node -e "require('esbuild').buildSync({entryPoints:[process.argv[1]],outfile:process.argv[2],bundle:true,platform:'node',format:'cjs',target:'node24',logLevel:'silent'})" $entry $bridge
@@ -58,14 +60,17 @@ try {
   if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($dispatchBridge)) { throw 'Dispatch bridge compilation failed.' }
   & $node -e "require('esbuild').buildSync({entryPoints:[process.argv[1]],outfile:process.argv[2],bundle:true,platform:'node',format:'cjs',target:'node24',logLevel:'silent'})" $publishEntry $publishBridge
   if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($publishBridge)) { throw 'Publish bridge compilation failed.' }
+  & $node -e "require('esbuild').buildSync({entryPoints:[process.argv[1]],outfile:process.argv[2],bundle:true,platform:'node',format:'cjs',target:'node24',logLevel:'silent'})" $recoveryEntry $recoveryBridge
+  if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($recoveryBridge)) { throw 'Recovery bridge compilation failed.' }
 } finally { Pop-Location }
 $nodeHash = (Get-FileHash -LiteralPath $node -Algorithm SHA256).Hash.ToLowerInvariant()
 $bridgeHash = (Get-FileHash -LiteralPath $bridge -Algorithm SHA256).Hash.ToLowerInvariant()
 $dispatchHash = (Get-FileHash -LiteralPath $dispatchBridge -Algorithm SHA256).Hash.ToLowerInvariant()
 $publishHash = (Get-FileHash -LiteralPath $publishBridge -Algorithm SHA256).Hash.ToLowerInvariant()
+$recoveryHash = (Get-FileHash -LiteralPath $recoveryBridge -Algorithm SHA256).Hash.ToLowerInvariant()
 $powershellHash = (Get-FileHash -LiteralPath $powershell -Algorithm SHA256).Hash.ToLowerInvariant()
 $pinsPath = Join-Path $output 'runner-bundle-pins.cs'
-$pins = 'internal static class DznSnapshotPins { public const string NodeSha256 = "' + $nodeHash + '"; public const string BridgeSha256 = "' + $bridgeHash + '"; public const string DispatchBridgeSha256 = "' + $dispatchHash + '"; public const string PublishBridgeSha256 = "' + $publishHash + '"; public const string PowerShellSha256 = "' + $powershellHash + '"; }'
+$pins = 'internal static class DznSnapshotPins { public const string NodeSha256 = "' + $nodeHash + '"; public const string BridgeSha256 = "' + $bridgeHash + '"; public const string DispatchBridgeSha256 = "' + $dispatchHash + '"; public const string PublishBridgeSha256 = "' + $publishHash + '"; public const string RecoveryBridgeSha256 = "' + $recoveryHash + '"; public const string PowerShellSha256 = "' + $powershellHash + '"; }'
 [IO.File]::WriteAllText($pinsPath, $pins, [Text.UTF8Encoding]::new($false))
 $programs = @(
   @{ source = 'windows-runner-service.cs'; target = 'dzn-autopilot-runner.exe'; reference = 'System.ServiceProcess.dll' },
@@ -87,14 +92,14 @@ foreach ($program in $programs) {
   if ($LASTEXITCODE -ne 0 -or -not [IO.File]::Exists($target)) { throw 'Windows service compilation failed.' }
 }
 $helpers = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 'get-windows-broker-credential.ps1',
-  'provision-windows-status-credential.ps1', 'provision-windows-credential-bundle.ps1', 'provision-windows-status-permit.ps1', 'register-windows-services.ps1', 'get-windows-github-app-key.ps1', 'get-windows-owner-credential.ps1', 'create-windows-host-layout.ps1',
+  'provision-windows-status-credential.ps1', 'provision-windows-credential-bundle.ps1', 'provision-windows-status-permit.ps1', 'provision-windows-recovery-permit.ps1', 'register-windows-services.ps1', 'get-windows-github-app-key.ps1', 'get-windows-owner-credential.ps1', 'create-windows-host-layout.ps1',
   'stage-windows-host-file.ps1', 'read-windows-offline-package.ps1', 'stage-windows-offline-package.ps1',
   'read-windows-signed-release.ps1', 'install-windows-offline-package.template.ps1', 'build-windows-outer-installer.ps1',
   'bootstrap-windows-offline-package.template.ps1', 'build-windows-offline-bootstrap.ps1', 'offline-proposal-worker.mjs')
 foreach ($helper in $helpers) {
   [IO.File]::Copy((Join-Path $PSScriptRoot $helper), (Join-Path $output $helper), $false)
 }
-$files = @($programs | ForEach-Object { $_.target }) + $helpers + @('runner-snapshot.cjs', 'runner-dispatch.cjs', 'runner-publish.cjs')
+$files = @($programs | ForEach-Object { $_.target }) + $helpers + @('runner-snapshot.cjs', 'runner-dispatch.cjs', 'runner-publish.cjs', 'watchdog-recovery.cjs')
 $entries = foreach ($name in $files) {
   $file = Get-Item -LiteralPath (Join-Path $output $name)
   [ordered]@{ name = $name; size = $file.Length; sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }

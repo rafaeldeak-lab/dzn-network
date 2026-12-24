@@ -8,7 +8,7 @@ import { buildSync } from "esbuild";
 // Run the actual bundled host entry as this ordinary user. This verifies
 // rejection, not installed service identity, job execution, or live status.
 const root = realpathSync(tmpdir()), directory = mkdtempSync(join(root, "dzn-dispatch-bridge-check-"));
-const bridges = ["dispatch", "publish"].map((name) => ({ name, path: join(directory, `runner-${name}.cjs`) }));
+const bridges = ["dispatch", "publish", "recovery"].map((name) => ({ name, path: join(directory, `${name}-bridge.cjs`) }));
 try {
   for (const bridge of bridges) {
     const compiled = buildSync({ entryPoints: [`scripts/autodev/windows-${bridge.name}-bridge.ts`], bundle: true,
@@ -35,4 +35,4 @@ try {
   }
   rmdirSync(actual);
 }
-console.log("Bundled dispatch and publish bridges: unverified host and caller-supplied task denied; no job was run.");
+console.log("Bundled dispatch, publish and recovery bridges: unverified host and caller-supplied input denied; no job was run.");

@@ -25,7 +25,7 @@ try {
   # staging completes; the outer installer must authenticate this script too.
   $scripts = @(
     @{ Name = 'read-windows-offline-package.ps1'; Hash = '755cf0497d2a65fd5eeee7ab8e5b4842a024c3eedf2a2d94aea4fd8d2a88997c' },
-    @{ Name = 'stage-windows-host-file.ps1'; Hash = '7c2812099fd4a422478117ad3af4d742e7c5bc1c7a9fd4f237a617ff9f4fd44d' },
+    @{ Name = 'stage-windows-host-file.ps1'; Hash = '204424eb76f56d8ec58ea145907010aa89f1237f813a3eb5a44dfb696a3f7652' },
     @{ Name = 'create-windows-host-layout.ps1'; Hash = '152cf71b75cb316016058a5ff35a00d8e7a1546732142d1659809ba1ce4edf94' }
   )
   $validatorText = $null
@@ -63,9 +63,9 @@ try {
   $bundle = ConvertFrom-Json -InputObject ([Text.UTF8Encoding]::new($false, $true).GetString($bundleBytes))
   if ($bundle.version -ne 1 -or $bundle.readyToInstall -ne $true -or $bundle.kind -cne 'release-service-bundle' -or
       $bundle.files -isnot [array] -or $bundle.files.Count -lt 1 -or $bundle.files.Count -gt 256) { throw 'unavailable' }
-  $required = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 'provision-windows-status-credential.ps1', 'provision-windows-credential-bundle.ps1', 'provision-windows-status-permit.ps1', 'register-windows-services.ps1',
+  $required = @('check-windows-host-state.ps1', 'send-windows-service-status.ps1', 'provision-windows-status-credential.ps1', 'provision-windows-credential-bundle.ps1', 'provision-windows-status-permit.ps1', 'provision-windows-recovery-permit.ps1', 'register-windows-services.ps1',
     'get-windows-github-app-key.ps1', 'get-windows-broker-credential.ps1', 'get-windows-owner-credential.ps1', 'offline-proposal-worker.mjs', 'job-watchdog.exe',
-    'dzn-autopilot-runner.exe', 'dzn-autopilot-watchdog.exe', 'runner-snapshot.cjs', 'runner-dispatch.cjs', 'runner-publish.cjs')
+    'dzn-autopilot-runner.exe', 'dzn-autopilot-watchdog.exe', 'runner-snapshot.cjs', 'runner-dispatch.cjs', 'runner-publish.cjs', 'watchdog-recovery.cjs')
   $servicePlan = [Collections.Generic.List[object]]::new()
   foreach ($name in $required) {
     $matchedEntries = @($bundle.files | Where-Object { $_.name -ieq $name })
