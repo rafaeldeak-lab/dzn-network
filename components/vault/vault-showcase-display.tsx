@@ -1,5 +1,8 @@
 "use client";
 
+import { CardPortrait } from "@/components/player/survivor-card";
+import cardStyles from "@/components/player/survivor-card.module.css";
+import { starter } from "@/lib/survivor";
 import { SurvivorPanel } from "./survivor";
 import { VaultInitials } from "./supply-art";
 import { FieldBanner } from "@/components/store/field-art";
@@ -18,10 +21,16 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
 }) {
   const { hero, supporting, scene } = showcase.slots;
   const theme = fieldFromVault(scene?.id);
+  const finish = showcase.card?.finish ?? "glacier";
   const callingCard = fieldFromVault(hero?.id);
   return (
     <>
-      {scope === "player" && showcase.survivor && <SurvivorPanel outfit={showcase.survivor} onInspect={onInspect}/>}
+      {scope === "player" && (showcase.survivor || showcase.card || scene) &&
+        <SurvivorPanel outfit={showcase.survivor ?? starter<VaultCatalogItem>()} onInspect={onInspect}>
+          <div className={cardStyles.card} data-finish={finish}>
+            <CardPortrait name={displayName} caption="Survivor" showcase={showcase} finish={finish}/>
+          </div>
+        </SurvivorPanel>}
       {theme && <FieldBanner design={theme} label={displayName} motion={motion} />}
       {hero ? (
         <section className={styles.stage} data-scene={scene?.effect ?? "none"} style={{ ...collectibleStyle(hero), ...(theme ? { background: `linear-gradient(90deg,#07091290,#070912f2), url("${theme.image}") center 22% / cover` } : {}) }} aria-label="Featured collectible">
@@ -29,7 +38,7 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
           <div className={styles.inspection}>
             {callingCard?.type === "calling_card_pack" && <FieldBanner design={callingCard} label={displayName} motion={motion} />}
             <div className={styles.identity}>
-              <VaultInitials name={displayName} items={[hero, ...supporting]} className={styles.avatar} />
+              <VaultInitials name={displayName} items={[showcase.survivor?.frame, hero, ...supporting]} className={styles.avatar} />
               <div><strong>{displayName}</strong><small>{scope === "server" ? "Server showcase" : "Player showcase"}</small></div>
               <span className={styles.ownedTag}><Check aria-hidden="true" />Owned</span>
             </div>

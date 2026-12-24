@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useState, type ReactNode, type CSSProperties } from "react";
 import { Check, LockKeyhole, Save, Shield } from "lucide-react";
 import type { VaultOwnedItem, VaultCatalogItem } from "@/lib/vault";
 import { gearSlots, starter, rarityNames, projectSurvivor, type GearSlot, type Survivor } from "@/lib/survivor";
@@ -46,9 +46,9 @@ export function StandingModel({ outfit }: { outfit: Outfit }) {
   </div>;
 }
 
-export function SurvivorPanel({ outfit, onInspect }: { outfit: Outfit; onInspect: (item: VaultCatalogItem) => void }) {
+export function SurvivorPanel({ outfit, onInspect, children }: { children: ReactNode; outfit: Outfit; onInspect: (item: VaultCatalogItem) => void }) {
   const equipped = gearSlots.flatMap(slot => outfit[slot] ?? []);
-  return <section className="survivor survivor-public"><StandingModel outfit={outfit}/>
+  return <section className="survivor survivor-public">{children}
     <div className="survivor-choice"><small>PLAYER VAULT / EQUIPPED</small><h2>Survivor loadout</h2>
       <p>{equipped.length} collectibles equipped</p><div className="survivor-options">{equipped.map(item =>
         <button key={item.id} onClick={() => onInspect(item)}><span className="case-visual"><SupplyArt item={item} motion /></span>
@@ -57,10 +57,10 @@ export function SurvivorPanel({ outfit, onInspect }: { outfit: Outfit; onInspect
 
 type EditorProps = {
   items: VaultOwnedItem[]; value?: Survivor<string>; busy: boolean; dirty: boolean; published: boolean;
-  update: (value?: Survivor<string>) => void; save: () => void; onCrates: () => void;
+  update: (value?: Survivor<string>) => void; save: () => void; onCard: () => void; onCrates: () => void;
 };
 
-export function SurvivorEditor({ items, value, busy, dirty, published, update, save, onCrates }: EditorProps) {
+export function SurvivorEditor({ items, value, busy, dirty, published, update, save, onCard, onCrates }: EditorProps) {
   const model = value ?? starter();
   const [slot, setSlot] = useState<GearSlot>("character");
   const inventory = new Map(items.map(it => [it.id, it.catalog]));
@@ -101,10 +101,11 @@ export function SurvivorEditor({ items, value, busy, dirty, published, update, s
       <div className="survivor-footer">
         <button className="save-kit" disabled={busy || missing.length>0 || (!dirty && !!value)}
           onClick={()=>{ if (!value && !dirty) update(model); else save(); }}><Save size={15}/>{!value && !dirty ? "Choose this survivor" : dirty ? "Save loadout" : "Saved"}</button>
+        <button disabled={busy} onClick={onCard}>Preview card</button>
         {value && <button disabled={busy} onClick={()=>update(undefined)}>Clear build</button>}
         <small>{published ? "Public showcase" : "Private showcase"}</small>
       </div>
-      <p>{value || dirty ? "Saving also applies changes to your showcase." : "Choose a starter or select gear to begin."}</p>
+      <p>{value || dirty ? "Saving updates your player card and showcase together." : "Choose a starter or select gear to begin."}</p>
     </div>
   </section>;
 }

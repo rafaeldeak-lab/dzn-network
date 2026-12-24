@@ -61,6 +61,13 @@ assert.equal(removeVaultItem(kitDraft.slots, "grant:sample").survivor?.base, "sc
 assert.equal(ownedShowcaseProjection([], kitDraft.slots).survivor?.base, "scout");
 const card = VAULT_CATALOG.find((item) => item.id === "void-revenant-origin")!;
 const scene = VAULT_CATALOG.find((item) => item.id === "nebula-chamber")!;
+for (const [finish, count] of [["wildfire",3], ["phantom",6], ["aurora",12]] as const) {
+  assert.equal(cardStyle({ ...prefs, finish }, count-1).finish, "glacier");
+  assert.equal(cardStyle({ ...prefs, finish }, count).finish, finish);
+}
+const welcome: VaultOwnedItem = { id:"grant:welcome", catalog:scene, acquiredAt:"", source:"welcome" };
+assert.equal(cardStyle({ ...prefs, finish:"phantom" }, 0, [welcome]).finish, "phantom");
+assert.equal(cardStyle({ ...prefs, finish:"phantom" }, 0, [{ ...welcome, source:"purchase" }]).finish, "glacier");
 assert.equal(scene.artUrl, "/vault/scenes/nebula-chamber-v1.png", "The welcome scene must use its curated packaged artwork.");
 const items: VaultOwnedItem[] = Array.from({ length: 6 }, (_, index) => ({
   id: `grant:owned-${index}`, catalog: { ...card, id: `catalog-${index}`, name: `Collectible ${index}` },

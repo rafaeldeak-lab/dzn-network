@@ -10,6 +10,7 @@ import { supplyResetAt } from "@/lib/vault-supplies";
 import { CollectibleArt, CollectibleHero, VaultInspector, collectibleStyle } from "./collectible-art";
 import { useCrateView } from "./collection-navigation";
 import { recordVisit } from "./login-streak";
+import { notifyCardSaved } from "@/components/player/card-sync";
 import { CardStudio } from "@/components/player/survivor-card";
 import { SurvivorEditor } from "./survivor";
 import { SupplyRoom } from "./supply-room";
@@ -27,6 +28,7 @@ type View = "card" | "survivor" | "collection" | "designs" | "saved";
 export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?: string }) {
   const crates = useCrateView();
   const endpoint = scope === "player" ? "/api/player/vault" : `/api/servers/${encodeURIComponent(serverId ?? "")}/vault`;
+  const readEndpoint = scope === "player" ? endpoint + "?card=1" : endpoint;
   const returnTo = (scope === "player" ? "/player/cabinet" : `/dashboard/vault${serverId ? `?serverId=${encodeURIComponent(serverId)}` : ""}`) + (crates ? "#crates" : "");
   const [state, setState] = useState<LoadState>({ status: "loading", message: "Opening your vault..." });
   const [data, setData] = useState<VaultCabinetResponse | null>(null);
@@ -49,7 +51,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
     const controller = new AbortController();
     activeRequest.current?.abort();
     activeRequest.current = controller;
-    void (scope === "player" ? recordVisit() : Promise.resolve()).then(() => fetch(endpoint, { cache: "no-store", credentials: "include", signal: controller.signal }))
+    void (scope === "player" ? recordVisit() : Promise.resolve()).then(() => fetch(window.location.hash === "#card" ? readEndpoint : endpoint, { cache: "no-store", credentials: "include", signal: controller.signal }))
       .then(async (response) => {
         const payload = await response.json().catch(() => null) as VaultCabinetResponse & VaultError | null;
         if (controller.signal.aborted) return;
@@ -67,9 +69,24 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       })
       .catch(() => { if (!controller.signal.aborted) setState({ status: "error", message: "Your vault could not be loaded. Your saved collection has not changed." }); });
     return () => controller.abort();
-  }, [endpoint, loadKey, scope]);
+  }, [endpoint, readEndpoint, loadKey, scope]);
 
   useEffect(() => () => activeRequest.current?.abort(), []);
+
+  // Crates and collection visits do not need a gameplay or XP read. Fetch those
+  // on the first switch to card design without replacing an in-progress outfit.
+  useEffect(() => {
+    if (scope !== "player" || view !== "card" || crates || !data || data.cardRead || busy) return;
+    const controller = new AbortController();
+    void fetch(readEndpoint, { cache: "no-store", credentials: "include", signal: controller.signal })
+      .then(async response => response.ok ? await response.json() as VaultCabinetResponse : null)
+      .then(latest => {
+        if (controller.signal.aborted || !latest?.cardRead || latest.displayName !== data.displayName) return;
+        setData(current => current === data ? { ...data, cardRead: latest.cardRead } : current);
+      })
+      .catch(() => { /* Stats can be unavailable without blocking cosmetic edits. */ });
+    return () => controller.abort();
+  }, [scope, view, crates, data, busy, readEndpoint]);
 
   function retry() {
     setState({ status: "loading", message: "Opening your vault..." });
@@ -107,7 +124,8 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       }
       setResetAt(supplyResetAt(payload.supply, Date.now()));
       if (kind === "save") {
-        setData(payload);
+        if (scope === "player") notifyCardSaved();
+        setData({ ...payload, cardRead: data.cardRead });
         setDraft(draftFromShowcase(payload.showcase));
         setConflict(false);
         setMessage(payload.showcase.published ? "Showcase saved. Your selected items can appear wherever your public profile is enabled." : "Showcase saved privately. It is hidden from visitors.");
@@ -157,7 +175,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
     activeRequest.current?.abort(); activeRequest.current = controller; setBusy("reload");
     try {
       if (dailyReset && scope === "player") await recordVisit();
-      const response = await fetch(endpoint, { credentials: "include", cache: "no-store", signal: controller.signal });
+      const response = await fetch(readEndpoint, { credentials: "include", cache: "no-store", signal: controller.signal });
       const payload = await response.json().catch(() => null) as VaultCabinetResponse | null;
       if (!response.ok || !payload?.ok) throw new Error("The latest saved version is unavailable. Your draft is unchanged.");
       if (controller.signal.aborted) return;
@@ -253,13 +271,13 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       {data.purchaseSource === "unavailable" && view !== "saved" ? <p className={styles.notice}>Purchased items cannot be verified right now. They are not shown here until the ownership check is available again. Your free and earned collection is still available.</p> : null}
       {view === "card" && scope === "player" ? <CardStudio data={data} slots={draft.slots} published={draft.published}
         dirty={dirty} disabled={!!busy || conflict}
-        update={card => setDraft(previous => ({ ...previous, slots: { ...previous.slots, card } }))}
+        update={slots => { setMessage(""); setDraft(previous => ({ ...previous, slots })); }}
         onPublish={published => setDraft(previous => ({ ...previous, published }))}
         onSave={() => void mutate("save")} onOutfit={() => setView("survivor")}/>
       : view === "survivor" && scope === "player" ? <SurvivorEditor items={data.items} value={draft.slots.survivor}
         busy={!!busy || conflict} dirty={dirty} published={draft.published}
-        update={survivor => setDraft(previous => ({ ...previous, slots: { ...previous.slots, survivor } }))}
-        save={() => void mutate("save")} onCrates={() => { window.location.hash = "crates"; }}/>
+        update={survivor => { setMessage(""); setDraft(previous => ({ ...previous, slots: { ...previous.slots, survivor } })); }}
+        save={() => void mutate("save")} onCard={() => setView("card")} onCrates={() => { window.location.hash = "crates"; }}/>
       : view === "saved" ? <>
         <div className={styles.sectionHeading}><h2>Saved showcase preview</h2><span>{dirty ? "Your unsaved draft is private" : "Your last saved selection"}</span></div>
         {!data.publicProfileEnabled ? <p className={styles.notice}>{scope === "player" ? "Your public player profile is disabled. Enable it in Privacy & Sharing when you want visitors to see this showcase." : "This server does not currently have an enabled public profile. Your collection remains saved privately."} {scope === "player" ? <Link href="/player/profile#profile-settings">Open Privacy &amp; Sharing</Link> : null}</p> : null}
@@ -270,7 +288,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
           <CollectibleHero item={hero} motion={motion} />
           <div className={styles.inspection}>
             {fieldFromVault(hero.id) && <FieldBanner design={fieldFromVault(hero.id)!} label={data.displayName} motion={motion} />}
-            <div className={styles.identity}><VaultInitials name={data.displayName} className={styles.avatar} items={[draft.slots.hero, ...draft.slots.supporting].map(id => data.items.find(owned => owned.id === id)?.catalog)} /><div><strong>{data.displayName}</strong><small>{scope === "server" ? "Server-owned collection" : "Your personal collection"}</small></div><span className={`${styles.ownedTag} ${view === "designs" || !selected ? styles.previewTag : ""}`}>{view === "designs" ? "Preview" : selected ? <><Check aria-hidden="true" />Owned</> : "Free welcome set"}</span></div>
+            <div className={styles.identity}><VaultInitials name={data.displayName} className={styles.avatar} items={[draft.slots.survivor?.frame, draft.slots.hero, ...draft.slots.supporting].map(id => data.items.find(owned => owned.id === id)?.catalog)} /><div><strong>{data.displayName}</strong><small>{scope === "server" ? "Server-owned collection" : "Your personal collection"}</small></div><span className={`${styles.ownedTag} ${view === "designs" || !selected ? styles.previewTag : ""}`}>{view === "designs" ? "Preview" : selected ? <><Check aria-hidden="true" />Owned</> : "Free welcome set"}</span></div>
             <p className={styles.eyebrow}>{hero.rarity} / {hero.kind}</p><h2>{hero.name}</h2><p className={styles.description}>{hero.description}</p>
             <p className={styles.provenance}><span><ShieldCheck aria-hidden="true" />{hero.edition}</span>{selected && view === "collection" ? <span>{sourceLabel(selected.source)} · {formatDate(selected.acquiredAt)}</span> : null}</p>
             <div className={styles.actions}>

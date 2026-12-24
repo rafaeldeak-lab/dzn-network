@@ -37,8 +37,16 @@ export function cardProgress(items: VaultOwnedItem[], xp: number | null): CardPr
   return { xp, earned: earned.size, elite };
 }
 
-export function cardStyle(prefs: CardPreferences, earned: number): CardStyle {
-  return { finish: prefs.finish === "aurora" && earned < foilTarget ? "glacier" : prefs.finish, tracker: prefs.tracker };
+// Only active native grants qualify. The welcome scene also unlocks its companion finish.
+export const finishGoals = { glacier: 0, wildfire: 3, phantom: 6, aurora: foilTarget } as const;
+
+export function finishRemaining(finish: Finish, earned: number, items: VaultOwnedItem[]) {
+  if (finish === "phantom" && items.some(item => item.source === "welcome" && item.catalog.id === "nebula-chamber")) return 0;
+  return Math.max(0, finishGoals[finish] - earned);
+}
+
+export function cardStyle(prefs: CardPreferences, earned: number, items: VaultOwnedItem[] = []): CardStyle {
+  return { finish: finishRemaining(prefs.finish, earned, items) ? "glacier" : prefs.finish, tracker: prefs.tracker };
 }
 
 export function scores(gameplay: Gameplay | null, progress: CardProgress | null): Scores {

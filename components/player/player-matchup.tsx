@@ -7,6 +7,7 @@ import { ArrowLeft, ChevronRight, Copy, Crosshair, Gamepad2, Palette, ShieldChec
 import { cardStyle, compareScores, defaultCard, displayScore, foilTarget, isTracker, parsePlayer, scores, trackers, type Gameplay, type Tracker } from "@/lib/player-card";
 import type { PublicVaultResponse, VaultCabinetResponse } from "@/lib/vault";
 import { ownedShowcaseProjection } from "@/components/vault/vault-state";
+import { useCardRefresh } from "./card-sync";
 import { metrics, SurvivorCard, type PlayerCard } from "./survivor-card";
 import s from "./player-matchup.module.css";
 
@@ -27,7 +28,7 @@ async function loadCard(handle: string | null, signal: AbortSignal): Promise<Ent
     return { status: "ready", player: {
       name: data.displayName, mine: true, gameplay, progress,
       handle: data.publicProfileEnabled && data.publicProfilePath ? parsePlayer(data.publicProfilePath) : null,
-      style: cardStyle(slots.card ?? defaultCard, progress.earned),
+      style: cardStyle(slots.card ?? defaultCard, progress.earned, data.items),
       showcase: ownedShowcaseProjection(data.items, slots),
       owned: data.purchaseSource === "ready" ? new Set(data.items.map(i => i.catalog.id)).size : undefined,
       message: !data.publicProfileEnabled ? "Your profile is private." : !published ? "Your Vault showcase is private."
@@ -80,6 +81,7 @@ export function PlayerMatchup() {
 function Match({ a, b, initial }: { a: string | null; b: string | null; initial: Tracker | null }) {
   const [pair, setPair] = useState<[Entry, Entry]>([{ status: "loading" }, { status: "empty" }]);
   const [picked, pick] = useState<Tracker | null>(initial);
+  const revision = useCardRefresh();
   const [attempt, retry] = useState(0);
   const [copied, copy] = useState("");
   useEffect(() => {
@@ -89,7 +91,7 @@ function Match({ a, b, initial }: { a: string | null; b: string | null; initial:
       if (!controller.signal.aborted) setPair([one, two]);
     });
     return () => controller.abort();
-  }, [a, b, attempt]);
+  }, [a, b, attempt, revision]);
   const [one, two] = pair;
   if (one.status === "loading") return <p role="status" className={s.panel}>Reading field records…</p>;
   const left = one.player, right = two.player;
