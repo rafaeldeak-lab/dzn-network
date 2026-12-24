@@ -9924,48 +9924,37 @@ button.dzn-header-action {
 }
 
 .dzn-profile-frame {
-  --dzn-frame-size: 118px;
   position: relative;
   display: inline-grid;
+  align-self: flex-start;
+  flex: none;
   width: fit-content;
+  height: fit-content;
   place-items: center;
-  border-radius: 10px;
-  padding: 3px;
-  border: 1px solid color-mix(in srgb, var(--dzn-frame-glow, #22d3ee) 52%, rgba(255, 255, 255, 0.12));
-  background: rgba(2, 6, 23, 0.82);
-  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.3);
+  isolation: isolate;
+  padding: 11px;
 }
 
 .dzn-profile-frame > :not(.dzn-profile-frame__image) {
   position: relative;
   z-index: 1;
+  border-radius: 15%;
 }
 
 .dzn-profile-frame__image {
   position: absolute;
-  inset: -7%;
+  inset: -4%;
   z-index: 2;
-  width: 114%;
-  height: 114%;
+  width: 108%;
+  max-width: none;
+  height: 108%;
   pointer-events: none;
   object-fit: contain;
+  filter: drop-shadow(0 2px 3px #000b) drop-shadow(0 0 5px color-mix(in srgb, var(--dzn-frame-glow) 22%, transparent));
 }
 
 .dzn-profile-frame--compact {
-  border-radius: 13px;
-  padding: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
-}
-
-.dzn-profile-frame--anim-electric,
-.dzn-profile-frame--anim-legendary,
-.dzn-profile-frame--anim-premium,
-.dzn-profile-frame--anim-seasonal {
-  animation: none;
-}
-
-.dzn-profile-frame--anim-flame {
-  animation: none;
+  padding: 6px;
 }
 
 .dzn-theme-banner {
