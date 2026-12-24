@@ -28,23 +28,36 @@ export function drawCrate(tier: CrateTier, remaining: string[], randomByte = cry
 // simultaneous purchases and prevents drawing a copy of an existing reserved reward.
 const active = `FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id=o.id
   WHERE o.purchasing_user_id=? AND i.product_key=? AND o.stripe_mode='test' AND o.livemode=0
-  AND o.status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed','manual_review')`;
+  AND (o.fulfilled_at IS NOT NULL OR o.status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed','manual_review'))`;
 
 export async function reserveCrate(db: D1Database, buyer: string, tier: CrateTier) {
-  const rows = await db.prepare(`SELECT o.status, o.immutable_item_snapshot_json AS snapshot ${active}`)
-    .bind(buyer, tier.key).all<{status: string; snapshot: string}>();
+  const rows = await db.prepare(`SELECT o.status, o.fulfilled_at, o.immutable_item_snapshot_json AS snapshot ${active}`)
+    .bind(buyer, tier.key).all<{status: string; fulfilled_at: string | null; snapshot: string}>();
   const seen = new Set<string>();
   for (const row of rows.results ?? []) {
-    if (row.status !== "fulfilled") return null;
+    if (!row.fulfilled_at) return null;
     for (const id of JSON.parse(row.snapshot).crate.items) seen.add(id);
   }
   const remaining = tierPool(tier).map(item => item.id).filter(id => !seen.has(id));
   if (remaining.length < (tier.id === "mythic" ? 4 : 3)) return null;
   const crate = drawCrate(tier, remaining);
   const guard = db.prepare(`SELECT CASE WHEN EXISTS (SELECT 1 ${active}
-    AND (o.status <> 'fulfilled' OR EXISTS (
+    AND (o.fulfilled_at IS NULL OR EXISTS (
       SELECT 1 FROM json_each(o.immutable_item_snapshot_json, '$.crate.items') WHERE value IN (SELECT value FROM json_each(?))
     ))) THEN abs(-9223372036854775808) ELSE 1 END AS available`)
     .bind(buyer, tier.key, JSON.stringify(crate.items));
   return { crate, guard };
+}
+
+// Check again inside the fulfilment transaction. A checkout can expire while its
+// webhook is in flight, releasing its reservation to a different order.
+export function uniqueDelivery(db: D1Database, buyer: string, key: string, orderId: string) {
+  return db.prepare(`SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id=o.id
+    WHERE o.purchasing_user_id=? AND i.product_key=? AND o.id<>? AND o.stripe_mode='test' AND o.livemode=0
+      AND (o.fulfilled_at IS NOT NULL OR o.status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed'))
+      AND EXISTS (SELECT 1 FROM json_each(o.immutable_item_snapshot_json, '$.crate.items') other
+        JOIN store_commerce_orders target ON target.id=?
+        JOIN json_each(target.immutable_item_snapshot_json, '$.crate.items') pick ON pick.value=other.value)
+  ) THEN abs(-9223372036854775808) ELSE 1 END AS unique_delivery`).bind(buyer, key, orderId, orderId);
 }

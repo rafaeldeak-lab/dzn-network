@@ -429,6 +429,9 @@ async function directUserCleanupStatements(db: D1Database, userId: string) {
   // ownership, saved selections and their audit history must all disappear
   // during account deletion. Server collections can outlive an individual
   // owner, so their selections and audit trail remain but lose the actor ID.
+  if (await tableExists(db, "dzn_survivor_streaks")) {
+    statements.push(db.prepare("DELETE FROM dzn_survivor_streaks WHERE user_id = ?").bind(userId));
+  }
   if (await tableExists(db, "dzn_vault_showcases")) {
     statements.push(db.prepare("DELETE FROM dzn_vault_showcases WHERE scope_type = 'player' AND scope_id = ?").bind(userId));
     statements.push(db.prepare("UPDATE dzn_vault_showcases SET updated_by_user_id = NULL WHERE scope_type = 'server' AND updated_by_user_id = ?").bind(userId));

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, Check, ChevronRight, PackageOpen, RotateCcw, Scan, ShieldCheck } from "lucide-react";
 import { casePool, supplies, supplyCaseFor, supplyCases, type SupplyCase, type SupplyHistory } from "@/lib/vault-supplies";
 import type { VaultCabinetResponse, VaultCatalogItem } from "@/lib/vault";
+import { StreakCalendar, claimedToday } from "./login-streak";
 import { TierRoom } from "./tier-room";
 import { SupplyArt, supplyStyle } from "./supply-art";
 
@@ -89,13 +90,13 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
     try {
       const drop = await onOpen(box.id, day);
       if (!drop) throw new Error("Refresh your Vault to check the result.");
-      present(drop, false);
+      claimedToday(); present(drop, false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Refresh to recover your last opening.");
       setStage("browse");
     } finally { pending.current = false; }
   }
-  const collected = data.items.filter(item => item.catalog.availability === "earned").length;
+  const collected = state.collected.length;
   return <section className="dzn-crates" id="crates" aria-label="Supply crates" style={supplyStyle(box)} data-stage={stage} data-motion={motion && !skip}>
     <div className="case-toolbar">
       <div><small>DZN / SUPPLY DIVISION</small><h2>Supply crates</h2></div>
@@ -125,6 +126,7 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
           {opening ? <button disabled={stage === "pending"} onClick={() => { setSkip(true); setStage("revealed"); }}>
             {stage === "pending" ? "Confirming…" : "Skip animation"}</button>
             : stale || error ? <button onClick={async () => { await onRefresh(); setStale(false); setError(""); }} disabled={busy}>Refresh Vault</button>
+            : data.scope === "server" ? <a className="tier-link" href="/player/cabinet#crates">Open in Player Vault</a>
             : today ? <button className="case-primary" disabled={!today.items.length} onClick={() => present(today)}><RotateCcw size={16}/>Replay today’s opening</button>
             : <button className="case-primary" disabled={busy || !available} onClick={() => void open()}><PackageOpen size={18}/>{available ? "Open free crate" : "Set complete"}</button>}
           {error && <p role="alert">{error}</p>}
@@ -142,8 +144,9 @@ export function SupplyRoom({ data, motion, busy, onOpen, onRefresh, onInspect, o
         </>}
       </div>
     </div>
-    <div className="case-policy"><ShieldCheck size={17} /><span>{today ? "Opened today. Next free opening at 00:00 UTC." : "One free opening per Vault each UTC day."}
+    <div className="case-policy"><ShieldCheck size={17} /><span>{collected >= supplies.length ? "Daily collection complete." : today ? "Opened today. Next free opening at 00:00 UTC." : "One free crate per account each UTC day in the Player Vault."}
       {" "}Choose one crate for three different cosmetics. No duplicates, trades or gameplay changes.</span></div>
+    {data.login && <StreakCalendar login={data.login}/>}
     <div className="case-line"><h3>{box.name} collection</h3><small>{remaining ? (300 / remaining).toFixed(0) + "% per remaining item" : "Set complete"}</small></div>
     <div className="case-pool">
       {pool.map(item => <button key={item.id} onClick={() => onInspect(item)}>

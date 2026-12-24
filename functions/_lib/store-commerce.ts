@@ -1,5 +1,5 @@
 import { crateTerms, tierFor } from "../../lib/crate-editions";
-import { reserveCrate, testCratesEnabled } from "./crate-packs";
+import { reserveCrate, testCratesEnabled, uniqueDelivery } from "./crate-packs";
 import { fieldDesign, matchesFieldProduct, type StoreRuntime } from "../../lib/store-field-series";
 import { vaultEnabled, vaultStoreMode } from "./vault";
 import { requireDb } from "./db";
@@ -440,6 +440,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
     : false;
   let processingStatus: "processed" | "ignored" | "manual_review" = "ignored";
   const statements = [] as D1PreparedStatement[];
+  let checkingCrate = false;
   const now = new Date().toISOString();
   const eventId = `store_event_${crypto.randomUUID()}`;
   if (order && Boolean(order.livemode) !== eventLive) {
@@ -481,7 +482,12 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
         processingStatus = "processed";
         const paymentIntent = stripeId(object.payment_intent);
         const fulfilmentId = `store_fulfilment_${crypto.randomUUID()}`;
-        const entitlementKey = `dzn_store_${await orderProductKey(db, order.id)}_${order.id}`;
+        const productKey = await orderProductKey(db, order.id);
+        const entitlementKey = `dzn_store_${productKey}_${order.id}`;
+        if (tierFor(productKey)) {
+          checkingCrate = true;
+          statements.push(uniqueDelivery(db, order.purchasing_user_id, productKey, order.id));
+        }
         statements.push(
           db.prepare(`UPDATE store_commerce_orders SET status = 'fulfilled', stripe_payment_intent_id = ?, paid_at = ?, fulfilled_at = ?, updated_at = ?
             WHERE id = ? AND (status IN ('checkout_ready','expired') OR (status = 'manual_review'
@@ -520,7 +526,12 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
     processingStatus = ["disputed", "fulfilled"].includes(order.status) ? "processed" : "manual_review";
       const paymentIntent = stripeId(object.payment_intent) ?? order.stripe_payment_intent_id;
       const fulfilmentId = existingFulfilment?.id ?? `store_fulfilment_${crypto.randomUUID()}`;
-      const entitlementKey = `dzn_store_${await orderProductKey(db, order.id)}_${order.id}`;
+      const productKey = await orderProductKey(db, order.id);
+      const entitlementKey = `dzn_store_${productKey}_${order.id}`;
+      if (tierFor(productKey)) {
+        checkingCrate = true;
+        statements.push(uniqueDelivery(db, order.purchasing_user_id, productKey, order.id));
+      }
       statements.push(
         db.prepare(`UPDATE store_commerce_orders SET status = 'fulfilled', stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?),
           paid_at = COALESCE(paid_at, ?), fulfilled_at = COALESCE(fulfilled_at, ?), updated_at = ?
@@ -610,6 +621,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
   try {
     results = await db.batch(statements);
   } catch (error) {
+    const overlap = checkingCrate && /integer overflow/i.test(String(error));
     const wonDisputeWithoutFulfilment = order?.status === "disputed" && event.type === "charge.dispute.closed"
       && favorableDisputeClose
       && !(await db.prepare("SELECT id FROM store_commerce_fulfilments WHERE order_id = ?").bind(order.id).first());
@@ -622,7 +634,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
     const restorationCapacityWasTaken = restorationPublication?.stock_mode === "finite"
       && Number(restorationPublication.reserved_quantity) + Number(restorationPublication.sold_quantity)
         >= Number(restorationPublication.stock_limit);
-    if (wonDisputeWithoutFulfilment && restorationCapacityWasTaken) {
+    if (wonDisputeWithoutFulfilment && (restorationCapacityWasTaken || overlap)) {
       processingStatus = "manual_review";
       const fallback = await db.batch([
         db.prepare(`INSERT INTO store_commerce_events (id, stripe_event_id, order_id, event_type, livemode,
@@ -643,7 +655,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
       : null;
     const capacityWasTaken = publication?.stock_mode === "finite"
       && Number(publication.reserved_quantity) + Number(publication.sold_quantity) >= Number(publication.stock_limit);
-    if (!latePaidSession || !capacityWasTaken) throw error;
+    if (!(latePaidSession && capacityWasTaken) && !(overlap && event.type === "checkout.session.completed")) throw error;
     processingStatus = "manual_review";
     const fallback = await db.batch([
       db.prepare(`INSERT INTO store_commerce_events (id, stripe_event_id, order_id, event_type, livemode,
@@ -651,7 +663,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
         .bind(eventId, event.id, order!.id, event.type, eventLive ? 1 : 0, await sha256(rawBody), processingStatus, safeSummary, now, now),
       db.prepare(`UPDATE store_commerce_orders
         SET status = 'manual_review', stripe_payment_intent_id = ?, paid_at = ?, updated_at = ?
-        WHERE id = ? AND status = 'expired'`).bind(stripeId(object.payment_intent), now, now, order!.id),
+        WHERE id = ? AND status IN ('expired','checkout_ready')`).bind(stripeId(object.payment_intent), now, now, order!.id),
     ]);
     if (fallback.some((result) => !result.success)) throw error;
     return { duplicate: false, processingStatus };

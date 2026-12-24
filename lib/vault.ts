@@ -1,9 +1,10 @@
+import { streakGear, type Survivor, type LoginStreak } from "./survivor";
 import type { CrateReceipt } from "./crate-editions";
 import { supplies, type SupplyState } from "./vault-supplies";
 import { fieldDesign, fieldTypes } from "./store-field-series";
 /** Public-safe, versioned presentation metadata. This catalogue never grants ownership. */
 export type VaultScope = "player" | "server";
-export type VaultKind = "card" | "weapon" | "trophy" | "scene" | "frame" | "attachment" | "relic" | "insignia";
+export type VaultKind = "card" | "weapon" | "trophy" | "scene" | "frame" | "attachment" | "relic" | "insignia" | "helmet" | "vest" | "armband" | "character";
 export type VaultRarity = "origin" | "rare" | "epic" | "legendary" | "mythic";
 export type VaultEffect = "none" | "void" | "ember" | "toxic" | "frost" | "signal" | "gold";
 
@@ -23,6 +24,7 @@ export type VaultCatalogItem = {
 };
 
 export type VaultSlots = {
+  survivor?: Survivor<string>;
   hero: string | null;
   supporting: [string | null, string | null, string | null, string | null];
   scene: string | null;
@@ -50,6 +52,7 @@ export type VaultCabinetResponse = {
   showcase: VaultShowcase;
   welcomeAvailable: boolean;
   supply?: SupplyState;
+  login?: LoginStreak;
   paidCrates?: CrateReceipt[];
   purchaseSource: "ready" | "unavailable" | "not_applicable";
   publicProfileEnabled: boolean;
@@ -58,6 +61,7 @@ export type VaultCabinetResponse = {
 
 /** Published projection intentionally excludes grant IDs, owners, receipts and inventory counts. */
 export type PublicVaultShowcase = {
+  survivor?: Survivor<VaultCatalogItem>;
   slots: {
     hero: VaultCatalogItem | null;
     supporting: [VaultCatalogItem | null, VaultCatalogItem | null, VaultCatalogItem | null, VaultCatalogItem | null];
@@ -125,7 +129,7 @@ export const VAULT_WELCOME_ITEMS: Record<VaultScope, readonly string[]> = {
 };
 
 export function getVaultCatalogItem(id: string): VaultCatalogItem | undefined {
-  return VAULT_CATALOG.find((item) => item.id === id) ?? supplies.find(item => item.id === id);
+  return VAULT_CATALOG.find((item) => item.id === id) ?? supplies.find(item => item.id === id) ?? streakGear.find(item => item.id === id);
 }
 
 const SUPPORTER_CARD_ARTWORK: Readonly<Record<string, string>> = {

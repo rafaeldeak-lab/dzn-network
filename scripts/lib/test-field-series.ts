@@ -1,3 +1,4 @@
+import { mock } from "node:test";
 import { drawCrate } from "../../functions/_lib/crate-packs";
 import { crateTerms, crateTiers, editions, tierPool } from "../../lib/crate-editions";
 import assert from "node:assert/strict";
@@ -218,6 +219,39 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       } } };
       await reconcileStoreWebhook(testEnv, reverseSecond, JSON.stringify(reverseSecond));
       assert.equal((await cabinet()).items.length, 0);
+
+      // Force the same selection on an expired order and its replacement in this isolated fixture.
+      if (tier.id === "origin") {
+        const reserve = async (suffix: string) => {
+          const rng = mock.method(crypto, "getRandomValues", (array: Uint32Array) => array.fill(0));
+          try {
+            const created = await createOrResumeStoreCheckout(testEnv, request, actor,
+              { ...paidInput, requestKey: input.requestKey + suffix }, { createCheckout: async params => ({
+                id: session + suffix, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
+                livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
+                metadata: { dzn_store_order_id: String(params.client_reference_id) },
+              }) });
+            assert.ok(created.ok, JSON.stringify(created));
+            return { ...event, id: event.id + suffix, data: { object: { ...event.data.object, id: session + suffix,
+              payment_intent: intent + suffix, metadata: { dzn_store_order_id: created.order.id } } } };
+          } finally { rng.mock.restore(); }
+        };
+        const late = await reserve("late");
+        const expired = { ...late, id: "evt_pack_expired", type: "checkout.session.expired" };
+        await reconcileStoreWebhook(testEnv, expired, JSON.stringify(expired));
+        const replacement = await reserve("replacement");
+        const result = await reconcileStoreWebhook(testEnv, late, JSON.stringify(late));
+        assert.equal(result.processingStatus, "manual_review");
+        assert.equal((await cabinet()).items.length, 0);
+        await reconcileStoreWebhook(testEnv, replacement, JSON.stringify(replacement));
+        const replaced = await cabinet();
+        assert.equal(replaced.items.length, 3);
+        assert.ok(replaced.items.every(row => !combined.items.some(prior => prior.catalog.id === row.catalog.id)));
+        const reverse = { ...refund, id: "evt_replacement_refund", data: { object: { ...refund.data.object,
+          id: "ch_replacement", payment_intent: intent + "replacement", metadata: replacement.data.object.metadata } } };
+        await reconcileStoreWebhook(testEnv, reverse, JSON.stringify(reverse));
+        assert.equal((await cabinet()).items.length, 0);
+      }
     }
     console.log("216 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
     console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");

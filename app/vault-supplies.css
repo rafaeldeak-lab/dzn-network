@@ -68,11 +68,6 @@
 .dzn-supply-art:has(.dzn-supply-render) { mix-blend-mode:screen }
 .dzn-supply-art .dzn-supply-render,.dzn-supply-crest { width:min(94cqw,92cqh); aspect-ratio:1 }
 .dzn-supply-crest { background:var(--badge) center/contain no-repeat; filter:drop-shadow(0 0 5px color-mix(in srgb,var(--case) 32%,transparent)) }
-.dzn-supply-frame[data-edition] { position:relative; display:grid; place-items:center; aspect-ratio:1; color:var(--case); border:2px solid var(--case); outline:1px dashed var(--case); outline-offset:3px; border-radius:16%; box-shadow:0 0 12px color-mix(in srgb,var(--case) 35%,transparent),inset 0 0 12px color-mix(in srgb,var(--case) 33%,transparent); background:#070e19 }
-.dzn-supply-art .dzn-supply-frame { width:min(65cqw,65cqh); font:900 min(22cqw,22cqh) Arial }
-.dzn-supply-frame[data-edition=quarantine] { border-radius:50%; border-style:double; border-width:4px }
-.dzn-supply-frame[data-edition=rescue] { border-radius:5%; outline-style:solid; border-block-width:4px }
-.dzn-supply-frame[data-edition=ashfall] { border-radius:36% 5%; outline-style:double; outline-width:3px }
 .dzn-supply-call { position:relative; display:flex; flex-direction:column; justify-content:center; width:96%; height:49%; padding-left:5%; overflow:hidden; background:linear-gradient(90deg,#02050b 15%,transparent 82%),var(--portrait) 52% 18% / cover; border:1px solid var(--case); border-radius:6px; text-align:left; font:800 8cqw/1.2 Arial; color:white; text-shadow:0 2px 5px black }
 .dzn-supply-call b { font:700 5cqw/1.7 monospace; color:var(--case); text-transform:uppercase }
 .dzn-supply-call strong { max-width:64%;font-size:8cqw!important }

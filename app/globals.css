@@ -2,6 +2,7 @@
 @import "./collections.css";
 @import "./store-field.css";
 @import "./vault-supplies.css";
+@import "./survivor.css";
 
 :root {
   --background: #02030a;
