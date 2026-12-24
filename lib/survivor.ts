@@ -3,7 +3,8 @@ import { editionArt } from "./crate-editions";
 import { supplyCaseFor } from "./vault-supplies";
 
 export const originalSlots = ["character", "helmet", "vest", "armband", "weapon", "attachment", "frame", "insignia", "relic"] as const;
-export const gearSlots = [...originalSlots, "light", "eyes", "card"] as const;
+export const stationSlots = [...originalSlots, "light", "eyes", "card"] as const;
+export const gearSlots = [...stationSlots, "backdrop", "benchBackdrop", "benchFrame"] as const;
 export type GearSlot = typeof gearSlots[number];
 export type Survivor<T> = { base: "ranger" | "scout" } & Record<GearSlot, T | null>;
 export type LoginStreak = { day: string; streak: number; available: boolean; gift?: string };
@@ -11,7 +12,8 @@ export const rarityNames: VaultRarity[] = ["origin", "rare", "epic", "legendary"
 
 export function starter<T = string>(): Survivor<T> {
   return { base: "ranger", character: null, helmet: null, vest: null, armband: null,
-    weapon: null, attachment: null, frame: null, insignia: null, relic: null, light: null, eyes: null, card: null };
+    weapon: null, attachment: null, frame: null, insignia: null, relic: null, light: null, eyes: null, card: null,
+    backdrop: null, benchBackdrop: null, benchFrame: null };
 }
 
 export function gearFamily(item?: VaultCatalogItem | null) {
@@ -19,6 +21,7 @@ export function gearFamily(item?: VaultCatalogItem | null) {
 }
 
 export function gearSlot(item: VaultCatalogItem): GearSlot | undefined {
+  if (item.kind === "scene" && item.artUrl) return "backdrop";
   const family = gearFamily(item);
   if (!family && !item.id.startsWith("login-")) return;
   if (item.kind === "attachment") {
@@ -27,9 +30,30 @@ export function gearSlot(item: VaultCatalogItem): GearSlot | undefined {
   return gearSlots.find(key => key === item.kind);
 }
 
+export function fitsSlot(item: VaultCatalogItem, slot: GearSlot) {
+  const key = gearSlot(item);
+  if (slot === "backdrop" || slot === "benchBackdrop") return key === "backdrop" || key === "card";
+  return key === (slot === "benchFrame" ? "frame" : slot);
+}
+
+// Cosmetic sockets follow the geometry of the DZN meshes.
+const sockets = {
+  whiteout: ["whiteout", "rescue", "ashfall"],
+  quarantine: ["whiteout", "rescue"],
+  ashfall: ["rescue", "ashfall"],
+  rescue: [],
+} as const;
+
 export function hasMounts(weapon?: VaultCatalogItem | null) {
   const family = gearFamily(weapon);
-  return weapon?.kind === "weapon" && !!family && family !== "rescue";
+  return weapon?.kind === "weapon" && !!family && sockets[family].length > 0;
+}
+
+export function fitsWeapon(weapon: VaultCatalogItem | null | undefined, part: VaultCatalogItem) {
+  const body = gearFamily(weapon);
+  const attachment = gearFamily(part);
+  return weapon?.kind === "weapon" && !!body && part.kind === "attachment" && !!attachment &&
+    sockets[body].some(family => family === attachment);
 }
 
 // Old saves put lights and goggles in the single attachment slot.
@@ -51,11 +75,10 @@ export function projectSurvivor(build: Survivor<string>, available: Map<string, 
   const aligned = alignSlots(build, available);
   for (const slot of gearSlots) {
     const gear = available.get(aligned[slot] ?? "");
-    if (gear && gearSlot(gear) === slot) projected[slot] = gear;
+    if (gear && fitsSlot(gear, slot)) projected[slot] = gear;
   }
-  if (!hasMounts(projected.weapon)) {
-    projected.attachment = null;
-    projected.light = null;
+  for (const slot of ["attachment", "light"] as const) {
+    if (projected[slot] && !fitsWeapon(projected.weapon, projected[slot])) projected[slot] = null;
   }
   return projected;
 }

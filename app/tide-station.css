@@ -142,6 +142,159 @@
   overflow: hidden;
   background: radial-gradient(ellipse, #203b50, #070e16);
 }
+.tide-scenery,
+.tide-backdrop {
+  background-size: cover;
+  background-position: center;
+}
+.tide-backdrop {
+  position: absolute;
+  inset: 0;
+  filter: var(--finish) brightness(0.78);
+  pointer-events: none;
+}
+.tide-backdrop[data-chamber="false"] {
+  background-position: 96% 30%;
+  filter: var(--finish) brightness(0.62);
+  transform: scale(1.35);
+  mask-image: radial-gradient(ellipse at 66% 48%, #000 18%, #0007 54%, transparent 75%);
+}
+.tide-stage[data-scenic="true"] .survivor-scene {
+  background: transparent;
+}
+.tide-rim {
+  --tile: clamp(132px, 16vw, 196px);
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px #030612,
+    inset 0 0 0 4px #374351,
+    inset 0 0 0 6px #0a111d,
+    inset 0 0 0 7px var(--case),
+    inset 0 0 12px 9px #040817b3;
+}
+.tide-rim::after {
+  content: "";
+  position: absolute;
+  inset: 11px;
+  border: 1px solid color-mix(in srgb, var(--case) 54%, transparent);
+  clip-path: polygon(
+    0 0,
+    36% 0,
+    34% 2%,
+    2% 2%,
+    2% 98%,
+    34% 98%,
+    36% 100%,
+    0 100%,
+    0 0,
+    100% 0,
+    100% 100%,
+    65% 100%,
+    66% 98%,
+    98% 98%,
+    98% 2%,
+    65% 2%,
+    64% 0
+  );
+}
+.tide-rim i {
+  position: absolute;
+  width: var(--tile);
+  height: var(--tile);
+  background: url("/vault/forged.webp") var(--col) var(--rail) / 400% 400% no-repeat;
+  filter: var(--finish) drop-shadow(0 2px 4px #000);
+}
+.tide-rim i:nth-child(1) {
+  top: -1%;
+  left: -1%;
+  clip-path: polygon(0 0, 40% 0, 28% 28%, 0 42%);
+}
+.tide-rim i:nth-child(2) {
+  top: -1%;
+  right: -1%;
+  clip-path: polygon(60% 0, 100% 0, 100% 42%, 72% 28%);
+}
+.tide-rim i:nth-child(3) {
+  bottom: -1%;
+  left: -1%;
+  clip-path: polygon(0 58%, 28% 72%, 40% 100%, 0 100%);
+}
+.tide-rim i:nth-child(4) {
+  bottom: -1%;
+  right: -1%;
+  clip-path: polygon(72% 72%, 100% 58%, 100% 100%, 60% 100%);
+}
+.tide-rim i:nth-child(5),
+.tide-rim i:nth-child(6) {
+  left: 50%;
+  transform: translateX(-50%);
+}
+.tide-rim i:nth-child(5) {
+  top: -1%;
+  clip-path: polygon(20% 0, 80% 0, 72% 30%, 28% 30%);
+}
+.tide-rim i:nth-child(6) {
+  bottom: -1%;
+  clip-path: polygon(28% 68%, 72% 68%, 80% 100%, 20% 100%);
+}
+.tide-rim i:nth-child(7),
+.tide-rim i:nth-child(8) {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.tide-rim i:nth-child(7) {
+  left: -1%;
+  clip-path: polygon(0 24%, 25% 33%, 25% 67%, 0 76%);
+}
+.tide-rim i:nth-child(8) {
+  right: -1%;
+  clip-path: polygon(75% 33%, 100% 24%, 100% 76%, 75% 67%);
+}
+@media (max-width: 610px) {
+  .tide-stage:has(.tide-rim) .tide-caption {
+    padding-top: 8px;
+    padding-left: 7px;
+  }
+  .tide-stage:has(.tide-rim) .tide-record {
+    margin-top: 8px;
+    margin-right: 7px;
+  }
+}
+.tide-stage:has(.tide-rim) .tide-caption {
+  top: 6%;
+  left: 8%;
+}
+.tide-stage:has(.tide-rim) .tide-tools {
+  right: 6%;
+  bottom: 6%;
+}
+.tide-stage:has(.tide-rim) .tide-record {
+  right: 6%;
+  top: 6%;
+}
+.tide-stage:has(.tide-rim) .tide-drag {
+  left: 8%;
+  bottom: 7%;
+}
+.tide-switch {
+  background: #112635;
+  color: #a4ecff;
+  padding: 10px 16px;
+  border: 1px solid #407587;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.tide-stage:fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  min-height: 0;
+}
+.tide-stage:fullscreen[data-bench="true"] {
+  height: 100dvh;
+}
 .tide-stage canvas {
   position: absolute;
   inset: 0;
@@ -347,11 +500,15 @@
 }
 .tide-slots {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
+.tide-slots button > span {
+  text-align: center;
+}
 .tide-slots button {
-  justify-content: flex-start;
+  flex-direction: column;
+  justify-content: center;
   padding: 5px;
   gap: 5px;
   position: relative;
@@ -482,9 +639,7 @@
   height: 11px;
   margin-right: 3px;
 }
-.tide-items .tide-locked small {
-  color: #e6b582;
-}
+
 @media (min-width: 781px) {
   .tide-stage[data-bench="true"] + .tide-loadout .tide-items {
     max-height: 313px;
@@ -601,12 +756,20 @@
   .tide-stage small {
     font-size: 8px;
   }
+  .tide-stage:has(.tide-rim) .tide-tools {
+    right: 50%;
+    bottom: 14px;
+  }
+  .tide-rim i:nth-child(6) {
+    display: none;
+  }
   .tide-tools {
     bottom: 8px;
     right: 50%;
     transform: translateX(50%);
   }
   .tide-tools button {
+    width: 34px;
     height: 33px;
   }
   .tide-loadout {
@@ -627,9 +790,7 @@
   .tide-slots {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
-  .tide-stage[data-bench="true"] + .tide-loadout .tide-slots {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+
   .tide-slots button span {
     font-size: 10px;
     text-align: center;

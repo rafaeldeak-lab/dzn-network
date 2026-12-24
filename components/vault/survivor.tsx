@@ -3,7 +3,6 @@
 import { useId, useState, useRef, useEffect, type CSSProperties } from "react";
 import {
   Check,
-  LockKeyhole,
   Save,
   Shield,
   ArrowUpRight,
@@ -32,26 +31,33 @@ import {
   Globe2,
   HardHat,
   Layers,
+  ImageIcon,
+  Maximize,
+  Minimize,
 } from "lucide-react";
 import type { VaultOwnedItem, VaultCatalogItem } from "@/lib/vault";
 import {
   gearSlots,
   starter,
   alignSlots,
-  gearSlot,
+  fitsSlot,
+  fitsWeapon,
   hasMounts,
   gearFamily,
   projectSurvivor,
   type GearSlot,
   type Survivor,
 } from "@/lib/survivor";
-import { gearStyle, SupplyArt, Wearable } from "./supply-art";
-import { supplyCaseFor, supplies } from "@/lib/vault-supplies";
+import { backdropArt, gearStyle, SupplyArt, Wearable } from "./supply-art";
+import { supplyCaseFor } from "@/lib/vault-supplies";
 import { editionArt } from "@/lib/crate-editions";
 
 type Outfit = Survivor<VaultCatalogItem>;
 const defaultNames = { ranger: "Coast Ranger", scout: "Forest Scout" };
 const labels = {
+  backdrop: "Backdrop",
+  benchFrame: "Frame",
+  benchBackdrop: "Backdrop",
   eyes: "Goggles",
   light: "Light",
   card: "Calling card",
@@ -133,13 +139,21 @@ export function FlatKit({ outfit, bench }: { outfit: Outfit; bench: boolean }) {
 }
 
 export function SurvivorPanel({ outfit, onInspect }: { outfit: Outfit; onInspect: (item: VaultCatalogItem) => void }) {
-  const equipped = gearSlots.flatMap((slot) => outfit[slot] ?? []);
+  const [bench, setBench] = useState(false);
+  const equipped = [
+    ...new Map(gearSlots.flatMap((slot) => outfit[slot] ?? []).map((item) => [item.id, item])).values(),
+  ];
   return (
     <section className="survivor survivor-public">
-      <TideStage outfit={outfit} bench={false} slot="character" />
+      <TideStage outfit={outfit} bench={bench} slot={bench ? "weapon" : "character"} />
       <div className="survivor-choice">
         <small>PLAYER VAULT / EQUIPPED</small>
-        <h2>Survivor loadout</h2>
+        <h2>{bench ? "Weapon bench" : "Survivor loadout"}</h2>
+        {(outfit.weapon || outfit.benchFrame || outfit.benchBackdrop) && (
+          <button className="tide-switch" onClick={() => setBench(!bench)}>
+            {bench ? "View survivor" : "View weapon bench"}
+          </button>
+        )}
         <p>{equipped.length} collectibles equipped</p>
         <div className="survivor-options">
           {equipped.map((item) => (
@@ -173,9 +187,23 @@ type EditorProps = {
   onCrates: () => void;
 };
 
-const kit: GearSlot[] = ["character", "helmet", "vest", "armband", "eyes", "relic", "insignia", "frame", "card"];
-const benchSlots: GearSlot[] = ["weapon", "attachment", "light"];
+const kit: GearSlot[] = [
+  "character",
+  "helmet",
+  "vest",
+  "armband",
+  "eyes",
+  "relic",
+  "insignia",
+  "frame",
+  "card",
+  "backdrop",
+];
+const benchSlots: GearSlot[] = ["weapon", "attachment", "light", "benchFrame", "benchBackdrop"];
 const icons = {
+  backdrop: ImageIcon,
+  benchFrame: Scan,
+  benchBackdrop: ImageIcon,
   character: UserRound,
   helmet: HardHat,
   vest: Shirt,
@@ -202,6 +230,15 @@ const kindName = (item: VaultCatalogItem) => {
 };
 function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; slot: GearSlot }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!document.fullscreenEnabled) return;
+    const sync = () => setFullscreen(document.fullscreenElement === stage.current);
+    sync();
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
   const viewer = useRef<ReturnType<typeof import("./tide-viewer").mount> | null>(null);
   const [status, setStatus] = useState<"ready" | "loading" | "fallback">("loading");
   const [generation, retry] = useState(0);
@@ -215,9 +252,25 @@ function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; sl
     setZoom(1);
     setTurn(0);
   }
-  const focus =
-    zoom === 1 || bench ? 0.5 : slot === "helmet" || slot === "eyes" ? 0.799 : slot === "relic" ? 0.48 : 0.653;
-  const pending = useRef({ outfit, bench, zoom, turn, reset, focus });
+  const focus: number | "optic" | "light" =
+    zoom === 1
+      ? 0.5
+      : bench
+        ? slot === "attachment"
+          ? "optic"
+          : slot === "light"
+            ? "light"
+            : 0.5
+        : slot === "helmet" || slot === "eyes"
+          ? zoom >= 3
+            ? 0.897
+            : 0.853
+          : slot === "relic"
+            ? 0.48
+            : slot === "character"
+              ? Math.min(0.88, 0.64 + (zoom - 1.5) * 0.12)
+              : 0.686;
+  const pending = useRef<import("./tide-viewer").View>({ outfit, bench, zoom, turn, reset, focus });
   useEffect(() => {
     let live = true;
     import("./tide-viewer")
@@ -245,8 +298,18 @@ function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; sl
     setReset((n) => n + 1);
   };
   const name = bench ? (outfit.weapon?.name ?? "Weapon bench") : bodyName(outfit);
+  const frame = bench ? outfit.benchFrame : outfit.frame;
+  const backdrop = bench ? outfit.benchBackdrop : outfit.backdrop;
   return (
-    <div className="tide-stage" data-status={status} data-bench={bench}>
+    <div ref={stage} className="tide-stage" data-status={status} data-bench={bench} data-scenic={!!backdrop}>
+      {backdrop && (
+        <div
+          className="tide-backdrop"
+          aria-hidden="true"
+          data-chamber={backdrop.id === "nebula-chamber"}
+          style={{ ...gearStyle(backdrop), backgroundImage: `url("${backdropArt(backdrop)}")` }}
+        />
+      )}
       <canvas
         key={generation}
         ref={canvas}
@@ -276,14 +339,21 @@ function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; sl
         <small>{bench ? "02  /  WORKBENCH" : "01  /  SURVIVOR"}</small>
         <strong>{name}</strong>
       </div>
-      {!bench && (outfit.frame || outfit.card || outfit.insignia) && (
+      {frame && (
+        <div className="tide-rim" aria-hidden="true" style={gearStyle(frame)}>
+          {Array.from({ length: 8 }, (_, i) => (
+            <i key={i} />
+          ))}
+        </div>
+      )}
+      {!bench && (outfit.card || outfit.insignia) && (
         <div className="tide-record">
           {outfit.card && (
             <span className="tide-banner">
               <SupplyArt item={outfit.card} motion={false} />
             </span>
           )}
-          <div className={outfit.frame ? "dzn-forged" : ""} style={outfit.frame ? gearStyle(outfit.frame) : {}}>
+          <div>
             {outfit.insignia ? (
               <SupplyArt item={outfit.insignia} motion={false} />
             ) : (
@@ -315,12 +385,23 @@ function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: boolean; sl
             <button aria-label="Zoom out" disabled={zoom <= 1} onClick={() => setZoom((n) => Math.max(1, n - 0.5))}>
               <ZoomOut />
             </button>
-            <button aria-label="Zoom in" disabled={zoom >= 2.5} onClick={() => setZoom((n) => Math.min(2.5, n + 0.5))}>
+            <button aria-label="Zoom in" disabled={zoom >= 3.5} onClick={() => setZoom((n) => Math.min(3.5, n + 0.5))}>
               <ZoomIn />
             </button>
             <button aria-label="Reset camera" onClick={centre}>
               <Focus />
             </button>
+            {fullscreen !== null && (
+              <button
+                aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                onClick={() => {
+                  const action = fullscreen ? document.exitFullscreen() : stage.current?.requestFullscreen();
+                  void action?.catch(() => setFullscreen(null));
+                }}
+              >
+                {fullscreen ? <Minimize /> : <Maximize />}
+              </button>
+            )}
           </div>
         </>
       )}
@@ -358,30 +439,23 @@ export function SurvivorEditor({
   const [assembly, setAssembly] = useState<Survivor<string> | null>(null);
   const [undo, setUndo] = useState<{ prior?: Survivor<string> }>();
   const [query, setQuery] = useState("");
-  const [preview, setPreview] = useState<VaultCatalogItem | null>(null);
   const inventory = new Map(items.map((item) => [item.id, item.catalog]));
   const model = alignSlots(value ?? starter(), inventory);
   const bench = !!assembly;
   const actual = assembly ?? model;
   const outfit = projectSurvivor(actual, inventory);
-  const shown = preview ? { ...outfit, [slot]: preview } : outfit;
-  if (!hasMounts(shown.weapon)) {
-    shown.attachment = null;
-    shown.light = null;
-  }
-  const options = items.filter((it) => gearSlot(it.catalog) === slot);
-  const owned = new Set(options.map((it) => it.catalog.id));
-  const samples = supplies.filter((it) => gearSlot(it) === slot && !owned.has(it.id));
+  const socket = slot === "attachment" || slot === "light";
+  const compatible = (item: VaultCatalogItem) => fitsSlot(item, slot) && (!socket || fitsWeapon(outfit.weapon, item));
+  const options = items.filter((it) => compatible(it.catalog));
   const missing = gearSlots.filter((k) => actual[k] && !outfit[k]);
-  const blocked = slot === "light" || slot === "attachment" ? !hasMounts(outfit.weapon) : false;
+  const capacity = !hasMounts(outfit.weapon) ? 0 : gearFamily(outfit.weapon) === "quarantine" ? 1 : 2;
+  const blocked = socket && (!capacity || (slot === "light" && capacity === 1));
   const attached = [outfit.attachment, outfit.light].filter(Boolean).length;
   function choose(key: GearSlot) {
     select(key);
     setQuery("");
-    setPreview(null);
   }
   function edit(next: Survivor<string>) {
-    setPreview(null);
     if (assembly) setAssembly(next);
     else {
       setUndo({ prior: value });
@@ -390,13 +464,24 @@ export function SurvivorEditor({
   }
   function change(id: string | null) {
     const next = { ...actual, [slot]: id };
-    if (slot === "weapon" && !hasMounts(inventory.get(id ?? ""))) next.attachment = next.light = null;
+    if (slot === "weapon")
+      for (const key of ["attachment", "light"] as const) {
+        const part = inventory.get(next[key] ?? "");
+        if (!part || !fitsWeapon(inventory.get(id ?? ""), part)) next[key] = null;
+      }
     edit(next);
   }
   function exit(apply: boolean) {
     if (apply && assembly) {
       setUndo({ prior: value });
-      update({ ...model, weapon: assembly.weapon, attachment: assembly.attachment, light: assembly.light });
+      update({
+        ...model,
+        weapon: assembly.weapon,
+        attachment: assembly.attachment,
+        light: assembly.light,
+        benchBackdrop: assembly.benchBackdrop,
+        benchFrame: assembly.benchFrame,
+      });
     }
     setAssembly(null);
     choose("character");
@@ -411,8 +496,7 @@ export function SurvivorEditor({
   const search = (name: string) => name.toLowerCase().includes(query.trim().toLowerCase());
   const found = options.filter((it) => search(it.catalog.name));
   const slots = bench ? benchSlots : kit;
-  const isNewWeapon =
-    actual.weapon !== model.weapon || actual.attachment !== model.attachment || actual.light !== model.light;
+  const isNewWeapon = benchSlots.some((key) => actual[key] !== model[key]);
   return (
     <section className="tide" aria-label="Survivor builder">
       <header className="tide-top">
@@ -445,11 +529,17 @@ export function SurvivorEditor({
         </button>
       </header>
       <div className="tide-layout">
-        <TideStage outfit={shown} bench={bench} slot={slot} />
+        <TideStage outfit={outfit} bench={bench} slot={slot} />
         <div className="tide-loadout">
           <div className="tide-bar">
             <h3>{bench ? "Weapon build" : "Your loadout"}</h3>
-            <small>{bench ? attached + " / 2 fitted" : gearSlots.filter((k) => outfit[k]).length + " equipped"}</small>
+            <small>
+              {bench
+                ? capacity
+                  ? attached + " / " + capacity + " fitted"
+                  : "No mounts"
+                : gearSlots.filter((k) => outfit[k]).length + " equipped"}
+            </small>
           </div>
           {!bench && (
             <button className="tide-primary" onClick={openBench}>
@@ -499,7 +589,11 @@ export function SurvivorEditor({
           </div>
           {blocked ? (
             <p>
-              {outfit.weapon ? "The hatchet has no mounts." : "Select a weapon first."}{" "}
+              {capacity === 1
+                ? "Viper Coil takes an optic only."
+                : outfit.weapon
+                  ? "The hatchet has no mounts."
+                  : "Select a weapon first."}{" "}
               <button onClick={() => choose("weapon")}>Choose weapon</button>
             </p>
           ) : (
@@ -524,7 +618,7 @@ export function SurvivorEditor({
                   key={id}
                   disabled={busy}
                   title={catalog.name + " · " + kindName(catalog)}
-                  aria-pressed={!preview && actual[slot] === id}
+                  aria-pressed={actual[slot] === id}
                   onClick={() => change(id)}
                 >
                   <Tile item={catalog} slot={slot} base={actual.base} />
@@ -534,39 +628,21 @@ export function SurvivorEditor({
                   </span>
                 </button>
               ))}
-              {samples
-                .filter((it) => search(it.name))
-                .map((it) => (
-                  <button
-                    className="tide-locked"
-                    key={it.id}
-                    disabled={busy}
-                    aria-label={"Preview locked " + it.name}
-                    aria-pressed={preview?.id === it.id}
-                    onClick={() => setPreview(preview?.id === it.id ? null : it)}
-                  >
-                    <Tile item={it} slot={slot} base={actual.base} />
-                    <span>
-                      <small>
-                        <LockKeyhole />
-                        Preview
-                      </small>
-                      {it.name}
-                    </span>
-                  </button>
-                ))}
-              {query && !found.length && !samples.some((it) => search(it.name)) && <p>No matches</p>}
+              {query && !found.length && <p>No matches</p>}
+              {!query && !found.length && slot !== "character" && <p>No compatible items unlocked yet.</p>}
             </div>
           )}
           <div className="tide-help" role="status">
-            {preview ? (
-              <>
-                <LockKeyhole />
-                Preview only · {supplyCaseFor(preview.id)?.name} crate{" "}
-                <button onClick={() => setPreview(null)}>Close</button>
-              </>
-            ) : missing.length ? (
+            {missing.length ? (
               <span>Remove or replace unavailable {missing.map((key) => labels[key]).join(", ")}.</span>
+            ) : slot === "backdrop" || slot === "benchBackdrop" ? (
+              "Use a scene or project calling card art behind this station."
+            ) : slot === "frame" || slot === "benchFrame" ? (
+              "Frames surround this station in your showcase."
+            ) : bench && capacity === 1 ? (
+              "Viper Coil takes an optic. The light stays in your Vault."
+            ) : bench && gearFamily(outfit.weapon) === "ashfall" ? (
+              "Double Fault takes the Redline reflex sight and Wick light."
             ) : bench && gearFamily(outfit.weapon) === "rescue" ? (
               "The hatchet uses no attachments. Equipping it clears both mounts."
             ) : bench ? (
@@ -590,13 +666,11 @@ export function SurvivorEditor({
                 </button>
                 <button
                   className="tide-save"
-                  disabled={
-                    busy || !!preview || (!actual.weapon && !isNewWeapon) || missing.some((k) => benchSlots.includes(k))
-                  }
+                  disabled={busy || (!actual.weapon && !isNewWeapon) || missing.some((k) => benchSlots.includes(k))}
                   onClick={() => exit(true)}
                 >
                   <Check />
-                  {actual.weapon ? "Equip on survivor" : "Unlink weapon"}
+                  {actual.weapon ? "Equip on survivor" : model.weapon ? "Unlink weapon" : "Apply bench"}
                 </button>
               </>
             ) : (
@@ -612,7 +686,6 @@ export function SurvivorEditor({
                     onClick={() => {
                       update(undo.prior);
                       setUndo(undefined);
-                      setPreview(null);
                     }}
                   >
                     <Undo2 />
@@ -623,7 +696,6 @@ export function SurvivorEditor({
                     disabled={busy}
                     onClick={() => {
                       setUndo({ prior: value });
-                      setPreview(null);
                       update(undefined);
                     }}
                   >
@@ -632,7 +704,7 @@ export function SurvivorEditor({
                 )}
                 <button
                   className="tide-save"
-                  disabled={busy || !!preview || missing.length > 0 || (!dirty && !!value)}
+                  disabled={busy || missing.length > 0 || (!dirty && !!value)}
                   onClick={() => {
                     if (!value && !dirty) edit(model);
                     else {

@@ -1,4 +1,4 @@
-import { alignSlots, gearSlots, originalSlots, gearSlot, hasMounts, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
+import { alignSlots, gearSlots, originalSlots, stationSlots, fitsSlot, fitsWeapon, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
 import { crateTerms, editionFor, tierFor, type CrateReceipt } from "../../lib/crate-editions";
 import { sampleUnique, testCratesEnabled } from "./crate-packs";
 import { casePool, supplies, supplyCases, type SupplyState } from "../../lib/vault-supplies";
@@ -480,8 +480,8 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
   if (build && (owner.scope !== "player" || (!unpublishOnly && gearSlots.some(slot => {
     const id = build[slot];
     const item = id && owned.get(id)?.catalog;
-    return id && (!item || gearSlot(item) !== slot ||
-      ((slot === "light" || slot === "attachment") && !hasMounts(owned.get(build.weapon ?? "")?.catalog)));
+    return id && (!item || !fitsSlot(item, slot) ||
+      ((slot === "light" || slot === "attachment") && !fitsWeapon(owned.get(build.weapon ?? "")?.catalog, item)));
   })))) throw new VaultError(400, "INVALID_GEAR", "Select owned gear for the matching survivor slot.");
   const access = ownerGuard(owner);
   const entitlementGuard = ownershipGuard(owner, unpublishOnly ? [] : references, vaultStoreMode(env));
@@ -574,12 +574,13 @@ function parseSlots(value: unknown): VaultSlots {
   const slots: VaultSlots = { hero: value.hero as string | null, supporting: [...value.supporting] as VaultSlots["supporting"], scene: value.scene as string | null };
   if (Object.hasOwn(value, "survivor")) {
     const raw = value.survivor;
-    if (!record(raw) || (!exactKeys(raw, ["base", ...gearSlots]) && !exactKeys(raw, ["base", ...originalSlots])) || (raw.base !== "ranger" && raw.base !== "scout")) {
+    const shape = record(raw) && [gearSlots, stationSlots, originalSlots].find(keys => exactKeys(raw, ["base", ...keys]));
+    if (!shape || !record(raw) || (raw.base !== "ranger" && raw.base !== "scout")) {
       throw new VaultError(400, "INVALID_GEAR", "Choose a valid survivor.");
     }
     const build = starter();
     build.base = raw.base;
-    for (const slot of Object.hasOwn(raw, "light") ? gearSlots : originalSlots) {
+    for (const slot of shape) {
       const id = raw[slot];
       if (id !== null && (typeof id !== "string" || !REFERENCE.test(id))) throw new VaultError(400, "INVALID_GEAR", "Invalid gear reference.");
       build[slot] = id;

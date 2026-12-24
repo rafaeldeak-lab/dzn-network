@@ -27,9 +27,21 @@ export function Wearable({ item }: { item: VaultCatalogItem }) {
   return <span className={`dzn-kit dzn-kit-${item.kind}`} style={gearStyle(item)} aria-hidden="true"/>;
 }
 
+export function backdropArt(item: VaultCatalogItem) {
+  const edition = editionArt(item.id);
+  const box = edition?.box ?? supplyCaseFor(item.id);
+  const signature = (edition as {signature?:{portrait:string}} | undefined)?.signature;
+  const path = item.kind === "scene" ? item.artUrl : !box ? undefined : signature
+    ? "/store/cards/field/"+signature.portrait+".webp" : edition
+    ? fieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % fieldSeries.length].image
+    : "/store/cards/field/" + box.card + ".webp";
+  return path;
+}
+
 export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: boolean }) {
   const edition = editionArt(item.id);
   const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
+  if (item.kind === "scene") return <span aria-hidden="true" className="dzn-supply-art tide-scenery" style={{ backgroundImage: `url("${backdropArt(item)}")` }} />;
   if (["character","armband","helmet","vest","frame"].includes(item.kind)) return (
     <span className="dzn-supply-art" style={gearStyle(item)} data-grade={edition?.tier.id}
       data-motion={motion} data-kind={item.kind} aria-hidden="true">

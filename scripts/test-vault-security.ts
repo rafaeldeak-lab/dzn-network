@@ -311,13 +311,17 @@ async function run() {
 
   await scenario("Tide Station validates each owned mount and drops orphaned public parts", async ({ db, env }) => {
     const grant = db.sqlite.prepare("INSERT INTO dzn_vault_grants (id,scope_type,scope_id,item_id,source_type,source_key) VALUES (?, 'player','vault-player',?,'earned',?)");
-    for (const id of ["whiteout-weapon","rescue-weapon","whiteout-attachment","ashfall-attachment","quarantine-attachment","rescue-card"]) {
+    for (const id of ["whiteout-weapon","rescue-weapon","quarantine-weapon","ashfall-weapon","whiteout-attachment","ashfall-attachment","quarantine-attachment","rescue-card","whiteout-frame"]) {
       grant.run(id,"supply-"+id,"drop-"+id);
     }
-    const survivor = { ...starter(), weapon:"grant:whiteout-weapon", attachment:"grant:whiteout-attachment",
+    grant.run("chamber","nebula-chamber","drop-chamber");
+    const survivor = { ...starter(), frame:"grant:whiteout-frame", benchFrame:"grant:whiteout-frame",
+      backdrop:"grant:chamber", benchBackdrop:"grant:rescue-card", weapon:"grant:whiteout-weapon", attachment:"grant:whiteout-attachment",
       light:"grant:ashfall-attachment", eyes:"grant:quarantine-attachment", card:"grant:rescue-card" };
     const save = (build:unknown) => player(env, "PUT", {expectedVersion:0,published:true,slots:{...emptyVaultSlots(),survivor:build}});
     for (const bad of [{light:survivor.attachment},{eyes:survivor.light},{weapon:null},{weapon:"grant:rescue-weapon"},
+      {weapon:"grant:quarantine-weapon"},{weapon:"grant:ashfall-weapon"},{benchFrame:survivor.card},
+      {backdrop:survivor.frame},{benchBackdrop:survivor.weapon},{benchFrame:"grant:locked"},
       {light:"grant:unowned"},{eyes:"grant:not-owned"},{card:survivor.eyes},{other:true}]) {
       assert.equal((await save({...survivor,...bad})).status,400);
     }
@@ -325,11 +329,11 @@ async function run() {
     assert.deepEqual((await cabinet(await save(survivor))).showcase.slots.survivor,survivor);
     const published = async () => (await handlePublicPlayerVault(new Request("https://local.test/public"),env,VAULT_LOCAL.handle)).text();
     const result = await published();
-    for (const name of ["Glacial Glass","Night Shift","Wick","Permafrost","First Response"]) assert.ok(result.includes(name));
+    for (const name of ["Glacial Glass","Night Shift","Wick","Permafrost","First Response","Nebula Chamber","Polar Circuit"]) assert.ok(result.includes(name));
     assert.doesNotMatch(result,/grant:|vault-player/);
-    db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='whiteout-weapon'");
+    db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id IN ('whiteout-weapon','chamber','whiteout-frame')");
     const filtered=await published();
-    assert.doesNotMatch(filtered,/Permafrost|Glacial Glass|Wick/);
+    assert.doesNotMatch(filtered,/Permafrost|Glacial Glass|Wick|Nebula Chamber|Polar Circuit/);
     assert.match(filtered,/Night Shift/);
   });
 
@@ -354,7 +358,7 @@ async function run() {
     for (const id of items) assert.ok(published.includes(id));
     assert.doesNotMatch(published, /store:cobalt|order-cobalt/);
     db.sqlite.exec("UPDATE store_commerce_entitlements SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='cobalt'");
-    assert.doesNotMatch(await readPublic(), /Permafrost|Glacial Glass|Wick/);
+    assert.doesNotMatch(await readPublic(), /Permafrost|Glacial Glass|Wick|Nebula Chamber|Polar Circuit/);
   });
 
   await scenario("legacy single-attachment saves reopen with the correct socket", async ({ db,env }) => {

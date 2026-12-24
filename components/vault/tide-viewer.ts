@@ -3,7 +3,14 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { room } from "./tide-room";
 import { badgeModel, requiredModels, rig, type Outfit } from "./tide-rig";
 
-export type View = { outfit: Outfit; bench: boolean; zoom: number; turn: number; reset: number; focus: number };
+export type View = {
+  outfit: Outfit;
+  bench: boolean;
+  zoom: number;
+  turn: number;
+  reset: number;
+  focus: number | "optic" | "light";
+};
 type Status = "loading" | "ready" | "fallback";
 
 function free(group: T.Object3D, deep: boolean) {
@@ -26,18 +33,19 @@ function free(group: T.Object3D, deep: boolean) {
 }
 
 export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
-  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "low-power" });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "low-power" });
+  renderer.setPixelRatio(Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)));
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(31, 1, 0.02, 10);
   scene.background = new T.Color("#101d2b");
-  scene.fog = new T.FogExp2(0x0f2635, 0.135);
+  scene.fog = new T.FogExp2(0x0f2635, 0.078);
   const light = (color: string, amount: number, x: number, y: number, z: number) => {
     const l = new T.DirectionalLight(color, amount);
     l.position.set(x, y, z);
     scene.add(l);
   };
-  light("#fff0e3", 2.8, 2, 3, 3);
+  light("#fff0e3", 3.05, 2, 3, 3);
+  light("#dbeaff", 1.25, -2, 0.6, 2.1);
   light("#84dfff", 4.5, -2, 2, -2.4);
   light("#ff9a62", 2.3, 2, 1, -3);
   scene.add(new T.HemisphereLight(0xe1f4ff, 0xc0d8fb, 1.25));
@@ -50,6 +58,7 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
   let subject: T.Group | undefined, background: T.Group | undefined;
   let last: View | undefined,
     mode = false,
+    scenic = false,
     yaw = 0,
     tilt = 0;
   let start: { x: number; y: number; id: number } | undefined;
@@ -71,10 +80,17 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
       ? Math.max(0.64, 1.35 / aspect, bounds.getSize(new T.Vector3()).y * 1.5)
       : Math.max(1.31, 0.81 / aspect);
     const distance = span / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    const target = mode ? lift + 0.027 : last.focus;
-    camera.position.set(0, target + (mode ? 0.18 : 0.11), distance);
+    const target = new T.Vector3(0, mode ? lift + 0.027 : typeof last.focus === "number" ? last.focus : 0.5, 0);
+    if (mode && typeof last.focus === "string") {
+      const part =
+        last.focus === "optic"
+          ? (subject.getObjectByName("glacialglass") ?? subject.getObjectByName("redline"))
+          : subject.getObjectByName("wick");
+      if (part) target.lerp(part.getWorldPosition(new T.Vector3()), Math.min(1, last.zoom - 1));
+    }
+    camera.position.copy(target).add(new T.Vector3(0, mode ? 0.18 : 0.11, distance));
     camera.zoom = last.zoom;
-    camera.lookAt(0, target, 0);
+    camera.lookAt(target);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
   }
@@ -112,11 +128,22 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
   canvas.addEventListener("lostpointercapture", end);
   canvas.addEventListener("webglcontextlost", lost);
   async function update(view: View) {
-    if (!last || last.reset !== view.reset || last.bench !== view.bench) {
+    if (
+      !last ||
+      last.reset !== view.reset ||
+      last.bench !== view.bench ||
+      (view.bench && last.outfit.weapon?.id !== view.outfit.weapon?.id)
+    ) {
       yaw = view.bench ? -0.19 : -0.12;
-      tilt = view.bench ? 0.06 : 0;
+      tilt = view.bench ? (view.outfit.weapon?.id.includes("quarantine") ? 0.45 : 0.08) : 0;
     }
-    const needsRig = last?.bench !== view.bench || JSON.stringify(last?.outfit) !== JSON.stringify(view.outfit);
+    const needsRig =
+      last?.bench !== view.bench ||
+      Object.keys(view.outfit).some((key) => {
+        const slot = key as keyof Outfit;
+        if (slot === "frame" || slot === "benchFrame" || slot === "card") return false;
+        return last?.outfit[slot] !== view.outfit[slot];
+      });
     last = view;
     if (!needsRig) {
       schedule();
@@ -143,18 +170,29 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
         }),
       );
       if (!alive || revision !== token) return;
-      if (!background || mode !== view.bench) {
+      const projected = !!(view.bench ? view.outfit.benchBackdrop : view.outfit.backdrop);
+      if (!background || mode !== view.bench || scenic !== projected) {
         if (background) {
           scene.remove(background);
           free(background, false);
         }
         mode = view.bench;
-        background = room(outputs.get("tidelockers")!, mode);
+        scenic = projected;
+        scene.background = scenic ? null : new T.Color("#101d2b");
+        background = room(outputs.get("tidelockers"), mode, scenic);
         scene.add(background);
       }
       if (subject) {
         scene.remove(subject);
         free(subject, false);
+      }
+      // Release inactive HD maps once swaps have left the working set.
+      for (const [key, model] of outputs) {
+        if (outputs.size <= 11) break;
+        if (assets.includes(key)) continue;
+        free(model, true);
+        outputs.delete(key);
+        cache.delete(key);
       }
       subject = rig(outputs, view.outfit, mode);
       scene.add(subject);
