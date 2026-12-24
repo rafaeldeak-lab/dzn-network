@@ -119,7 +119,9 @@ for (const [category, count] of Object.entries({ badges: 4, frames: 6, wildcards
 for (const current of ["player", "server", "store", "rewards", "locker"] as const) {
   const html = renderToStaticMarkup(createElement(CollectionNavigation, { current }));
   assert.equal((html.match(/aria-current="page"/g) ?? []).length, 1);
-  assert.equal((html.match(/href="/g) ?? []).length, 4);
+  assert.equal((html.match(/href="/g) ?? []).length, 5);
+  assert.match(html, /Crates/);
+  assert.ok(html.includes(current === "player" || current === "server" ? 'href="#crates"' : 'href="/player/cabinet#crates"'));
 }
 assert.match(collectionStyles, /@media \(prefers-reduced-motion: reduce\)/);
 assert.match(collectionStyles, /mask: var\(--cutout\)/);

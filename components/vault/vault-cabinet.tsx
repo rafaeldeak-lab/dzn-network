@@ -4,7 +4,14 @@ import { ArrowLeft, Check, Eye, EyeOff, Gift, LoaderCircle, LockKeyhole, Plus, R
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { VAULT_CATALOG, type VaultCabinetResponse, type VaultCatalogItem, type VaultOwnedItem, type VaultScope, type VaultSlots } from "@/lib/vault";
+import { FieldBanner } from "@/components/store/field-art";
+import { fieldFromVault } from "@/lib/store-field-series";
 import { CollectibleArt, CollectibleHero, VaultInspector, collectibleStyle } from "./collectible-art";
+import { useCrateView } from "./collection-navigation";
+import { recordVisit } from "./login-streak";
+import { SurvivorEditor } from "./survivor";
+import { SupplyRoom } from "./supply-room";
+import { VaultInitials } from "./supply-art";
 import { VaultOpeningExperience } from "./vault-opening-experience";
 import { VaultShowcaseDisplay } from "./vault-showcase-display";
 import { addVaultItem, draftFromShowcase, emptyVaultDraft, featureVaultItem, isVaultDraftChanged, mergeVaultOwnershipRefresh, ownedShowcaseProjection, removeVaultItem, type VaultDraft } from "./vault-state";
@@ -13,11 +20,12 @@ import styles from "./vault-cabinet.module.css";
 
 type LoadState = { status: "loading" | "ready" | "login" | "unavailable" | "forbidden" | "error"; message: string };
 type VaultError = { error?: string; message?: string };
-type View = "collection" | "designs" | "saved";
+type View = "survivor" | "collection" | "designs" | "saved";
 
 export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?: string }) {
+  const crates = useCrateView();
   const endpoint = scope === "player" ? "/api/player/vault" : `/api/servers/${encodeURIComponent(serverId ?? "")}/vault`;
-  const returnTo = scope === "player" ? "/player/cabinet" : `/dashboard/vault${serverId ? `?serverId=${encodeURIComponent(serverId)}` : ""}`;
+  const returnTo = (scope === "player" ? "/player/cabinet" : `/dashboard/vault${serverId ? `?serverId=${encodeURIComponent(serverId)}` : ""}`) + (crates ? "#crates" : "");
   const [state, setState] = useState<LoadState>({ status: "loading", message: "Opening your vault..." });
   const [data, setData] = useState<VaultCabinetResponse | null>(null);
   const [draft, setDraft] = useState<VaultDraft>(emptyVaultDraft);
@@ -25,7 +33,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
   const [inspected, setInspected] = useState<VaultCatalogItem | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [designId, setDesignId] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"save" | "claim" | "reload" | null>(null);
+  const [busy, setBusy] = useState<"save" | "claim" | "reload" | "supply" | null>(null);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState("");
@@ -38,7 +46,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
     const controller = new AbortController();
     activeRequest.current?.abort();
     activeRequest.current = controller;
-    void fetch(endpoint, { cache: "no-store", credentials: "include", signal: controller.signal })
+    void (scope === "player" ? recordVisit() : Promise.resolve()).then(() => fetch(endpoint, { cache: "no-store", credentials: "include", signal: controller.signal }))
       .then(async (response) => {
         const payload = await response.json().catch(() => null) as VaultCabinetResponse & VaultError | null;
         if (controller.signal.aborted) return;
@@ -53,7 +61,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       })
       .catch(() => { if (!controller.signal.aborted) setState({ status: "error", message: "Your vault could not be loaded. Your saved collection has not changed." }); });
     return () => controller.abort();
-  }, [endpoint, loadKey]);
+  }, [endpoint, loadKey, scope]);
 
   useEffect(() => () => activeRequest.current?.abort(), []);
 
@@ -112,6 +120,29 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
     } finally { if (!controller.signal.aborted) setBusy(null); }
   }
 
+  async function openCase(crate: string, day: string) {
+    if (!data || busy) return;
+    const controller = new AbortController();
+    activeRequest.current?.abort();
+    activeRequest.current = controller;
+    setBusy("supply"); setError(""); setMessage("");
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST", credentials: "include", cache: "no-store", signal: controller.signal,
+        headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "open_supply", day, crate }),
+      });
+      const payload = await response.json() as VaultCabinetResponse & VaultError;
+      if (!response.ok || !payload.ok) throw new Error(payload.message ?? "Unable to confirm this opening. Refresh your Vault.");
+      if (controller.signal.aborted) return;
+      setData(current => current ? mergeVaultOwnershipRefresh(current, payload) : payload);
+      if (payload.showcase.version !== data.showcase.version) {
+        setConflict(true);
+        setError("Your saved showcase changed elsewhere. Reload before saving your draft.");
+      }
+      return payload.supply?.history.find(entry => entry.day === day);
+    } finally { if (!controller.signal.aborted) setBusy(null); }
+  }
+
   async function reloadLatest() {
     if (busy) return;
     const controller = new AbortController();
@@ -146,6 +177,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
   }
 
   const designs = VAULT_CATALOG.filter((item) => item.scopes.includes(scope) && item.availability === "preview");
+  const equippedTheme = fieldFromVault(data?.items.find(item => item.id === draft.slots.scene)?.catalog.id);
   const welcome = VAULT_CATALOG.find((item) => item.scopes.includes(scope) && item.availability === "welcome" && item.kind !== "scene");
   const selected = data?.items.find((item) => item.id === selectedId) ?? data?.items.find((item) => item.catalog.kind !== "scene");
   const selectedDesign = designs.find((item) => item.id === designId) ?? designs[0];
@@ -159,7 +191,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       <Link href={scope === "player" ? "/player" : "/dashboard"}><ArrowLeft aria-hidden="true" />{scope === "player" ? "Player Hub" : "Server dashboard"}</Link>
       <span className={styles.scopeLabel}><LockKeyhole aria-hidden="true" />{scope === "player" ? "Private player collection" : "Private server collection"}</span>
     </nav>
-    <div className={styles.heading}>
+    <div className={styles.heading} id="vault">
       <div>
         <h1 className={styles.title}>{scope === "player" ? "Player Vault" : "Server Vault"}</h1>
         <p className={styles.subtitle}>{scope === "player"
@@ -173,7 +205,12 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       <p>{state.message}</p>
       <div className={styles.actions}>{state.status === "login" ? <Link className={`${styles.button} ${styles.primary}`} href={`/login?returnTo=${encodeURIComponent(returnTo)}`}>Sign in with Discord</Link> : <button type="button" className={styles.button} onClick={retry}><RefreshCw aria-hidden="true" />Try again</button>}<Link className={styles.button} href="/store#locker-preview">Preview cosmetics</Link></div>
     </section> : null}
-    {state.status === "ready" && data && showWelcomeFlow && welcome ? <VaultOpeningExperience
+    {state.status === "ready" && data && crates ? <SupplyRoom data={data} motion={motion} busy={!!busy}
+      onOpen={openCase} onInspect={setInspected} onRefresh={reloadLatest}
+      onVault={() => { setView("collection"); setShowWelcomeFlow(false); window.location.hash = "vault"; }} /> : null}
+    {state.status === "ready" && data && !crates && showWelcomeFlow && scope === "player" &&
+      <button className={styles.button} onClick={()=>{ setShowWelcomeFlow(false); setView("survivor"); }}>Build my survivor</button>}
+    {state.status === "ready" && data && !crates && showWelcomeFlow && welcome ? <VaultOpeningExperience
       scope={scope}
       reward={welcome}
       displayName={data.displayName}
@@ -183,24 +220,32 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       onClaim={() => mutate("claim")}
       onContinue={() => { setShowWelcomeFlow(false); setMessage("Welcome collection revealed. Your vault is ready to customise."); }}
     /> : null}
-    {state.status === "ready" && data && !showWelcomeFlow ? <>
+    {state.status === "ready" && data && !crates && !showWelcomeFlow ? <>
       <nav className={styles.tabs} aria-label="Vault views">
         <button type="button" aria-pressed={view === "collection"} onClick={() => setView("collection")}>My collection</button>
+        <button type="button" onClick={() => { window.location.hash = "crates"; }}><Gift size={15} className="mr-2 inline" />Crates</button>
+        {scope === "player" && <button type="button" aria-pressed={view === "survivor"} onClick={() => setView("survivor")}>My survivor</button>}
         <button type="button" aria-pressed={view === "saved"} onClick={() => setView("saved")}>Saved showcase</button>
         <button type="button" aria-pressed={view === "designs"} onClick={() => setView("designs")}>Future designs</button>
         <span>{data.items.length} owned {data.items.length === 1 ? "item" : "items"}</span>
       </nav>
+      {data.welcomeAvailable && <button className={styles.button} onClick={() => setShowWelcomeFlow(true)}>Open welcome cache</button>}
       {data.purchaseSource === "unavailable" && view !== "saved" ? <p className={styles.notice}>Purchased items cannot be verified right now. They are not shown here until the ownership check is available again. Your free and earned collection is still available.</p> : null}
-      {view === "saved" ? <>
+      {view === "survivor" && scope === "player" ? <SurvivorEditor items={data.items} value={draft.slots.survivor}
+        busy={!!busy || conflict} dirty={dirty} published={draft.published}
+        update={survivor => setDraft(previous => ({ ...previous, slots: { ...previous.slots, survivor } }))}
+        save={() => void mutate("save")} onCrates={() => { window.location.hash = "crates"; }}/>
+      : view === "saved" ? <>
         <div className={styles.sectionHeading}><h2>Saved showcase preview</h2><span>{dirty ? "Your unsaved draft is private" : "Your last saved selection"}</span></div>
         {!data.publicProfileEnabled ? <p className={styles.notice}>{scope === "player" ? "Your public player profile is disabled. Enable it in Privacy & Sharing when you want visitors to see this showcase." : "This server does not currently have an enabled public profile. Your collection remains saved privately."} {scope === "player" ? <Link href="/player/profile#profile-settings">Open Privacy &amp; Sharing</Link> : null}</p> : null}
         {data.showcase.published ? <VaultShowcaseDisplay showcase={ownedShowcaseProjection(data.items, data.showcase.slots)} displayName={data.displayName} scope={scope} motion={motion} onInspect={setInspected} /> : <p className={styles.empty}>Your showcase is hidden. Select items in your vault, enable the public showcase and save when ready.</p>}
         {profilePath && data.publicProfileEnabled ? <Link className={styles.button} href={profilePath}><Eye aria-hidden="true" />Open public profile</Link> : null}
       </> : <>
-        {hero ? <section className={styles.stage} data-scene={data.items.find((item) => item.id === draft.slots.scene)?.catalog.effect ?? "none"} style={collectibleStyle(hero)} aria-label={view === "designs" ? "Collectible design preview" : "Collectible inspection"}>
+        {hero ? <section className={styles.stage} data-scene={data.items.find((item) => item.id === draft.slots.scene)?.catalog.effect ?? "none"} style={{ ...collectibleStyle(hero), ...(equippedTheme ? { background: `linear-gradient(90deg,#07091290,#070912f2), url("${equippedTheme.image}") center 22% / cover` } : {}) }} aria-label={view === "designs" ? "Collectible design preview" : "Collectible inspection"}>
           <CollectibleHero item={hero} motion={motion} />
           <div className={styles.inspection}>
-            <div className={styles.identity}><div className={styles.avatar} aria-hidden="true">{data.displayName.trim().slice(0, 2).toUpperCase()}</div><div><strong>{data.displayName}</strong><small>{scope === "server" ? "Server-owned collection" : "Your personal collection"}</small></div><span className={`${styles.ownedTag} ${view === "designs" || !selected ? styles.previewTag : ""}`}>{view === "designs" ? "Preview" : selected ? <><Check aria-hidden="true" />Owned</> : "Free welcome set"}</span></div>
+            {fieldFromVault(hero.id) && <FieldBanner design={fieldFromVault(hero.id)!} label={data.displayName} motion={motion} />}
+            <div className={styles.identity}><VaultInitials name={data.displayName} className={styles.avatar} items={[draft.slots.hero, ...draft.slots.supporting].map(id => data.items.find(owned => owned.id === id)?.catalog)} /><div><strong>{data.displayName}</strong><small>{scope === "server" ? "Server-owned collection" : "Your personal collection"}</small></div><span className={`${styles.ownedTag} ${view === "designs" || !selected ? styles.previewTag : ""}`}>{view === "designs" ? "Preview" : selected ? <><Check aria-hidden="true" />Owned</> : "Free welcome set"}</span></div>
             <p className={styles.eyebrow}>{hero.rarity} / {hero.kind}</p><h2>{hero.name}</h2><p className={styles.description}>{hero.description}</p>
             <p className={styles.provenance}><span><ShieldCheck aria-hidden="true" />{hero.edition}</span>{selected && view === "collection" ? <span>{sourceLabel(selected.source)} · {formatDate(selected.acquiredAt)}</span> : null}</p>
             <div className={styles.actions}>
@@ -208,6 +253,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
               {view === "collection" && !selected && data.welcomeAvailable ? <button type="button" className={`${styles.button} ${styles.primary}`} disabled={Boolean(busy)} onClick={() => void mutate("claim")}><Gift aria-hidden="true" />{busy === "claim" ? "Claiming your set..." : "Claim free welcome set"}</button> : null}
               <button type="button" className={styles.button} onClick={() => setInspected(hero)}><Scan aria-hidden="true" />Inspect</button>
             </div>
+            {fieldFromVault(hero.id) && <p className={styles.hint}>Add to showcase and save to equip. Your featured card takes priority, then the first matching display slot. Your personal effects also work with a private showcase.</p>}
             <p className={styles.hint}>{view === "designs" ? "Concept edition · preview only · no checkout" : selected ? "Your public profile changes only when you save your showcase." : "One free collectible and a cabinet scene. Claiming never publishes your profile."}</p>
           </div>
         </section> : null}

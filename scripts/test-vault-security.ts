@@ -1,3 +1,4 @@
+import { starter } from "../lib/survivor";
 import assert from "node:assert/strict";
 import { handlePrivateVault, handlePublicPlayerVault, vaultStoreMode } from "../functions/_lib/vault";
 import type { Env } from "../functions/_lib/types";
@@ -225,6 +226,84 @@ async function run() {
     assert.equal((await server(env, "PUT", { expectedVersion: 1, published: false, slots })).status, 409);
     assert.equal(db.sqlite.prepare("SELECT version FROM dzn_vault_showcases").get()?.version, 1);
     assert.equal(auditCount(db), 2);
+  });
+
+  await scenario("a daily drop is atomic, replayable and scoped to its real owner", async ({ env }) => {
+    const first = await cabinet(await player(env, "POST", { action: "claim_welcome" }));
+    const body = { action: "open_supply", day: first.supply!.day, crate: "whiteout" };
+    assert.equal((await player(env, "POST", { ...body, itemId: "supply-whiteout-weapon" })).status, 400);
+    assert.equal((await player(env, "POST", { ...body, day: "2000-01-01" })).status, 409);
+    assert.equal((await player(env, "POST", { ...body, crate: "fake" })).status, 400);
+    assert.equal((await server(env, "POST", body, otherCookie)).status, 403);
+    const opens = await Promise.all([player(env, "POST", body), player(env, "POST", { ...body, crate: "ashfall" })]);
+    const [a, b] = await Promise.all(opens.map(cabinet));
+    assert.equal(a.items.length, 5);
+    assert.equal(a.supply!.history.length, 1);
+    assert.equal(new Set(a.supply!.history[0].items).size, 3);
+    assert.deepEqual(a.supply, b.supply);
+    assert.deepEqual(a.supply, (await cabinet(await player(env, "POST", body))).supply);
+    assert.equal((await cabinet(await player(env, "GET", undefined, otherCookie))).items.length, 0);
+    assert.equal((await server(env, "POST", body)).status, 403);
+    assert.equal((await cabinet(await server(env))).items.length, 0);
+    assert.equal((await cabinet(await server(env, "POST", { action: "claim_welcome" }))).items.length, 2);
+  });
+
+  await scenario("server transfers cannot unlock additional daily rewards", async ({ db, env }) => {
+    const day = (await cabinet(await server(env))).supply!.day;
+    db.sqlite.exec("UPDATE linked_servers SET user_id = 'vault-other' WHERE id = 'vault-server'");
+    assert.equal((await server(env, "POST", { action: "open_supply", crate: "ashfall", day })).status, 403);
+    assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM dzn_vault_grants").get()?.n, 0);
+  });
+
+  await scenario("one daily check-in and no duplicate milestones after a broken streak", async ({ db, env }) => {
+    const check = () => player(env, "POST", { action: "check_in" });
+    assert.equal((await player(env, "POST", { action: "check_in", streak: 7 })).status, 400);
+    const replies = await Promise.all([check(), check()]);
+    assert.deepEqual(replies.map(r => r.status), [200, 200]);
+    const start = await cabinet(await player(env));
+    assert.equal(start.login?.streak, 1);
+    assert.equal(start.items.length, 1);
+    for (let i = 2; i <= 7; i++) {
+      db.sqlite.exec("UPDATE dzn_survivor_streaks SET last_day = date('now','-1 day')");
+      assert.equal((await check()).status, 200);
+    }
+    const seventh = await cabinet(await player(env));
+    assert.equal(seventh.login?.streak, 7);
+    assert.equal(seventh.items.filter(x => x.catalog.kind === "character").length, 2);
+    db.sqlite.exec("UPDATE dzn_survivor_streaks SET last_day = date('now','-3 days')");
+    assert.equal((await check()).status, 200);
+    const reset = await cabinet(await player(env));
+    assert.equal(reset.login?.streak, 1);
+    assert.equal(reset.items.length, 7);
+
+    const survivor = starter();
+    const save = () => player(env, "PUT", { expectedVersion: 0, slots: { ...emptyVaultSlots(), survivor }, published: true });
+    survivor.helmet = "grant:not-owned";
+    assert.equal((await save()).status, 400);
+    survivor.helmet = start.items[0].id;
+    assert.equal((await save()).status, 400);
+    survivor.helmet = null;
+    survivor.armband = start.items[0].id;
+    survivor.character = seventh.items.find(item => item.catalog.id === "login-7-character")!.id;
+    const saved = await cabinet(await save());
+    assert.deepEqual(saved.showcase.slots.survivor, survivor);
+    const readPublic = async () => (await handlePublicPlayerVault(new Request("https://local.test/public"), env, VAULT_LOCAL.handle)).text();
+    const projection = await readPublic();
+    assert.match(projection, /The Warden/);
+    assert.doesNotMatch(projection, /grant:|login-v1|vault-player|streak":/);
+    db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE item_id='login-7-character'");
+    assert.doesNotMatch(await readPublic(), /The Warden/);
+  });
+
+  await scenario("withheld and earlier editions cannot be drawn again", async ({ db, env }) => {
+    const day = (await cabinet(await player(env))).supply!.day;
+    for (const kind of ["frame", "relic", "insignia", "helmet", "vest", "weapon"]) {
+      db.sqlite.prepare("INSERT INTO dzn_vault_grants (id,scope_type,scope_id,item_id,source_type,source_key) VALUES (?, 'player','vault-player',?,'earned',?)")
+        .run(kind, "supply-whiteout-" + kind, "old-" + kind);
+    }
+    db.sqlite.exec("UPDATE dzn_vault_grants SET status='reversed', reversed_at=CURRENT_TIMESTAMP WHERE id='vest'");
+    const drop = await cabinet(await player(env, "POST", { action: "open_supply", day, crate: "whiteout" }));
+    assert.deepEqual(drop.supply?.history[0].items.sort(), ["supply-whiteout-armband","supply-whiteout-attachment","supply-whiteout-card"]);
   });
 
   console.log("Vault independent security and concurrency tests passed.");

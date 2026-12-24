@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
+import { ProductPreview } from "./field-art";
+import { fieldTypes } from "@/lib/store-field-series";
 import { useRouter } from "next/navigation";
 import { Check, LoaderCircle, PackageCheck, RefreshCw, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -10,7 +11,6 @@ import { CollectionNavigation } from "@/components/vault/collection-navigation";
 import { LockerPreview, lockerCategory } from "./locker-preview";
 import { RewardsCabinet } from "@/components/store/rewards-cabinet";
 import { STORE_DELIVERY_CONSENT_TEXT } from "@/lib/store-purchase-consent";
-import { supporterCardArtworkUrl } from "@/lib/vault";
 
 type CatalogProduct = {
   publication_id: string;
@@ -56,6 +56,7 @@ export function Storefront() {
   const section = category ? "locker" : hash === "#rewards" ? "rewards" : "store";
   const router = useRouter();
   const [state, setState] = useState<"loading" | "ready" | "closed" | "error">("loading");
+  const [filter, setFilter] = useState("");
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [checkoutEnabled, setCheckoutEnabled] = useState(false);
@@ -87,6 +88,7 @@ export function Storefront() {
       const payload = await response.json().catch(() => null) as { products?: CatalogProduct[]; checkoutEnabled?: boolean } | null;
       if (response.status === 404) { setState("closed"); return; }
       if (!response.ok || !payload) throw new Error("Store unavailable");
+      setFilter("");
       setProducts(Array.isArray(payload.products) ? payload.products : []);
       setCheckoutEnabled(payload.checkoutEnabled === true);
       setState("ready");
@@ -156,7 +158,7 @@ export function Storefront() {
 
       <section aria-labelledby="store-products" hidden={section !== "store"} className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-5">
-          <div><p className="text-xs font-black uppercase text-violet-200">{storeSectionStatus}</p><h2 id="store-products" className="mt-1 text-2xl font-black uppercase">{storeSectionTitle}</h2><p className="mt-2 max-w-2xl text-sm text-zinc-300">Supporter items belong to your account. Purchases never affect XP, spins, rank, scores or event access.</p></div>
+          <div><p className="text-xs font-black uppercase text-violet-200">{storeSectionStatus}</p><h2 id="store-products" className="mt-1 text-2xl font-black uppercase">{storeSectionTitle}</h2><p className="mt-2 max-w-2xl text-sm text-zinc-300">Store items belong to your account. Purchases never affect XP, spins, rank, scores or event access.</p></div>
           <button type="button" onClick={() => void load()} disabled={state === "loading"} className="inline-flex min-h-11 items-center gap-2 border border-white/15 px-4 text-sm font-bold text-zinc-200 hover:border-cyan-300/40 disabled:opacity-50">
             <RefreshCw className={`h-4 w-4 ${state === "loading" ? "animate-spin" : ""}`} aria-hidden="true" />Refresh
           </button>
@@ -168,12 +170,17 @@ export function Storefront() {
         {state === "ready" && products.length === 0 ? <StoreStatus icon={PackageCheck} title="No items published" detail="There are no Store items available right now." /> : null}
 
         {state === "ready" && products.length ? (
+          <div>
+          {products.length > 1 && <div className="mt-5 flex flex-wrap gap-2">
+            {["", ...new Set(products.map(p => p.product_type))].map(type => <button key={type} type="button"
+              className="rounded-lg border border-white/15 px-3 py-2 text-xs font-bold aria-pressed:border-cyan-200 aria-pressed:bg-cyan-300/15"
+              aria-pressed={filter === type} onClick={() => setFilter(type)}>{type ? label(type) : "All items"}</button>)}
+          </div>}
           <div className="mt-7 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {products.map((product) => {
+            {products.filter(product => !filter || product.product_type === filter).map((product) => {
               const remaining = product.stock_mode === "finite" ? Math.max(0, Number(product.stock_limit) - product.reserved_quantity - product.sold_quantity) : null;
-              const artwork = supporterCardArtworkUrl(product.product_key);
               return <article key={product.publication_id} className="flex min-h-80 flex-col border border-cyan-300/20 bg-[#080d1a] p-5 shadow-[0_18px_50px_rgba(0,0,0,0.28)]">
-                {artwork ? <div className="mb-5 overflow-hidden rounded-lg border border-violet-300/20 bg-[#0b0719]"><Image src={artwork} width={1024} height={1536} alt={`${product.name} artwork`} className="mx-auto h-auto max-h-96 w-auto object-contain" /></div> : null}
+                <div className="mb-5"><ProductPreview productKey={product.product_key} name={product.name} /></div>
                 <div className="flex items-start justify-between gap-4"><span className="grid h-11 w-11 place-items-center border border-violet-300/30 bg-violet-300/10 text-violet-100"><ShoppingBag className="h-5 w-5" aria-hidden="true" /></span><span className="text-xs font-black uppercase text-zinc-500">{label(product.product_type)}</span></div>
                 <h3 className="mt-5 text-xl font-black uppercase">{product.name}</h3>
                 <p className="mt-3 flex-1 text-sm font-semibold leading-6 text-zinc-400">{product.description}</p>
@@ -186,6 +193,7 @@ export function Storefront() {
                 </button>
               </article>;
             })}
+          </div>
           </div>
         ) : null}
         {message && !selectedProduct ? <p role="alert" className="mt-5 border border-red-300/30 bg-red-300/10 p-4 text-sm font-semibold text-red-100">{message}</p> : null}
@@ -232,7 +240,7 @@ export function Storefront() {
 }
 
 export function SupporterCardCabinetLink({ fulfilmentKind, entitlementStatus }: { fulfilmentKind: string; entitlementStatus: Purchase["entitlement_status"] }) {
-  if (fulfilmentKind !== "supporter_card" || entitlementStatus !== "active") return null;
+  if (!Object.values(fieldTypes).some(spec => spec.kind === fulfilmentKind) || entitlementStatus !== "active") return null;
   return <Link href="/player/cabinet" className="mt-2 inline-flex min-h-11 items-center text-sm font-bold text-cyan-200 underline underline-offset-4 hover:text-white">View in Player Vault</Link>;
 }
 
