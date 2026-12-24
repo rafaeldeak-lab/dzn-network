@@ -1,3 +1,4 @@
+import { testFieldSeries } from "./lib/test-field-series";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -374,6 +375,7 @@ async function run() {
     assert.equal(await eraseOrRetainAccountUser(db as unknown as D1Database, "no-store-user"), 1);
     assert.equal(await db.prepare("SELECT id FROM users WHERE id = 'no-store-user'").first(), null);
     assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
+    await testFieldSeries(apply);
     console.log("Store commerce runtime checks passed.");
   } finally { await mf.dispose(); }
 }

@@ -4,6 +4,8 @@ import { ArrowLeft, Check, Eye, EyeOff, Gift, LoaderCircle, LockKeyhole, Plus, R
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { VAULT_CATALOG, type VaultCabinetResponse, type VaultCatalogItem, type VaultOwnedItem, type VaultScope, type VaultSlots } from "@/lib/vault";
+import { FieldBanner } from "@/components/store/field-art";
+import { fieldFromVault } from "@/lib/store-field-series";
 import { CollectibleArt, CollectibleHero, VaultInspector, collectibleStyle } from "./collectible-art";
 import { VaultOpeningExperience } from "./vault-opening-experience";
 import { VaultShowcaseDisplay } from "./vault-showcase-display";
@@ -146,6 +148,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
   }
 
   const designs = VAULT_CATALOG.filter((item) => item.scopes.includes(scope) && item.availability === "preview");
+  const equippedTheme = fieldFromVault(data?.items.find(item => item.id === draft.slots.scene)?.catalog.id);
   const welcome = VAULT_CATALOG.find((item) => item.scopes.includes(scope) && item.availability === "welcome" && item.kind !== "scene");
   const selected = data?.items.find((item) => item.id === selectedId) ?? data?.items.find((item) => item.catalog.kind !== "scene");
   const selectedDesign = designs.find((item) => item.id === designId) ?? designs[0];
@@ -197,9 +200,10 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         {data.showcase.published ? <VaultShowcaseDisplay showcase={ownedShowcaseProjection(data.items, data.showcase.slots)} displayName={data.displayName} scope={scope} motion={motion} onInspect={setInspected} /> : <p className={styles.empty}>Your showcase is hidden. Select items in your vault, enable the public showcase and save when ready.</p>}
         {profilePath && data.publicProfileEnabled ? <Link className={styles.button} href={profilePath}><Eye aria-hidden="true" />Open public profile</Link> : null}
       </> : <>
-        {hero ? <section className={styles.stage} data-scene={data.items.find((item) => item.id === draft.slots.scene)?.catalog.effect ?? "none"} style={collectibleStyle(hero)} aria-label={view === "designs" ? "Collectible design preview" : "Collectible inspection"}>
+        {hero ? <section className={styles.stage} data-scene={data.items.find((item) => item.id === draft.slots.scene)?.catalog.effect ?? "none"} style={{ ...collectibleStyle(hero), ...(equippedTheme ? { background: `linear-gradient(90deg,#07091290,#070912f2), url("${equippedTheme.image}") center 22% / cover` } : {}) }} aria-label={view === "designs" ? "Collectible design preview" : "Collectible inspection"}>
           <CollectibleHero item={hero} motion={motion} />
           <div className={styles.inspection}>
+            {fieldFromVault(hero.id) && <FieldBanner design={fieldFromVault(hero.id)!} label={data.displayName} motion={motion} />}
             <div className={styles.identity}><div className={styles.avatar} aria-hidden="true">{data.displayName.trim().slice(0, 2).toUpperCase()}</div><div><strong>{data.displayName}</strong><small>{scope === "server" ? "Server-owned collection" : "Your personal collection"}</small></div><span className={`${styles.ownedTag} ${view === "designs" || !selected ? styles.previewTag : ""}`}>{view === "designs" ? "Preview" : selected ? <><Check aria-hidden="true" />Owned</> : "Free welcome set"}</span></div>
             <p className={styles.eyebrow}>{hero.rarity} / {hero.kind}</p><h2>{hero.name}</h2><p className={styles.description}>{hero.description}</p>
             <p className={styles.provenance}><span><ShieldCheck aria-hidden="true" />{hero.edition}</span>{selected && view === "collection" ? <span>{sourceLabel(selected.source)} · {formatDate(selected.acquiredAt)}</span> : null}</p>
@@ -208,6 +212,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
               {view === "collection" && !selected && data.welcomeAvailable ? <button type="button" className={`${styles.button} ${styles.primary}`} disabled={Boolean(busy)} onClick={() => void mutate("claim")}><Gift aria-hidden="true" />{busy === "claim" ? "Claiming your set..." : "Claim free welcome set"}</button> : null}
               <button type="button" className={styles.button} onClick={() => setInspected(hero)}><Scan aria-hidden="true" />Inspect</button>
             </div>
+            {fieldFromVault(hero.id) && <p className={styles.hint}>Add to showcase and save to equip. Your featured card takes priority, then the first matching display slot. Your personal effects also work with a private showcase.</p>}
             <p className={styles.hint}>{view === "designs" ? "Concept edition · preview only · no checkout" : selected ? "Your public profile changes only when you save your showcase." : "One free collectible and a cabinet scene. Claiming never publishes your profile."}</p>
           </div>
         </section> : null}

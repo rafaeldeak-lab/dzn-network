@@ -1,5 +1,7 @@
+import { fieldDesign, matchesFieldProduct, type StoreRuntime } from "../../lib/store-field-series";
+import { vaultEnabled, vaultStoreMode } from "./vault";
 import { requireDb } from "./db";
-import { getAppUrl, stripeFormRequest, stripeGetRequest, stripeId, type StripeEvent } from "./stripe";
+import { getAppUrl, isTestStripeModeOnProductionHost, stripeFormRequest, stripeGetRequest, stripeId, type StripeEvent } from "./stripe";
 import type { Env, SessionUser } from "./types";
 import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_RECEIPT_TEXT } from "../../lib/store-purchase-consent";
 
@@ -71,8 +73,8 @@ export type StoreCommerceOptions = {
   createId?: () => string;
 };
 
-type StoreStripePrice = { id: string; active?: boolean; currency?: string; unit_amount?: number | null; livemode?: boolean; type?: string };
-type StorePublishOptions = { retrievePrice?: (priceId: string) => Promise<StoreStripePrice> };
+type StoreStripePrice = { id: string; lookup_key?: string; active?: boolean; currency?: string; unit_amount?: number | null; livemode?: boolean; type?: string };
+type StorePublishOptions = { reviewedFieldKey?: string; retrievePrice?: (priceId: string) => Promise<StoreStripePrice> };
 type StoreStripeReference = { id: string; livemode?: boolean; payment_intent?: unknown; metadata?: Record<string, string | null> | null };
 type StoreWebhookOptions = {
   retrieveCharge?: (chargeId: string) => Promise<StoreStripeReference>;
@@ -102,6 +104,44 @@ export function storeCommerceFlags(env: Env) {
   };
 }
 
+// Read-only. The public catalogue also expires orders and must not be used here.
+export async function storeRuntime(env: Env, request: Request, productIds: string[]): Promise<StoreRuntime> {
+  const flags = storeCommerceFlags(env);
+  const mode = configuredStripeMode(env);
+  const publicCatalogEnabled = flags.store && flags.commerce && flags.publicCatalog;
+  const checkoutEnabled = checkoutAccess(env).ok && !isTestStripeModeOnProductionHost(env, request);
+  let publications: StoreRuntime["publications"] = null;
+  let ledgerReady = false;
+  let vaultReady = false;
+  if (flags.commerce && mode) {
+    try {
+      const db = requireDb(env);
+      const tables = await db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'
+        AND name IN ('store_commerce_events','store_commerce_orders','store_commerce_order_items',
+          'store_commerce_entitlements','store_commerce_fulfilments','store_commerce_receipts',
+          'dzn_vault_grants','dzn_vault_showcases')`).all<{name: string}>();
+      const names = new Set((tables.results ?? []).map(row => row.name));
+      ledgerReady = [...names].filter(name => name.startsWith("store_commerce_")).length === 6;
+      vaultReady = ledgerReady && names.size === 8 && vaultEnabled(env) && vaultStoreMode(env) === mode;
+      publications = productIds.length ? (await db.prepare(`SELECT product_id, price_id, status,
+        CASE WHEN status = 'published' AND active = 1 AND
+          (stock_mode = 'unlimited' OR reserved_quantity + sold_quantity < stock_limit) THEN 1 ELSE 0 END AS available
+        FROM store_catalog_publications WHERE stripe_mode = ? AND product_id IN (SELECT value FROM json_each(?))`)
+        .bind(mode, JSON.stringify(productIds)).all<NonNullable<StoreRuntime["publications"]>[number]>()).results ?? null : [];
+    } catch { publications = null; }
+  } else if (!flags.commerce) publications = [];
+  return { mode, publicCatalogEnabled, checkoutEnabled, paymentsEnabled: checkoutEnabled,
+    fulfilmentEnabled: ledgerReady && checkoutEnabled, vaultReady, publications };
+}
+
+function deliverable(env: Env, row: {product_key: string; product_type: string; fulfilment_kind: string; unit_amount_minor: number}) {
+  const design = fieldDesign(row.product_key);
+  if (!design) return !row.product_key.startsWith("dzn-field-") && row.product_type === "supporter_pack" && row.fulfilment_kind === "supporter_card";
+  const mode = configuredStripeMode(env);
+  return matchesFieldProduct(row.product_key, row.product_type, row.fulfilment_kind) && row.unit_amount_minor === design.price
+    && !!mode && vaultEnabled(env) && vaultStoreMode(env) === mode;
+}
+
 export async function publishStoreProduct(
   env: Env,
   actor: SessionUser,
@@ -126,13 +166,14 @@ export async function publishStoreProduct(
   const id = `store_publication_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   try {
-    const draftPrice = await requireDb(env).prepare(`SELECT pr.currency, pr.unit_amount_minor, p.product_type, p.fulfilment_kind
+    const draftPrice = await requireDb(env).prepare(`SELECT pr.currency, pr.unit_amount_minor, p.product_key, p.product_type, p.fulfilment_kind
       FROM store_prices pr JOIN store_products p ON p.id = pr.product_id
       WHERE pr.id = ? AND pr.product_id = ?`)
-      .bind(priceId, productId).first<{ currency: string; unit_amount_minor: number; product_type: string; fulfilment_kind: string }>();
+      .bind(priceId, productId).first<{ currency: string; unit_amount_minor: number; product_key: string; product_type: string; fulfilment_kind: string }>();
     if (!draftPrice) return failure(404, "DRAFT_NOT_FOUND", "The Store draft price could not be found.");
-    if (draftPrice.product_type !== "supporter_pack" || draftPrice.fulfilment_kind !== "supporter_card") {
-      return failure(422, "FULFILMENT_NOT_AVAILABLE", "Only supporter cards with a proven player-profile delivery path can be published right now.");
+    const design = fieldDesign(draftPrice.product_key);
+    if (!deliverable(env, draftPrice) || (design && (options.reviewedFieldKey !== design.key || lifetimeLimit !== 1 || stockLimit !== null))) {
+      return failure(422, "FULFILMENT_NOT_AVAILABLE", "Check the artwork, product type, approved price and Player Vault delivery settings.");
     }
     const retrievePrice = options.retrievePrice ?? ((providerId) => stripeGetRequest<StoreStripePrice>(env, `/prices/${encodeURIComponent(providerId)}`));
     let providerPrice: StoreStripePrice;
@@ -140,7 +181,7 @@ export async function publishStoreProduct(
     catch { return failure(503, "STRIPE_PRICE_UNAVAILABLE", "The Stripe Price could not be verified. Nothing was published."); }
     const key = text((env as unknown as Record<string, unknown>).STRIPE_SECRET_KEY);
     const expectedLive = key?.startsWith("sk_live_") === true;
-    if (providerPrice.id !== stripePriceId || providerPrice.active !== true || providerPrice.currency?.toLowerCase() !== draftPrice.currency ||
+    if ((design && providerPrice.lookup_key !== design.key) || providerPrice.id !== stripePriceId || providerPrice.active !== true || providerPrice.currency?.toLowerCase() !== draftPrice.currency ||
       providerPrice.unit_amount !== draftPrice.unit_amount_minor || providerPrice.type !== "one_time" || providerPrice.livemode !== expectedLive) {
       return failure(422, "STRIPE_PRICE_MISMATCH", "The Stripe Price must be active, one-time, in GBP, and exactly match the reviewed draft and Stripe mode.");
     }
@@ -195,8 +236,8 @@ export async function listPublishedStore(env: Env) {
     JOIN store_prices pr ON pr.id = pub.price_id
     WHERE pub.active = 1 AND pub.status = 'published' AND pub.stripe_mode = ?
       AND (pub.stock_mode = 'unlimited' OR pub.reserved_quantity + pub.sold_quantity < pub.stock_limit)
-    ORDER BY pub.published_at DESC, pub.id DESC`).bind(stripeMode ?? "unconfigured").all();
-  return { ok: true as const, status: 200 as const, products: result.results ?? [], checkoutEnabled: checkoutAccess(env).ok };
+    ORDER BY pub.published_at DESC, pub.id DESC`).bind(stripeMode ?? "unconfigured").all<PublicationRow>();
+  return { ok: true as const, status: 200 as const, products: (result.results ?? []).filter(row => deliverable(env, row)), checkoutEnabled: checkoutAccess(env).ok };
 }
 
 export async function createOrResumeStoreCheckout(
@@ -232,6 +273,7 @@ export async function createOrResumeStoreCheckout(
       if (!order) return failure(404, "PRODUCT_NOT_AVAILABLE", "That Store item is not currently available.");
     }
     if (!order && publication) {
+      if (!deliverable(env, publication)) return failure(409, "PRODUCT_PAUSED", "Delivery is unavailable for this item.");
       if (publication.stripe_mode !== access.mode || Boolean(publication.livemode) !== access.livemode) {
         return failure(409, "PUBLICATION_MODE_CHANGED", "That Store item is not published for the active Stripe mode.");
       }
@@ -292,15 +334,15 @@ export async function createOrResumeStoreCheckout(
   if (order.stripe_mode !== access.mode || Boolean(order.livemode) !== access.livemode) {
     return failure(409, "ORDER_MODE_CHANGED", "This order was prepared for a different Stripe mode and cannot be reused.");
   }
-  if (order.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);
-  if (order.status !== "checkout_pending") {
+  if (order.status !== "checkout_pending" && !(order.stripe_checkout_session_id && order.status === "checkout_ready")) {
     return failure(409, "ORDER_EXPIRED", "That checkout attempt has ended. Start a new checkout for the item.");
   }
   const publication = await readPublication(db, order.publication_id, false);
-  if (!publication) return failure(409, "PRODUCT_PAUSED", "That Store item is no longer available.");
+  if (!publication || !deliverable(env, publication)) return failure(409, "PRODUCT_PAUSED", "That Store item is no longer available.");
   if (publication.stripe_mode !== access.mode || Boolean(publication.livemode) !== access.livemode) {
     return failure(409, "PUBLICATION_MODE_CHANGED", "That Store item is not published for the active Stripe mode.");
   }
+  if (order.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);
   const appUrl = getAppUrl(env, request);
   const checkoutExpiresAt = Math.floor(new Date(order.reservation_expires_at).getTime() / 1000);
   const params: Record<string, string | number> = {

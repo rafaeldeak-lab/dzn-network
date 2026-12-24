@@ -1,3 +1,4 @@
+import { fieldDesign, fieldTypes } from "./store-field-series";
 /** Public-safe, versioned presentation metadata. This catalogue never grants ownership. */
 export type VaultScope = "player" | "server";
 export type VaultKind = "card" | "weapon" | "trophy" | "scene";
@@ -128,10 +129,19 @@ const SUPPORTER_CARD_ARTWORK: Readonly<Record<string, string>> = {
 };
 
 export function supporterCardArtworkUrl(productKey: string): string | null {
-  return SUPPORTER_CARD_ARTWORK[productKey] ?? null;
+  return fieldDesign(productKey)?.image ?? (Object.hasOwn(SUPPORTER_CARD_ARTWORK, productKey) ? SUPPORTER_CARD_ARTWORK[productKey] : null);
 }
 
 export function legacySupporterCatalog(productKey: string, name: string): VaultCatalogItem {
+  const design = fieldDesign(productKey);
+  if (design) return {
+    id: `supporter:${productKey}`, name, edition: design.edition,
+    description: fieldTypes[design.type].use, kind: design.type === "profile_theme" ? "scene" : "card",
+    rarity: design.type === "supporter_pack" ? "mythic" : "epic", artIndex: null, artUrl: design.image,
+    effect: design.weather === "frost" ? "frost" : design.weather === "ember" ? "ember"
+      : design.weather === "gold" ? "gold" : design.weather === "forest" || design.weather === "gas" ? "toxic" : "signal",
+    availability: "legacy", scopes: ["player"],
+  };
   const artUrl = supporterCardArtworkUrl(productKey);
   return {
     id: `supporter:${productKey}`, name,

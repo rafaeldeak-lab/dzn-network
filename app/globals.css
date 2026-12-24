@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./collections.css";
+@import "./store-field.css";
 
 :root {
   --background: #02030a;

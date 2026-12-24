@@ -1,3 +1,4 @@
+import { fieldSeries } from "../../lib/store-field-series";
 import {
   emptyVaultSlots, getVaultCatalogItem, legacySupporterCatalog, VAULT_WELCOME_ITEMS,
   type PublicVaultResponse, type VaultCabinetResponse, type VaultCatalogItem,
@@ -31,6 +32,9 @@ const PUBLIC_SERVER_SQL = `${serverLifecycleSqlExpression("linked_servers")} IN 
 
 // The purchase adapter only reads the established commerce ledger. It never
 // enables checkout or copies financial records into Vault ownership.
+// Only internally defined product/kind pairs can enter a display slot. No request values enter this SQL.
+const fieldPairs = fieldSeries.map(item =>
+  `(e.product_key = '${item.key}' AND e.fulfilment_kind = '${item.kind}')`).join(" OR ");
 const PURCHASE_FROM = `FROM store_commerce_entitlements e
   JOIN store_commerce_orders o ON o.id = e.order_id AND o.purchasing_user_id = e.purchasing_user_id
   JOIN store_commerce_order_items i ON i.order_id = e.order_id AND i.product_key = e.product_key
@@ -40,7 +44,8 @@ const PURCHASE_FROM = `FROM store_commerce_entitlements e
   JOIN store_commerce_receipts r ON r.order_id = e.order_id
     AND r.purchasing_user_id = e.purchasing_user_id AND r.status = 'issued'
   WHERE e.purchasing_user_id = ? AND e.status = 'active' AND e.reversed_at IS NULL
-    AND e.fulfilment_kind = 'supporter_card' AND o.status = 'fulfilled'
+    AND ((e.fulfilment_kind = 'supporter_card' AND e.product_key NOT LIKE 'dzn-field-%') OR ${fieldPairs})
+    AND o.status = 'fulfilled'
     AND o.livemode = ? AND o.stripe_mode = ?`;
 
 class VaultError extends Error {

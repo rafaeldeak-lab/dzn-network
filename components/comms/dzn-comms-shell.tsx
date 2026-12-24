@@ -1,5 +1,6 @@
 "use client";
 
+import { EquippedBanner } from "@/components/store/equipped-banner";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -770,6 +771,7 @@ export function DznCommsShell() {
 
             <section className="relative flex min-h-0 min-w-0 flex-col bg-[linear-gradient(150deg,rgba(13,14,34,0.93),rgba(4,7,16,0.98))]">
               {isUpdatesChannel ? <div className="p-3 sm:p-5"><div className="mb-4 flex items-start gap-3 rounded-xl border border-violet-300/20 bg-violet-500/8 p-3"><Megaphone className="mt-0.5 h-5 w-5 shrink-0 text-violet-200" aria-hidden="true" /><div><p className="text-sm font-black text-white">Official DZN Updates</p><p className="mt-1 text-xs leading-5 text-zinc-400">Verified DZN product and community release notes for players and server owners.</p></div></div><DznUpdatesFeed /></div> : <>
+                <EquippedBanner type={payload.channel.kind === "private_group" ? "group_branding_pack" : "chat_cosmetic_pack"} label={payload.channel.name} />
                 <div className="border-b border-white/8 px-3 py-4 sm:px-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.22em] text-violet-200"># {payload.channel.slug}</p><h2 className="mt-1 text-2xl font-black text-white sm:text-3xl">{payload.channel.name}</h2><p className="mt-1 max-w-2xl text-sm font-semibold leading-5 text-zinc-400">{payload.channel.description ?? "Discord-authenticated members can talk in this moderated DZN channel."}</p></div>

@@ -1,3 +1,4 @@
+import { EquippedBanner } from "@/components/store/equipped-banner";
 import Link from "next/link";
 import { ArrowLeft, Brackets, CalendarClock, Lightbulb, ShieldCheck, Sparkles, Trophy, Users } from "lucide-react";
 
@@ -16,6 +17,7 @@ export function EventHero({ event, detail = false }: { event?: CompetitiveEvent 
         <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(1,5,15,0.97)_0%,rgba(1,5,15,0.76)_48%,rgba(1,5,15,0.3)_74%,rgba(1,5,15,0.72)_100%)]" />
         <div className="absolute inset-x-0 bottom-0 h-24 bg-[linear-gradient(180deg,transparent,#02030a)]" />
         <div className="relative flex min-h-[300px] flex-col justify-end px-5 py-7 sm:min-h-[350px] sm:px-8">
+          <EquippedBanner type="event_presentation_theme" label="Competition Centre" />
           <div className="max-w-3xl">
             <div className="flex flex-wrap items-center gap-2 text-[10px] font-black uppercase text-cyan-100">
               <span className="inline-flex items-center gap-2 rounded-full border border-violet-300/35 bg-violet-500/16 px-3 py-1.5"><Sparkles className="h-3.5 w-3.5" />Competition centre</span>
@@ -44,6 +46,7 @@ export function EventHero({ event, detail = false }: { event?: CompetitiveEvent 
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_24%_14%,rgba(124,58,237,0.22),transparent_28%),linear-gradient(90deg,rgba(2,6,23,0.88),rgba(2,6,23,0.46),rgba(2,6,23,0.86))]" />
       <div className="relative grid gap-6 lg:grid-cols-[1fr_320px]">
         <div>
+          <EquippedBanner type="event_presentation_theme" label={event.name} />
           <Link href="/events" className="inline-flex items-center gap-2 text-xs font-black uppercase text-zinc-400 transition hover:text-white">
             <ArrowLeft className="h-4 w-4" />
             Back to Events
