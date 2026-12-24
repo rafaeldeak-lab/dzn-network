@@ -145,7 +145,7 @@ const motionArt: Record<DznFeatureArtworkVariant, ReactNode> = {
 
 const LEADERBOARD_PREVIEW_ROWS = [
   { rank: "01", name: "NORTHSTAR", mode: "PVP  /  EU CONSOLE", status: "TOP RANK", strength: "100%" },
-  { rank: "02", name: "WILDLANDS", mode: "SURVIVAL  /  PC", status: "RISING", strength: "76%" },
+  { rank: "02", name: "WILDLANDS", mode: "SURVIVAL  /  PSN", status: "RISING", strength: "76%" },
   { rank: "03", name: "FROSTLINE", mode: "PVE  /  EU CONSOLE", status: "ACTIVE", strength: "58%" },
 ];
 

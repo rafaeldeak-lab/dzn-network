@@ -1,3 +1,4 @@
+import { trackingBlock } from "../../_lib/tracking-platform";
 import { getSessionUser } from "../../_lib/db";
 import { json, methodNotAllowed, readJson } from "../../_lib/http";
 import { isMockAuth, isMockNitrado } from "../../_lib/mock";
@@ -67,6 +68,8 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
       return json({ error: "Service ID not found" }, { status: 404 });
     }
 
+    const blocked = service && !isMockNitrado(env.MOCK_NITRADO) && trackingBlock(service);
+    if (blocked) return json({error:blocked}, {status:400});
     const valid = service ? true : isMockNitrado(env.MOCK_NITRADO) ? true : await validateNitradoToken(token);
     if (!valid) return json({ error: "Invalid token", tokenValid: false }, { status: 400 });
 

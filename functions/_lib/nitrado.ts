@@ -4212,6 +4212,10 @@ function buildAdmReadPathVariants(details: GameSpecificLogDetails, manualPath?: 
     const visiblePath = normalizeRemotePath(manualPath || normalized || `dayzps/config/${fileName}`);
 
     variants.push({ label: "original", path: visiblePath });
+    if (/dayzxb\/|dayzserver_(?:xb|xbox)/i.test(visiblePath)) {
+      variants.push({label:"dayzxb-config",path:"dayzxb/config/" + fileName});
+      variants.push({label:"slash-dayzxb-config",path:"/dayzxb/config/" + fileName});
+    }
     variants.push({ label: "dayzps-config", path: `dayzps/config/${fileName}` });
     variants.push({ label: "slash-dayzps-config", path: `/dayzps/config/${fileName}` });
 
@@ -4808,7 +4812,7 @@ function normalizeIpAddress(value: string) {
 }
 
 function detectPlatform(value: string) {
-  if (/ps4|ps5|playstation/i.test(value)) return "PlayStation";
+  if (/ps4|ps5|playstation|dayzps/i.test(value)) return "PlayStation";
   if (/xbox|xb/i.test(value)) return "Xbox";
   if (/pc|steam|standalone/i.test(value)) return "PC";
   return undefined;

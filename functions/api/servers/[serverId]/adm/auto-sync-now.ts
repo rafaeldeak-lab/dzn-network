@@ -290,7 +290,7 @@ function sanitizeAdmFileName(value: unknown) {
 }
 
 function sanitizeAdmFilePath(value: unknown, fileName: string) {
-  const expected = `dayzps/config/${fileName}`;
+  const expected = /^dayzserver_(?:xb|xbox)/i.test(fileName) ? `dayzxb/config/${fileName}` : `dayzps/config/${fileName}`;
   if (typeof value !== "string") return expected;
   const raw = value.trim().replace(/\\/g, "/");
   if (!raw) return expected;

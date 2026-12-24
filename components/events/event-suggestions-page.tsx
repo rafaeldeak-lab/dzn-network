@@ -88,9 +88,7 @@ const FORMAT_OPTIONS = [
 
 const PLATFORM_OPTIONS = [
   ["playstation", "PlayStation"],
-  ["xbox", "Xbox"],
-  ["pc", "PC"],
-  ["cross_platform", "Cross Platform"],
+
   ["unsure", "Unsure"],
 ] as const;
 
@@ -533,7 +531,7 @@ export function EventSuggestionsPage() {
                     {FORMAT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </Field>
-                <Field label="Platform">
+                <Field label="Platform · Xbox in testing · PC coming soon">
                   <select value={form.platform} onChange={(event) => updateField("platform", event.target.value)} className={inputClass()}>
                     {PLATFORM_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>

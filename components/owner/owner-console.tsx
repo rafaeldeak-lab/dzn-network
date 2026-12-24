@@ -395,6 +395,7 @@ type NavItem = typeof NAV_ITEMS[number];
 const OWNER_TOOLS = [
   { href: "/", label: "View Public Site", accent: "border-white/10 bg-white/[0.03] text-zinc-300" },
   { href: "/dashboard", label: "View Server Owner Dashboard", accent: "border-white/10 bg-white/[0.03] text-zinc-300" },
+  { href: "/owner/fair-play", label: "Fair Play · Reports and appeals", accent: "border-cyan-300/20 bg-cyan-300/[0.06] text-cyan-100" },
   { href: "/owner/player-game-identity-claims", label: "Review Player Stat Claims", accent: "border-cyan-300/20 bg-cyan-300/[0.06] text-cyan-100" },
   { href: "/owner/comms", label: "Moderate Global Chat", accent: "border-violet-300/20 bg-violet-300/[0.06] text-violet-100" },
   { href: "/owner/discord-access", label: "Review Discord Owner Access", accent: "border-cyan-300/20 bg-cyan-300/[0.06] text-cyan-100" },
@@ -1036,6 +1037,7 @@ function ServerSupportView({ selection, server, status, onClose, onRefresh }: {
 
         <div className="mt-4 flex flex-wrap gap-2">
           {server.publicProfileUrl ? <Link href={server.publicProfileUrl} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-3 py-2 text-xs font-black text-cyan-100"><ExternalLink size={14} aria-hidden="true" />Public profile</Link> : null}
+          <Link href="/owner/fair-play" className="rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-3 py-2 text-xs font-black text-cyan-100">Fair Play · Reports and appeals</Link>
           <Link href="/owner/player-game-identity-claims" className="inline-flex items-center gap-2 rounded-lg border border-violet-300/20 bg-violet-300/10 px-3 py-2 text-xs font-black text-violet-100"><LifeBuoy size={14} aria-hidden="true" />Player account requests</Link>
         </div></> : null}
       </section>

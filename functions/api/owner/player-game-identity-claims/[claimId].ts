@@ -41,7 +41,7 @@ export const onRequest: PagesFunction = async ({ request, env, params, waitUntil
   }
 
   const claimId = Array.isArray(params.claimId) ? params.claimId[0] : params.claimId;
-  const result = await reviewPlayerGameIdentityClaim(env, user, claimId ?? "", bodyResult.value);
+  const result = await reviewPlayerGameIdentityClaim(env, user, claimId ?? "", bodyResult.value, true);
   if (!result.ok) return json(result, { status: result.status, headers: privateNoStoreHeaders() });
   const { delivery, ...publicResult } = result;
   waitUntil(delivery.deliveryId

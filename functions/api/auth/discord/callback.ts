@@ -1,4 +1,5 @@
-import { createSession, SESSION_COOKIE, storeDiscordOAuthToken, storeGuilds, upsertUser } from "../../../_lib/db";
+import { checkConsole, consoleReturn, loginSignal } from "../../../_lib/fair-binding";
+import { getSessionUser, createSession, SESSION_COOKIE, storeDiscordOAuthToken, storeGuilds, upsertUser } from "../../../_lib/db";
 import {
   DiscordRequestError,
   exchangeDiscordCode,
@@ -13,7 +14,7 @@ import { storePlayerDiscordCommunityMemberships } from "../../../_lib/player-com
 import { mainSignInPath } from "../../../_lib/player-main-account";
 import type { Env, PagesFunction } from "../../../_lib/types";
 
-export const onRequest: PagesFunction = async ({ request, env }) => {
+export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
   if (request.method !== "GET") {
     return methodNotAllowed();
   }
@@ -43,12 +44,23 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   try {
     const token = await exchangeDiscordCode(env, code);
     const user = await fetchDiscordUser(token.access_token);
+    if (returnTo === consoleReturn) {
+      const current = await getSessionUser(env, request);
+      const result = current && current.discord_id === user.id
+        ? await checkConsole(env, current, token.access_token).catch(() => "unavailable") : "session";
+      const headers = secureHeaders({ location: "/player/fair-play?result=" + result, "cache-control": "no-store" });
+      for (const key of [OAUTH_STATE_COOKIE, OAUTH_RETURN_COOKIE]) {
+        headers.append("set-cookie", setCookie(key, "", { maxAge: 0, path: "/api/auth/discord/callback" }));
+      }
+      return new Response(null, { status: 302, headers });
+    }
     const guilds = await fetchDiscordGuilds(token.access_token);
     const userId = await upsertUser(env, user);
     await storeDiscordOAuthToken(env, userId, token);
     await storePlayerDiscordCommunityMemberships(env, userId, guilds).catch(logOptionalPlayerCommunityMembershipFailure);
     await storeGuilds(env, userId, filterAdminGuilds(guilds));
     const session = await createSession(env, userId);
+    waitUntil?.(loginSignal(env, request, userId).catch(() => undefined));
 
     const location = await mainSignInPath(env, { id: userId, discord_id: user.id }, returnTo);
     const headers = secureHeaders({ location, "cache-control": "no-store" });

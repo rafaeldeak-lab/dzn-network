@@ -60,7 +60,7 @@ async function handlePost(request: Request, env: Env, waitUntil: (promise: Promi
     );
   }
 
-  const result = await createPlayerGameIdentityClaim(env, user, bodyResult.value);
+  const result = await createPlayerGameIdentityClaim(env, user, bodyResult.value, true);
   if (result.ok && result.status === 201 && result.owner_delivery_ids?.length) {
     waitUntil(dispatchQueuedOwnerRequestNotifications(env, { deliveryIds: result.owner_delivery_ids, maxJobs: result.owner_delivery_ids.length }));
   }
