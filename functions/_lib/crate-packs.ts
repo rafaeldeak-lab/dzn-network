@@ -92,15 +92,15 @@ export function uniqueDelivery(db: D1Database, buyer: string, key: string, order
   const tier = tierFor(key);
   if (!tier) throw new Error("Unknown crate series");
   // A late payment can race the replacement order even with disjoint picks.
-  // Include the other reservations in the cap, never the current order itself.
-  return db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) ${active} AND o.id<>?) >= ? OR EXISTS (
-    SELECT 1 FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id=o.id
-    WHERE o.purchasing_user_id=? AND i.product_key=? AND o.id<>? AND o.stripe_mode=? AND o.livemode=?
-      AND (o.fulfilled_at IS NOT NULL OR o.status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','fulfilled','disputed'))
+  // An unfulfilled payment under review blocks new orders, but no longer
+  // holds a slot or editions against an already reserved replacement.
+  const others = `${active} AND o.id<>? AND (o.fulfilled_at IS NOT NULL OR o.status<>'manual_review')`;
+  const bindings = [buyer, key, mode, Number(mode === "live"), orderId];
+  return db.prepare(`SELECT CASE WHEN (SELECT COUNT(*) ${others}) >= ? OR EXISTS (
+    SELECT 1 ${others}
       AND EXISTS (SELECT 1 FROM json_each(o.immutable_item_snapshot_json, '$.crate.items') other
         JOIN store_commerce_orders target ON target.id=?
         JOIN json_each(target.immutable_item_snapshot_json, '$.crate.items') pick ON pick.value=other.value)
   ) THEN abs(-9223372036854775808) ELSE 1 END AS unique_delivery`)
-    .bind(buyer, key, mode, Number(mode === "live"), orderId, tier.cap,
-      buyer, key, orderId, mode, Number(mode === "live"), orderId);
+    .bind(...bindings, tier.cap, ...bindings, orderId);
 }

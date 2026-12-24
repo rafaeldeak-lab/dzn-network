@@ -402,7 +402,43 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal(result.crateMode, req === british ? "live" : "uk-only");
       assert.equal(result.crateOffers.length, req === british ? 3 : 0);
     }
-    console.log("Local live-mode fixtures passed for all three tiers, UK eligibility, retry guards, receipt delivery, pause and full reversal.");
+    // One delivered and refunded Origin still consumes its slot. Reach the last
+    // slot, expire A, reserve B, then receive the two payments in that order.
+    const finalTier = crateTiers.find(tier => tier.id === "origin")!;
+    const finalCatalogue = await listPublishedStore(uk, british);
+    assert.ok(finalCatalogue.ok);
+    const finalOffer = finalCatalogue.crateOffers.find(row => row.product_key === finalTier.key)!;
+    const reserveFinal = async (n: number, remaining: number) => {
+      const id = "cs_live_final_" + n;
+      const order = await createOrResumeStoreCheckout(uk, british, actor, {
+        publicationId: finalOffer.publication_id, requestKey: "local-final-order-" + n, digitalDeliveryConsent: true,
+        crateConsent: crateReview(finalTier, remaining)!.consent, crateEligibility: crateMarket,
+      }, { createCheckout: async params => ({
+        id, url: "https://checkout.stripe.com/c/pay/fixture", status: "open", mode: "payment", livemode: true,
+        client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
+        metadata: { dzn_store_order_id: String(params.client_reference_id) },
+      }) });
+      assert.ok(order.ok, JSON.stringify(order));
+      return { id: "evt_final_" + n, type: "checkout.session.completed", livemode: true,
+        data: { object: { id, payment_status: "paid", payment_intent: "pi_live_final_" + n,
+          amount_total: finalTier.price, currency: "gbp", metadata: { dzn_store_order_id: order.order.id } } } };
+    };
+    const settle = (event: Awaited<ReturnType<typeof reserveFinal>>) => reconcileStoreWebhook(uk, event, JSON.stringify(event));
+    for (let n = 1; n < 23; n++) {
+      assert.equal((await settle(await reserveFinal(n, 72 - 3 * n))).processingStatus, "processed");
+    }
+    const late = await reserveFinal(23, 3);
+    await settle({ ...late, id: "evt_final_expiry", type: "checkout.session.expired" });
+    const replacement = await reserveFinal(24, 3);
+    assert.equal((await settle(late)).processingStatus, "manual_review");
+    assert.equal((await settle(replacement)).processingStatus, "processed");
+    assert.equal((await settle(replacement)).duplicate, true);
+    const finalVault = await cabinet(VAULT_LOCAL.playerToken, uk);
+    assert.equal(finalVault.deliveredCrates?.[finalTier.key], 24);
+    assert.ok(finalVault.paidCrates?.some(row => row.id === replacement.data.object.metadata.dzn_store_order_id));
+    assert.ok(!finalVault.paidCrates?.some(row => row.id === late.data.object.metadata.dzn_store_order_id));
+    assert.equal(await reserveCrate(db, actor.id, finalTier, "live"), null);
+    console.log("Local live-mode fixtures passed for all three tiers, UK eligibility, retry guards, receipt delivery, pause, full reversal and final-slot replacement.");
     console.log("216 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
     console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");
   } finally {
