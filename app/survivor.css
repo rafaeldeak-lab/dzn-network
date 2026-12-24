@@ -55,6 +55,12 @@
 .dzn-kit-character { aspect-ratio:313.5/731 }
 .dzn-kit-armband { aspect-ratio:1.9; border-radius:13%; background:linear-gradient(90deg,#050506ad,#fff2 22%,transparent 59%,#030407c9),repeating-linear-gradient(0deg,#0001 0 1px, transparent 1px 3px),var(--case); border-block:2px solid #0009; box-shadow:inset 0 0 0 1px #fff4; display:grid; place-items:center }
 .dzn-kit-armband::before { content:""; width:27%; height:60%; background:#0b101e; clip-path:polygon(0 0,100% 0,50% 100%,42% 83%,76% 15%,25% 15%,50% 55%,57% 42%,47% 42%,40% 30%,71% 30%,43% 77%) }
+.dzn-kit-armband[data-unit] { position:relative; overflow:hidden }
+.dzn-kit-armband[data-unit]::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#050819 6%,transparent 6% 94%,#050819 94%) }
+.dzn-kit-armband[data-unit=whiteout]::after { border-block:solid #e7f5ffba .1em }
+.dzn-kit-armband[data-unit=quarantine]::after { background:repeating-linear-gradient(-55deg,#040816 0 4%,transparent 4% 8%); clip-path:polygon(0 0,30% 0,30% 100%,70% 100%,70% 0,100% 0,100% 100%,0 100%) }
+.dzn-kit-armband[data-unit=rescue]::before { clip-path:polygon(32% 0,68% 0,68% 32%,100% 32%,100% 68%,68% 68%,68% 100%,32% 100%,32% 68%,0 68%,0 32%,32% 32%); background:#fff6eb }
+.dzn-kit-armband[data-unit=ashfall]::before { clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%,50% 0,50% 28%,28% 50%,50% 72%,72% 50%,50% 28%) }
 .dzn-supply-art>.dzn-kit { width:min(96cqw,96cqh) }
 .dzn-supply-art>.dzn-kit-character { width:min(42cqh,95cqw) }
 .dzn-supply-art>.dzn-kit-armband { width:73%; transform:rotate(-12deg) }

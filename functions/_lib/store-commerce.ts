@@ -1,4 +1,4 @@
-import { crateDeclaration, crateReview, tierFor } from "../../lib/crate-editions";
+import { crateDeclaration, crateDescription, crateReview, tierFor } from "../../lib/crate-editions";
 import { crateMarketFor, liveCratesEnabled, reserveCrate, testCratesEnabled, uniqueDelivery } from "./crate-packs";
 import { fieldDesign, matchesFieldProduct, type StoreRuntime } from "../../lib/store-field-series";
 import { vaultEnabled, vaultStoreMode } from "./vault";
@@ -253,7 +253,7 @@ export async function listPublishedStore(env: Env, request?: Request) {
   const crateMode = !crates.length ? null : stripeMode === "live" ? crateMarketFor(request) : stripeMode;
   const crateOffers = crateMode === "restricted" ? [] : crateMode === "fixed"
     ? crates.map(row => ({ ...row, description: "Fixed cosmetics for your Player Vault. Review the exact editions before payment." }))
-    : crates;
+    : crates.map(row => ({ ...row, description: crateDescription(tierFor(row.product_key)!) }));
   return { ok: true as const, status: 200 as const, products: available.filter(row => !tierFor(row.product_key)),
     crateMode, crateOffers, checkoutEnabled: checkoutAccess(env).ok };
 }

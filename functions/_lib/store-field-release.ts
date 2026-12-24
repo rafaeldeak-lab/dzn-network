@@ -47,7 +47,10 @@ export async function releaseFieldDesign(env: Env, request: Request, actor: Sess
       rows = (await load()).results ?? [];
     }
     const row = rows[0];
-    if (rows.length !== 1 || row.status !== "review" || row.name !== design.name || row.description !== design.description ||
+    // Previously published rows have an immutable description from the first catalogue.
+    const originalCopy = tier && design.description.replace(" for your Player Vault.", " from a set of 72, for your Player Vault.");
+    if (rows.length !== 1 || row.status !== "review" || row.name !== design.name ||
+      (row.description !== design.description && row.description !== originalCopy) ||
       row.product_type !== design.type || row.fulfilment_kind !== design.kind || row.unit_amount_minor !== design.price) {
       return fail(409, "A different draft already uses this design key. No price was created.");
     }

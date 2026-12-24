@@ -131,6 +131,14 @@ assert.match(tiers, /crateOffer: review\.consent/);
 for (const route of ["terms", "refunds"]) {
   assert.match(readFileSync("app/" + route + "/page.tsx", "utf8"), /<PolicySection id="supply-crates"/);
 }
+assert.doesNotMatch(tiers, /type="checkbox"|ownedOnly|Previously drawn|[0-9]+ editions\b|\/ 72 owned|\{available\}<\/b> remaining/i);
+assert.match(tiers, /unlocked = data\.items\.filter/);
+assert.match(tiers, /visible = unlocked\.filter/);
+assert.match(tiers, /new Set\(unlocked\.map/);
+const daily = readFileSync("components/vault/supply-room.tsx", "utf8");
+assert.match(daily, /unlocked = pool\.filter\(item => data\.items\.some/);
+assert.match(daily, /unlocked\.map\(item => <button/);
+assert.doesNotMatch(daily, /pool\.map\(item => <button|\{collected\} \/ \{supplies.length\}/);
 const midnight = Date.parse("2027-01-01T00:00:00Z");
 const snapshot = { day: "2026-12-31", serverTime: midnight - 900, collected: [], history: [] };
 for (const clock of [midnight, midnight - 6 * 3600000, midnight + 3 * 3600000]) {

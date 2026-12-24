@@ -40,7 +40,6 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   const [mode, setMode] = useState<"loading" | "live" | "fixed" | "test" | "restricted" | "paused">("loading");
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
-  const [ownedOnly, setOwnedOnly] = useState(false);
   const [opening, setOpening] = useState(false);
   const [shown, setShown] = useState<CrateReceipt>();
   const [checking, setChecking] = useState(false);
@@ -56,10 +55,13 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   const pool = tierPool(tier);
   const owned = new Set(data.items.map(item => item.catalog.id));
   const drawn = new Set(data.drawnEditions ?? []);
-  const ownedCount = pool.filter(item => owned.has(item.id)).length;
   const remaining = pool.filter(item => !owned.has(item.id) && !drawn.has(item.id)).map(item => item.id);
   const available = remaining.length;
-  const visible = pool.filter(item => (!filter || item.kind === filter) && (!ownedOnly || owned.has(item.id))
+  // The draw pool includes unowned editions. Build the gallery only from active grants.
+  const sealed = current && (!opened.includes(current.id) || opening) ? current.items : [];
+  const unlocked = data.items.filter(({ catalog }) => catalog.id.startsWith(tier.key + "-") && !sealed.includes(catalog.id))
+    .sort((a, b) => b.acquiredAt.localeCompare(a.acquiredAt)).map(item => item.catalog);
+  const visible = unlocked.filter(item => (!filter || item.kind === filter)
     && (item.name + " " + item.edition).toLowerCase().includes(query.trim().toLowerCase()));
   const live = mode === "live" || mode === "fixed";
   const fixed = mode === "fixed";
@@ -99,7 +101,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
   }, [opening, motion]);
 
   function choose(next: CrateTier) {
-    setTier(next); setShown(undefined); setQuery(""); setFilter(""); setNotice(""); setOwnedOnly(false);
+    setTier(next); setShown(undefined); setQuery(""); setFilter(""); setNotice("");
   }
   function reveal(entry: CrateReceipt) {
     setOpened(list => list.includes(entry.id) ? list : [...list, entry.id]);
@@ -139,7 +141,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
 
   return <section id="crates" className="dzn-crates" style={art(tier)} data-motion={motion} data-stage={opening ? "opening" : "browse"}>
     <div className="case-toolbar">
-      <div><small>{fixed ? "FIXED CONTENTS" : mode === "live" || mode === "test" ? "RANDOM COSMETICS" : "DZN SUPPLY"} / 216 EDITIONS</small><h2>Crate catalogue</h2></div>
+      <div><small>{fixed ? "FIXED CONTENTS" : mode === "live" || mode === "test" ? "RANDOM COSMETICS" : "DZN SUPPLY"}</small><h2>Supply crates</h2></div>
       <button disabled={opening} onClick={onBack}><ArrowLeft size={15}/>Daily crates</button>
     </div>
     {returnOrder && !current && <div className="case-policy">Waiting for a verified receipt. You can check again without paying twice.
@@ -156,7 +158,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
       <div className="case-stage tier-stage" ref={stage} aria-live="polite">
         <div className="case-line"><small>{offer && review && !contents && !selected && !opening
           ? tier.id === "mythic" ? "3 random · 50% chance of +1" : "3 random editions"
-          : tier.name + " / DZN"}</small><small>{ownedCount} / 72 owned</small></div>
+          : contents ? "Fixed contents" : "DZN / Supply"}</small><small>{tier.name}</small></div>
         {selected && !opening ? <>
           <h3>{selected.items.length === 4 ? "Bonus unlocked · 4 Mythics" : "Your " + tier.name + " drop"}</h3>
           <EditionList items={selected.items} motion={motion} onInspect={onInspect} tier={tier}/>
@@ -173,8 +175,8 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
           {!opening && !exhausted && review && offer && contents &&
             <EditionList items={contents} preview motion={motion} onInspect={onInspect} tier={tier}/>}
           {!opening && !exhausted && review && offer && <div className="tier-odds">
-            <div><span><b>{available}</b> remaining</span>{contents ? <span><b>{contents.length}</b> included</span> : <span><b>{review.odds}%</b> per edition</span>}
-              <span><b>{delivered} / {tier.cap}</b> delivered</span></div>
+            <div>{contents ? <span><b>{contents.length}</b> included</span> : <span><b>{review.odds}%</b> per edition</span>}
+              <span><b>{delivered} / {tier.cap}</b> crates delivered</span></div>
           </div>}
           {!opening && <>
               <div className="case-actions">
@@ -187,7 +189,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
                       <ShoppingBag size={16} aria-hidden="true" />
                       {checking ? "Opening checkout…" : (live ? "Buy with Stripe · " : "Test checkout · ") + "£" + tier.price / 100}
                       <ChevronRight size={16} aria-hidden="true" />
-                    </button> : <small>{mode === "restricted" ? "Paid crates are unavailable for this location. You can still browse the collection." :
+                    </button> : <small>{mode === "restricted" ? "Paid crates are unavailable for this location." :
                     mode === "loading" ? "Checking availability…" : "Preview · Checkout unavailable"}</small>}
               </div>
               {notice && <p role="alert">{notice}</p>}
@@ -196,17 +198,20 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
       </div>
     </div>
     {paid.length > 0 && <div className="case-history">{paid.map((row,i) => <button key={row.id} disabled={opening} onClick={() => reveal(row)}><History size={14}/>{tier.name} #{i+1} · {row.date.slice(0,10)}</button>)}</div>}
-    <div className="tier-filter"><h3>{visible.length} editions</h3>
-      <input aria-label="Search rewards" placeholder="Search rewards" value={query} onChange={e => setQuery(e.target.value)}/>
-      <select aria-label="Reward category" value={filter} onChange={e => setFilter(e.target.value)}>
-        <option value="">All categories</option>
-        {Array.from(new Set(pool.map(item => item.kind))).map(kind => <option key={kind} value={kind}>{kind === "card" ? "Calling cards" : kind}</option>)}
-      </select>
-      <label><input type="checkbox" checked={ownedOnly} onChange={e => setOwnedOnly(e.target.checked)}/> Owned</label>
+    <div className="tier-filter"><h3>Your {tier.name} rewards</h3>
+      {unlocked.length > 0 && <>
+        <input type="search" aria-label="Search unlocked rewards" placeholder="Search unlocked rewards" value={query} onChange={e => setQuery(e.target.value)}/>
+        <select aria-label="Reward category" value={filter} onChange={e => setFilter(e.target.value)}>
+          <option value="">All categories</option>
+          {Array.from(new Set(unlocked.map(item => item.kind))).sort().map(kind =>
+            <option key={kind} value={kind}>{kind === "card" ? "Calling cards" : kind}</option>)}
+        </select>
+      </>}
     </div>
-    <div className="case-pool">{visible.map(item => <button key={item.id} onClick={() => onInspect(item)}>
+    {visible.length > 0 ? <div className="case-pool">{visible.map(item => <button key={item.id} onClick={() => onInspect(item)}>
       <span className="case-visual"><SupplyArt motion={motion} item={item}/></span>
-      <span><small>{owned.has(item.id) ? "Owned" : drawn.has(item.id) ? "Previously drawn" : item.kind}</small><strong>{item.name}</strong></span><Scan size={14}/></button>)}</div>
-    {!visible.length && <p className="case-policy">No matching items in this tier.</p>}
+      <span><small>{item.edition.includes("Signature") ? "Signature card" : item.kind}</small><strong>{item.name}</strong></span><Scan size={14}/></button>)}</div>
+      : <div className="case-empty" role="status"><PackageOpen size={20} aria-hidden="true"/>
+        {unlocked.length ? "No unlocked rewards match these filters." : "Your unlocked " + tier.name + " rewards will appear here."}</div>}
   </section>;
 }

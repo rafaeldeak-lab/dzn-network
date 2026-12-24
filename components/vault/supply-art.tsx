@@ -12,19 +12,30 @@ const finishes = [
   ["#72c3ff", "hue-rotate(25deg)"], ["#b0bdcc", "grayscale(.9) contrast(1.25)"], ["#ff9a76", "sepia(.48) saturate(1.7)"],
   ["#ff8258", "hue-rotate(120deg)"], ["#ce91ff", "hue-rotate(265deg)"], ["#49ffda", "hue-rotate(60deg) saturate(1.7)"],
   ["#ffda76", "sepia(.8) saturate(1.9)"], ["#ff90d7", "hue-rotate(210deg) saturate(1.9)"], ["#caafff", "hue-rotate(320deg) contrast(1.22)"],
+  // New finishes follow the original indices so existing purchases keep their artwork.
+  ["#78ebdc", "hue-rotate(-52deg) saturate(1.45)"], ["#f0c692", "sepia(.84) contrast(1.2)"],
+  ["#90e3ff", "grayscale(.5) hue-rotate(16deg) brightness(1.3)"], ["#ff556d", "sepia(.9) hue-rotate(315deg) saturate(4)"],
+  ["#68ddbe", "sepia(.82) hue-rotate(108deg) saturate(2)"], ["#d2ebff", "saturate(.34) brightness(1.24) contrast(1.22)"],
+  ["#ff74dc", "hue-rotate(160deg) saturate(2.1)"], ["#80ffa2", "sepia(.67) hue-rotate(66deg) saturate(2.5)"],
+  ["#668cff", "sepia(.9) hue-rotate(182deg) saturate(2.5) contrast(1.4)"], ["#f83c55", "hue-rotate(205deg) saturate(2.4)"],
+  ["#ebff77", "sepia(.66) hue-rotate(24deg) saturate(3.4)"], ["#ff705c", "sepia(.9) hue-rotate(-46deg) saturate(3) brightness(1.12)"],
+  ["#ff9959", "hue-rotate(239deg) saturate(2.6) contrast(1.24)"], ["#ccfffc", "hue-rotate(-65deg) saturate(.66) brightness(1.5)"],
+  ["#af8af7", "sepia(.72) hue-rotate(211deg) saturate(2.5) contrast(1.45)"], ["#36ffbe", "hue-rotate(302deg) saturate(2.1)"],
+  ["#ffd6fa", "sepia(.9) hue-rotate(266deg) saturate(2.8) brightness(1.24)"], ["#ffd16a", "sepia(1) saturate(2.6) contrast(1.24)"],
 ];
 
 export function gearStyle(item: VaultCatalogItem) {
   const edition = editionArt(item.id);
   const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
-  const row = edition ? 1 + Math.floor(edition.finish / 3) : 0;
+  const row = edition?.rail ?? 0;
   return { ...supplyStyle(box), "--case": edition ? finishes[edition.finish][0] : box.tone,
     "--rail": row * 100 / 3 + "%", "--finish": edition ? finishes[edition.finish][1] :
       item.id.startsWith("login-") && item.kind !== "character" ? "hue-rotate(225deg) contrast(1.2)" : "brightness(1)" } as CSSProperties;
 }
 
 export function Wearable({ item }: { item: VaultCatalogItem }) {
-  return <span className={`dzn-kit dzn-kit-${item.kind}`} style={gearStyle(item)} aria-hidden="true"/>;
+  return <span className={`dzn-kit dzn-kit-${item.kind}`} style={gearStyle(item)}
+    data-unit={editionArt(item.id)?.box.id} aria-hidden="true"/>;
 }
 
 export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: boolean }) {
@@ -42,10 +53,13 @@ export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: bo
     "--badge": `url("/rewards/cabinet/${box.badge}.webp")` } as CSSProperties;
   if (edition) {
     Object.assign(style, { "--case": finishes[edition.finish][0], "--finish": finishes[edition.finish][1],
-      "--portrait": `url("${fieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % fieldSeries.length].image}")` });
+      "--portrait": edition.signature ? `url("/store/cards/field/${edition.signature.portrait}.webp")`
+        : `url("${fieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % fieldSeries.length].image}")` });
   }
   return <span aria-hidden="true" data-grade={edition?.tier.id} className="dzn-supply-art" style={style} data-kind={item.kind} data-motion={motion}>
-    {item.kind === "card" ? <span className="dzn-supply-call"><b>{box.sector}</b><strong>{item.name}</strong></span>
+    {edition?.signature ? <span className="dzn-signature">
+      <i/><b>{edition.signature.code}</b><strong>{item.name}</strong><em>Signature</em>
+    </span> : item.kind === "card" ? <span className="dzn-supply-call"><b>{box.sector}</b><strong>{item.name}</strong></span>
       : item.kind === "insignia" ? <span className="dzn-supply-crest" /> : <span className="dzn-supply-render" />}
   </span>;
 }

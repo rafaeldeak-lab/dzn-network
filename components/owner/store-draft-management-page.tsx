@@ -221,7 +221,7 @@ export function StoreDraftManagementPage() {
             : !runtime.checkoutEnabled ? "Checkout paused" : runtime.mode === "live" ? "Live" : "Test"
           : labelFor(live?.status ?? product.status);
       return { key: product.product_key, name: product.name, type: product.product_type, kind: product.fulfilment_kind,
-        description: product.description, price: price?.unit_amount_minor, status, saved: true, published: !!live };
+        description: caseProducts.find(item => item.key === product.product_key)?.description ?? product.description, price: price?.unit_amount_minor, status, saved: true, published: !!live };
     }),
     ...[...fieldSeries, ...caseProducts].filter(item => !products.some(p => p.product_key === item.key))
       .map(item => ({ ...item, status: "New", saved: false, published: false })),
@@ -340,7 +340,7 @@ export function StoreDraftManagementPage() {
               </div>
               {crate ? <div className="dzn-crates" data-motion="true" style={{ "--case": crate.colour, "--chest": `url("/vault/caches/${crate.art}-v1.png")` } as CSSProperties}>
                 <div className="dzn-case-model tier-model"><div className="dzn-case-body"><span className="tier-case"/></div></div>
-                <p className="text-center text-sm">International · 18+ · 72 editions · {crate.cap} crates per account</p>
+                <p className="text-center text-sm">International · 18+ · {crate.cap} crates per account</p>
               </div> : <ProductPreview key={key} productKey={key} name={name} />}
               <div className="mt-4 flex items-start justify-between gap-3 text-xl font-black">
                 <h3 className="min-w-0 [overflow-wrap:anywhere]">{name}</h3>

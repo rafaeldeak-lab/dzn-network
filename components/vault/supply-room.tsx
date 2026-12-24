@@ -120,6 +120,8 @@ export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onI
   if (!state) return <p role="status">Opening data is unavailable. Refresh your Vault to try again.</p>;
   const today = state.history.find(entry => entry.day === state.day);
   const pool = casePool(box);
+  const unlocked = pool.filter(item => data.items.some(owned => owned.catalog.id === item.id)
+    && !(stage === "opening" && result?.items.includes(item.id)));
   const remaining = pool.filter(item => !state.collected.includes(item.id)).length;
   const available = remaining >= 3;
   const opening = stage === "opening" || stage === "pending";
@@ -164,7 +166,7 @@ export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onI
       onReset={() => { setExpiredDay(state.day); setError(""); void onRefresh(true); }} />}
     <div className="case-bay">
       <div className="case-shelf">
-        <div className="case-line"><strong>Choose a crate</strong><small>{collected} / {supplies.length}</small></div>
+        <div className="case-line"><strong>Choose a crate</strong></div>
         {supplyCases.map((choice, i) => <button key={choice.id} style={supplyStyle(choice)}
           aria-pressed={box === choice} disabled={opening} onClick={() => choose(choice)}>
           <span className="dzn-supply-render" />
@@ -201,13 +203,14 @@ export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onI
     <div className="case-policy"><ShieldCheck size={17} /><span>{collected >= supplies.length ? "Daily collection complete." : today ? "Today’s free crate is in your Vault." : "One free crate per account each UTC day in the Player Vault."}
       {" "}Choose one crate for three different cosmetics. No duplicates, trades or gameplay changes.</span></div>
     {data.login && <StreakCalendar login={data.login}/>}
-    <div className="case-line"><h3>{box.name} collection</h3><small>{remaining ? (300 / remaining).toFixed(0) + "% per remaining item" : "Set complete"}</small></div>
-    <div className="case-pool">
-      {pool.map(item => <button key={item.id} onClick={() => onInspect(item)}>
+    <div className="case-line"><h3>Your {box.name} rewards</h3><small>{remaining ? (300 / remaining).toFixed(0) + "% per remaining item" : "Set complete"}</small></div>
+    {unlocked.length > 0 ? <div className="case-pool">
+      {unlocked.map(item => <button key={item.id} onClick={() => onInspect(item)}>
         <span className="case-visual"><SupplyArt item={item} motion={motion} /></span>
-        <span><small>{data.items.some(owned => owned.catalog.id === item.id) ? "Owned" : state.collected.includes(item.id) ? "Unavailable" : item.rarity}</small><strong>{item.name}</strong></span><Scan size={14}/>
+        <span><small>{item.rarity} · {item.kind}</small><strong>{item.name}</strong></span><Scan size={14}/>
       </button>)}
-    </div>
+    </div> : <div className="case-empty" role="status"><PackageOpen size={20} aria-hidden="true"/>
+      Your unlocked {box.name} rewards will appear here.</div>}
     {state.history.length > 0 && <div className="case-history"><h3>Opening history</h3>
       {state.history.filter(entry => entry.items.length > 0).map(entry =>
         <button key={entry.day} disabled={opening} onClick={() => present(entry)}><History size={13}/>{supplyCaseFor(entry.items[0])?.name} · {entry.day}</button>)}</div>}
