@@ -12,14 +12,17 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="7 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="24 December 2026">
       <PolicySection title="About DZN">
         <p>DZN Network is a UK-operated online platform for DayZ players, communities, and server owners. These terms apply when you use the website, connect an account or server, or buy a DZN owner subscription or digital supporter item.</p>
         <p>Player access, including Discord sign-in, Player Hub, and personal profiles, is free. Starter and Pro are optional subscriptions for server-owner tools and presentation features.</p>
       </PolicySection>
 
       <PolicySection title="Digital supporter items">
-        <p>Optional supporter cards and other digital cosmetics are one-time purchases for display on DZN. They are linked to the purchasing account and do not grant gameplay or competitive advantages. The item and price are shown before payment; these purchases do not renew as subscriptions.</p>
+        <p>Optional supporter cards and digital cosmetics are one-time purchases for display on DZN. They belong to the purchasing account and give no gameplay or competitive advantage. Fixed-price listings show the exact item. Supply crates contain random cosmetics.</p>
+        <p>Paid crates are available only to UK residents aged 18 or over purchasing from the UK with an authorised payment method. Each purchase delivers three random cosmetic editions to your Player Vault. Origin costs £1, Elite costs £2 and Mythic costs £3. Each Mythic crate has a 50% chance of including a fourth edition at no extra cost.</p>
+        <p>Each tier has 24 designs with three finishes each. Different finishes count separately. A delivered edition cannot drop again in the same series, even after a refund. Your remaining pool and odds appear before checkout. No edition can be transferred, sold or redeemed for money. Opening the crate displays the original allocation and never rerolls it.</p>
+        <p>Per account, the series limits are 24 Origin, 24 Elite and 18 Mythic crates, a maximum of £126 across all three tiers. Refunds do not reset the limits. You may reach the Mythic limit without collecting every edition. Daily free crates have a separate reward pool.</p>
         <p>When available, digital items are delivered to the purchasing account after payment is confirmed. If you ask for immediate delivery and acknowledge the effect on your cancellation right, you may lose that right once delivery begins, where applicable. Rights concerning faulty or misdescribed digital content are not affected. See <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds">cancellations and refunds</Link> for help.</p>
       </PolicySection>
 

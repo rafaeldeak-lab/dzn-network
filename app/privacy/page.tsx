@@ -10,12 +10,13 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="7 September 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="24 December 2026">
       <PolicySection title="Who is responsible for your data">
         <p>DZN Network is responsible for the personal data used to operate this website and its DZN services. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
 
       <PolicySection title="Information DZN handles">
+        <p>For paid supply crates, we check the country reported by Cloudflare and record your UK adult declaration, purchase terms, odds, delivery consent and the allocated editions with your order. We use those records to deliver your items, enforce purchase limits, resolve disputes and prevent repeat drops. This check does not ask for a birth date or identity document. Stripe handles card details.</p>
         <p>DZN may handle Discord account identifiers and profile details used for sign-in, relevant Discord community membership data, linked-server and Nitrado service information, imported DayZ ADM gameplay facts, server and player statistics, reviews, reports, notifications, profile preferences, and records needed to secure and support the service.</p>
         <p>For paid owner plans, Stripe handles payment-card information. DZN receives limited customer, Checkout, subscription, invoice, payment-status, and webhook identifiers needed to verify access, prevent duplicate fulfilment, support recovery, and keep an audit trail. DZN does not store full card numbers or card security codes.</p>
         <p>Cloudflare and DZN may process technical request information such as IP address, browser details, timestamps, and security signals to deliver and protect the service.</p>

@@ -69,7 +69,8 @@ async function createPurchaseTables(db: D1Database) {
   // These minimal source tables expose the exact existing 0084 read contract.
   // They do not simulate or implement payment processing.
   const tables = [
-    `CREATE TABLE store_commerce_orders (id TEXT PRIMARY KEY, purchasing_user_id TEXT, status TEXT, livemode INTEGER, stripe_mode TEXT)`,
+    `CREATE TABLE store_commerce_orders (id TEXT PRIMARY KEY, purchasing_user_id TEXT, status TEXT, livemode INTEGER, stripe_mode TEXT,
+      fulfilled_at TEXT, immutable_item_snapshot_json TEXT)`,
     `CREATE TABLE store_commerce_order_items (order_id TEXT PRIMARY KEY, product_key TEXT, product_name TEXT, fulfilment_kind TEXT)`,
     `CREATE TABLE store_commerce_fulfilments (id TEXT PRIMARY KEY, order_id TEXT, purchasing_user_id TEXT, status TEXT)`,
     `CREATE TABLE store_commerce_receipts (order_id TEXT PRIMARY KEY, purchasing_user_id TEXT, status TEXT)`,
@@ -90,7 +91,7 @@ export async function seedVaultPurchase(db: D1Database, options: {
   const fulfilment = `fulfilment-${options.id}`;
   const product = `local-supporter-${options.id}`;
   await db.batch([
-    db.prepare("INSERT INTO store_commerce_orders VALUES (?, ?, ?, ?, ?)")
+    db.prepare("INSERT INTO store_commerce_orders (id, purchasing_user_id, status, livemode, stripe_mode) VALUES (?, ?, ?, ?, ?)")
       .bind(order, userId, options.orderStatus ?? "fulfilled", mode === "live" ? 1 : 0, mode),
     db.prepare("INSERT INTO store_commerce_order_items VALUES (?, ?, ?, 'supporter_card')")
       .bind(order, product, `Supporter ${options.id}`),

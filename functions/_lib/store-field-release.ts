@@ -1,5 +1,5 @@
-import { caseProducts, tierFor } from "../../lib/crate-editions";
-import { testCratesEnabled } from "./crate-packs";
+import { caseProducts, crateMarket, tierFor } from "../../lib/crate-editions";
+import { liveCratesEnabled, testCratesEnabled } from "./crate-packs";
 import { fieldDesign } from "../../lib/store-field-series";
 import { createStoreCatalogDraft, storeDraftAdminEnabled } from "./store-catalog-admin";
 import { publishStoreProduct, storeRuntime } from "./store-commerce";
@@ -17,7 +17,10 @@ type PriceRef = { id: string; lookup_key: string };
 export async function releaseFieldDesign(env: Env, request: Request, actor: SessionUser, input: Record<string, unknown>) {
   const fail = (status: number, message: string) => ({ ok: false as const, status, message });
   const tier = typeof input.fieldKey === "string" ? tierFor(input.fieldKey) : undefined;
-  if (tier && !testCratesEnabled(env)) return fail(403, "Crate publication is restricted to the approved test environment.");
+  if (tier && !(input.expectedMode === "test" ? testCratesEnabled(env) :
+    input.expectedMode === "live" && liveCratesEnabled(env) && input.crateMarket === crateMarket)) {
+    return fail(403, "Check the crate release, sales market and Store mode before publishing.");
+  }
   const design = typeof input.fieldKey === "string" && (fieldDesign(input.fieldKey) ?? caseProducts.find(item => item.key === input.fieldKey));
   if (!design || input.publish !== true || input.expectedAmount !== design.price || !storeDraftAdminEnabled(env)) {
     return fail(400, "Review the selected item and its one-time price.");
