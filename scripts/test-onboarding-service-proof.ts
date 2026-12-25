@@ -6,7 +6,7 @@ import { encryptToken } from "../functions/_lib/crypto";
 import { onRequest as goLive } from "../functions/api/onboarding/go-live";
 import { onRequest as testSetup } from "../functions/api/onboarding/test";
 import { onRequest as validate } from "../functions/api/nitrado/validate-token";
-import { isDayZXbox, xboxSessionSummary } from "../functions/_lib/private-xbox";
+import { canRefreshXboxLink, isDayZXbox, xboxSessionSummary } from "../functions/_lib/private-xbox";
 import { trackingBlock } from "../functions/_lib/tracking-platform";
 import { verifyNitradoSetupService, getOnboardingServiceProof, saveOnboardingServiceChecks } from "../functions/_lib/onboarding-service-proof";
 import { storePendingNitradoToken } from "../functions/_lib/onboarding";
@@ -117,6 +117,11 @@ async function main() {
     {
       const xbox = { game: "dayzxb", platform: "Xbox" };
       assert.ok(isDayZXbox(xbox));
+      for (const status of ["pending", "live", "deleted", "merged", "archived", null]) {
+        const existing = { guild_id: "123456", status };
+        assert.equal(canRefreshXboxLink(existing, "123456"), status === "pending" || status === "live");
+        assert.equal(canRefreshXboxLink(existing, "other"), false);
+      }
       assert.ok(!isDayZXbox({ game: "dayzps", platform: "Xbox" }));
       assert.ok(!isDayZXbox({ game: "dayzxb", platform: "PC" }));
       assert.match(trackingBlock(xbox) ?? "", /paused/);

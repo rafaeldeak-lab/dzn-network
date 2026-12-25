@@ -19,6 +19,11 @@ export function isDayZXbox(service: Pick<NitradoService, "game" | "platform">) {
     ((game === "dayzxb" || game === "dayz") && /^(?:xbox(?:[ _-]?one)?|xb|x1)$/i.test(platform));
 }
 
+// Called only after the exact pilot identity and current Discord ownership have been verified.
+export function canRefreshXboxLink(existing: { guild_id: string | null; status: string | null }, guildId: string) {
+  return existing.guild_id === guildId && (existing.status === "pending" || existing.status === "live");
+}
+
 export async function privateXboxOwner(env: Env, userId: string, guildId: string, serviceId: string) {
   if (!userId || !guildId || !serviceId ||
       await sha256(JSON.stringify([userId, guildId, serviceId])) !== ownerGuildRental) return false;
