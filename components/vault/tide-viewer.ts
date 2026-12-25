@@ -1,6 +1,7 @@
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { room } from "./tide-room";
+import { weaponSkin } from "@/lib/armoury";
 import { bindReactions } from "./tide-effects";
 import type { VaultCatalogItem } from "@/lib/vault";
 import { starter } from "@/lib/survivor";
@@ -54,6 +55,16 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
   light("#ff9a62", 2.3, 2, 1, -3);
   scene.add(new T.HemisphereLight(0xe1f4ff, 0xc0d8fb, 1.25));
   const loader = new GLTFLoader();
+  const enamel = new Map<string, Promise<T.Texture | undefined>>();
+  function getPaint(path:string) {
+    if (!enamel.has(path)) enamel.set(path, new T.TextureLoader().loadAsync(path).then(map => {
+      if (!alive) { map.dispose(); return; }
+      map.colorSpace = T.SRGBColorSpace;
+      map.anisotropy = 8;
+      return map;
+    }).catch(() => { enamel.delete(path); return undefined; }));
+    return enamel.get(path);
+  }
   const cache = new Map<string, Promise<T.Group>>();
   const outputs = new Map<string, T.Group>();
   let alive = true,
@@ -254,8 +265,10 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
       : requiredModels(view.outfit, view.bench);
     if (view.reward || assets.some((key) => !outputs.has(key))) status("loading");
     try {
-      await Promise.all(
-        assets.map((key) => {
+      const sheet = weaponSkin(view.reward ?? view.outfit.weapon)?.texture;
+      const [atlas] = await Promise.all([
+        sheet ? getPaint(sheet) : undefined,
+        ...assets.map((key) => {
           if (!cache.has(key))
             cache.set(
               key,
@@ -272,7 +285,7 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
             );
           return cache.get(key);
         }),
-      );
+      ]);
       if (!alive || contextLost || revision !== token) return;
       const projected = !!(view.bench ? view.outfit.benchBackdrop : view.outfit.backdrop);
       if (view.reward) {
@@ -313,7 +326,7 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
             size: new T.Box3().setFromObject(subject).getSize(new T.Vector3()),
           }
         : undefined;
-      animate = bindReactions(subject, view.outfit.weaponModel);
+      animate = bindReactions(subject, view.outfit.weaponModel, atlas);
       epoch = painted = performance.now();
       scene.add(subject);
       schedule();
@@ -336,6 +349,8 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
     canvas.removeEventListener("webglcontextlost", lost);
     free(scene, false);
     outputs.forEach((model) => free(model, true));
+    enamel.forEach(promise => void promise.then(map => map?.dispose()));
+    enamel.clear();
     cache.clear();
     outputs.clear();
     renderer.dispose();

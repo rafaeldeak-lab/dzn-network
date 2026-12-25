@@ -17,7 +17,7 @@ export function sculptWeapon(master: T.Group, id: WeaponModel, tone: string) {
     obj.userData.cachedGeometry = false;
     const p = g.getAttribute("position");
     const span = bow
-      ? ({ osprey: 1.08, trident: 0.91, widow: 0.72, mantis: 1.18 } as const)[
+      ? ({ osprey: 1.08, trident: 0.91, widow: 0.72, mantis: 1.18, kite: 1.03 } as const)[
           id as keyof typeof weaponModels.quarantine
         ]
       : 1;
@@ -42,6 +42,10 @@ export function sculptWeapon(master: T.Group, id: WeaponModel, tone: string) {
       } else if (id === "vortex" || id === "furnace") {
         if (x < -0.266) x += (-0.266 - x) * 0.76;
       }
+      if (id === "harrier") {
+        if (x < -.23) x = -.23+(x+.23)*.42;
+        if (x > .22) x = .22+(x-.22)*.34;
+      } else if (id === "hydra" && x < -.22) x = -.22+(x+.22)*.36;
       if (compact) {
         if (x > 0.236) x = 0.236 + (x - 0.236) * 0.32;
         if (x < -0.28 && !bow) x = -0.28 + (x + 0.28) * 0.49;
@@ -52,7 +56,8 @@ export function sculptWeapon(master: T.Group, id: WeaponModel, tone: string) {
     g.computeBoundingSphere();
   });
   const shop = foundry(master, tone);
-  if (melee) tools(shop, id);
+  if (id === "harrier" || id === "hydra" || id === "eclipse" || id === "kite") frontier(shop,id);
+  else if (melee) tools(shop, id);
   else if (bow) bows(shop, id);
   else longarms(shop, id, heavy, compact);
   shop.finish();
@@ -497,4 +502,93 @@ function tools(shop: Workshop, id: WeaponModel) {
   rivet(-131, 0, id === "butcher" ? 47 : 37);
   rivet(-21, 0, id === "butcher" ? 47 : 37);
   for (let i = 0; i < 4; i++) collar(i % 2 ? "wrap" : "copper", 23 + 12 * i, 0, 41, 8);
+}
+
+// Dedicated contour sets over the four Meshy masters. Measurements are
+// cosmetic model coordinates, independent of the attachment sockets.
+function frontier(shop:Workshop, id:WeaponModel) {
+  const {plate,beam,line,collar,rivet,drum,mark}=shop;
+  if (id==="eclipse") {
+    // Hollow crescent with a double bevel and a suspended sun disc.
+    const arc=(r:number,a:number,b:number)=>Array.from({length:32},(_,i)=>{
+      const theta=a+(b-a)*i/31;
+      return [-277+Math.cos(theta)*r,Math.sin(theta)*r];
+    }).flat();
+    plate("steel",38,[...arc(220,1.02,5.26),...arc(143,4.77,1.51)]);
+    for(const side of [-1,1]){
+      plate("blue",9,[...arc(197,1.23,5.05),...arc(147,4.72,1.56)],23*side);
+      plate("paint",4,[...arc(180,1.48,4.8),...arc(155,4.67,1.61)],29*side);
+      for(let i=0;i<11;i++){
+        const a=1.63+.3*i;
+        beam(i%3===0?"light":"copper",-277+Math.cos(a)*171,Math.sin(a)*171,27,4,4,33*side,a);
+      }
+    }
+    beam("carbon",-254,0,376,56,54);
+    for(let i=0;i<5;i++)collar(i===2?"paint":"copper",-191+i*15,0,46-i*1.5,11);
+    turbine(shop,-293,0,86,42);
+    mark("ECLIPSE",-91,0,29,96);
+    return;
+  }
+  if(id==="kite"){
+    // Two pairs of swept wings with exposed gold tension lines.
+    for(const side of [-1,1]) {
+      const z=side*272;
+      for(const k of [-1,1]){
+        const n=k>0?1:-.7;
+        line("blue",16,[[-408,25,18*side],[-462,64*n,z*.36],[-429,147*n,z*.7],[-322,138*n,z]]);
+        line("paint",6,[[-407,32,25*side],[-448,72*n,z*.37],[-419,152*n,z*.72],[-322,147*n,z]]);
+        line("copper",3,[[-322,138*n,z],[74,41,side*22]]);
+        drum("carbon",-322,138*n,45,24,z);
+        for(let i=0;i<4;i++)drum((["steel","blue","paint","light"] as const)[i],-322,138*n,38-i*9,27+i*3,z,12);
+      }
+      line("steel",4,[[-322,-97,z],[-264,19,z*.9],[-322,138,z]]);
+      line("light",3,[[-322,138,z],[-478,32,side*12]]);
+      plate("carbon",10,[-180,42,-125,5,110,4,145,58,92,64,-129,57],side*35);
+      for(let k=0;k<12;k++)beam(k%3===0?"copper":"paint",-108+k*17,35,10,34,8,side*44,-.36);
+    }
+    mark("KITE",221,16,39,116);
+    return;
+  }
+  const compact=id==="harrier",y=compact?56:97;
+  if(compact) {
+    // Forward cowl, swept grip, curved box and skeletal heel.
+    collar("blue",-346,y,42,134);
+    for(let i=0;i<6;i++)collar(i===2?"copper":"steel",-405+i*18,y,47,8);
+    plate("blue",67,[-253,74,-129,77,-123,31,123,30,202,77,284,72,334,25,319,-60,289,-68,226,-29,88,-18,-56,-4,-93,-37,-198,-20,-249,-2]);
+    plate("carbon",51,[107,18,185,3,241,-149,205,-174,159,-161,155,-124]);
+    plate("blue",49,[-98,9,-27,2,-62,-132,-111,-192,-174,-163,-123,-98]);
+    for(const side of [-1,1]){
+      for(let i=0;i<8;i++)beam("wrap",168+i*5,-54-i*12,60,8,8,side*27,-.26);
+      for(let i=0;i<4;i++)line("steel",3,[[-80+i*12,-14,side*26],[-105+i*12,-110,side*26],[-146+i*12,-165,side*26]]);
+      plate("paint",6,[171,45,266,56,309,20,294,-38,251,-20,193,5],side*37);
+      for(let i=0;i<5;i++)beam("carbon",218+i*14,23,8,29,7,side*41,-.45);
+    }
+    line("steel",9,[[278,44,0],[407,53,0],[432,45,0],[442,-98,0],[314,-31,0]]);
+    beam("wrap",441,-24,21,164,56,0,.06);
+    beam("paint",-132,-168,87,23,59,0,.43);
+    rivet(287,10,42);
+  } else {
+    collar("carbon",-276,y,79,169);
+    for(const [h,z] of [[142,0],[52,40],[52,-40]]){
+      collar("blue",-424,h,36,200,z);
+      for(let i=0;i<8;i++)collar(i%4===1?"copper":"steel",-522+i*22,h,41,9,z);
+      collar("carbon",-526,h,30,12,z);
+      collar("light",-531,h,20,3,z);
+    }
+    for(let i=0;i<3;i++)collar(i===1?"paint":"blue",-349+i*18,y,93,16);
+    plate("carbon",64,[-251,145,-112,149,-78,120,58,110,72,-38,-65,-65,-184,-36,-234,16]);
+    turbine(shop,-84,-47,91,54);
+    for(const side of [-1,1]){
+      line("copper",8,[[-284,42,side*54],[-211,-73,side*55],[-160,-97,side*54]]);
+      for(let i=0;i<6;i++)beam(i%2?"paint":"steel",330+i*23,10-i*4,14,74+i*7,80,0,.23);
+    }
+  }
+  for(const side of [-1,1]){
+    const x=compact?-8:-124;
+    beam("steel",x,y-19,192,55,9,side*38);
+    beam("carbon",x,y-19,184,48,9,side*43);
+    for(let i=0;i<4;i++)beam(i===2?"copper":"light",x+47+i*10,y-19,5,24,4,side*49,-.3);
+    rivet(x-84,y-19,47);
+  }
+  mark(id,compact?-27:-141,y-19,49,101);
 }

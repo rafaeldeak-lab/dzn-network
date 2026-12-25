@@ -27,6 +27,9 @@ export function reactiveFinish(item?: VaultCatalogItem | null) {
 // Unit-width master space, matching the replacement collars and bow cams in weapon-sculpt.
 export type Point = [number, number, number];
 export function emitters(family: "ashfall" | "whiteout", model?: WeaponModel): Point[] {
+  if (model === "sunspike") return [[-.501,.085,0]];
+  if (model === "hydra") return [[-.532,.142,0],[-.532,.052,.04],[-.532,.052,-.04]];
+  if (model === "harrier") return [[-.413,.056,0]];
   if (model === "furnace")
     return [
       [-0.517, 0.128, 0],
@@ -48,6 +51,8 @@ export function emitters(family: "ashfall" | "whiteout", model?: WeaponModel): P
 }
 export function cam(model?: WeaponModel): Point {
   switch (model) {
+    case "kite":
+      return [-.322,.138,.272];
     case "mantis":
       return [-0.334, -0.115, 0.326];
     case "trident":

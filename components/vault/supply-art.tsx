@@ -1,3 +1,4 @@
+import { weaponSkin } from "@/lib/armoury";
 import { ArtMotion } from "./art-motion";
 import { editionArt } from "@/lib/crate-editions";
 import { fieldSeries } from "@/lib/store-field-series";
@@ -49,17 +50,26 @@ export function Wearable({ item }: { item: VaultCatalogItem }) {
     data-unit={editionArt(item.id)?.box.id} data-current={reactiveFinish(item)?.power} aria-hidden="true"/>;
 }
 
-export function WeaponPrint({ item, model, outfit }: {
-  item: VaultCatalogItem; model?: WeaponModel; outfit?: Survivor<VaultCatalogItem>;
+export function WeaponPrint({ item, model, outfit, thumbnail = false }: {
+  item: VaultCatalogItem; model?: WeaponModel; outfit?: Survivor<VaultCatalogItem>; thumbnail?: boolean;
 }) {
   const family = gearFamily(item);
   if (!family) return null;
   const index = model ? Object.keys(weaponModels[family]).indexOf(model) + 1 : 0;
   const row = { whiteout: 0, quarantine: 1, rescue: 2, ashfall: 3 }[family];
-  const position = (y: number) => index * 25 + "% " + y + "%";
+  const variants = Object.keys(weaponModels[family]).length;
+  const position = (y: number, columns = 7) => index * 100 / (columns - 1) + "% " + y + "%";
   const fx = reactiveFinish(item);
+  const skin = weaponSkin(item);
+  const compact = thumbnail && !model && !outfit;
+  const coating = skin ? {
+    "--case": skin.ink, "--columns": (variants + 1) * 100 + "%",
+    "--sheet": compact ? "url(/vault/armoury-index.webp)" : "url(/vault/skin-" + skin.series + "-" + family + ".webp)",
+    "--cell": compact ? row * 100 / 3 + "% " + (({ origin: 0, elite: 9, mythic: 18 }[skin.series] + skin.variant) * 100 / 26) + "%"
+      : position(skin.variant * 100 / 8, variants + 1),
+  } : { ...gearStyle(item), "--cell": position(row * 100 / 3) };
   return <span className="tide-print" aria-hidden="true">
-    <i data-current={fx?.power} style={{ ...gearStyle(item), "--cell": position(row * 100 / 3) } as CSSProperties} />
+    <i data-current={compact ? undefined : fx?.power} data-skin={skin?.series} data-thumb={compact} style={coating as CSSProperties} />
     {outfit && (["attachment", "light"] as const).map(slot => {
       const part = outfit[slot];
       if (!part) return null;
@@ -68,8 +78,8 @@ export function WeaponPrint({ item, model, outfit }: {
         ...gearStyle(part), "--cell": position((row + offset) * 100 / 11),
       } as CSSProperties} />;
     })}
-    {fx?.signature && <span className="tide-discharge" data-source={fx.signature}
-      style={{ backgroundPosition: "0 " + index * 25 + "%" }}/>}
+    {!compact && fx?.signature && <span className="tide-discharge" data-source={fx.signature}
+      style={{ backgroundPosition: "0 " + index * 100 / variants + "%", backgroundSize: "100% " + (variants + 1) * 100 + "%" }}/>}
   </span>;
 }
 
@@ -87,9 +97,9 @@ export function backdropArt(item: VaultCatalogItem) {
 export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: boolean }) {
   const edition = editionArt(item.id);
   const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
-  if (motion && item.kind === "weapon" && reactiveFinish(item)) return (
+  if (item.kind === "weapon" && (edition || (motion && reactiveFinish(item)))) return (
     <span className="dzn-supply-art" data-kind="weapon" data-grade={edition?.tier.id} style={gearStyle(item)} aria-hidden="true">
-      <WeaponPrint item={item}/>
+      <WeaponPrint item={item} thumbnail={!motion}/>
     </span>
   );
   if (item.kind === "scene") return <span aria-hidden="true" className="dzn-supply-art tide-scenery" style={{ backgroundImage: `url("${backdropArt(item)}")` }}><ArtMotion scene="portal"/></span>;
