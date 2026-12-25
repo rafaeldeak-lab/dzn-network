@@ -1,3 +1,4 @@
+import { communityPlayerOptions } from "../../../_lib/community-player-options";
 import { getSessionUser } from "../../../_lib/db";
 import { json, methodNotAllowed, readBoundedJson } from "../../../_lib/http";
 import { privateNoStoreHeaders } from "../../../_lib/performance";
@@ -15,6 +16,21 @@ export const onRequest: PagesFunction = async ({ request, env, params }) => {
     return json({ ok: false, error: access.reason ?? "forbidden" }, { status, headers: privateNoStoreHeaders() });
   }
   if (request.method === "GET") {
+    const params = new URL(request.url).searchParams;
+    if (params.get("picker") === "1") {
+      const headers = privateNoStoreHeaders();
+      const query = (params.get("q") ?? "").trim().replace(/^@/, "");
+      const page = params.get("page") ?? "0";
+      if (query.length > 64 || !/^\d{1,7}$/.test(page)) {
+        return json({ ok: false, error: "INVALID_SEARCH" }, { status: 400, headers });
+      }
+      try {
+        const result = await communityPlayerOptions(env, serverId, query, Number(page));
+        return json({ ok: true, ...result }, { headers });
+      } catch {
+        return json({ ok: false, error: "PLAYER_LIST_UNAVAILABLE" }, { status: 503, headers });
+      }
+    }
     return json({ ok: true, members: await listManagedCommunityMembers(env, serverId) }, { headers: privateNoStoreHeaders() });
   }
   if (!sameOrigin(request)) return json({ ok: false, error: "forbidden" }, { status: 403, headers: privateNoStoreHeaders() });

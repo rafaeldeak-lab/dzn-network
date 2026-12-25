@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "community-player-picker",
+    publishedAt: "2026-12-25",
+    audience: "Server owners",
+    category: "Community",
+    title: "Choose a player from Manage members",
+    summary: "Search public DZN profiles by name, @handle or a visible gamertag linked to your server. Pick a player to fill in their handle, then save. Players still approve their public listing.",
+    href: "/dashboard/community",
+  },
+  {
     id: "network-home-feature-explorer",
     publishedAt: "2026-12-25",
     audience: "Everyone",
