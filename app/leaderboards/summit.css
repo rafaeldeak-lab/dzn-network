@@ -1,0 +1,357 @@
+.summit.leaderboard-ref-page {
+  --ice: #83e5f8;
+  --muted: #afc1d0;
+  --seam: #293b4b;
+  --gold: #ffd37c;
+  background: #060c14 !important;
+  padding: 16px clamp(12px, 2.2vw, 40px) 80px !important;
+  isolation: isolate;
+}
+
+.summit.leaderboard-ref-page::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: .28;
+  background: linear-gradient(#07132166, #060c14 92%), url("/leaderboards/ridgeline.webp") center / cover;
+  z-index: -1;
+}
+
+.summit.leaderboard-ref-page::after, .summit .summit-hero::before, .summit .summit-hero::after,
+.summit .leaderboard-ref-panel::before, .summit .leaderboard-ref-panel::after { content: none; }
+.summit-shell { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); margin: auto; max-width: 1360px; gap: 14px; }
+.summit :is(button, a) { touch-action: manipulation; }
+.summit button:enabled { cursor: pointer; }
+.summit :focus-visible { outline: 2px solid var(--ice); outline-offset: -3px; }
+.summit button { transition: background-color .18s, color .18s, box-shadow .18s; }
+.summit .summit-hero {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: auto;
+  min-height: auto;
+  padding: 0;
+  background: #0b1724;
+  border: 1px solid #385063;
+  border-radius: 17px;
+  box-shadow: 0 10px 40px #0003;
+}
+.summit .summit-art { z-index: 0; background: #0e2131; filter: none; bottom: 68px; animation: none; pointer-events: auto; }
+.summit-film { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 67% 36%; }
+.summit-art::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+  background: linear-gradient(90deg, #050d17ee, #0716228a 27%, transparent 56%), linear-gradient(0deg,#07121ec7,transparent 35%);
+  pointer-events: none;
+}
+.summit-motion, .summit-help button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: #07121dc9;
+  border: 1px solid #ffffff4a;
+  border-radius: 50%;
+  color: white;
+}
+.summit-motion { position: absolute; right: 14px; top: 14px; z-index: 2; }
+.summit-motion svg, .summit-help button svg { width: 16px; height: 16px; }
+.summit-motion:hover, .summit-help button:hover { background: #275265; }
+.summit-title {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 13px;
+  min-height: clamp(248px,20vw,306px);
+  padding: 24px clamp(20px, 3vw, 46px);
+  pointer-events: none;
+}
+.summit-title p, .summit-winner small, .summit-result small, .summit-stat span span:last-child {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.summit-title p { display: flex; gap: 10px; align-items: center; color: var(--ice); letter-spacing: .16em; }
+.summit-title p b { opacity: .6; }
+.summit-title p span { width: 7px; height: 7px; background: var(--ice); border-radius: 50%; box-shadow: 0 0 12px #55e7ff; }
+.summit-title h1 {
+  width: fit-content;
+  font: 950 clamp(44px,4.45vw,74px)/.98 var(--font-geist-sans), Arial, sans-serif;
+  letter-spacing: -.06em;
+  text-shadow: 0 3px 16px #0208136b;
+}
+.summit-title h1 span { display: block; color: var(--gold); }
+.summit-info { display: flex; gap: 14px; align-items: center; color: #d6e4ec; font-size: 12px; text-shadow: 0 1px 4px #000; }
+.summit-info button, .summit-records button, .summit-find, .summit-score {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; font-size: 13px; font-weight: 700;
+}
+.summit-info button { color: var(--ice); pointer-events: auto; }
+.summit-info button:hover { color: white; }
+.summit-info svg, .summit-records button svg, .summit-find svg, .summit-score svg { width: 16px; height: 16px; flex-shrink: 0; }
+.summit .summit-intel { display: block; position: relative; inset: auto; width: 100%; padding: 0; }
+.summit .summit-intel .leaderboard-ref-stats {
+  width: 100%; max-width: none; padding: 0; gap: 1px !important;
+  border-top: 1px solid var(--seam); background: var(--seam);
+}
+.summit-stat {
+  display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 8px clamp(14px,2vw,30px);
+  background: #0d1a27; text-align: left;
+}
+.summit-stat > svg:first-child { width: 23px; color: var(--ice); }
+.summit-stat > svg:last-child { width: 15px; margin-left: auto; color: #96b6c8; transition: transform .2s; }
+.summit-stat:hover { background: #172e3f; }
+.summit-stat:hover > svg:last-child { transform: translateX(4px); }
+.summit-stat > span { display: grid; gap: 4px; }
+.summit-stat .leaderboard-reference-stat-value {
+  display: block; color: white; font: inherit !important; font-weight: 840 !important; line-height: 1 !important;
+  font-size: clamp(19px,1.6vw,25px) !important; letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+}
+.summit-stat span span:last-child { letter-spacing: .055em; font-size: 10px; }
+.summit .summit-controls {
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  scroll-margin: 80px;
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid var(--seam);
+  background: #0a1420;
+  border-radius: 13px;
+  box-shadow: none;
+}
+.summit-tabs, .summit-modes, .summit-filters { display: flex; gap: 4px; }
+.summit-tabs button, .summit-modes button, .summit-filters button {
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 8px; min-height: 44px; gap: 7px; padding: 0 12px;
+  color: #c1d0de; font-size: 13px; font-weight: 700;
+}
+.summit-tabs svg, .summit-modes svg { width: 16px; height: 16px; }
+.summit-tabs button[aria-selected=true] { background: var(--ice); color: #05202b; box-shadow: 0 0 18px #7be9ff1a; }
+.summit-tabs button[aria-selected=true]:focus-visible { outline-color: #042837; }
+.summit-modes { justify-self: center; }
+.summit-modes button { font-size: 12px; padding: 0 9px; }
+.summit-modes button[aria-pressed=true], .summit-filters button[aria-pressed=true] { color: var(--gold); background: #2a2622; border-color: #88693c; }
+.summit-find { grid-column: 3; grid-row: 1; border-radius: 8px; color: var(--ice); background: #112937; padding: 0 16px; }
+.summit-tabs button[aria-selected=false]:hover, .summit-find:hover, .summit :is(.summit-modes,.summit-filters) button[aria-pressed=false]:hover { background: #1c3648; color: white; }
+.summit .summit-leaders, .summit .leaderboard-ref-board-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.summit .leaderboard-ref-board-shell { padding: 0; grid-template-columns: minmax(0,1fr); }
+.summit-podium { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.summit-podium li {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 12px;
+  --metal: #87e4fc;
+  background: radial-gradient(ellipse 55% 100% at 6% 30%, color-mix(in srgb, var(--metal) 17%, transparent), transparent), #0e1926;
+  border: 1px solid color-mix(in srgb, var(--metal) 34%, #17212a);
+  transition: border-color .2s, transform .2s;
+}
+.summit-podium li[data-metal=gold] { --metal: #ffcf71; }
+.summit-podium li[data-metal=cyan] { --metal: #c2ddfa; }
+.summit-podium li[data-metal=orange] { --metal: #ffa46d; }
+.summit-podium li::before {
+  position: absolute; inset: 0; content: ""; z-index: -1; opacity: .48;
+  background: linear-gradient(105deg,transparent 46%,#ffffff0d 46% 47%, transparent 47% 48%, #ffffff0d 48% 51%, transparent 51%);
+}
+.summit-podium li > :is(a,div) { display: flex; align-items: center; min-height: 108px; padding: 12px 16px; gap: 13px; height: 100%; }
+.summit-podium li:has(a):hover { transform: translateY(-2px); border-color: var(--metal); }
+.summit-podium li svg { flex: none; width: 16px; color: var(--metal); }
+.summit-medal { position: relative; display: grid; place-items: center; flex: none; width: clamp(62px, 5.45vw, 88px); color: var(--metal); font-size: 22px; }
+.summit-medal img { width: 100%; filter: drop-shadow(0 6px 6px #03071380); transition: transform .32s; }
+.summit-podium li:hover img { transform: rotate(-5deg) scale(1.08); }
+.summit-winner, .summit-result { display: grid; gap: 3px; min-width: 0; }
+.summit-winner { overflow-wrap: anywhere; }
+.summit-winner small, .summit-result b { color: var(--metal); }
+.summit-winner strong { font-size: clamp(15px, 1.2vw, 19px); font-weight: 820; line-height: 1.16; letter-spacing: -.035em; }
+.summit-winner > span { font-size: 12px; color: var(--muted); }
+.summit-result { flex-shrink: 0; text-align: right; margin-left: auto; }
+.summit-result b { font-size: clamp(16px, 1.35vw, 22px); line-height: 1.1; letter-spacing: -.03em; }
+.summit-records { display: flex; gap: 16px; align-items: center; padding: 8px 18px; border: 1px solid var(--seam); border-radius: 12px; background: linear-gradient(100deg,#0b1b28 28%,#0b1724de), url("/leaderboards/ridgeline.webp") center 58% / cover; }
+.summit-records > svg, .summit-records button { color: var(--ice); }
+.summit-records dl { display: flex; gap: clamp(25px,5vw,72px); }
+.summit-records dl div { display: flex; align-items: baseline; gap: 10px; }
+.summit-records dt, .summit-records p { font-size: 13px; color: var(--muted); }
+.summit-records dd { font-size: 18px; color: white; font-weight: 800; }
+.summit-records button { margin-left: auto; }
+.summit .leaderboard-ref-panel, .summit .summit-fetch, .summit .dzn-server-wars-teaser {
+  background: linear-gradient(130deg,#101e2cf7,#09111dfc) !important;
+  border: 1px solid var(--seam) !important;
+  border-radius: 13px !important;
+  box-shadow: none !important;
+}
+.summit .leaderboard-ref-panel h2, .summit .dzn-server-wars-teaser h2 {
+  font-family: inherit !important; font-size: 21px !important; font-weight: 820; text-transform: none; letter-spacing: -.035em !important;
+}
+.summit .leaderboard-reference-panel-header { border: none; }
+.summit .leaderboard-reference-panel-header svg { color: var(--ice); }
+.summit .leaderboard-ref-panel .leaderboard-ref-table th {
+  font-size: 11px !important; color: var(--muted) !important; white-space: normal; letter-spacing: .035em;
+}
+.summit .leaderboard-ref-panel .leaderboard-ref-table td { background: #111f2d; border-color: #293947 !important; white-space: normal; overflow-wrap: anywhere; }
+.summit .leaderboard-ref-table tr:hover td { background-color: #162d40; }
+.summit .leaderboard-ref-table :is(a,strong) { white-space: normal; overflow-wrap: anywhere; }
+.summit .leaderboard-ref-panel .leaderboard-ref-table td span:not(.leaderboard-ref-rank):not(.leaderboard-ref-player):not(.leaderboard-reference-avatar) {
+  font-size: 13px !important; line-height: 1.3;
+}
+.summit .leaderboard-ref-table .dzn-rank-badge { box-shadow: none !important; text-shadow: none; }
+.summit .leaderboard-ref-table .summit-score { color: var(--gold); font-variant-numeric: tabular-nums; }
+.summit-score:hover { text-decoration: underline; }
+.summit .leaderboard-ref-directory-search input { font-size: 16px; }
+.summit .leaderboard-ref-directory-search:focus-within { border-color: var(--ice); }
+.summit .leaderboard-ref-directory-scroll { max-height: none; }
+.summit .summit-fetch { padding: 36px; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--ice); font-weight: 700; }
+.summit-filters { flex-wrap: wrap; margin: 12px 0; }
+.summit .dzn-advanced-showcase__header > span, .summit-notes { color: var(--muted); font-size: 13px; }
+.summit-notes { margin-top: 12px; }
+.summit-notes summary { cursor: pointer; font-weight: 650; color: var(--ice); }
+.summit-notes p { margin-top: 8px; }
+.summit-help {
+  position: fixed; margin: auto; width: min(440px,94vw); max-height: 88dvh; padding: 22px;
+  background: #0e1b28; color: #d5e2ee; border: 1px solid #496475; border-radius: 16px;
+  box-shadow: 0 30px 110px #0009;
+}
+.summit-help::backdrop { background: #01070dba; backdrop-filter: blur(4px); }
+.summit-help > div, .summit-help dl div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.summit-help button { flex-shrink: 0; }
+.summit-help h2 { color: white; font-size: 23px; font-weight: 850; letter-spacing: -.04em; overflow-wrap: anywhere; line-height: 1.1; }
+.summit-help p, .summit-help dl { margin-top: 15px; font-size: 14px; }
+.summit-help dl div { border-bottom: 1px solid var(--seam); padding: 6px 0; }
+.summit-help dl div:last-child { font-size: 18px; color: var(--gold); font-weight: 800; }
+.summit-help strong { display: block; color: var(--ice); }
+
+@media (min-width: 761px) {
+  .summit .leaderboard-ref-table { table-layout: auto !important; }
+  .summit .leaderboard-ref-table :is(th,td) { width: auto !important; min-width: 0 !important; }
+  .summit .leaderboard-ref-table :is(th,td):first-child { width: 68px !important; }
+  .summit .leaderboard-ref-table :is(th,td):nth-child(2) { width: 24% !important; }
+  .summit .leaderboard-ref-table td { height: 52px; }
+  .summit .leaderboard-ref-table td a { min-height: 38px; align-items: center; }
+}
+/* Give each record its own image band and the results table the full width. */
+.summit .leaderboard-ref-records-grid { grid-template-columns: minmax(0,1fr); }
+.summit .leaderboard-ref-kill-card-content .leaderboard-ref-inline-player {
+  max-width: 100%; overflow-wrap: anywhere; white-space: normal;
+}
+.summit .leaderboard-ref-records-grid .leaderboard-ref-kill-card-content :is(p,div) {
+  max-width: 100% !important; overflow-wrap: anywhere;
+}
+@media (min-width: 761px) {
+  .summit .leaderboard-ref-longest-stack { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: stretch; }
+  .summit .leaderboard-ref-kill-card {
+    padding: 138px 16px 16px !important;
+    background: #091422 !important;
+    border-radius: 10px;
+  }
+  .summit .leaderboard-ref-kill-card :is(.leaderboard-ref-kill-art,.leaderboard-ref-kill-card-bg) {
+    inset: 0 0 auto !important;
+    width: 100% !important;
+    height: 124px !important;
+    max-width: none !important;
+    background-size: cover;
+    background-position: right center;
+    opacity: 1;
+  }
+  .summit .leaderboard-ref-kill-card::after { display: none; }
+  .summit .leaderboard-ref-bullet-effects { height: 124px; bottom: auto; }
+}
+@media (min-width: 1061px) and (max-width: 1460px) {
+  .summit-podium:has(li:nth-child(3)) li > :is(a,div) { padding: 12px; gap: 11px; }
+  .summit-podium:has(li:nth-child(3)) .summit-medal { width: 56px; }
+  .summit-podium:has(li:nth-child(3)) li svg { display: none; }
+}
+@media (max-width: 1279px) {
+  .summit .summit-controls { grid-template-columns: 1fr auto; }
+  .summit-find { grid-column: 2; }
+  .summit-modes { grid-area: 2 / 1 / auto / -1; justify-self: stretch; border-top: 1px solid var(--seam); padding-top: 6px; }
+  .summit-modes button { flex: 1; }
+  .summit-podium li > :is(a,div) { padding: 10px; gap: 9px; }
+  .summit-podium li > :is(a,div) > svg { display: none; }
+  .summit-podium:has(li:nth-child(3)) .summit-medal { width: 50px; }
+}
+@media (max-width: 1060px) {
+  .summit-podium:has(li:nth-child(3)) { grid-auto-flow: row; }
+  .summit-podium:has(li:nth-child(3)) li > :is(a,div) { min-height: 74px; }
+  .summit-stat > svg:last-child { display: none; }
+  .summit-stat { gap: 9px; }
+}
+@media (max-width: 760px) {
+  .summit.leaderboard-ref-page { padding: 10px 10px 85px !important; }
+  .summit-shell, .summit .summit-leaders { gap: 10px; }
+  .summit .summit-hero { border-radius: 12px; }
+  .summit-title { min-height: 216px; padding: 18px; gap: 14px; justify-content: flex-end; }
+  .summit-title h1 { font-size: clamp(32px, 8vw, 46px); }
+  .summit-title p { font-size: 9px; gap: 7px; }
+  .summit-motion { top: 9px; right: 9px; background: #061423b5; }
+  .summit .summit-art { bottom: 119px; }
+  .summit-film { object-position: 76% 40%; }
+  .summit-art::after { background: linear-gradient(90deg,#06121c9c,transparent 84%), linear-gradient(0deg,#04111ef7,transparent 85%); }
+  .summit-info { font-size: 10px; gap: 10px; line-height: 1.35; margin-bottom: -8px; }
+  .summit-info button { flex: none; font-size: 12px; }
+  .summit .summit-intel .leaderboard-ref-stats { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
+  .summit-stat { min-height: 59px; padding: 7px 12px; gap: 10px; }
+  .summit-stat > svg:first-child { width: 18px; flex: none; }
+  .summit-stat .leaderboard-reference-stat-value { font-size: 18px !important; }
+  .summit-stat span span:last-child { font-size: 9px; letter-spacing: .025em; }
+  .summit .summit-controls { gap: 5px; grid-template-columns: minmax(0,1fr) 44px; padding: 4px; }
+  .summit-tabs, .summit-modes { gap: 2px; }
+  .summit-tabs:only-child, .summit-tabs:not(:has(+ .summit-find)) { grid-column: 1/-1; }
+  .summit-tabs button { flex: 1; padding: 0 3px; font-size: 13px; gap: 5px; }
+  .summit-find { padding: 0; }
+  .summit-find span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .summit-modes { padding-top: 4px; }
+  .summit-modes button { flex: 1 0 auto; padding: 0 4px; font-size: 12px; gap: 4px; }
+  .summit-modes svg { display: none; }
+  .summit-podium { grid-auto-flow: row; gap: 6px; }
+  .summit-podium li > :is(a,div) { min-height: 76px; gap: 11px; padding: 9px 12px; }
+  .summit-podium .summit-medal { width: 54px; }
+  .summit-winner small, .summit-result small { font-size: 9px; }
+  .summit-winner > span { font-size: 11px; }
+  .summit-records { gap: 6px; padding: 10px; }
+  .summit-records > svg { display: none; }
+  .summit-records dl { gap: 14px; }
+  .summit-records dl div { display: block; }
+  .summit-records dt { font-size: 10px; }
+  .summit-records button { font-size: 12px; gap: 4px; }
+  .summit .leaderboard-ref-panel { padding: 11px !important; }
+  .summit .leaderboard-ref-panel h2 { font-size: 18px !important; }
+  .summit .leaderboard-ref-table tr.dzn-leaderboard-row td { background: transparent !important; }
+  .summit .leaderboard-ref-table tr.dzn-leaderboard-row { background: #111f2d !important; border: 1px solid var(--seam) !important; border-radius: 10px; }
+  .summit .leaderboard-ref-table td::before { font-size: 10px !important; color: #adc5d8 !important; }
+  .summit .leaderboard-ref-table td a { white-space: normal; overflow-wrap: anywhere; }
+  .summit .summit-score { min-height: 40px; }
+}
+@media (max-width: 430px) {
+  .summit-title { padding: 14px; }
+  .summit-podium li > :is(a,div) { gap: 8px; padding: 9px; }
+  .summit-tabs button { font-size: 12px; }
+  .summit-modes button { padding: 0 2px; font-size: 11px; }
+  .summit-tabs svg { width: 14px; }
+}
+@media (max-width: 365px) {
+  .summit-tabs svg { display: none; }
+  .summit-modes button { font-size: 10px; }
+  .summit-info { font-size: 9px; }
+  .summit-stat { padding: 7px; gap: 7px; }
+  .summit-records dl { gap: 8px; }
+  .summit-records button svg { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .summit-title h1, .summit-stat .leaderboard-reference-stat-value, .summit [role=tabpanel],
+  .summit .summit-podium li, .summit .leaderboard-ref-directory, .summit-help[open] {
+    animation: summit-enter .36s cubic-bezier(.18,.8,.24,1) backwards;
+  }
+  .summit-podium li:nth-child(2) { animation-delay: .07s; }
+  .summit-podium li:nth-child(3) { animation-delay: .14s; }
+  .summit-tabs button[aria-selected=true] svg, .summit-modes button[aria-pressed=true] svg { animation: summit-mark .36s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .summit *, .summit *::before, .summit *::after { animation: none !important; transition: none !important; }
+}
+@keyframes summit-enter { from { opacity: .25; transform: translateY(7px); } }
+@keyframes summit-mark { from { transform: scale(.75) rotate(-15deg); } 60% { transform: scale(1.15); } }
