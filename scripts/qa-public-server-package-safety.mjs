@@ -67,11 +67,17 @@ if (process.argv.includes("--serve")) {
     for (const [state, width, route] of [["pending", 1440, "/servers/preview"], ["pending", 390, "/servers/preview"], ["pending", 1024, "/servers"], ["live-pro", 1440, "/servers/preview"], ["unavailable", 390, "/servers/preview"]]) {
       const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: state === "unavailable" ? "reduce" : "no-preference", serviceWorkers: "block" });
       const page = await context.newPage();
-      const errors = [], prohibited = [], sockets = [], blockedBaselinePromotionAttempts = [];
+      const errors = [], prohibited = [], sockets = [], blockedBaselinePromotionAttempts = [], blockedCheckIns = [];
       page.on("pageerror", error => errors.push(error.message));
       page.on("websocket", socket => sockets.push(socket.url()));
       await context.route("**/*", intercepted => {
         const request = intercepted.request(), url = new URL(request.url());
+        // Signed-in site navigation checks in once. Intercept only that exact action in this local fixture.
+        if (url.origin === base && url.pathname === "/api/player/vault" && !url.search && request.method() === "POST" &&
+            request.postData() === JSON.stringify({ action: "check_in" })) {
+          blockedCheckIns.push(url.pathname);
+          return intercepted.abort();
+        }
         // Existing discovery cards emit impressions. Block them locally; do not hide new traffic.
         if (route === "/servers" && url.origin === base && url.pathname === "/api/public/promotions/track" && request.method() === "POST") {
           blockedBaselinePromotionAttempts.push(url.pathname);
@@ -100,11 +106,15 @@ if (process.argv.includes("--serve")) {
       assert.deepEqual(prohibited, []);
       assert.deepEqual(sockets, []);
       assert.equal(blockedBaselinePromotionAttempts.length, route === "/servers" ? 1 : 0);
+      assert.equal(blockedCheckIns.length, 1);
       const name = `${state}-${width}`;
       await page.screenshot({ path: path.join(output, `${name}.png`), fullPage: true });
       await page.screenshot({ path: path.join(output, `${name}-viewport.png`) });
-      if (route.endsWith("preview")) await page.locator(".dzn-advanced-showcase--server").screenshot({ path: path.join(output, `${name}-summary.png`) });
-      results.push({ name, route, expected, metrics, errors, prohibited, sockets, blockedBaselinePromotionAttempts });
+      if (route.endsWith("preview")) {
+        await page.getByRole("tab", { name: "Rankings" }).click();
+        await page.locator(".dzn-advanced-showcase--server").screenshot({ path: path.join(output, `${name}-summary.png`) });
+      }
+      results.push({ name, route, expected, metrics, errors, prohibited, sockets, blockedBaselinePromotionAttempts, blockedCheckIns });
       console.log(`PASS ${name}`);
       await context.close();
     }
