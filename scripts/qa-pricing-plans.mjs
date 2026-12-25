@@ -10,7 +10,15 @@ if (screenshots) await mkdir(screenshots, { recursive:true });
 const origin = "https://pricing.test";
 const browser = await chromium.launch({ headless:true });
 try {
-  for (const [width, mode] of [[1440,"ready"], [900,"login"], [390,"ready"], [320,"paused"], [1024,"confirmation_pending"], [375,"cancelled"]]) {
+  const owners = [
+    [1840,"trial","starter"], [390,"trial","starter"], [320,"renewal","pro"],
+    [1440,"renewal","pro"], [900,"ending","starter"], [375,"ending","pro"],
+    [1440,"attention","starter"], [390,"missing","pro"], [390,"error","starter"],
+    [1440,"expiry","starter"], [390,"renewal","starter"], [385,"legacy","pro"],
+  ];
+  const checkout = [[1440,"ready"], [900,"login"], [390,"ready"], [320,"paused"], [1024,"confirmation_pending"], [375,"cancelled"]];
+  for (const [width, mode, plan] of [...owners, ...checkout]) {
+    let reads = 0, management = 0;
     const reduced = width === 320;
     const page = await browser.newPage({ viewport:{ width, height:940 }, reducedMotion:reduced ? "reduce" : "no-preference", serviceWorkers:"block" });
     const errors = [];
@@ -22,11 +30,24 @@ try {
       if (url.origin !== origin) return route.abort();
       const key = url.pathname;
       if (key === "/api/player/vault" && request.method() === "POST" && request.postDataJSON()?.action === "check_in") return route.fulfill({ json:{ ok:true } });
+      if (plan && key === "/api/billing/create-portal-session" && request.method() === "POST") {
+        management++;
+        return route.fulfill({ status:503, json:{ error:"Unavailable in fixture" } });
+      }
       if (!["GET","HEAD"].includes(request.method()) || key.includes("checkout")) {
         errors.push(request.method() + " " + key);
         return route.abort();
       }
       if (key.startsWith("/api/")) {
+        if (key === "/api/billing/plan-schedule") {
+          reads++;
+          if (mode === "error") return route.fulfill({ status:503, json:{ error:"Fixture" } });
+          const now = Date.UTC(2027, 1, 20, 15, 30, 22);
+          const state = mode === "expiry" ? (reads === 1 ? "trial" : "renewal") : ["missing","legacy"].includes(mode) ? "renewal" : mode;
+          const offset = mode === "expiry" && reads === 1 ? 650 : state === "trial" ? 127364000 : 1604112000;
+          const at = mode === "missing" ? null : new Date(now + offset).toISOString();
+          return route.fulfill({ json: { schedule:plan ? { plan, state, at, legacy:mode === "legacy" } : null, now } });
+        }
         if (key === "/api/billing/plans") return route.fulfill({ json:{ plans:["starter","pro"].map(plan_key => ({ plan_key, configured:true, checkout_enabled:mode !== "paused" })) } });
         if (key === "/api/auth/me") return route.fulfill({ json:mode === "login" ? { authenticated:false } : { authenticated:true, user:{ id:"fixture", username:"Test owner" }, linkedServers:[], linkedServer:null } });
         if (key === "/api/display-currency" && width === 320) return route.fulfill({ json:{ currency:"IDR", rate:21175, asOf:"2026-10-12" } });
@@ -55,6 +76,49 @@ try {
       };
       page.setDefaultTimeout(4000);
       await fits();
+      if (plan) {
+        assert.equal(await plans.getByRole("button", { name:/Choose Starter|Choose Pro/ }).count(), 0);
+        assert.equal(management, 0);
+        const own = plans.locator('article[aria-labelledby="' + plan + '-plan"]');
+        if (mode === "error") {
+          assert.equal(await button("Retry plan check").count(), 2);
+        } else {
+          await own.locator("[data-owner-plan]").waitFor();
+          if (mode === "legacy") {
+            assert.match(await own.innerText(), /Legacy rate/);
+            assert.doesNotMatch(await own.innerText(), /£10/);
+          }
+          if (mode === "expiry") {
+            await own.getByText("Renews in").waitFor();
+            assert.equal(reads, 2);
+          } else if (mode === "missing" || mode === "attention") {
+            assert.equal(await own.getByRole("timer").count(), 0);
+            assert.doesNotMatch(await own.innerText(), /First payment due|Next renewal|Invalid Date/);
+          } else {
+            await own.getByText(mode === "trial" ? /First payment due/ : mode === "ending" ? /Access ends in/ : /Next renewal/).waitFor();
+            const digits = own.getByRole("timer");
+            if (mode === "trial") {
+              assert.match(await digits.textContent(), /^01Days11Hrs/);
+              const initial = await digits.innerText();
+              await page.waitForFunction(text => document.querySelector('[role="timer"]').innerText !== text, initial);
+            }
+            assert.equal(reads, 1, "The clock must not poll the billing API every second");
+            if (mode === "ending") assert.doesNotMatch(await plans.innerText(), /First payment due|Next renewal|Manage or cancel plan/);
+            await shot(plan + "-" + mode);
+            await own.locator("time").scrollIntoViewIfNeeded();
+            await shot(plan + "-" + mode + "-date");
+            if (mode === "trial" && width === 1840) {
+              await button("Manage or cancel plan").click();
+              await plans.getByText(/Stripe couldn’t open/).first().waitFor();
+              assert.equal(management, 1);
+            }
+          }
+        }
+        await fits();
+        assert.deepEqual(errors, []);
+        console.log("Passed", width, mode, plan);
+        continue;
+      }
       await shot("plans");
       if (mode === "confirmation_pending") {
         assert.equal(await plans.getByRole("button").count(), 0);
@@ -69,12 +133,12 @@ try {
           assert.equal(await plans.getByText(/Checkout is currently unavailable/).count(), 2);
         }
       }
-      const pause = button("Pause outpost animation");
+      const pause = button("Pause background animations");
       assert.equal(await pause.isVisible(), !reduced);
       if (!reduced) {
         await pause.click();
-        assert.equal(await page.locator("header [data-paused=true]").count(), 1);
-        await button("Play outpost animation").click();
+        assert.equal(await page.locator("main[data-paused=true]").count(), 1);
+        await button("Play background animations").click();
       }
       if (width <= 790) {
         for (const plan of ["pro", "starter"]) {

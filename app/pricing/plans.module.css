@@ -1,4 +1,5 @@
 .plans {
+  isolation:isolate;
   --ice: #84edff;
   --gold: #ffd47c;
   --line: 1px solid #8db5e02d;
@@ -15,7 +16,7 @@
 .plans :is(button,a,summary) {touch-action:manipulation;transition:background-color .2s,color .2s,border-color .2s,box-shadow .2s}
 .plans :is(button:enabled,a,summary) {cursor:pointer}
 .plans :focus-visible {outline:2px solid var(--ice);outline-offset:3px;scroll-margin-block:150px}
-.plans svg:not(.flight svg) {width:17px;height:17px;flex:none}
+.plans svg {width:17px;height:17px;flex:none}
 .hero {
   isolation:isolate;
   position:relative;
@@ -25,36 +26,30 @@
   overflow:hidden;
   background:#091222;
 }
-.hero::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#060e1c 5%,#071020e8 23%,#08132754 49%,transparent 70%),linear-gradient(0deg,#06101fa8,transparent 29%)}
-.scene {position:absolute;width:max(88%,720px);aspect-ratio:16/9;right:0;top:45%;transform:translateY(-33%);z-index:-2}
-.scene img {object-fit:cover}
-.mist,.beam,.windows,.beacon,.flight {position:absolute;pointer-events:none}
-.mist {
-  left:8%;top:29%;width:59%;height:32%;mix-blend-mode:screen;
-  background:radial-gradient(ellipse 44% 21% at 54% 56%,#a4b1e899,transparent),radial-gradient(ellipse 36% 16% at 27% 65%,#c8bec799,transparent),radial-gradient(ellipse 27% 20% at 75% 49%,#c3bde74d,transparent);
-  animation:mist 13s ease-in-out infinite alternate;
-}
-.beam {right:32.1%;top:27.3%;width:40%;height:17%;background:linear-gradient(90deg,transparent,#ffdf9b12 45%,#fff4c17d);clip-path:polygon(0 0,100% 49%,100% 51%,0 100%);transform-origin:right center;mix-blend-mode:screen;animation:sweep 8s ease-in-out infinite alternate}
-.windows {left:78%;top:41%;width:20%;height:16%;background:radial-gradient(ellipse,#ff902e70,transparent 70%);mix-blend-mode:screen;animation:firelight 3.8s ease-in-out infinite alternate}
-.beacon {left:85%;top:8%;width:5px;height:5px;background:#ff6543;border-radius:50%;box-shadow:0 0 6px #ff574b,0 0 14px 3px #ff4040;animation:signal 3.3s infinite}
-.flight {width:7.6%;top:19%;left:53%;animation:fly 24s linear infinite}
-.flight svg {width:100%;overflow:visible}
-.rotor {transform-origin:62px 9px;animation:spin .14s linear infinite alternate}
-.lamp {animation:signal 2.5s infinite}
-.scene[data-paused="true"] * {animation-play-state:paused}
+.hero::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#060e1cf5 3%,#071020db 23%,#08132738 48%,transparent 64%),linear-gradient(0deg,#06101fa8,transparent 29%)}
+.city,.scene,.weather {position:absolute;pointer-events:none;inset:0;overflow:hidden;z-index:-2}
+.city {position:fixed;left:246px;z-index:-1;background:#080e1a}
+.city img,.weather img,.scene img {object-fit:cover}
+.scene img {object-position:83% center}
+.weather img {object-position:76% center}
+.city::after {content:"";position:absolute;inset:0;background:linear-gradient(90deg,#02071147, #060c18c4 23%,#060c18c4 77%,#02071147),linear-gradient(0deg,#02081673,transparent)}
+.plans canvas {display:block;position:absolute;inset:0;width:100%;height:100%}
+.plans[data-paused="true"] .feature::after {animation-play-state:paused}
+.cover .weather img {z-index:auto}
+.plans .card:has([data-owner-plan]) {border-color:var(--accent);box-shadow:0 0 28px color-mix(in srgb,var(--accent) 13%,transparent)}
+.plans .card:has([data-owner-plan]) .cover {border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.plans .eligibility,.plans .consent {background:#060e1de8;border:var(--line);border-radius:12px;padding:12px 16px}
+.plans .section {background:#060c18df;border:var(--line);border-radius:18px;padding:20px}
+.plans .section + .section {margin-top:22px}
+.plans .fair {background:#092024de}
+.feature::after {content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(ellipse at 78% 28%,#ffae4854,transparent 32%);animation:flare 4.6s ease-in-out infinite alternate;mix-blend-mode:screen}
+.feature[data-topic="Analytics"]::after {background:conic-gradient(from 0deg at 80% 28%,transparent 315deg,#2bff7859 359deg,transparent);mask-image:radial-gradient(circle at 80% 28%,black,transparent 18%);transform-origin:80% 28%;animation:scan 6s linear infinite}
+.feature[data-topic="Discord"]::after,.feature[data-topic="Server sync"]::after {background:linear-gradient(transparent 28%,#42d9ff36 40%,transparent 47%);animation:signal 4s linear infinite}
+@keyframes flare {from{opacity:.18;transform:scale(.92)}to{opacity:1;transform:scale(1.17)}}
+@keyframes scan {to{transform:rotate(360deg)}}
+@keyframes signal {from {transform:translateY(-55%)}to{transform:translateY(75%)}}
 .pause {position:absolute;right:16px;top:16px;width:40px;height:40px;border-radius:10px;background:#060e1dc4;color:white;display:grid;place-items:center;border:var(--line)}
 .pause:hover {background:#1b344b}
-@keyframes mist {from{transform:translateX(-10%) scale(.92);opacity:.4}to{transform:translateX(13%) scale(1.12);opacity:.95}}
-@keyframes sweep {0%{transform:rotate(-13deg) scaleX(.86);opacity:.55}52%{opacity:1}100%{transform:rotate(15deg) scaleX(.52);opacity:.35}}
-@keyframes signal {0%,8%,100%{opacity:1}18%,88%{opacity:.12}}
-@keyframes spin {from{transform:scaleX(.22)}to{transform:scaleX(1)}}
-@keyframes fly {
-  0%{transform:translate(-400%,120%) scale(.6) rotate(-6deg);opacity:0}
-  14%{opacity:1}44%{transform:translate(0,0) rotate(4deg)}
-  72%{transform:translate(290%,56%) scale(1.2) rotate(6deg)}
-  100%{transform:translate(690%,-70%) scale(1.45) rotate(1deg)}
-}
-@keyframes firelight {0%,62%{opacity:.6}32%,80%{opacity:1}46%,100%{opacity:.43}}
 .intro {width:fit-content;max-width:70%;text-shadow:0 2px 16px #040712a1}
 .label {display:flex;align-items:center;gap:11px;font:800 11px/1.5 var(--font-geist-mono),monospace;text-transform:uppercase;letter-spacing:.11em;color:var(--gold)}
 .label::before {content:"";width:21px;height:13px;transform:skew(-21deg);background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 8px)}
@@ -89,7 +84,7 @@
 .card:is(:hover,:focus-within) {box-shadow:0 0 30px color-mix(in srgb,var(--accent) 8%,transparent);border-color:color-mix(in srgb,var(--accent) 55%,transparent)}
 .cover {position:relative;isolation:isolate;overflow:hidden;padding:22px var(--pad) 18px;min-height:120px;border-bottom:1px solid #ffffff13}
 .cover img {z-index:-2;object-fit:cover;object-position:center 39%;transition:transform .75s cubic-bezier(.15,.7,.25,1)}
-.card:hover img {transform:scale(1.045)}
+.card:hover .weather {filter:brightness(1.1)}
 .cover::before {position:absolute;content:"";inset:0;z-index:-1;background:linear-gradient(90deg,#06131efa,#091421cd 33%,transparent 86%),linear-gradient(0deg,#061321cd,transparent 56%)}
 .card[data-pro] .cover::before {background:linear-gradient(90deg,#191419,#15131bba 38%,transparent 86%),linear-gradient(0deg,#110e15d9,transparent 56%)}
 .planName {display:flex;align-items:center;gap:10px;color:var(--accent);font-size:21px;font-weight:900;letter-spacing:-.024em}
@@ -179,11 +174,13 @@
   .consent {gap:14px}
 }
 @media (max-width:1023px) {
+  .city {left:0}
   .nav {top:76px}
   .plans > section {scroll-margin-top:148px}
 }
 @media (max-width:790px) {
   .plans {width:calc(100% - 28px);padding-top:14px}
+  .card:has([data-owner-plan]) {order:-1}
   .shortcuts {display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:12px}
   .shortcuts a {min-height:44px;display:flex;gap:4px;align-items:center;justify-content:center;color:var(--ice);background:#0e1c2a;border:var(--line);border-radius:10px;font-size:clamp(11px,3.2vw,14px);font-weight:780}
   .shortcuts a + a {color:var(--gold);background:#211c19}
@@ -205,9 +202,14 @@
 }
 @media (max-width:639px) {
   .intro {max-width:100%}
-  .hero {padding:100px 18px 15px}
-  .hero::after {background:linear-gradient(0deg,#060f1d 0%,#06101fda 36%,transparent 82%),linear-gradient(90deg,#07112270,transparent 75%)}
-  .scene {width:max(134%,500px);right:-4%;top:0;transform:translateY(-8%)}
+  .hero {padding:139px 18px 15px}
+  .hero::after {background:linear-gradient(0deg,#060f1d 0%,#06101fd4 49%,transparent 68%),linear-gradient(90deg,#07112270,transparent 75%)}
+  .scene {height:185px;mask-image:linear-gradient(#000 64%,transparent)}
+  .plans .section {padding:12px 7px}
+  .plans .consent,.plans .eligibility {padding:11px}
+  .plans .card .cover {padding-top:17px}
+  .plans .card:has([data-owner-plan]) .cover {padding-top:38px}
+  .plans .card:has([data-owner-plan]) .cover [data-owner-plan] {left:12px;right:auto;top:7px;padding:3px 8px}
   .label {font-size:10px;letter-spacing:.06em;gap:7px}
   .intro h1 {font-size:clamp(37px,10.6vw,58px);margin:5px 0}
   .intro h1 + p {font-size:14px}
@@ -244,6 +246,7 @@
 @media (prefers-reduced-motion:reduce) {
   .plans * {transition:none!important;animation:none!important}
   .nav a::after {transition:none}
-  .pause,.flight {display:none}
-  .card:hover img {transform:none}
+  .pause,.plans canvas {display:none}
+  .feature::after {animation:none!important}
+  .card:hover .weather {filter:none}
 }

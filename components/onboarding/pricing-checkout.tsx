@@ -6,6 +6,7 @@ import { ArrowRight, RefreshCw } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { ApiRequestError, createCheckoutSession, getBillingPlans, getMe } from "./api";
 import { canStartOwnerSetup } from "./owner-setup-access";
+import { usePlanAccount, MemberAction } from "./plan-account";
 import { StarterCheckoutButton } from "./starter-checkout-button";
 import { PAYMENT_COPY, pricingReturnTo } from "../../lib/billing/payment-copy";
 
@@ -19,10 +20,13 @@ export function PricingCheckout({ planKey }: { planKey: "starter" | "pro" }) {
 
 function PricingCheckoutGate({ planKey }: { planKey: "starter" | "pro" }) {
   const billing = useSearchParams().get("billing");
-  return billing === "confirmation_pending" ? null : <PricingCheckoutAction planKey={planKey} />;
+  const { account } = usePlanAccount();
+  if (billing === "confirmation_pending") return null;
+  if (account.kind !== "free" && account.kind !== "guest") return <MemberAction plan={planKey} />;
+  return <PricingCheckoutAction key={account.kind} planKey={planKey} guest={account.kind === "guest"} />;
 }
 
-function PricingCheckoutAction({ planKey }: { planKey: "starter" | "pro" }) {
+function PricingCheckoutAction({ planKey, guest }: { planKey: "starter" | "pro"; guest: boolean }) {
   const [state, setState] = useState<"loading" | "login" | "ready" | "paused" | "error">("loading");
   const [returnTo, setReturnTo] = useState("/setup");
   const [retry, setRetry] = useState(0);
@@ -39,19 +43,16 @@ function PricingCheckoutAction({ planKey }: { planKey: "starter" | "pro" }) {
         const plan = plans.find(p => p.plan_key === planKey);
         // Unknown or omitted readiness never enables checkout.
         if (plan?.configured !== true || plan.checkout_enabled !== true) { setState("paused"); return; }
-        try {
-          const auth = await getMe();
-          if (active) setState(auth.authenticated === true ? "ready" : "login");
-        } catch (failure) {
-          // Only the auth endpoint's expected anonymous response is a sign-in state.
-          if (!(failure instanceof ApiRequestError) || failure.status !== 401) throw failure;
-          if (active) setState("login");
-        }
-      } catch { if (active) setState("error"); }
+        setState(guest ? "login" : "ready");
+      } catch (failure) {
+        if (!active) return;
+        if (!(failure instanceof ApiRequestError) || failure.status !== 401) setState("error");
+        else setState(guest ? "login" : "error");
+      }
     }
     void load();
     return () => { active = false; };
-  }, [planKey, retry]);
+  }, [planKey, retry, guest]);
 
   async function proCheckout() {
     if (inFlight.current || state !== "ready") return;
