@@ -1098,6 +1098,45 @@ async function main() {
     "A completed null-rank refresh without an ADM timestamp must not repeat on every scheduled heartbeat.",
   );
 
+  // A cause and its matching death summary may land in separate scheduled chunks.
+  // Keep the source lines, but never count two deaths for the same incident.
+  {
+    const victim = 'Player "Solo" (DEAD) (id=SOLO_ID pos=<1, 2, 3>)';
+    const stats = 'died. Stats> Water: 110 Energy: 114 Bleeding Sources: 2';
+    const header = 'AdminLog started on 2026-05-31 at 20:01:53';
+    const login = '20:01:54 | Player "Solo" (id=SOLO_ID) is connected';
+    const infected = '20:03:00 | ' + victim + ' killed by Infected';
+    const summary = '20:03:00 | ' + victim + ' ' + stats;
+    const cases = [
+      { lines: [summary], deaths: 1, kills: 0 },
+      { lines: [infected, summary], deaths: 1, kills: 0 },
+      { lines: ['20:03:00 | ' + victim + ' committed suicide', summary], deaths: 1, kills: 0 },
+      { lines: ['20:03:00 | ' + victim + ' killed by Player "Rival" (id=RIVAL_ID pos=<3, 2, 3>) with M4-A1 from 2 meters', summary], deaths: 1, kills: 1 },
+      { lines: [infected, summary.replace("20:03:00", "20:03:01")], deaths: 1, kills: 0 },
+      { lines: [infected, summary.replace("SOLO_ID", "OTHER_ID")], deaths: 2, kills: 0 },
+      { lines: [infected, summary.replace("20:03:00", "20:10:00")], deaths: 2, kills: 0 },
+    ];
+    for (const test of cases) {
+      const db = new MemoryD1();
+      const env = makeEnv(db);
+      const args = {
+        linkedServerId, filename: "DayZServer_X1_x64_2026-05-31_20-01-53.ADM",
+        admText: [header, login, ...test.lines].join("\n"), source: "scheduled_nitrado" as const, chunkSize: 3,
+      };
+      await createAdmImportJobForServer(env, args);
+      for (let tick = 0; tick < 4; tick++) {
+        if ((await processPendingAdmImportJobs(env, { maxJobs: 1, maxChunksPerJob: 1 })).completedJobs) break;
+      }
+      for (const replay of [false, true]) {
+        if (replay) await importAdmTextForServer(env, args);
+        assert.equal(db.admRawEvents.length, test.lines.length + 2);
+        assert.equal(db.serverStats.get(linkedServerId)?.total_deaths, test.deaths, JSON.stringify({ lines: test.lines, replay, types: db.playerEvents.map(row => row.event_type) }));
+        assert.equal(db.serverStats.get(linkedServerId)?.total_kills, test.kills);
+        assert.equal(db.killEvents.length, test.kills);
+      }
+    }
+  }
+
   // Isolated X1 replay. Keep solo environmental deaths separate from attributed PvP.
   {
     const filename = "DayZServer_X1_x64_2026-05-31_20-01-53.ADM";

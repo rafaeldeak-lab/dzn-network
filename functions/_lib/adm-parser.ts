@@ -477,7 +477,7 @@ function parseSinglePlayerEvent(
   if (eventType === "player_died_stats") {
     const water = /Water:\s*(-?(?:\d+(?:\.\d+)?|\.\d+))/i.exec(line);
     const energy = /Energy:\s*(-?(?:\d+(?:\.\d+)?|\.\d+))/i.exec(line);
-    const bleed = /Bleed sources:\s*(\d+)/i.exec(line);
+    const bleed = /Bleed(?:ing)? sources:\s*(\d+)/i.exec(line);
     return {
       ...base,
       victimName: player?.name ?? null,

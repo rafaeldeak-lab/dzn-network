@@ -24,6 +24,7 @@ import type { AutoPostType } from "../../lib/billing/plans";
 import {
   SERVER_LIFECYCLE_ACTIVE_ADM_STATUSES,
   SERVER_LIFECYCLE_ACTIVE_METADATA_STATUSES,
+  SERVER_LIFECYCLE_PUBLIC_LIVE_STATUSES,
   classifyServerLifecycleError,
   serverLifecycleInSql,
   serverLifecycleSqlExpression,
@@ -1647,7 +1648,7 @@ async function readNetworkRankSnapshot(env: Env, guildId: string) {
        FROM linked_servers
        LEFT JOIN server_stats ON server_stats.linked_server_id = linked_servers.id
        WHERE lower(linked_servers.status) = 'live'
-         AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'
+         AND ${serverLifecycleSqlExpression("linked_servers")} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_LIVE_STATUSES)})
          AND (linked_servers.merged_into_server_id IS NULL OR TRIM(COALESCE(linked_servers.merged_into_server_id, '')) = '')
        LIMIT 500`,
     )
