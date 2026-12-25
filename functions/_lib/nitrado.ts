@@ -1740,7 +1740,7 @@ function normalizeServices(services: NitradoRawService[]): NitradoService[] {
   });
 }
 
-function normalizeGameserverDetails(payload: unknown, serviceId: string): NitradoService {
+export function normalizeGameserverDetails(payload: unknown, serviceId: string): NitradoService {
   const gameserver = findRecordByKey(payload, "gameserver") ?? {};
   const details = isRecord(gameserver.details) ? gameserver.details : {};
   const settings = isRecord(gameserver.settings) ? gameserver.settings : {};

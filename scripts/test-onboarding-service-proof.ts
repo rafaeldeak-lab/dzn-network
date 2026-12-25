@@ -126,6 +126,12 @@ async function main() {
       assert.equal((await verifyNitradoSetupService("synthetic-private-token", "12345", true)).dayzServiceDetected, false);
       checkedFetch(() => provider("dayzxb"));
       assert.equal((await verifyNitradoSetupService("synthetic-private-token", "12345", true)).dayzServiceDetected, true);
+      checkedFetch(() => provider("dayz", { game_specific: { platform: "Xbox One" } }));
+      assert.equal((await verifyNitradoSetupService("synthetic-private-token", "12345", true)).dayzServiceDetected, true);
+      checkedFetch(() => provider("dayz", { platform: "PlayStation", name: "Xbox" }));
+      assert.equal((await verifyNitradoSetupService("synthetic-private-token", "12345", true)).dayzServiceDetected, false);
+      checkedFetch(() => provider("dayzxb", { platform: "PC" }));
+      assert.equal((await verifyNitradoSetupService("synthetic-private-token", "12345", true)).dayzServiceDetected, false);
       globalThis.fetch = async () => provider("dayzxb");
       const denied = await invoke(validate, env, cookie, "POST", {
         serviceId: "12345", token: "synthetic-private-token", discordGuildId: "123456", serverType: "PVE",

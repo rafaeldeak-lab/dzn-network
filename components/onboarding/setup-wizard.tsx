@@ -870,7 +870,7 @@ export function SetupWizard() {
                   )
                 ) : null}
                 {step === 5 && validatedLinkedServerId && selectedServiceData &&
-                  /dayzxb|xbox|^xb/i.test([selectedServiceData.platform, selectedServiceData.game].join(" ")) ? (
+                  /dayzxb|xbox|^xb|^x1\b/i.test([selectedServiceData.platform, selectedServiceData.game].join(" ")) ? (
                   <PrivateXboxReview key={validatedLinkedServerId} id={validatedLinkedServerId} name={selectedServiceData.name} />
                 ) : step === 5 ? (
                   <ReviewStep
@@ -937,6 +937,15 @@ function PrivateXboxReview({ id, name }: { id: string; name: string }) {
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
+    function checkWhenVisible() {
+      if (!active) return;
+      if (document.visibilityState !== "visible") {
+        document.addEventListener("visibilitychange", checkWhenVisible);
+        return;
+      }
+      document.removeEventListener("visibilitychange", checkWhenVisible);
+      void check();
+    }
     async function check() {
       setChecking(true);
       try {
@@ -946,9 +955,7 @@ function PrivateXboxReview({ id, name }: { id: string; name: string }) {
         setResult(response.privateXbox);
         setFailure("");
         if (!response.privateXbox.summary?.sessions) {
-          timer = window.setTimeout(() => {
-            if (document.visibilityState === "visible") void check();
-          }, 60000);
+          timer = window.setTimeout(checkWhenVisible, 60000);
         }
       } catch (error) {
         if (active) {
@@ -960,7 +967,11 @@ function PrivateXboxReview({ id, name }: { id: string; name: string }) {
       }
     }
     timer = window.setTimeout(() => void check(), 0);
-    return () => { active = false; window.clearTimeout(timer); };
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkWhenVisible);
+    };
   }, [id, revision]);
 
   const stats = result?.summary;

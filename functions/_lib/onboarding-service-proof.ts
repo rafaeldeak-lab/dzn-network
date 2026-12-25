@@ -1,6 +1,8 @@
 import { decryptToken } from "./crypto";
 import { requireDb } from "./db";
 import { isMockNitrado } from "./mock";
+import { normalizeGameserverDetails } from "./nitrado";
+import { isDayZXbox } from "./private-xbox";
 import { getLatestNitradoConnectionForLinkedServer } from "./onboarding";
 import type { Env } from "./types";
 
@@ -58,7 +60,7 @@ export async function verifyNitradoSetupService(token: string, serviceId: string
     if (server.service_id != null && String(server.service_id) !== serviceId) return { ...unavailable };
     if (typeof server.game !== "string" || !server.game.trim()) return { ...unavailable };
     const game = server.game.trim().toLowerCase();
-    if (!dayzGameCodes.has(game) || (xboxOnly && game !== "dayzxb")) {
+    if (!dayzGameCodes.has(game) || (xboxOnly && !isDayZXbox(normalizeGameserverDetails({ gameserver: server }, serviceId)))) {
       return { tokenValid: true, serviceAccess: true, dayzServiceDetected: false, errorCode: "not_dayz", errorMessage: "The selected Nitrado server is not a supported DayZ service. Choose your DayZ server." };
     }
     return { tokenValid: true, serviceAccess: true, dayzServiceDetected: true, errorCode: null, errorMessage: null };
