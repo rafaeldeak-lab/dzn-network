@@ -11,8 +11,9 @@ const group={name:"Night patrol",kind:"private_group",slug,visibility:"private_g
 const texts=["Heading up to the airfield.","Is the road clear?","All clear at the bridge.","Meet you at the red barn.","Found a spare helmet.","Anyone need a lift?"];
 const speakers=["Rook","Bluejay","Northstar","Scout","Blaze","Pine"];
 try {
-for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],[1440,940]]){
+for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],[1440,940],[360,604],[393,660],[1024,768]]){
   const mobile=width<=900;
+  const mixed=[360,393,1024].includes(width);
   const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile});
   page.setDefaultTimeout(3500);
   const errors=[];
@@ -32,6 +33,12 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
         f.access={public_channel:false,private_group_membership_required:true,current_user_member_role:"owner"};
       }
       f.messages=Array.from({length:20},(_,i)=>({...f.messages[0],id:"local-"+i,author_display_name:speakers[i%6],body:texts[i%6],created_at:"2026-12-25 18:"+String(10+i)+":00"}));
+      Object.assign(f.feature_flags,{reactions_enabled:true,reactions_write_enabled:true,reactions_custom_emoji_enabled:true,reactions_custom_emoji_write_enabled:true,self_delete_enabled:true});
+      f.messages.forEach((m,i)=>{
+        if(mixed && i%3===0)m.body="I can bring the supplies to the old barn. Anyone around the northern edge of the village?";
+        if(mixed && i%4===0)m.author_display_name="VeryLongSurvivorName123456789";
+        m.reactions={revision:"sample",available_reactions:[],counts:mixed && i%4===0?[{key:"emoji:1f44d",emoji:"👍",label:"Emoji",count:2,current_user_reacted:false}]:[]};
+      });
       return route.fulfill({json:f});
     }
     if(pathname==="/api/comms/conversations"){
@@ -46,7 +53,7 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
   });
   const button=name=>page.getByRole("button",{name,exact:true});
   const tap=name=>button(name).click();
-  const rooms=async()=>{if(mobile)await tap("Open chat rooms");};
+  const rooms=async()=>{if(width<1280)await tap("Open chat rooms");};
   try{
     await page.goto("http://localhost/community#global-chat");
     const log=page.getByRole("log");
@@ -61,12 +68,13 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
     if(process.env.COMMS_SCREEN)await page.screenshot({path:"../compact-"+width+".png"});
     assert.equal(metrics.overflow,false);
     assert.ok(metrics.composer<=height);
-    assert.ok(metrics.visible>=(height<450?3:height<600?5:7));
+    assert.ok(metrics.visible>=(mixed?4:height<450?3:height<600?5:7));
     assert.equal(await page.locator("#dzn-assist").count(),0);
     if(mobile){
       await log.getByRole("article").last().locator("div").getByText("Is the road clear?",{exact:true}).last().dispatchEvent("touchstart");
       await page.getByRole("dialog",{name:"Message actions"}).waitFor();
     }else await button("More message actions").last().click();
+    await button("React with 🔥").waitFor();
     await tap("View replies");
     await button("Reply in this chat").waitFor();
     await tap("Close");

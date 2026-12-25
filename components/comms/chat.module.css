@@ -101,7 +101,11 @@
   .gif span {display:block;color:#cdbaff;background:#2c2448;padding:.7rem;}
 }
 
-.surface {isolation:isolate;}
+.surface {min-width:0;}
+/* Keep the slide-out navigation above the site's desktop side rail on tablets. */
+@media (min-width:901px) {
+  .surface:has(>button[aria-label="Close open chat panel"]) {z-index:110;}
+}
 .sheet:has(:global(#dzn-assist)) {width:min(90rem,96vw);}
 .sheet:has(:global(#dzn-assist))>div>header {position:sticky;top:0;background:#101428;z-index:2;padding-block:4px;}
 .follow,.support,.leave,.rename,.identity,.people>div,.quick,.tabs,.rooms>div,.rooms button,.saved {display:flex;align-items:center;gap:8px;min-width:0;}
