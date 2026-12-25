@@ -60,7 +60,11 @@ export async function verifyNitradoSetupService(token: string, serviceId: string
     if (server.service_id != null && String(server.service_id) !== serviceId) return { ...unavailable };
     if (typeof server.game !== "string" || !server.game.trim()) return { ...unavailable };
     const game = server.game.trim().toLowerCase();
-    if (!dayzGameCodes.has(game) || (xboxOnly && !isDayZXbox(normalizeGameserverDetails({ gameserver: server }, serviceId)))) {
+    const service = normalizeGameserverDetails({ gameserver: server }, serviceId);
+    if (!xboxOnly && (game === "dayzxb" || /^(?:xbox|xb|x1)/i.test(service.platform?.trim() ?? ""))) {
+      return { tokenValid: true, serviceAccess: true, dayzServiceDetected: false, errorCode: "xbox_paused", errorMessage: "Xbox tracking is in testing. New links are paused." };
+    }
+    if (!dayzGameCodes.has(game) || (xboxOnly && !isDayZXbox(service))) {
       return { tokenValid: true, serviceAccess: true, dayzServiceDetected: false, errorCode: "not_dayz", errorMessage: "The selected Nitrado server is not a supported DayZ service. Choose your DayZ server." };
     }
     return { tokenValid: true, serviceAccess: true, dayzServiceDetected: true, errorCode: null, errorMessage: null };

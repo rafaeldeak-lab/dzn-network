@@ -41,11 +41,12 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     return json({ error: "Your server connection changed during the check. Run setup checks again." }, { status: 409 });
   }
 
-  // Keep the test pending. No publication proof, backfill jobs, public stats or Discord posts.
+  // Passive session polling must never start a backfill or create publication proof.
+  let xboxPath: string | null = null;
   if (pilot) {
     if (!serviceVerified) return json({ error: tokenErrorMessage || "Xbox verification failed." }, { status: 400 });
     const batch = await fetchReadableNitradoAdmFiles(nitradoToken, linkedServer.nitrado_service_id, {
-      mode: "full", maxFiles: 1, lookbackFiles: 1, maxListDirs: 4, maxListSearches: 2,
+      adminLogsFirst: false, mode: "full", maxFiles: 1, lookbackFiles: 1, maxListDirs: 4, maxListSearches: 2,
       maxReadAttemptsPerFile: 4, maxPathVariants: 4, maxChunkedReadChunks: 2,
       timeoutMs: 8000, broadLogFallback: false, recordSuccessDiagnostics: false,
     }).catch(() => null);
@@ -55,7 +56,14 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     }
     const file = batch?.files.find(entry => entry.name === batch.newestAdmFileName);
     const summary = file ? xboxSessionSummary(file.lines) : null;
-    return json({ ok: true, privateXbox: { summary, checkedAt: new Date().toISOString() } });
+    if (target.body.publishReview !== true) {
+      return json({ ok: true, privateXbox: { summary, checkedAt: new Date().toISOString() } });
+    }
+    if (!summary || !file || !/^DayZServer_(?:X1|XB|XB1|Xbox|XboxOne)_x64_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.ADM$/i.test(file.name)) {
+      await saveOnboardingServiceChecks(env, proof, false);
+      return json({ error: "Waiting for a readable Xbox admin log. Run test again shortly." }, { status: 409 });
+    }
+    xboxPath = `dayzxb/config/${file.name}`;
   }
 
   const metadataResult = serviceVerified
@@ -66,7 +74,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
       }).catch(() => null)
     : null;
   const savedAdmPath = typeof linkedServer.adm_path === "string" ? linkedServer.adm_path : "";
-  const admLog = !serviceVerified
+  const admLog = !serviceVerified || pilot
     ? null
     : isMockNitrado(env.MOCK_NITRADO)
       ? mockAdmLogDetection()
@@ -75,11 +83,16 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
         : await detectNitradoAdmLogs(nitradoToken, linkedServer.nitrado_service_id);
 
   const admStoragePath = admLog ? getAdmLogStoragePath(admLog) : null;
-  if (admLog?.admFileExists && admStoragePath) {
+  if (xboxPath) {
+    if (!await onboardingProofStillCurrent(env, proof) || !await privateXboxOwner(env, user.id, linkedServer.guild_id, linkedServer.nitrado_service_id)) {
+      return json({ error: "The Xbox link changed. Check again." }, { status: 409 });
+    }
+    await saveServerAdmPath(env, linkedServer.id, xboxPath);
+  } else if (admLog?.admFileExists && admStoragePath) {
     await saveServerAdmPath(env, linkedServer.id, admStoragePath.replace(/^\/+/, ""));
   }
   let admBackfill = null;
-  if (serviceVerified && (admLog?.admFileExists || admLog?.found)) {
+  if (serviceVerified && (xboxPath || admLog?.admFileExists || admLog?.found)) {
     admBackfill = isMockNitrado(env.MOCK_NITRADO)
       ? {
           ok: true,
@@ -115,7 +128,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   }
   const discordCheck = await verifyDiscordBotForSetup(env, linkedServer.guild_id);
 
-  if (!await saveOnboardingServiceChecks(env, proof, Boolean(admLog?.found))) {
+  if (!await saveOnboardingServiceChecks(env, proof, Boolean(xboxPath || admLog?.found))) {
     return json({ error: "Your server connection changed during the check. Run setup checks again." }, { status: 409 });
   }
 
@@ -124,7 +137,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     checks: {
       tokenValid,
       serviceAccess,
-      admLogsFound: Boolean(admLog?.found),
+      admLogsFound: Boolean(xboxPath || admLog?.found),
       dayzServiceDetected,
       metadataSynced: Boolean(metadataResult?.ok),
       discordBotConnected: discordCheck.botConnected,

@@ -16,6 +16,10 @@ import {
 import type { NitradoService } from "./types";
 
 const NITRADO_API = "https://api.nitrado.net";
+export function admConfigPath(filename: string) {
+  return /^dayzserver_(?:xb|x1_)/i.test(filename) ? `dayzxb/config/${filename}` : `dayzps/config/${filename}`;
+}
+
 const ADM_SEARCH_DIRS = [
   "dayzps/config",
   "dayzps",
@@ -752,7 +756,9 @@ export async function fetchReadableNitradoAdmFiles(
   const lastCheckedAt = new Date().toISOString();
   const preferredEntries = buildPreferredAdmEntries(options.preferredAdmFileName, options.preferredAdmPath);
   const adminLogsErrors: string[] = [];
-  if (options.adminLogsFirst !== false && !options.preferredAdmFileName) {
+  // The generic admin_logs endpoint infers PS4 filenames. Keep real Xbox files on one cursor.
+  const xboxPath = /dayzxb\/|dayzserver_(?:xb|x1_)/i.test(options.preferredAdmPath ?? "");
+  if (!xboxPath && options.adminLogsFirst !== false && !options.preferredAdmFileName) {
     const adminLogs = await readNitradoAdminLogs(serviceId, token, {
       diagnostics: options.diagnostics
         ? {
@@ -1808,12 +1814,15 @@ function nitradoHeaders(token: string) {
 }
 
 async function buildAdmSearchDirs(token: string, serviceId: string, maxDirs?: number) {
-  const dirs = new Set(ADM_SEARCH_DIRS);
   const [bookmarks, serviceDetails] = await Promise.all([
     fetchFileBookmarks(token, serviceId),
     fetchGameserverDetails(token, serviceId),
   ]);
 
+  // A scheduled discovery can have a budget of just one directory.
+  const service = normalizeGameserverDetails(serviceDetails, serviceId);
+  const dirs = new Set(/dayzxb|xbox|^(?:xb|x1)$/i.test(service.game) || /^(?:xb|x1)/i.test(service.platform ?? "")
+    ? ["dayzxb/config", "dayzxb", ...ADM_SEARCH_DIRS] : ADM_SEARCH_DIRS);
   for (const value of [...extractPathLikeStrings(bookmarks), ...extractPathLikeStrings(serviceDetails)]) {
     addPathCandidates(dirs, value);
   }
@@ -2093,6 +2102,8 @@ function limitAdmReadPathVariants(variants: AdmPathVariant[], manualPath: string
   const manual = normalizeRemotePath(manualPath);
   const fileName = manual.split("/").filter(Boolean).at(-1) ?? manual;
   const labelPriority = new Map([
+    ["dayzxb-config", -2],
+    ["slash-dayzxb-config", 1],
     ["dayzps-config", 0],
     ["original", manual.includes("/") ? 0 : 1],
     ["slash-dayzps-config", 1],
@@ -4185,7 +4196,7 @@ function buildNoFtpDownloadCandidates(details: GameSpecificLogDetails, newest: N
   if (exactGameSpecific?.path) {
     paths.push(`games/${details.username}/noftp/${normalizeRemotePath(exactGameSpecific.path)}`);
   }
-  paths.push(`games/${details.username}/noftp/dayzps/config/${fileName}`);
+  paths.push(`games/${details.username}/noftp/${admConfigPath(fileName)}`);
   if (normalizedRawPath && !/^\/?games\//i.test(normalizedRawPath)) {
     paths.push(`games/${details.username}/noftp/${normalizedRawPath}`);
   }
@@ -4209,7 +4220,7 @@ function buildAdmReadPathVariants(details: GameSpecificLogDetails, manualPath?: 
     if (isUnsafeRemotePathForRequest(normalized)) continue;
     const fileName = normalized.split("/").filter(Boolean).at(-1);
     if (!fileName || !/(\.adm$|dayzserver.*\.adm$)/i.test(fileName)) continue;
-    const visiblePath = normalizeRemotePath(manualPath || normalized || `dayzps/config/${fileName}`);
+    const visiblePath = normalizeRemotePath(manualPath || normalized || admConfigPath(fileName));
 
     variants.push({ label: "original", path: visiblePath });
     if (/dayzxb\/|dayzserver_(?:xb|xbox|x1)/i.test(visiblePath)) {
@@ -4297,7 +4308,7 @@ function buildPreferredAdmEntries(preferredAdmFileName?: string, preferredAdmPat
   if (preferredFileName && /\.adm$/i.test(preferredFileName)) {
     entries.push({
       name: preferredFileName,
-      path: `dayzps/config/${preferredFileName}`,
+      path: admConfigPath(preferredFileName),
       type: "file",
     });
   }

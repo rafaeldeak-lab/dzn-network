@@ -236,7 +236,20 @@ async function main() {
       }
     }
 
-    for (const game of ["dayz", "dayzps", "dayzxb", "dayzstandalone"]) {
+    // A saved proof for a different platform must not turn into another Xbox activation.
+    for (const game of ["dayzxb", "dayz"]) {
+      const { db, env, cookie } = await fixture();
+      checkedFetch(() => provider(game, { platform: "Xbox One" }));
+      const result = await invoke(goLive, env, cookie, "POST", { linked_server_id: "server", publishReview: true, pilot: true });
+      assert.equal(result.status, 400);
+      assert.equal((await result.json() as { code: string }).code, "xbox_paused");
+      assert.equal(db.sqlite.prepare("SELECT status FROM linked_servers").get()?.status, "pending");
+      assert.equal(db.sqlite.prepare("SELECT dayz_service_detected FROM onboarding_checks").get()?.dayz_service_detected, 0);
+      db.sqlite.close();
+      scenarios++;
+    }
+
+    for (const game of ["dayz", "dayzps", "dayzstandalone"]) {
       const { db, env, cookie } = await fixture();
       const calls: string[] = [];
       checkedFetch(() => provider(game, { id: 999 }), calls);

@@ -247,12 +247,12 @@ export type XboxCheck = {
   summary: { joins: number; leaves: number; snapshots: number; sessions: number; lastSessionSeconds: number | null } | null;
 };
 
-export async function testOnboarding(linkedServerId: string) {
+export async function testOnboarding(linkedServerId: string, publishReview = false) {
   return request<{
     ok: boolean;
     checks: OnboardingChecks;
     privateXbox?: XboxCheck;
-  }>("/api/onboarding/test", { method: "POST", body: JSON.stringify({ linked_server_id: linkedServerId }) });
+  }>("/api/onboarding/test", { method: "POST", body: JSON.stringify({ linked_server_id: linkedServerId, publishReview }) });
 }
 
 export async function testAdmPath(path: string, linkedServerId: string) {
