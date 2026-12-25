@@ -230,9 +230,8 @@
 .meta { flex-wrap: wrap; gap: 7px 14px; font-size: 13px; color: #e3ebf4; font-weight: 650 }
 .meta span { gap: 6px }
 .meta svg { color: var(--blue) }
-.meta span[data-tone] { margin-left: auto; color: #b6c6d8; font-size: 12px; font-weight: 550 }
-.meta span[data-tone="emerald"] { color: #7ff2bd }
-.meta i { width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+.meta > span:last-child { margin-left: auto; font-size: 11px; font-weight: 650; padding: 3px 7px; text-transform: none }
+.meta > span:last-child::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
 .metrics {
   margin-top: 16px;
   display: grid;
@@ -296,7 +295,7 @@
 @container directory (max-width: 880px) {
   .toolbar { grid-template-columns: 1fr 170px 160px }
   .body { padding: 2px 13px 14px }
-  .meta span[data-tone] { margin-left: 0 }
+  .meta > span:last-child { margin-left: 0 }
   .cover { padding: 13px 14px }
   .hero video { object-position: 72% 0 }
 }

@@ -39,6 +39,7 @@ try {
     const platform = page.getByLabel("Platform", { exact: true });
     const sort = page.getByLabel("Sort servers", { exact: true });
     let stress = false;
+    let failProfile = false;
     const check = async name => {
       const clipped = await page.evaluate(() => [...document.querySelectorAll("main article, main input, main button, main select, main summary, main a, main h2")]
         .filter(el => el.offsetWidth && (el.getBoundingClientRect().right > innerWidth + 1 || el.getBoundingClientRect().left < -1 || el.scrollWidth > el.clientWidth + 2))
@@ -64,6 +65,14 @@ try {
         return route.abort();
       }
       if (key === "/api/public/servers") {
+        const slug = url.searchParams.get("slug");
+        if (slug) {
+          if (failProfile) return route.fulfill({ status: 404, json: { error: "Profile unavailable" } });
+          const server = slug === "ridge" ? base : second;
+          return route.fulfill({ json: { ok: true, server: {
+            ...server, is_locked: true, access_level: "preview", recent_events: [], top_players: [], total_deaths: 1,
+          } } });
+        }
         const extra = { ...second, linked_server_id: "extra", public_slug: "extra", server_type: "survival",
           server_name: "Long".repeat(23), current_players: null, tags_json: '["Forest"]', rank: null };
         const servers = (stress ? [base, second, extra] : [base, second]).map(server =>
@@ -73,6 +82,7 @@ try {
           recommendedServers: servers, stats: { totalServers: servers.length, statsSyncActive: servers.length, statsSyncPending: 0 }
         } });
       }
+      if (key === "/api/public/server-reviews") return route.fulfill({ json: { ok: true, is_locked: true, reviews: [] } });
       if (key === "/api/public/server-archive") return route.fulfill({ json: { servers: [{ slug: "archive", name: "Old world" }] } });
       if (key.startsWith("/api/")) return route.fulfill({ json: { ok: true, authenticated: false } });
       const file = path.resolve(root, key.slice(1));
@@ -147,6 +157,25 @@ try {
     assert.equal(await cards.count(), 1);
     assert.ok((await cards.innerText()).includes("—"));
     await check("long");
+    if (guest || width === 1440) {
+      // Change only the query string. No full document reload should be needed to clear old actions.
+      const visitProfile = async (slug, heading) => {
+        await page.evaluate(value => history.pushState(null, "", "/servers/profile?slug=" + value), slug);
+        await page.locator("main h1").filter({ hasText: heading }).waitFor();
+        assert.equal(await page.locator("main h1").count(), 1);
+      };
+      await page.goto(origin + "/servers/profile?slug=bay", { waitUntil: "domcontentloaded" });
+      await page.locator("main h1").filter({ hasText: second.server_name }).waitFor();
+      await visitProfile("ridge", base.server_name);
+      failProfile = true;
+      const failedRefresh = page.waitForResponse(response => response.url().endsWith("/api/public/servers?slug=bay") && response.status() === 404);
+      await visitProfile("bay", second.server_name);
+      await failedRefresh;
+      await visitProfile("unknown", /Server unavailable/i);
+      assert.equal(await page.getByText(second.server_name, { exact: true }).count(), 0);
+      assert.equal(await page.getByText(base.server_name, { exact: true }).count(), 0);
+      assert.equal(await button("Save Server").count(), 0);
+    }
     assert.deepEqual(errors, []);
     console.log("Server finder passed at", width, guest ? "preview" : "member", reduce ? "reduced motion" : "motion");
     await page.close();

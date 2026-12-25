@@ -484,8 +484,13 @@ type SavedServersPayload = {
 const SavedServersContext = createContext<SavedServersContextValue | null>(null);
 
 export function PublicNetwork() {
-  const router = useRouter();
   const slug = useSyncExternalStore(subscribeToPath, getCurrentSlug, getServerSlugSnapshot);
+  // Remount on identity changes only. A mode switch or a background refresh keeps the current view.
+  return <PublicNetworkView key={slug ? `profile:${slug}` : "directory"} slug={slug} />;
+}
+
+function PublicNetworkView({ slug }: { slug: string | null }) {
+  const router = useRouter();
   // Restore only redacted snapshots in the load effect, after the exported HTML hydrates.
   const [servers, setServers] = useState<PublicServer[]>([]);
   const [server, setServer] = useState<PublicServer | null>(null);
@@ -1117,7 +1122,6 @@ function SavedServerButton({ server, variant = "card" }: { server: PublicServer;
 
 function ServerCard({ server, placement }: { server: PublicServer; placement?: DirectoryPlacement }) {
   const tags = parseTags(server.tags_json);
-  const status = publicServerStatusPresentation(server);
   const mode = modeInfo(server.server_type);
   const platform = directoryPlatform(server);
   const isAdvertised = Boolean(server.advertising?.is_featured || server.advertising?.is_boosted);
@@ -1170,7 +1174,7 @@ function ServerCard({ server, placement }: { server: PublicServer; placement?: D
           <span><mode.icon size={16} aria-hidden />{mode.label}</span>
           {platform && <span><Gamepad2 size={16} aria-hidden />{platform}</span>}
           {server.map_name && <span><MapPin size={16} aria-hidden />{publicMapLabel(server.map_name)}</span>}
-          <span data-tone={status.tone}><i />{status.label}</span>
+          <StatusPill {...publicServerStatusPresentation(server)} />
         </div>
         <dl className={dir.metrics}>
           <div>
