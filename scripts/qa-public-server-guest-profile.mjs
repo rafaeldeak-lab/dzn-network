@@ -31,11 +31,19 @@ const server = {
   reviews: [], player_slots: 10, max_players: 10, current_players: 2, review_count: 0,
 };
 
+const survival = {
+  server_type: "SURVIVAL", platform: "Xbox", pvp_leaderboard: [],
+  survival_leaderboard: [{ ...player, total_time_alive_seconds: 9057, deaths: 3, kills: 0, kd: null, kd_label: "Awaiting data" }],
+};
+
 const cases = [
   { title: "guest verified status", data: {}, width: 390, status: "Online", time: confirmedAt, instructions: true },
   { title: "guest stale status", data: { server_status_confirmed_at: staleAt }, width: 1440, status: "Current status unverified", time: staleAt, instructions: true },
   { title: "guest missing metadata", data: { server_status_confirmed_at: futureTimestamp, platform: null, map_name: "", public_short_description: " ", public_description: null }, width: 390, status: "Current status unverified", instructions: true, missing: true },
   { title: "guest setup incomplete", data: { status: "pending", server_status_confirmed_at: null }, width: 390, status: "Setup incomplete", instructions: false },
+  { title: "guest survival", data: survival, width: 390, status: "Online", time: confirmedAt, instructions: true },
+  { title: "member survival small phone", data: survival, width: 320, signedIn: true },
+  { title: "member survival desktop", data: survival, width: 1440, signedIn: true },
   { title: "signed-in profile", data: {}, width: 1440, signedIn: true },
 ];
 
@@ -69,11 +77,17 @@ try {
     const detailApiCalls = [];
     const requestedProfileSlugs = [];
     const unexpectedWrites = [];
+    const loginVisits = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       if (url.origin !== origin) { await route.abort(); return; }
+      if (test.signedIn && request.method() === "POST" && url.pathname === "/api/player/vault") {
+        loginVisits.push(request.postDataJSON());
+        await route.fulfill({ json: { ok: true } });
+        return;
+      }
       if (request.method() === "POST" && url.pathname === "/api/public/promotions/track") { await route.fulfill({ status: 204 }); return; }
       if (request.method() !== "GET" && request.method() !== "HEAD") {
         unexpectedWrites.push(`${request.method()} ${url.pathname}`);
@@ -125,7 +139,7 @@ try {
         assert.match(joiningText, /listing hasn’t confirmed its platform/);
         assert.match(joiningText, /hasn’t added a public description yet/);
       } else {
-        assert.match(availabilityText, /PlayStation/);
+        assert.match(availabilityText, test.data === survival ? /Xbox/ : /PlayStation/);
         assert.match(availabilityText, /Chernarus/);
         assert.match(joiningText, /Fixture listing/);
       }
@@ -143,6 +157,22 @@ try {
       }
     }
     assert.deepEqual([...new Set(requestedProfileSlugs)], [slug], "The canonical Discord profile link must fetch the exact scoped listing.");
+    if (test.data === survival) {
+      await page.getByRole("tab", { name: "Rankings" }).click();
+      const rankings = page.getByRole("tabpanel", { name: "Rankings" });
+      await rankings.getByRole("heading", { name: "Official Survival", exact: true }).waitFor();
+      const text = await rankings.innerText();
+      if (test.signedIn) {
+        assert.match(text, /02:30:57/);
+        assert.match(text, /3 deaths/);
+        assert.doesNotMatch(text, /No ranked players yet/i);
+        assert.equal(await rankings.getByRole("link", { name: "Global leaderboards" }).getAttribute("href"), "/leaderboards?mode=survival");
+      } else {
+        assert.doesNotMatch(text, /02:30:57|Signed-in Fixture/);
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    assert.deepEqual(loginVisits, test.signedIn ? [{ action: "check_in" }] : [], test.title);
     assert.deepEqual(errors, [], test.title);
     assert.deepEqual(unexpectedWrites, [], test.title);
     console.log(`Public server profile passed: ${test.title}.`);

@@ -46,7 +46,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { publicServerStatusEvidence, publicServerStatusPresentation } from "@/lib/public-server-status";
-import { listingMode, serverModeLabel } from "@/lib/server-modes";
+import { formatAliveTime, listingMode, serverModeLabel } from "@/lib/server-modes";
 import { PUBLIC_SERVER_DIRECTORY_MODES, countPublicServerDirectoryModes, matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
 import { PublicVaultShowcase } from "@/components/vault/public-vault-showcase";
 
@@ -181,6 +181,7 @@ type PublicServer = {
   recent_events: PublicRecentEvent[];
   top_players?: PublicLeaderboardPlayer[];
   pvp_leaderboard?: PublicLeaderboardPlayer[];
+  survival_leaderboard?: PublicLeaderboardPlayer[];
   network_status?: {
     adm_status: "Connected" | "Discovered" | "Needs Review" | "Historical";
     stats_sync: "Active" | "Pending" | "Not Started" | "Historical";
@@ -346,6 +347,7 @@ type PublicRecentEvent = {
 };
 
 type PublicLeaderboardPlayer = {
+  total_time_alive_seconds?: number;
   rank: number;
   player_name: string;
   player_id: null;
@@ -1413,7 +1415,8 @@ export function ServerProfile({ server }: { server: PublicServer }) {
   const historicalLifecycle = Boolean(server.lifecycle?.historical);
   const profileHref = publicServerProfileHref(server.public_slug);
   const players = server.top_players ?? [];
-  const pvpLeaderboard = server.pvp_leaderboard ?? players;
+  const survival = listingMode(server.server_type)?.value === "survival";
+  const pvpLeaderboard = server.pvp_leaderboard ?? (survival ? [] : players);
   const kd = server.kd_label || calculateServerKd(server.total_kills, server.total_deaths);
   const scoreTitle = scoreBreakdownTitle(server.score_breakdown);
   const visualCardStyle = server.cardStyle ?? server.visualLoadout?.cardStyle ?? server.planVisualTreatment?.cardTreatment ?? "standard";
@@ -1598,10 +1601,12 @@ export function ServerProfile({ server }: { server: PublicServer }) {
 
       <section className={pf.panel} id="section-rankings" aria-labelledby="tab-rankings" role="tabpanel" hidden={view !== "rankings"} tabIndex={0}>
         {isLocked ? (
-          <LockedSectionPanel title="PvP Leaderboard" icon={Trophy} returnTo={profileHref} text="Sign in to see player rankings, K/D and longest kills." />
+          <LockedSectionPanel title={survival ? "Official Survival" : "PvP Leaderboard"} icon={Trophy} returnTo={profileHref}
+            text={survival ? "Sign in to see player rankings and time alive." : "Sign in to see player rankings, K/D and longest kills."} />
         ) : (
           <>
-            <PvpLeaderboardPanel players={pvpLeaderboard} />
+            {survival && <PlayerRankingPanel players={server.survival_leaderboard ?? []} survival />}
+            {(!survival || pvpLeaderboard.length > 0) && <PlayerRankingPanel players={pvpLeaderboard} />}
             <ServerAdvancedShowcasePanel payload={advancedPayload} loading={advancedLoading} error={advancedError} server={server} />
           </>
         )}
@@ -2700,31 +2705,38 @@ function ServerTagsPanel({ tags }: { tags: string[] }) {
   return <ul className={pf.tags} aria-label="Server tags">{tags.map(tag => <li key={tag}>{tag}</li>)}</ul>;
 }
 
-function PvpLeaderboardPanel({ players }: { players: PublicLeaderboardPlayer[] }) {
+function PlayerRankingPanel({ players, survival = false }: { players: PublicLeaderboardPlayer[]; survival?: boolean }) {
   const [all, setAll] = useState(false);
   return (
-    <GlassPanel title="PvP Leaderboard" icon={Trophy}>
+    <GlassPanel title={survival ? "Official Survival" : "PvP Leaderboard"} icon={survival ? Trees : Trophy}>
+      {survival && <p className="mb-3 text-sm text-slate-300">Time alive across completed sessions on this server.</p>}
       {players.length ? (
         <>
           <ol className={pf.ranking}>
             {players.slice(0, all ? players.length : 6).map(player => (
-              <li key={`pvp-${player.rank}-${player.player_name}`}>
+              <li key={`${player.rank}-${player.player_name}`}>
                 <strong>#{player.rank}</strong>
                 <PlayerAvatar player={player} compact />
                 <div>
                   <PublicPlayerProfileName name={player.player_name} href={player.public_profile_href} className={pf.name} />
-                  <p><span>{player.deaths} deaths</span><span>{formatKdLabel(player)} K/D</span><span>{formatDistance(player.longest_kill)}</span></p>
+                  <p>
+                    {survival && <span>{player.kills} kills</span>}
+                    <span>{player.deaths} deaths</span><span>{formatKdLabel(player)} K/D</span>
+                    {!survival && <span>{formatDistance(player.longest_kill)}</span>}
+                  </p>
                 </div>
-                <b>{player.kills}<small>Kills</small></b>
+                {survival
+                  ? <b className="tabular-nums">{formatAliveTime(player.total_time_alive_seconds)}<small>Time alive</small></b>
+                  : <b>{player.kills}<small>Kills</small></b>}
               </li>
             ))}
           </ol>
           <div className={pf.footer}>
             {players.length > 6 && <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show top six" : `View all ${players.length} players`}<ChevronDown size={16} /></button>}
-            <Link href="/leaderboards">Global leaderboards <ArrowRight size={16} /></Link>
+            <Link href={survival ? "/leaderboards?mode=survival" : "/leaderboards"}>Global leaderboards <ArrowRight size={16} /></Link>
           </div>
         </>
-      ) : <p className="text-sm text-slate-300">No ranked players yet.</p>}
+      ) : <p className="text-sm text-slate-300">{survival ? "Rankings appear after a completed life or disconnect." : "No ranked players yet."}</p>}
     </GlassPanel>
   );
 }

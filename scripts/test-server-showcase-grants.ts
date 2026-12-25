@@ -679,6 +679,23 @@ async function run() {
     assert.equal((await getDueAdmAutomationServers(env, 10, 10 * 60 * 1000)).some((row) => row.id === scope.linkedServerId), false);
     assert.notEqual((await selectAdmWorkerServer(env, "revoked-showcase-scheduler-test"))?.id, scope.linkedServerId);
   });
+  await test("Official Survival profile ranks completed time for this server only and locks guest rows", async ({ db, env }) => {
+    await grant(env);
+    const id = scope.linkedServerId;
+    db.sqlite.prepare("UPDATE linked_servers SET server_type = 'SURVIVAL', server_category = 'survival' WHERE id IN (?, 'foreign-owner-server')").run(id);
+    const add = db.sqlite.prepare("INSERT INTO player_profiles (id, linked_server_id, player_id, player_name, total_time_alive_seconds, deaths) VALUES (?,?,?,?,?,3)");
+    add.run(randomUUID(), id, "local-1", "Alpine", 9057);
+    add.run(randomUUID(), id, "local-2", "Valley", 0);
+    add.run(randomUUID(), "foreign-owner-server", "other-1", "OtherCamp", 99999);
+    const profile = await publicProfile(env);
+    assert.deepEqual(profile.survival_leaderboard?.map(p => [p.rank, p.player_name, p.total_time_alive_seconds, p.deaths, p.kd_label]),
+      [[1, "Alpine", 9057, 3, "Awaiting data"]]);
+    assert.deepEqual(profile.top_players, profile.survival_leaderboard);
+    const guest = await publicProfile(env, id, false);
+    assert.deepEqual(guest.survival_leaderboard, []);
+    assert.deepEqual(guest.top_players, []);
+    assert.equal(JSON.stringify(guest).includes("Alpine"), false);
+  });
   await test("missing platform uses only the linked console log and never publishes the name", async ({ db, env }) => {
     await grant(env);
     const id = scope.linkedServerId;

@@ -1,6 +1,6 @@
 "use client";
 
-import { listingMode, serverModeLabel, type ListingCategory } from "@/lib/server-modes";
+import { formatAliveTime, listingMode, serverModeLabel, type ListingCategory } from "@/lib/server-modes";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, CircleHelp, ChevronRight, ArrowRight, ChevronDown, Compass, Crosshair, Gamepad2, Hammer, LayoutGrid, Lock, Map, RadioTower, Route, Search, Shield, Skull, Swords, Trees, Trophy, UserRound, Users, X } from "lucide-react";
 import { ArenaFilm } from "@/components/leaderboards/ridge-film";
@@ -1533,12 +1533,6 @@ function normalizeServer(server: LeaderboardServer): LeaderboardServer {
 }
 
 const survivalHeaders = ["Rank", "Player", "Server", "Time alive", "Kills", "Total deaths", "Ranked K/D"];
-
-function formatAliveTime(value?: number) {
-  const seconds = Math.max(0, Math.trunc(value ?? 0));
-  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map(n => String(n).padStart(2, "0")).join(":");
-}
 
 function playerStatCells(player: LeaderboardPlayer, survival: boolean) {
   const stats = [formatNumber(player.kills), formatNumber(player.deaths), formatKd(player)];

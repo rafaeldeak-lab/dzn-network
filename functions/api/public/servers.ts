@@ -23,7 +23,7 @@ import {
   PUBLIC_PLAYER_COUNT_STATUS_SQL,
 } from "../../_lib/player-counts";
 import { getPublicBadgeAwardMap, type ServerBadgeAwardRow } from "../../_lib/badge-awards";
-import { getPublicServerLeaderboardById, getRankedPublicServers, type PublicLeaderboardPlayer, type PublicLeaderboardServer } from "../../_lib/public-leaderboards";
+import { getPublicServerLeaderboardById, getServerSurvivalLeaderboard, getRankedPublicServers, type PublicLeaderboardPlayer, type PublicLeaderboardServer } from "../../_lib/public-leaderboards";
 import { buildAchievementShowcase, buildServerReputationSummary, type AchievementShowcase, type ReputationSummary } from "../../_lib/reputation";
 import { resolvePublicServerVisualLoadout, type PublicServerVisualLoadout } from "../../_lib/server-visual-loadouts";
 import { NUKETOWN_SHOWCASE_SCOPE, readServerShowcaseAccess } from "../../_lib/server-showcase-access";
@@ -34,6 +34,7 @@ import { getPlanVisualTreatment, getServerVisualShowcase, type PlanVisualTreatme
 import { buildServerBadgeCollection, type PublicLockedBadge, type ServerBadgeCollection } from "../../../lib/badges/rules";
 import { normalizeListingPlanKey } from "../../../lib/billing/plans";
 import { formatPublicServerName } from "../../../lib/public-display-text";
+import { listingMode } from "../../../lib/server-modes";
 import { publicServerPlatform } from "../../../lib/public-server-platform";
 import { countPublicServerDirectoryModes } from "../../../lib/public-server-directory-modes";
 import {
@@ -260,6 +261,7 @@ type SafePublicServer = {
   recent_events: PublicRecentEvent[];
   top_players?: PublicLeaderboardPlayer[];
   pvp_leaderboard?: PublicLeaderboardPlayer[];
+  survival_leaderboard?: PublicLeaderboardPlayer[];
   tags?: string[];
   stats?: {
     total_kills: number;
@@ -791,9 +793,15 @@ async function getPublicServerProfileBySlug(env: Env, row: PublicServerRow | nul
   if (viewerLoggedIn) {
     // Public profile pages are server-scoped. Global leaderboards are only used by
     // global pages; child profile data must always query by this resolved server id.
-    const leaderboard = await getPublicServerLeaderboardById(env, row.id, 10).catch(() => [] as PublicLeaderboardPlayer[]);
-    server.top_players = leaderboard.slice(0, 5);
-    server.pvp_leaderboard = leaderboard;
+    const [combat, survival] = await Promise.all([
+      getPublicServerLeaderboardById(env, row.id, 10).catch(() => [] as PublicLeaderboardPlayer[]),
+      listingMode(server.server_type)?.value === "survival"
+        ? getServerSurvivalLeaderboard(env, row.id).catch(() => [] as PublicLeaderboardPlayer[])
+        : undefined,
+    ]);
+    server.top_players = (survival ?? combat).slice(0, 5);
+    server.pvp_leaderboard = combat;
+    if (survival) server.survival_leaderboard = survival;
   }
   if (server.plan_key === "pro") {
     server.gallery_images = await getPublicServerGalleryImages(env, row.id).catch(() => [] as PublicGalleryImage[]);
@@ -1843,6 +1851,7 @@ export function applyPublicServerAccess(server: SafePublicServer, viewerLoggedIn
     recent_events: [],
     top_players: [],
     pvp_leaderboard: [],
+    survival_leaderboard: [],
     stats: previewStats,
     network_status: {
       adm_status: server.adm_status,

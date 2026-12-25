@@ -300,6 +300,11 @@ export async function getPublicServerLeaderboardById(env: Env, linkedServerId: s
   return getTopPlayers(env, limit, linkedServerId);
 }
 
+export async function getServerSurvivalLeaderboard(env: Env, linkedServerId: string) {
+  if (!env.DB || !linkedServerId) return [];
+  return getTelemetryLeaderboard(env, "total_survival_time_alive", 10, 0, "survival", true, linkedServerId);
+}
+
 async function ensurePublicLeaderboardSchema(env: Env) {
   void env;
 }
@@ -838,7 +843,7 @@ async function getAllTelemetryLeaderboards(env: Env, limit: number, offset: numb
   return Object.fromEntries(entries) as Record<PublicLeaderboardMetric, PublicTelemetryLeaderboardRow[]>;
 }
 
-async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric, limit: number, offset = 0, mode: PublicLeaderboardMode = "all", includeVerifiedLinks = true): Promise<PublicTelemetryLeaderboardRow[]> {
+async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric, limit: number, offset = 0, mode: PublicLeaderboardMode = "all", includeVerifiedLinks = true, linkedServerId?: string): Promise<PublicTelemetryLeaderboardRow[]> {
   const db = requireDb(env);
   const mapping = PUBLIC_LEADERBOARD_METRICS[metric];
   const queryLimit = Math.max(1, Math.min(Math.trunc(limit) || 10, 500));
@@ -893,12 +898,13 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
            ${leaderboardModeSql(mode)}
            AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
            AND player_profiles.player_name IS NOT NULL
+           ${linkedServerId ? "AND player_profiles.linked_server_id = ?" : ""}
            ${metric === "total_survival_time_alive" ? "AND player_profiles.total_time_alive_seconds > 0" : ""}
            AND ${mockNameFilterSql("player_profiles.player_name")}
          ORDER BY ${mapping.orderExpression} DESC, COALESCE(player_profiles.kills, 0) DESC, datetime(COALESCE(player_profiles.last_seen_at, player_profiles.updated_at, player_profiles.created_at)) DESC, player_profiles.id
          LIMIT ? OFFSET ?`,
       )
-      .bind(queryLimit, queryOffset)
+      .bind(...(linkedServerId ? [linkedServerId] : []), queryLimit, queryOffset)
       .all<{
         player_name: string | null;
         player_id: string | null;
@@ -920,7 +926,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
         metric_value: number | string | null;
       }>();
   } catch (error) {
-    if (includeVerifiedLinks && isMissingVerifiedIdentityLinkTable(error)) return getTelemetryLeaderboard(env, metric, limit, offset, mode, false);
+    if (includeVerifiedLinks && isMissingVerifiedIdentityLinkTable(error)) return getTelemetryLeaderboard(env, metric, limit, offset, mode, false, linkedServerId);
     throw error;
   }
 

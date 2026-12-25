@@ -27,3 +27,9 @@ export function listingMode(value: unknown): ListingMode | undefined {
 export function serverModeLabel(value: string | null | undefined, fallback = "Unknown") {
   return listingMode(value)?.label ?? (value?.trim().replace(/_/g, " ") || fallback);
 }
+
+export function formatAliveTime(value?: number) {
+  const seconds = Math.max(0, Math.trunc(value ?? 0));
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(n => String(n).padStart(2, "0")).join(":");
+}
