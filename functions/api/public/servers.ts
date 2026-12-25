@@ -642,7 +642,7 @@ function lightweightRankingFromPublicRow(row: PublicServerRow): PublicServerRank
     server_id: row.id,
     server_name: formatPublicServerName(row.server_name),
     slug: row.public_slug,
-    mode: row.server_mode ?? row.server_type,
+    mode: row.server_type || row.server_mode || "UNKNOWN",
     category: row.server_type,
     kills,
     deaths,

@@ -27,7 +27,7 @@ import { validatePublicListingInput, type PublicListingInput } from "../../_lib/
 import { recordDiscordServerAnnouncementEvent } from "../../_lib/discord-server-announcements";
 import { ensureAutomationRowsForLinkedServers } from "../../_lib/automation";
 import { saveBotOnboardingConfig } from "../../_lib/ctf-tournaments";
-import { normalizeServerCategory } from "../../_lib/server-categories";
+import { onboardingCategory } from "../../_lib/server-categories";
 import { canAccessOwnerOnboarding, OWNER_ONBOARDING_PLAN_REQUIRED } from "../../_lib/owner-onboarding-access";
 import type { Env, PagesFunction } from "../../_lib/types";
 
@@ -59,10 +59,8 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
   if (!validateServerType(body.serverType)) {
     return json({ error: "Invalid server type" }, { status: 400 });
   }
-  const serverCategory = typeof body.server_category === "string" && body.server_category.trim()
-    ? normalizeServerCategory(body.server_category)
-    : null;
-  if (body.server_category && !serverCategory) {
+  const { category: serverCategory, valid } = onboardingCategory(body.serverType, body.server_category);
+  if (!valid) {
     return json({ error: "Invalid server category" }, { status: 400 });
   }
 
@@ -183,8 +181,8 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
             nitrado_service_id = ?,
             nitrado_service_name = ?,
             server_name = ?,
-            server_type = ?,
-            server_category = COALESCE(?, server_category),
+            server_type = CASE WHEN lower(status) = 'live' THEN server_type ELSE ? END,
+            server_category = CASE WHEN lower(status) = 'live' THEN server_category ELSE COALESCE(?, server_category) END,
             tags_json = ?,
             region = ?,
             game = ?,

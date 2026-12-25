@@ -1001,7 +1001,7 @@ export function normalizeSeasonCategory(value: unknown): DznSeasonCategory | nul
   if (["deathmatch", "death_match", "dm"].includes(raw)) return "deathmatch";
   if (["pvp", "pvp_only", "player_versus_player"].includes(raw)) return "pvp";
   if (["pve", "pve_only", "player_versus_environment"].includes(raw)) return "pve";
-  if (["survival", "survival_server"].includes(raw)) return "survival";
+  if (["survival", "survival_server", "official_survival", "survival_official", "official"].includes(raw)) return "survival";
   return null;
 }
 
@@ -1628,7 +1628,7 @@ function categoryLabel(category: string) {
   if (category === "deathmatch") return "Deathmatch";
   if (category === "pvp") return "PvP";
   if (category === "pve") return "PvE";
-  if (category === "survival") return "Survival";
+  if (category === "survival") return "Official Survival";
   return "same-category";
 }
 

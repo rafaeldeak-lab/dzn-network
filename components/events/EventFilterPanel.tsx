@@ -8,7 +8,7 @@ const labels: Record<string, string> = {
 };
 const statusOptions = ["all", "upcoming", "active", "completed", "registration_open", "standby", "full"];
 const typeOptions = ["all", "capture_the_flag", "community_cup", "bot_tournament", "faction_wars", "seasonal_wars", "kill_race", "survival_challenge"];
-const categoryOptions = ["all", "deathmatch", "pvp", "pve", "pvp_pve", "hardcore", "roleplay", "faction_wars", "vanilla", "modded"];
+const categoryOptions = ["all", "deathmatch", "pvp", "pve", "pvp_pve", "survival", "hardcore", "roleplay", "faction_wars", "vanilla", "modded"];
 
 export function EventFilterPanel({
   status,

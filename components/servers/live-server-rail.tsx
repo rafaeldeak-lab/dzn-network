@@ -1,5 +1,7 @@
 "use client";
 
+import { matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
+import { serverModeLabel } from "@/lib/server-modes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Eye, RadioTower, Star, Users } from "lucide-react";
 import Image from "next/image";
@@ -87,7 +89,7 @@ export function createRailLoader({
   };
 }
 
-export function LiveServerRail({ className = "" }: { className?: string }) {
+export function LiveServerRail({ className = "", filter = "All" }: { className?: string; filter?: PublicServerDirectoryFilter }) {
   const [items, setItems] = useState<RailItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [responseStale, setResponseStale] = useState(false);
@@ -176,8 +178,12 @@ export function LiveServerRail({ className = "" }: { className?: string }) {
     };
   }, []);
 
-  const railItems = useMemo(() => dedupeRailItems(items), [items]);
+  const railItems = useMemo(
+    () => dedupeRailItems(items).filter((item) => matchesPublicServerDirectoryMode(item.category, filter)),
+    [items, filter],
+  );
   const hasItems = railItems.length > 0;
+  if (filter !== "All" && !hasItems) return null;
 
   return (
     <section className={`dzn-live-server-rail ${className}`} aria-label="Live DZN server rail">
@@ -250,7 +256,7 @@ function RailCard({ item }: { item: RailItem }) {
           <h3 className="dzn-live-server-card__title">{displayName}</h3>
           {item.isPro ? <span className="rounded border border-violet-300/30 bg-violet-400/12 px-1.5 py-0.5 text-[9px] font-black uppercase text-violet-100">Pro</span> : null}
         </div>
-        <p className="mt-1 truncate text-[11px] font-bold uppercase tracking-[0.08em] text-zinc-400">{item.category}</p>
+        <p className="mt-1 truncate text-[11px] font-bold uppercase tracking-[0.08em] text-zinc-400">{serverModeLabel(item.category)}</p>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-zinc-300">
           <span className="inline-flex items-center gap-1" aria-label={ratingLabel(item)}>
             <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" aria-hidden="true" />

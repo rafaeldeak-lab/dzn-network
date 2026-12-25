@@ -1,5 +1,6 @@
 "use client";
 
+import { serverModeLabel } from "@/lib/server-modes";
 import { CurrencyNote, PriceCopy } from "../billing/local-price";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -1567,7 +1568,7 @@ function ServerDashboard({
     [server.display_name, server.hostname, server.server_name, server.nitrado_service_name],
     "DZN server",
   );
-  const effectiveServerMode = server.server_mode ?? server.server_type;
+  const effectiveServerMode = serverModeLabel(normalizedServerCategory ?? server.server_mode ?? server.server_type);
   const admState = getAdmState(server);
   const effectiveDiscordPostingChannels = discordPostingChannels.length ? discordPostingChannels : discordChannelCache?.channels ?? [];
   const discordEvidence = discordSetupEvidence(discordChannelsResponse, discordChannelCache, server.id, server.guild_id, Boolean(discordChannelFetchFailure));

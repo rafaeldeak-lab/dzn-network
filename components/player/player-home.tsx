@@ -1,5 +1,6 @@
 "use client";
 
+import { serverModeLabel } from "@/lib/server-modes";
 import {
   Activity,
   BookmarkCheck,
@@ -932,7 +933,7 @@ function FollowedServersPanel({ servers, source }: { servers: PlayerHubSavedServ
                 <span className={hub.badge}><Radio size={19}/></span>
                 <span className={hub.rowText}>
                   <strong>{server.server_name}</strong>
-                  <small>{[server.platform, publicMapLabel(server.map_name), server.server_type].filter(Boolean).join(" · ")}</small>
+                  <small>{[server.platform, publicMapLabel(server.map_name), serverModeLabel(server.server_type, "")].filter(Boolean).join(" · ")}</small>
                   {server.public_short_description && <span className={hub.description}>{server.public_short_description}</span>}
                 </span>
                 <span className={hub.players}>{formatPlayers(server.current_players, server.max_players, server.player_count_status)}</span>
@@ -1097,7 +1098,7 @@ function ProfileProgressionPanel({ state, showPrivateSupporterCards = false }: {
                       {progression.featured_server.server_name}
                     </span>
                     <span className="mt-0.5 block truncate text-[0.6rem] font-bold uppercase text-slate-400">
-                      {[progression.featured_server.server_type?.replaceAll("_", " "), progression.featured_server.platform, publicMapLabel(progression.featured_server.map_name)].filter(Boolean).join(" · ")}
+                      {[serverModeLabel(progression.featured_server.server_type, ""), progression.featured_server.platform, publicMapLabel(progression.featured_server.map_name)].filter(Boolean).join(" · ")}
                     </span>
                     <span className="mt-0.5 block text-[0.7rem] font-semibold text-slate-300">
                       {progression.featured_server.kills} kills / {progression.featured_server.deaths} total deaths / {formatDistance(progression.featured_server.longest_kill_distance)} longest

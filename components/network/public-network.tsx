@@ -1,5 +1,6 @@
 "use client";
 
+import { listingMode, serverModeLabel } from "@/lib/server-modes";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { explorationPreviewCells, formatPublicVisibilitySummary, publicListingPlanLabel, publicMapLabel, publicMapPresentation, publicVisibilityTierLabel, showcasePlanLabel } from "@/lib/showcase-labels";
 import { motion } from "framer-motion";
@@ -28,6 +29,7 @@ import {
   Route,
   Search,
   ShieldCheck,
+  Trees,
   Skull,
   Sparkles,
   Star,
@@ -362,6 +364,8 @@ type PublicStats = {
   pvpServers: number;
   pveServers: number;
   deathmatchServers: number;
+  pvpPveServers: number;
+  survivalServers: number;
   statsSyncActive: number;
   statsSyncPending: number;
 };
@@ -483,7 +487,7 @@ export function PublicNetwork() {
   const [server, setServer] = useState<PublicServer | null>(() => slug ? initialCache?.server ?? null : null);
   const [stats, setStats] = useState<PublicStats | null>(() => slug ? null : initialCache?.stats ?? null);
   const [serverGroups, setServerGroups] = useState<PublicServerGroups>(() => slug ? emptyPublicServerGroups() : publicServerGroupsFromPayload(initialCache, initialCache?.servers ?? []));
-  const [filter, setFilter] = useState<PublicServerDirectoryFilter>("All");
+  const filter = useSyncExternalStore<PublicServerDirectoryFilter>(subscribeToPath, currentDirectoryFilter, () => "All");
   const [loading, setLoading] = useState(() => !initialCache);
   const [loadState, setLoadState] = useState<PublicLoadState>(() => initialCache ? "loaded" : "loading_initial");
   const [error, setError] = useState("");
@@ -742,7 +746,7 @@ export function PublicNetwork() {
             {slug ? (
               <ServerProfileShell server={server} loading={loading} error={error} loadState={loadState} onRetry={() => setReloadNonce((value) => value + 1)} />
             ) : (
-              <ServerBrowser servers={filteredServers} allServers={servers} groups={serverGroups} stats={calculatedStats} filter={filter} setFilter={setFilter} loading={loading} loadState={loadState} error={error} onRetry={() => setReloadNonce((value) => value + 1)} />
+              <ServerBrowser servers={filteredServers} allServers={servers} groups={serverGroups} stats={calculatedStats} filter={filter} setFilter={setDirectoryFilter} loading={loading} loadState={loadState} error={error} onRetry={() => setReloadNonce((value) => value + 1)} />
             )}
           </div>
         </div>
@@ -811,7 +815,7 @@ function ServerBrowser({
         />
       ) : null}
 
-      <LiveServerRail className="mt-7" />
+      <LiveServerRail className="mt-7" filter={filter} />
 
       <section className="mt-8">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -828,7 +832,7 @@ function ServerBrowser({
                     : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-violet-300/30 hover:text-white"
                 }`}
               >
-                {item}
+                {serverModeLabel(item)}
               </button>
             ))}
           </div>
@@ -1020,7 +1024,7 @@ function DiscoveryServerCard({ server, index, variant }: { server: PublicServer;
             </ServerProfileFrame>
             <div className="min-w-0">
               <p className="truncate text-[10px] font-black uppercase tracking-[0.14em] text-violet-100/70">{server.guild_name ?? "DZN Network"}</p>
-              <p className="mt-1 truncate text-xs font-bold text-zinc-400">{server.server_type}</p>
+              <p className="mt-1 truncate text-xs font-bold text-zinc-400">{serverModeLabel(server.server_type)}</p>
             </div>
           </div>
           <h3 className="break-words text-xl font-black uppercase text-white">{server.server_name}</h3>
@@ -1092,18 +1096,20 @@ function StatsRow({ stats }: { stats: PublicStats | null }) {
     { label: "PvP Servers", value: stats?.pvpServers, icon: Crosshair, tone: "red" },
     { label: "PvE Servers", value: stats?.pveServers, icon: ShieldCheck, tone: "cyan" },
     { label: "Deathmatch", value: stats?.deathmatchServers, icon: Skull, tone: "orange" },
+    { label: "PvP / PvE", value: stats?.pvpPveServers, icon: Compass, tone: "violet" },
+    { label: "Official Survival", value: stats?.survivalServers, icon: Trees, tone: "emerald" },
     { label: "Stats Sync", value: null, icon: Activity, tone: "emerald", syncSummary: true },
   ];
 
   return (
-    <div className="dzn-server-directory-metrics mt-6 grid grid-cols-2 gap-3 sm:mt-9 lg:grid-cols-5">
+    <div className="dzn-server-directory-metrics mt-6 grid grid-cols-2 gap-3 sm:mt-9 sm:grid-cols-3 xl:grid-cols-[repeat(6,minmax(0,1fr))_1.6fr]">
       {rows.map((row, index) => (
         <motion.div
           key={row.label}
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, delay: index * 0.04 }}
-          className={`glass-surface animated-border rounded-lg p-4 ${row.syncSummary ? "max-sm:col-span-2" : ""}`}
+          className={`glass-surface animated-border rounded-lg p-4 ${row.syncSummary ? "col-span-full xl:col-span-1" : ""}`}
         >
           <div className="relative z-10">
             <row.icon className={`h-6 w-6 ${toneClass(row.tone)}`} />
@@ -1266,7 +1272,7 @@ function ServerCard({ server, index }: { server: PublicServer; index: number }) 
 
         <div className="mt-5 flex flex-wrap gap-2">
           <StatusPill label="Public Listing" tone="cyan" />
-          <StatusPill label={server.server_type} tone="violet" />
+          <StatusPill label={serverModeLabel(server.server_type)} tone="violet" />
           <StatusPill label={server.rank ? `Rank #${server.rank}` : "Rank Pending"} tone={server.rank ? "emerald" : "zinc"} />
           {server.reputation ? <StatusPill label={`${server.reputation.tier} Reputation`} tone="cyan" /> : null}
           {server.plan_key === "pro" ? <StatusPill label={publicListingPlanLabel(server.server_access?.source)} tone="violet" /> : null}
@@ -1637,7 +1643,7 @@ export function ServerProfile({ server }: { server: PublicServer }) {
                 <>
                   <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold uppercase text-zinc-400">
                     <MetaChip icon={Gamepad2} label={server.platform ?? "Platform awaiting data"} />
-                    <MetaChip icon={Target} label={server.server_type} />
+                    <MetaChip icon={Target} label={serverModeLabel(server.server_type)} />
                     <MetaChip icon={Map} label={publicMapLabel(server.map_name ?? server.mission)} />
                     <MetaChip icon={MapPin} label={publicServerStatusPresentation(server).label} />
                   </div>
@@ -2161,6 +2167,18 @@ function ensureHistoryNavigationEvents() {
   };
 }
 
+function currentDirectoryFilter(): PublicServerDirectoryFilter {
+  return listingMode(new URLSearchParams(window.location.search).get("mode"))?.type ?? "All";
+}
+
+function setDirectoryFilter(filter: PublicServerDirectoryFilter) {
+  const url = new URL(window.location.href);
+  const mode = listingMode(filter);
+  if (mode) url.searchParams.set("mode", mode.value);
+  else url.searchParams.delete("mode");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 function getCurrentSlug() {
   const querySlug = new URLSearchParams(window.location.search).get("slug");
   if (querySlug) return sanitizePublicSlug(querySlug);
@@ -2311,7 +2329,7 @@ function GuestServerAvailability({ server }: { server: PublicServer }) {
         <HeroStat label="Platform" value={server.platform?.trim() || "Not confirmed"} icon={Gamepad2} />
         <HeroStat label="Map" value={publicMapLabel(server.map_name)} icon={Map} />
       </div>
-      <HeroStat label="Server Type" value={server.server_type || "Not specified"} icon={Target} />
+      <HeroStat label="Server Type" value={serverModeLabel(server.server_type, "Not specified")} icon={Target} />
       <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[10px] font-black uppercase tracking-wide text-zinc-400">Server status</p>
@@ -3482,6 +3500,8 @@ function hasMeaningfulPublicStats(stats: PublicStats | null) {
     || stats.pvpServers > 0
     || stats.pveServers > 0
     || stats.deathmatchServers > 0
+    || stats.pvpPveServers > 0
+    || stats.survivalServers > 0
     || stats.statsSyncActive > 0
     || stats.statsSyncPending > 0;
 }

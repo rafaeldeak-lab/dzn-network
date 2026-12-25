@@ -1,3 +1,4 @@
+import { listingMode, type ListingCategory } from "../../lib/server-modes";
 import { PLAYER_RANKED_DEATHS_JOIN, RANKED_DEATH_EVENTS, RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { getRankedBuildServers, type PublicBuildLeaderboardRow } from "./build-events";
 import { requireDb } from "./db";
@@ -371,7 +372,7 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
       server_id: row.server_id,
       server_name: formatPublicServerName(row.server_name, "Unnamed DZN Server"),
       slug: row.slug,
-      mode: normalizeMode(row.mode),
+      mode: listingMode(row.category)?.type ?? normalizeMode(row.mode),
       category: normalizeServerCategoryFromRecord({ server_category: row.category }) ?? normalizeMode(row.category),
       kills,
       deaths,
@@ -413,7 +414,7 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
   return filterRankedPublicServersByMode(rankedServers, mode, limit);
 }
 
-export type PublicLeaderboardMode = "all" | "deathmatch" | "pvp" | "pve" | "survival";
+export type PublicLeaderboardMode = "all" | ListingCategory;
 
 export function filterRankedPublicServersByMode(servers: PublicLeaderboardServer[], mode: PublicLeaderboardMode, limit: number) {
   const queryLimit = Math.max(1, Math.min(Math.trunc(limit) || 10, 500));
@@ -815,20 +816,11 @@ export function normalizePublicLeaderboardDirectory(value: unknown): PublicLeade
 }
 
 export function normalizePublicLeaderboardMode(value: unknown): PublicLeaderboardMode {
-  const normalized = String(value ?? "").trim().toLowerCase();
-  return normalized === "deathmatch" || normalized === "pvp" || normalized === "pve" || normalized === "survival"
-    ? normalized
-    : "all";
+  return listingMode(value)?.value ?? "all";
 }
 
 function matchesPublicLeaderboardMode(mode: string, filter: PublicLeaderboardMode) {
-  if (filter === "all") return true;
-  const category = normalizeServerCategoryFromRecord({ server_category: mode });
-  const normalized = mode.toLowerCase().replace(/[^a-z0-9]+/g, " ");
-  const tokens = normalized.trim().split(/\s+/);
-  if (filter === "deathmatch") return normalized.includes("deathmatch") || tokens.includes("dm");
-  if (filter === "survival") return category === "pve" || category === "pvp_pve";
-  return tokens.includes(filter);
+  return filter === "all" || listingMode(mode)?.value === filter;
 }
 
 async function getAllTelemetryLeaderboards(env: Env, limit: number, offset = 0) {
