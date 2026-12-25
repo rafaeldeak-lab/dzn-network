@@ -29,8 +29,8 @@ async function checkInlineFilm(page, reducedMotion) {
   assert.equal(await page.getByRole("button", { name: /^(Bracket preview|Close preview|Pause background|Play background)$/i }).count(), 0);
   assert.equal(await page.locator("dialog video, main video[controls]").count(), 0);
   const video = figure.locator("video");
-  assert.match(await video.getAttribute("src"), /events-bracket.mp4/);
-  assert.match(await video.getAttribute("poster"), /events.webp/);
+  assert.equal(await video.getAttribute("src"), "/media/competition-centre/knockout.mp4");
+  assert.equal(await video.getAttribute("poster"), "/media/competition-centre/knockout.webp");
   assert.ok(await video.evaluate((el) => el.loop && el.muted && el.playsInline && !el.controls));
   await video.scrollIntoViewIfNeeded();
   const box = await video.boundingBox();
