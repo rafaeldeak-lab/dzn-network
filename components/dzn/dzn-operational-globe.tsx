@@ -504,7 +504,7 @@ function createThreeGlobe({
   const countryRoutes = showcase ? addCountryRoutes(THREE, globeGroup) : [];
   const countryLabels = showcase ? addCountryLabels(THREE, globeGroup) : [];
 
-  const { targetMeshes, pulseMeshes, markerGroups } = addServerNodes(THREE, globeGroup, points, showcase);
+  const { targetMeshes, pulseMeshes, markerGroups, groupBadges } = addServerNodes(THREE, globeGroup, points, showcase);
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
@@ -518,7 +518,6 @@ function createThreeGlobe({
     zoomBy: (amount: number) => setZoom(zoomRef.current + amount),
     resetZoom: () => setZoom(DEFAULT_GLOBE_ZOOM),
   };
-  applyMarkerScale();
 
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(stage);
@@ -571,6 +570,7 @@ function createThreeGlobe({
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height, false);
+    applyMarkerScale();
   }
 
   function animate() {
@@ -694,6 +694,13 @@ function createThreeGlobe({
     for (const marker of markerGroups) {
       marker.scale.setScalar(markerScale);
     }
+    if (groupBadges.length) {
+      const sizes = groupBadgeScales(zoomRef.current, renderer.domElement.height / renderer.getPixelRatio(), camera);
+      for (const { badge, target } of groupBadges) {
+        badge.scale.setScalar(sizes.badge);
+        target.scale.setScalar(sizes.target);
+      }
+    }
   }
 
   function pickNode(event: PointerEvent) {
@@ -804,6 +811,14 @@ function validLonLat(value: unknown): value is [number, number] {
     Number.isFinite(value[1]);
 }
 
+// A perspective camera gets closer as the map zooms. Size the combined ring
+// and numeral in CSS pixels so camera distance cannot enlarge them again.
+export function groupBadgeScales(zoom: number, height: number, camera: import("three").PerspectiveCamera) {
+  const progress = clamp((zoom - DEFAULT_GLOBE_ZOOM) / (MAX_GLOBE_ZOOM - DEFAULT_GLOBE_ZOOM), 0, 1);
+  const unitsPerPixel = 2 / (Math.max(1, height) * camera.projectionMatrix.elements[5]);
+  return { badge: (28 - 10 * progress) * unitsPerPixel, target: 40 * unitsPerPixel };
+}
+
 function addGroupCount(THREE: typeof import("three"), group: import("three").Group, point: GlobePoint) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 96;
@@ -823,16 +838,21 @@ function addGroupCount(THREE: typeof import("three"), group: import("three").Gro
   ctx.fillText(String(point.members.length), 48, 50, 72);
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }));
+  const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map, sizeAttenuation: false, depthWrite: false }));
   badge.position.z = 0.09;
-  badge.scale.setScalar(0.14);
   badge.renderOrder = 10;
-  group.add(badge);
+  // Keep a consistent tap area even when the visible count is small.
+  const target = new THREE.Sprite(new THREE.SpriteMaterial({ sizeAttenuation: false, colorWrite: false, depthWrite: false }));
+  target.position.copy(badge.position);
+  target.userData.dznPoint = point;
+  group.add(badge, target);
+  return { badge, target };
 }
 
 function addServerNodes(THREE: typeof import("three"), group: import("three").Group, points: GlobePoint[], showcase = false) {
   const targetMeshes: import("three").Object3D[] = [];
   const markerGroups: import("three").Group[] = [];
+  const groupBadges: NonNullable<ReturnType<typeof addGroupCount>>[] = [];
   const pulseMeshes: Array<{
     mesh: import("three").Mesh;
     material: import("three").MeshBasicMaterial;
@@ -846,6 +866,16 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     const markerGroup = new THREE.Group();
     markerGroup.position.copy(position);
     markerGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
+
+    if (point.members.length > 1) {
+      const count = addGroupCount(THREE, markerGroup, point);
+      if (count) {
+        groupBadges.push(count);
+        targetMeshes.push(count.target);
+        group.add(markerGroup);
+        return;
+      }
+    }
 
     const ringMaterial = new THREE.MeshBasicMaterial({
       color: showcase ? 0xa3e635 : point.active ? 0x22d3ee : 0xf59e0b,
@@ -932,12 +962,11 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     markerGroup.add(hitMesh);
     targetMeshes.push(hitMesh);
 
-    if (point.members.length > 1) addGroupCount(THREE, markerGroup, point);
     markerGroups.push(markerGroup);
     group.add(markerGroup);
   });
 
-  return { targetMeshes, pulseMeshes, markerGroups };
+  return { targetMeshes, pulseMeshes, markerGroups, groupBadges };
 }
 
 

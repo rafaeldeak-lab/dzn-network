@@ -7,12 +7,42 @@ import { filterGlobeServers, GlobeServerList } from "../components/dzn/globe-ser
 
 import {
   buildGlobePoints,
+  groupBadgeScales,
   initialGlobeRotationForPoints,
   shouldRefreshInitialGlobeFocus,
 } from "../components/dzn/dzn-operational-globe";
 
 const source = readFileSync("components/dzn/dzn-operational-globe.tsx", "utf8");
 const styles = readFileSync("app/globals.css", "utf8");
+
+// Project the same badge at multiple camera distances and viewport sizes.
+// Raycasting uses Three's own screen-space sprite sizing, including depth.
+for (const height of [228, 278]) {
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ sizeAttenuation: false }));
+  const ray = new THREE.Raycaster();
+  const hitAt = (pixels: number) => {
+    ray.setFromCamera(new THREE.Vector2(2 * pixels / height, 0), camera);
+    return ray.intersectObject(sprite).length > 0;
+  };
+  for (const z of [0.9, 1.2]) {
+    sprite.position.z = z;
+    for (const [zoom, diameter] of [[0.75, 28], [1, 28], [1.425, 23], [1.85, 18], [1.425, 23], [1, 28]]) {
+      camera.position.z = 2.7 / zoom;
+      camera.updateMatrixWorld();
+      const sizes = groupBadgeScales(zoom, height, camera);
+      sprite.scale.setScalar(sizes.badge);
+      sprite.updateMatrixWorld();
+      assert.ok(hitAt(diameter / 2 - 0.1) && !hitAt(diameter / 2 + 0.1), "The count must shrink and restore with zoom.");
+      sprite.scale.setScalar(sizes.target);
+      sprite.updateMatrixWorld();
+      assert.ok(hitAt(19.9) && !hitAt(20.1), "The hit area must stay at 40 CSS pixels.");
+    }
+  }
+  sprite.material.dispose();
+}
+assert.match(source, /new THREE\.SpriteMaterial\(\{ map, sizeAttenuation: false/, "The numbered sprite must ignore perspective magnification.");
+assert.match(source, /function setZoom[\s\S]*?applyMarkerScale\(\);/, "Zoom and reset must both update the visible count.");
 
 const first = {
   id: "one", name: "Coast", slug: "coast", mode: null, status: "active", sync_status: "active",
