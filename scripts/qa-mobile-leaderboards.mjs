@@ -286,7 +286,14 @@ if (process.argv.includes("--serve")) {
           await guide.getByText("Players", { exact: true }).waitFor();
           await guide.getByText("Server owners", { exact: true }).waitFor();
           assert.equal(await guide.getByRole("link", { name: "Browse servers without signing in" }).getAttribute("href"), "/servers");
-          assert.equal(await guide.evaluate(element => element.scrollWidth > element.clientWidth), false);
+          // Measure the copy and viewport. The decorative border extends one pixel into the padding.
+          assert.ok(await guide.evaluate(element =>
+            document.documentElement.scrollWidth <= innerWidth &&
+            Array.from(element.querySelectorAll("h2,dt,dd,a")).every(node => {
+              const rect = node.getBoundingClientRect();
+              return rect.left >= 0 && rect.right <= innerWidth && node.scrollWidth <= node.clientWidth;
+            })
+          ), "The sign-in guide must fit without clipping or sideways page scroll.");
         } else {
           const cards = page.locator('button[aria-describedby^="mission-briefing-intel-"]');
           assert.ok(await cards.count() > 0);
