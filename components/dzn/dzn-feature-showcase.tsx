@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   Activity,
   ArrowUpRight,
@@ -8,9 +7,7 @@ import {
   Compass,
   Gamepad2,
   LockKeyhole,
-  Map,
   MessageCircle,
-  Server,
   Trophy,
   UserRound,
   Wrench,
@@ -24,7 +21,7 @@ type FeatureFilter = "all" | FeatureStatus;
 
 type FeatureCard = {
   id: string;
-  number: string;
+  label: string;
   category: string;
   title: string;
   description: string;
@@ -40,10 +37,10 @@ type FeatureCard = {
 const featureCards: FeatureCard[] = [
   {
     id: "leaderboards",
-    number: "01",
+    label: "Rankings",
     category: "COMPETITION",
     title: "Global leaderboards",
-    description: "Compare connected servers and player records using activity verified through DZN.",
+    description: "Compare kills, K/D and longest shots across linked servers.",
     artworkSrc: "/media/feature-artwork/leaderboards.webp",
     artwork: "leaderboards",
     icon: Trophy,
@@ -53,10 +50,10 @@ const featureCards: FeatureCard[] = [
   },
   {
     id: "discovery",
-    number: "02",
+    label: "Find servers",
     category: "FIND YOUR COMMUNITY",
     title: "Server discovery",
-    description: "Browse DayZ communities, open server profiles and see the activity each community shares.",
+    description: "Choose a game mode and find a DayZ community to join.",
     artworkSrc: "/media/feature-artwork/discovery.webp",
     artwork: "discovery",
     icon: Compass,
@@ -66,65 +63,66 @@ const featureCards: FeatureCard[] = [
   },
   {
     id: "player-hub",
-    number: "03",
+    label: "Player Hub",
     category: "PLAYER HUB",
     title: "Your player profile",
-    description: "Follow your DZN profile, records and connected communities in one place.",
+    description: "Track your records, dress your survivor and show off your rewards.",
     artworkSrc: "/media/feature-artwork/player-hub.webp",
     artwork: "player-hub",
     icon: UserRound,
     status: "live",
     href: "/player",
-    actionLabel: "Sign in to open",
+    actionLabel: "Open Player Hub",
     requiresLogin: true,
   },
   {
     id: "events",
-    number: "04",
+    label: "Server Wars",
     category: "SERVER VS SERVER",
     title: "Events and Server Wars",
-    description: "Follow network events and the server-versus-server competition tools built around them.",
+    description: "Follow matchups and see how your server ranks.",
     artworkSrc: "/media/feature-artwork/events.webp",
     artwork: "events",
     icon: CalendarDays,
     status: "live",
     href: "/events",
-    actionLabel: "Sign in to explore",
+    actionLabel: "View events",
     requiresLogin: true,
   },
   {
     id: "owner-tools",
-    number: "05",
+    label: "Owner tools",
     category: "FOR SERVER OWNERS",
     title: "Owner tools",
-    description: "Link a DayZ server, manage its public profile and work with the tools available to your plan.",
+    description: "Link your DayZ server, manage its profile and check sync health.",
     artworkSrc: "/media/feature-artwork/owner-tools.webp",
     artwork: "owner-tools",
     icon: Wrench,
     status: "live",
     href: "/dashboard",
-    actionLabel: "Sign in to open",
+    actionLabel: "Manage server",
     requiresLogin: true,
   },
   {
     id: "network-stats",
-    number: "06",
+    label: "Stats",
     category: "LIVE NETWORK INTELLIGENCE",
     title: "Live network stats",
-    description: "Open the network overview for connected server activity, verified totals and recent DZN signals.",
+    description: "See online players, linked servers and recent activity.",
     artworkSrc: "/media/feature-artwork/network-stats.webp",
     artwork: "network-stats",
     icon: Activity,
     status: "live",
-    href: "/network#stats",
+    href: "#stats",
+    requiresLogin: true,
     actionLabel: "View network stats",
   },
   {
     id: "community",
-    number: "07",
+    label: "Chat & help",
     category: "DZN COMMS",
     title: "Community and help",
-    description: "Open moderated global chat, official updates and practical guidance for players and server owners.",
+    description: "Meet players and server owners, catch updates or get help.",
     artworkSrc: "/media/feature-artwork/community.webp",
     artwork: "community",
     icon: MessageCircle,
@@ -134,10 +132,10 @@ const featureCards: FeatureCard[] = [
   },
   {
     id: "games-hub",
-    number: "08",
+    label: "Games",
     category: "IN DEVELOPMENT",
     title: "Games Hub rebuild",
-    description: "The arcade is being rebuilt into deeper, more polished releases. Verified player records stay protected, and new games will open when they are ready.",
+    description: "Preview the new arcade while we rebuild the Games Hub.",
     artworkSrc: "/media/feature-artwork/games-hub.webp",
     artwork: "games-hub",
     icon: Gamepad2,
@@ -148,159 +146,89 @@ const featureCards: FeatureCard[] = [
 const filters: Array<{ key: FeatureFilter; label: string }> = [
   { key: "all", label: "All features" },
   { key: "live", label: "Live now" },
-  { key: "preview", label: "Development previews" },
+  { key: "preview", label: "Previews" },
 ];
 
-export function DznFeatureShowcase() {
+export function DznFeatureShowcase({ signedIn, connected }: { signedIn: boolean; connected: boolean }) {
   const [filter, setFilter] = useState<FeatureFilter>("all");
+  const [selected, setSelected] = useState("leaderboards");
   const visibleFeatures = featureCards.filter((feature) => filter === "all" || feature.status === filter);
-
+  const feature = visibleFeatures.find((item) => item.id === selected) ?? visibleFeatures[0];
   return (
-    <main className="dzn-feature-showcase">
-      <section className="dzn-feature-hero" aria-labelledby="dzn-feature-hero-title">
-        <div className="dzn-feature-hero-copy">
-          <p className="dzn-feature-eyebrow"><span /> DZN NETWORK / FIELD GUIDE</p>
-          <h1 id="dzn-feature-hero-title">
-            SURVIVE.
-            <br />
-            COMPETE.
-            <span>BE REMEMBERED.</span>
-          </h1>
-          <p className="dzn-feature-hero-intro">
-            See what DZN can do for DayZ players and server owners. Open the live tools, or inspect a clearly locked preview of what is still being built.
-          </p>
-          <div className="dzn-feature-hero-actions">
-            <Link className="dzn-feature-primary-action" href="/network">
-              Enter the live network <ArrowUpRight aria-hidden="true" />
-            </Link>
-            <Link className="dzn-feature-secondary-action" href="/leaderboards">
-              Explore leaderboards <Trophy aria-hidden="true" />
-            </Link>
-          </div>
-          <div className="dzn-feature-hero-proof">
-            <span><span className="dzn-feature-live-dot" /> Live routes open directly</span>
-            <span><LockKeyhole aria-hidden="true" /> Unfinished concepts stay locked</span>
-          </div>
+    <section className="dzn-guide" aria-label="Feature explorer">
+      <div className="dzn-guide-picker">
+        <div className="dzn-guide-filter" role="group" aria-label="Filter DZN features">
+          {filters.map((option) => (
+            <button key={option.key} type="button" aria-pressed={filter === option.key}
+              onClick={() => setFilter(option.key)}>
+              {option.label}
+            </button>
+          ))}
         </div>
-
-        <div className="dzn-feature-hero-visual" role="img" aria-label="DZN network map with linked server hubs">
-          <DznFeatureArtwork
-            variant="network"
-            src="/media/feature-artwork/network-hero.webp"
-            priority
-            sizes="(max-width: 900px) 100vw, 48vw"
-          />
-          <div className="dzn-feature-hero-shade" aria-hidden="true" />
-          <div className="dzn-feature-console">
-            <div className="dzn-feature-console-top">
-              <span className="dzn-feature-console-mark">DZN</span>
-              <span><span className="dzn-feature-live-dot" /> NETWORK ONLINE</span>
-            </div>
-            <p>ONE NETWORK.</p>
-            <strong>EVERY SERVER.</strong>
-            <div className="dzn-feature-console-tags">
-              <span><Trophy aria-hidden="true" /> Rankings</span>
-              <span><Server aria-hidden="true" /> Communities</span>
-              <span><Activity aria-hidden="true" /> Live activity</span>
-            </div>
-          </div>
-          <span className="dzn-feature-visual-caption">DZN NETWORK / INTERACTIVE FEATURE TOUR</span>
-        </div>
-      </section>
-
-      <section className="dzn-feature-library" id="features" aria-labelledby="dzn-feature-library-title">
-        <div className="dzn-feature-library-heading">
-          <div>
-            <p className="dzn-feature-eyebrow"><span /> OPEN THE NETWORK</p>
-            <h2 id="dzn-feature-library-title">Choose your next move.</h2>
-            <p>Each live card opens its real DZN destination. Development previews show the direction and stay disabled until the feature is ready.</p>
-          </div>
-          <div className="dzn-feature-filter" role="group" aria-label="Filter DZN features">
-            {filters.map((option) => (
-              <button
-                key={option.key}
-                type="button"
-                aria-pressed={filter === option.key}
-                onClick={() => setFilter(option.key)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <p className="dzn-feature-results" aria-live="polite">
-          Showing {visibleFeatures.length} {visibleFeatures.length === 1 ? "feature" : "features"}
-        </p>
-
-        <div className="dzn-feature-grid">
-          {visibleFeatures.map((feature) => {
-            const Icon = feature.icon;
+        <div className="dzn-guide-list" role="group" aria-label="Choose a feature">
+          {visibleFeatures.map((item) => {
+            const Icon = item.icon;
             return (
-              <article
-                key={feature.id}
-                className={feature.status === "preview" ? "dzn-feature-card dzn-feature-card--locked" : "dzn-feature-card"}
-                aria-labelledby={"dzn-feature-" + feature.id}
-              >
-                <div className="dzn-feature-card-visual">
-                  <DznFeatureArtwork
-                    variant={feature.artwork}
-                    src={feature.artworkSrc}
-                    sizes="(max-width: 720px) 100vw, (max-width: 1100px) 50vw, 33vw"
-                  />
-                  <div className="dzn-feature-card-shade" aria-hidden="true" />
-                  <span className={feature.status === "live" ? "dzn-feature-status dzn-feature-status--live" : "dzn-feature-status dzn-feature-status--preview"}>
-                    {feature.status === "live" ? <><span className="dzn-feature-live-dot" /> LIVE IN DZN</> : <><LockKeyhole aria-hidden="true" /> DEVELOPMENT PREVIEW</>}
-                  </span>
-                  <span className="dzn-feature-card-number">{feature.number} / {String(featureCards.length).padStart(2, "0")}</span>
-                  {feature.status === "preview" ? (
-                    <div className="dzn-feature-lock-mark" aria-hidden="true"><LockKeyhole /></div>
-                  ) : null}
-                </div>
-                <div className="dzn-feature-card-copy">
-                  <div className="dzn-feature-card-title-row">
-                    <span className="dzn-feature-card-icon"><Icon aria-hidden="true" /></span>
-                    <div>
-                      <p className="dzn-feature-card-category">{feature.category}</p>
-                      <h3 id={"dzn-feature-" + feature.id}>{feature.title}</h3>
-                    </div>
-                  </div>
-                  <p className="dzn-feature-card-description">{feature.description}</p>
-                  {feature.status === "live" && feature.href ? (
-                    <Link className="dzn-feature-card-action" href={feature.href}>
-                      {feature.actionLabel} <ArrowUpRight aria-hidden="true" />
-                      {feature.requiresLogin ? <span className="dzn-feature-login-hint">Discord login may be required</span> : null}
-                    </Link>
-                  ) : (
-                    <div className="dzn-feature-locked-action">
-                      <button type="button" disabled aria-label={feature.title + " is locked while it is being developed"}>
-                        <LockKeyhole aria-hidden="true" /> Locked while in development
-                      </button>
-                      <p>This is a concept preview. It will open when the feature is ready.</p>
-                    </div>
-                  )}
-                </div>
-              </article>
+              <button key={item.id} type="button" aria-pressed={feature.id === item.id}
+                aria-controls="guide-preview" onClick={() => setSelected(item.id)}>
+                <Icon aria-hidden="true" />
+                {item.label}
+                {item.status === "preview" && <LockKeyhole aria-label="In development" />}
+              </button>
             );
           })}
         </div>
-      </section>
+      </div>
+      <FeatureStage feature={feature} signedIn={signedIn} connected={connected} />
+    </section>
+  );
+}
 
-      <section className="dzn-feature-entry" aria-labelledby="dzn-feature-entry-title">
-        <div>
-          <p className="dzn-feature-eyebrow"><span /> READY TO DEPLOY</p>
-          <h2 id="dzn-feature-entry-title">Your network starts here.</h2>
-          <p>Step into the live DZN overview or go straight to the rankings.</p>
+export function NetworkPreview({ id }: { id: "events" | "discovery" }) {
+  const feature = featureCards.find((item) => item.id === id);
+  if (!feature) return null;
+  return (
+    <div className="dzn-guide-preview">
+      <FeatureStage feature={feature} signedIn={false} connected={false} preview />
+    </div>
+  );
+}
+
+function FeatureStage({ feature, signedIn, connected, preview = false }: {
+  feature: FeatureCard;
+  signedIn: boolean;
+  connected: boolean;
+  preview?: boolean;
+}) {
+  const setup = feature.id === "owner-tools" && !connected;
+  const signIn = feature.requiresLogin && !signedIn;
+  const destination = setup ? "/setup" : feature.id === "network-stats" && signIn ? "/#stats" : feature.href;
+  const action = setup ? "Set up a server" : feature.actionLabel;
+
+  return (
+    <article id="guide-preview" className="dzn-guide-stage">
+      <div className="dzn-guide-scene" key={feature.id}>
+        <DznFeatureArtwork variant={feature.artwork} src={feature.artworkSrc} sizes="(max-width: 800px) 100vw, 55vw" />
+      </div>
+      <div className="dzn-guide-details">
+        <div aria-live="polite" aria-atomic="true">
+          <p className="dzn-hub-kicker">{feature.status === "preview" ? "DEVELOPMENT PREVIEW" : preview ? "PREVIEW" : feature.category}</p>
+          <h2>{feature.title}</h2>
+          <p>{preview ? feature.id === "discovery" ? "Sign in to see linked servers on the map, or browse the public directory." : "Sign in to see current standings and build rankings." : feature.description}</p>
         </div>
-        <div className="dzn-feature-entry-actions">
-          <Link className="dzn-feature-primary-action" href="/network">
-            Enter DZN <ArrowUpRight aria-hidden="true" />
-          </Link>
-          <Link className="dzn-feature-secondary-action" href="/servers">
-            Browse servers <Map aria-hidden="true" />
-          </Link>
-        </div>
-      </section>
-    </main>
+        {feature.status === "live" && destination ? (
+          <a className="dzn-hub-action" href={signIn ? "/login?returnTo=" + encodeURIComponent(destination) : destination}>
+            {signIn ? "Sign in to explore" : action}
+            <ArrowUpRight aria-hidden="true" />
+          </a>
+        ) : (
+          <div className="dzn-feature-locked-action">
+            <button type="button" disabled aria-label="Games Hub is in development">
+              <LockKeyhole aria-hidden="true" /> Coming soon
+            </button>
+          </div>
+        )}
+      </div>
+    </article>
   );
 }

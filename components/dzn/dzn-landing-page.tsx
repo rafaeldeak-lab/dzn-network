@@ -4,12 +4,11 @@ import { CurrencyNote, PriceCopy } from "../billing/local-price";
 
 import {
   Activity,
-  BarChart3,
-  CheckCircle2,
   ChevronRight,
   Crosshair,
-  Crown,
   Flag,
+  Globe2,
+  LayoutGrid,
   Hammer,
   Lock,
   Radio,
@@ -17,14 +16,10 @@ import {
   Server,
   Shield,
   Skull,
-  Sparkles,
   Swords,
   Trees,
   Trophy,
   Users,
-  Wifi,
-  Timer,
-  Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -44,6 +39,8 @@ import type { AuthResponse } from "@/components/onboarding/types";
 import { fetchJsonWithRetry } from "@/lib/client-fetch";
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "@/lib/public-discord";
 import { stripPublicUrl } from "@/lib/public-display-text";
+import { DznFeatureShowcase, NetworkPreview } from "./dzn-feature-showcase";
+import { DznFeatureArtwork } from "./dzn-feature-artwork";
 import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
 
 const fadeUp: Variants = {
@@ -381,107 +378,6 @@ const DznOperationalGlobe = dynamic(
   },
 );
 
-const fallbackTopServers = [
-  "Warlords Network",
-  "Outbreak RP",
-  "Rogue Survival",
-  "DeadZone EU",
-  "Last Haven",
-].map<TopServerPanelRow>((server, index) => ({
-  rank: index + 1,
-  server,
-  kd: "Awaiting data",
-  kills: "0",
-  score: "Pending",
-  scoreTitle: "Score is based on confirmed kills, unique players, joins, longest kill, deaths, and sync health.",
-  href: "/servers",
-  active: false,
-}));
-
-const featureCards = [
-  {
-    key: "leaderboards",
-    title: "GLOBAL SERVER LEADERBOARDS",
-    description: "Rank connected DayZ servers by kills, K/D, activity, survival records, and reputation.",
-    icon: Trophy,
-    accent: "purple",
-  },
-  {
-    key: "categories",
-    title: "SERVER CATEGORIES",
-    description: "Find PvP, PvE, PvP / PvE, Deathmatch and Official Survival servers.",
-    icon: Server,
-    accent: "cyan",
-  },
-  {
-    key: "factions",
-    title: "FACTION WARS",
-    description: "Every player and faction contributes to server rankings, reputation, and event momentum.",
-    icon: Swords,
-    accent: "red",
-  },
-  {
-    key: "analytics",
-    title: "SERVER ANALYTICS",
-    description: "ADM-backed activity, kills, deaths, joins, disconnects, and server health in one place.",
-    icon: BarChart3,
-    accent: "green",
-  },
-  {
-    key: "events",
-    title: "SERVER VS SERVER EVENTS",
-    description: "Monthly wars, seasonal battles, and community events with rewards and global recognition.",
-    icon: Shield,
-    accent: "violet",
-  },
-] satisfies Array<{
-  key: string;
-  title: string;
-  description: string;
-  icon: LucideIcon;
-  accent: "purple" | "cyan" | "red" | "green" | "violet";
-}>;
-
-const previewConversionSteps = [
-  {
-    key: "setup",
-    label: "Start Setup",
-    title: "Claim your server slot",
-    text: "Personal player profiles are free. Server owners can compare Starter and Pro for server setup.",
-    href: "/login?returnTo=/setup",
-    icon: Server,
-    tone: "violet",
-  },
-  {
-    key: "pricing",
-    label: "Compare Plans",
-    title: "See Starter vs Pro",
-    text: "Open the pricing comparison before you commit so the upgrade choice is clear.",
-    href: "/pricing",
-    icon: Crown,
-    tone: "gold",
-  },
-  {
-    key: "community",
-    label: "Join Community",
-    title: "Meet the network",
-    text: "Join Discord for updates, feedback, server owners, and the DZN community.",
-    href: DZN_PUBLIC_DISCORD_INVITE_URL,
-    icon: Users,
-    tone: "cyan",
-    external: true,
-  },
-] satisfies Array<{
-  key: string;
-  label: string;
-  title: string;
-  text: string;
-  href: string;
-  icon: LucideIcon;
-  tone: "violet" | "gold" | "cyan";
-  external?: boolean;
-}>;
-
 function useHomeStats() {
   // Browser cache must wait until after hydration so it cannot disagree with the server shell.
   const [data, setData] = useState<HomeStats>(emptyHomeStats);
@@ -696,6 +592,50 @@ function useHomepageAuth(): HomepageAuthState {
   return authState;
 }
 
+const networkViews = [
+  { id: "feed", label: "Live feed", icon: Activity },
+  { id: "map", label: "Server map", icon: Globe2 },
+  { id: "events", label: "Events", icon: Swords },
+  { id: "features", label: "Features", icon: LayoutGrid },
+] as const;
+
+type NetworkView = (typeof networkViews)[number]["id"];
+
+function useNetworkView(isLoggedIn: boolean, checking: boolean) {
+  const [hash, setHash] = useState("");
+  const tabs = useRef<HTMLDivElement>(null);
+  const selected = networkViews.find((view) => view.id === hash)?.id
+    ?? (hash === "server-events" ? "events" : hash === "stats" || isLoggedIn ? "feed" : "features");
+
+  useEffect(() => {
+    const sync = () => setHash(window.location.hash.slice(1));
+    sync();
+    window.addEventListener("hashchange", sync);
+    window.addEventListener("popstate", sync);
+    return () => {
+      window.removeEventListener("hashchange", sync);
+      window.removeEventListener("popstate", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (checking || !hash) return;
+    if (hash === "stats" && isLoggedIn) {
+      document.getElementById("stats")?.scrollIntoView();
+    } else if (hash === "pricing") {
+      document.getElementById("pricing")?.scrollIntoView();
+    } else if (hash === selected || hash === "server-events" || hash === "stats") {
+      tabs.current?.scrollIntoView();
+    }
+  }, [checking, hash, isLoggedIn, selected]);
+
+  function choose(id: NetworkView) {
+    if (window.location.hash !== "#" + id) window.location.hash = id;
+  }
+
+  return { selected, tabs, choose };
+}
+
 export function DznLandingPage() {
   const authState = useHomepageAuth();
   const liveStats = useHomeStats();
@@ -712,6 +652,9 @@ export function DznLandingPage() {
   );
   const homeStatsPending = (liveStats.loadState === "loading_initial" || liveStats.loadState === "error_initial"
     || displayHomeStats.source === "fallback_empty") && !hasMeaningfulHomeStats(displayHomeStats);
+  const { selected, tabs, choose } = useNetworkView(isLoggedIn, isAuthLoading);
+  const serverRows = useMemo(() => homeStatsPending ? [] : buildTopServerRows(displayHomeStats), [homeStatsPending, displayHomeStats]);
+  const activityRows = useMemo(() => homeStatsPending ? [] : buildActivityRows(displayHomeStats), [homeStatsPending, displayHomeStats]);
   const loggedInContext = isLoggedIn
     ? authState.manageableServersCount > 0
       ? "connected_server"
@@ -747,7 +690,6 @@ export function DznLandingPage() {
     console.log("DZN LAST GOOD PUBLIC DATA PRESERVED");
     console.log("DZN PUBLIC PAGES FIRST LOAD STABILISED");
     console.log("DZN ADM SYSTEM UNTOUCHED");
-    preloadBuildLeaderboardImages();
   }, []);
 
   return (
@@ -770,29 +712,80 @@ export function DznLandingPage() {
           className="relative z-10 mx-auto flex w-full max-w-[1440px] flex-col gap-[18px] px-4 pb-7 pt-3 sm:px-6 lg:px-8"
         >
           <HeroDashboard
-            homeStats={displayHomeStats}
             lastUpdated={liveStats.lastUpdated}
             error={liveStats.error}
             isPreview={isPreviewMode}
             authStatus={authState.status}
             loggedInContext={loggedInContext}
-            dataPending={homeStatsPending}
           />
-          <LiveServerRail />
-          {isAuthLoading ? <AuthCheckingPanel /> : null}
-          {isPreviewMode ? (
-            <HomepagePreviewUnlock />
-          ) : (
-            <>
-              <GameModeGrid counts={displayHomeStats.gameModes} dataPending={homeStatsPending} />
-              <NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />
-              <NetworkPulse homeStats={displayHomeStats} dataPending={homeStatsPending} />
-              <EventLeaderboardPanel homeStats={displayHomeStats} />
-            </>
-          )}
+          {isLoggedIn && <NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />}
+          <div className="dzn-hub-views">
+            <div role="tablist" aria-label="Explore DZN" className="dzn-hub-tabs" ref={tabs}>
+              {networkViews.map(({ id, label, icon: Icon }, index) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={id}
+                  id={"tab-" + id}
+                  aria-controls={"view-" + id}
+                  aria-selected={selected === id}
+                  tabIndex={selected === id ? 0 : -1}
+                  onClick={() => choose(id)}
+                  onKeyDown={(event) => {
+                    const size = networkViews.length;
+                    const next = event.key === "ArrowRight" ? (index + 1) % size
+                      : event.key === "ArrowLeft" ? (index + size - 1) % size
+                      : event.key === "Home" ? 0 : event.key === "End" ? size - 1 : -1;
+                    if (next < 0) return;
+                    event.preventDefault();
+                    const target = networkViews[next].id;
+                    document.getElementById("tab-" + target)?.focus({ preventScroll: true });
+                    choose(target);
+                  }}
+                >
+                  <Icon aria-hidden="true" /> {label}
+                </button>
+              ))}
+            </div>
+            {networkViews.map(({ id }) => (
+              <section key={id} role="tabpanel" aria-labelledby={"tab-" + id} id={"view-" + id}
+                hidden={selected !== id} tabIndex={0} className="dzn-hub-pane">
+                {selected !== id ? null : id === "features" ? (
+                  <DznFeatureShowcase signedIn={isLoggedIn} connected={loggedInContext === "connected_server"} />
+                ) : id === "feed" ? (
+                  <>
+                    <div className="dzn-hub-feed">
+                      <TopServersPanel rows={serverRows} locked={isPreviewMode} dataPending={homeStatsPending} />
+                      {isPreviewMode ? (
+                        <LockedPreviewPanel title="Recent Activity" text="Sign in with Discord to see recent kills, builds and server activity." />
+                      ) : (
+                        <RecentActivityPanel rows={activityRows} dataPending={homeStatsPending} />
+                      )}
+                    </div>
+                    <LiveServerRail />
+                  </>
+                ) : id === "map" ? (
+                  isPreviewMode ? (
+                    <NetworkPreview id="discovery" />
+                  ) : (
+                    <>
+                      <LiveMapPanel homeStats={displayHomeStats} dataPending={homeStatsPending} />
+                      <GameModeGrid counts={displayHomeStats.gameModes} dataPending={homeStatsPending} />
+                    </>
+                  )
+                ) : isPreviewMode ? (
+                  <NetworkPreview id="events" />
+                ) : (
+                  <>
+                    <EventLeaderboardPanel homeStats={displayHomeStats} />
+                    <Link className="dzn-hub-action" href="/events">Explore events <ChevronRight aria-hidden="true" /></Link>
+                  </>
+                )}
+              </section>
+            ))}
+          </div>
           <PricingUpgradeSection />
-          <BottomCta isPreview={isPreviewMode} />
-          <HomepageAuthDebug authState={authState} homeStats={liveStats.data} />
+          {process.env.NODE_ENV === "development" && <HomepageAuthDebug authState={authState} homeStats={liveStats.data} />}
         </motion.main>
 
         <Footer />
@@ -843,227 +836,80 @@ function DiscordIcon({ className = "" }: { className?: string }) {
 }
 
 function HeroDashboard({
-  homeStats,
   lastUpdated,
   error,
   isPreview,
   authStatus,
   loggedInContext,
-  dataPending,
 }: {
-  homeStats: HomeStats;
   lastUpdated: Date | null;
   error: string;
   isPreview: boolean;
   authStatus: HomepageAuthStatus;
   loggedInContext: "logged_out" | "no_server" | "connected_server";
-  dataPending: boolean;
 }) {
-  const serverRows = useMemo(() => dataPending ? [] : buildTopServerRows(homeStats), [dataPending, homeStats]);
-  const activityRows = useMemo(() => dataPending ? [] : buildActivityRows(homeStats), [dataPending, homeStats]);
   const isCheckingAccount = authStatus === "loading";
 
   return (
-    <motion.section
-      variants={stagger}
-      className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.65fr)_minmax(360px,0.85fr)]"
-    >
-      <motion.div
-        variants={fadeUp}
-        className="dzn-home-hero-card order-1 relative overflow-hidden rounded-xl border border-violet-300/18 bg-[#060a15]/64 p-5 shadow-[0_24px_90px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:p-7 lg:min-h-[430px] xl:col-start-1 xl:row-start-1"
-      >
-        <div className="dzn-home-hero-atmosphere" aria-hidden="true"><span className="dzn-home-hero-mist dzn-home-hero-mist--near" /><span className="dzn-home-hero-mist dzn-home-hero-mist--far" /><span className="dzn-home-hero-airlight" /></div>
-        <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#02030a] via-[#02030a]/54 to-transparent" />
-
-        <div className="relative z-10 flex h-full flex-col justify-between gap-7">
-          <div className="max-w-3xl">
-            <motion.div
-              variants={fadeUp}
-              className="mb-4 inline-flex items-center gap-2 rounded-full border border-violet-300/25 bg-violet-400/10 px-3 py-1 text-[0.65rem] font-black uppercase tracking-[0.22em] text-violet-100 shadow-[0_0_26px_rgba(139,92,246,0.18)]"
-            >
-              <Shield className="h-3.5 w-3.5" />
-              The universal DayZ server network
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(110,231,183,0.95)]" />
-            </motion.div>
-            <motion.h1
-              variants={fadeUp}
-              className="max-w-4xl text-5xl font-black uppercase leading-[0.9] tracking-normal text-white drop-shadow-[0_0_28px_rgba(139,92,246,0.3)] sm:text-6xl lg:text-7xl xl:text-[5.35rem]"
-            >
-              One Network.
-              <span className="block bg-gradient-to-r from-violet-200 via-violet-400 to-cyan-200 bg-clip-text text-transparent">
-                Every Server.
-              </span>
-            </motion.h1>
-            <motion.p
-              variants={fadeUp}
-              className="mt-5 max-w-2xl text-base leading-7 text-zinc-200/82 sm:text-lg"
-            >
-              Connected servers compete across live stat categories. Track kills,
-              K/D, longest kills, survival records, factions, activity, and server
-              reputation.
-            </motion.p>
-            <motion.p
-              variants={fadeUp}
-              className="mt-2 text-xl font-black uppercase text-white sm:text-2xl"
-            >
-              Prove your server is the best.
-            </motion.p>
-          </div>
-
-          <motion.div variants={fadeUp} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-3 sm:flex-row">
-              {isCheckingAccount ? (
-                <span className="inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-200/30 bg-cyan-300/10 px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-cyan-100">
-                  <RefreshCw className="h-4 w-4 animate-spin" />
-                  Checking account...
-                </span>
-              ) : isPreview ? (
-                <>
-                  <a
-                    href="/login?returnTo=/"
-                    className="group inline-flex items-center justify-center gap-2 rounded-lg border border-violet-200/45 bg-violet-600/86 px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-white shadow-[0_0_34px_rgba(124,58,237,0.42)] transition duration-300 hover:-translate-y-0.5 hover:bg-violet-500"
-                  >
-                    <Lock className="h-4 w-4" />
-                    Login with Discord
-                    <ChevronRight className="h-4 w-4 transition group-hover:translate-x-1" />
-                  </a>
-                  <a
-                    href={DZN_PUBLIC_DISCORD_INVITE_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group inline-flex items-center justify-center gap-2 rounded-lg border border-white/12 bg-white/[0.055] px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-zinc-100 transition duration-300 hover:-translate-y-0.5 hover:border-cyan-200/45 hover:bg-cyan-300/10 hover:text-white"
-                  >
-                    <DiscordIcon className="h-4 w-4" />
-                    Join DZN Discord
-                  </a>
-                </>
+    <motion.section variants={stagger} className="dzn-hub-hero" aria-labelledby="network-title">
+      <motion.div variants={fadeUp} className="dzn-hub-panorama" aria-hidden="true">
+        <DznFeatureArtwork variant="network" src="/media/feature-artwork/network-hero.webp" priority sizes="(max-width: 700px) 100vw, 62vw" />
+        <div className="dzn-home-hero-atmosphere" aria-hidden="true"><span className="dzn-home-hero-mist dzn-home-hero-mist--far" /></div>
+      </motion.div>
+      <div className="dzn-hub-copy">
+        <p className="dzn-hub-kicker"><Radio aria-hidden="true" /> DZN &nbsp; / &nbsp; DayZ communities</p>
+        <h1 id="network-title">One network.<span>Every server.</span></h1>
+        <p>Find your next DayZ server. See who’s on top and what’s happening right now.</p>
+        <div className="dzn-hub-actions">
+          {isCheckingAccount ? (
+            <span className="inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-200/30 bg-cyan-300/10 px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-cyan-100">
+              <RefreshCw className="h-4 w-4 animate-spin" />
+              Checking account...
+            </span>
+          ) : isPreview ? (
+            <>
+              <a href="/login?returnTo=/">
+                <Lock className="h-4 w-4" />
+                Login with Discord
+                <ChevronRight className="h-4 w-4" />
+              </a>
+              <a
+                href={DZN_PUBLIC_DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <DiscordIcon className="h-4 w-4" />
+                Join DZN Discord
+              </a>
+            </>
+          ) : (
+            <>
+              <a href="/leaderboards">
+                <Trophy className="h-4 w-4" />
+                <span><span className="hidden sm:inline">View </span>Leaderboards</span>
+                <ChevronRight className="h-4 w-4" />
+              </a>
+              {loggedInContext === "no_server" ? (
+                <a href="/setup">
+                  <Server className="h-4 w-4" />
+                  Add Your Server
+                </a>
               ) : (
-                <>
-                  <a
-                    href="/leaderboards"
-                    className="group inline-flex items-center justify-center gap-2 rounded-lg border border-violet-200/45 bg-violet-600/86 px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-white shadow-[0_0_34px_rgba(124,58,237,0.42)] transition duration-300 hover:-translate-y-0.5 hover:bg-violet-500"
-                  >
-                    <Trophy className="h-4 w-4" />
-                    View Leaderboards
-                    <ChevronRight className="h-4 w-4 transition group-hover:translate-x-1" />
-                  </a>
-                  {loggedInContext === "no_server" ? (
-                    <a
-                      href="/setup"
-                      className="group inline-flex items-center justify-center gap-2 rounded-lg border border-cyan-200/35 bg-cyan-300/10 px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-cyan-100 transition duration-300 hover:-translate-y-0.5 hover:border-cyan-100/60 hover:bg-cyan-300/16"
-                    >
-                      <Server className="h-4 w-4" />
-                      Add Your Server
-                    </a>
-                  ) : (
-                    <a
-                      href="/dashboard"
-                      className="group inline-flex items-center justify-center gap-2 rounded-lg border border-white/12 bg-white/[0.055] px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-zinc-100 transition duration-300 hover:-translate-y-0.5 hover:border-cyan-200/45 hover:bg-cyan-300/10 hover:text-white"
-                    >
-                      <Shield className="h-4 w-4" />
-                      Manage Server
-                    </a>
-                  )}
-                </>
+                <a href="/dashboard">
+                  <Shield className="h-4 w-4" />
+                  Manage Server
+                </a>
               )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-[0.68rem] font-bold uppercase tracking-[0.16em] text-zinc-400">
-              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-300/8 px-3 py-1 text-emerald-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(110,231,183,0.95)]" />
-                Auto-refreshed data
-              </span>
-              <span>
-                Last updated: {lastUpdated ? lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "syncing"}
-              </span>
-              {error ? <span className="text-amber-200">{error}</span> : null}
-            </div>
-          </motion.div>
-        </div>
-      </motion.div>
-
-      <motion.div variants={fadeUp} className="order-2 flex flex-col gap-4 xl:col-start-2 xl:row-span-2 xl:row-start-1">
-        <TopServersPanel rows={serverRows} locked={isPreview} dataPending={dataPending} />
-        {isPreview ? (
-          <>
-            <LockedPreviewPanel
-              title="Recent Activity"
-              text="Recent activity unlocks after Discord login."
-            />
-            <LockedPreviewPanel
-              title="Live Globe Tracker"
-              text="Global server nodes, sync status, and live map intelligence unlock after Discord login."
-            />
-          </>
-        ) : (
-          <>
-            <RecentActivityPanel rows={activityRows} dataPending={dataPending} />
-            <LiveMapPanel homeStats={homeStats} dataPending={dataPending} />
-          </>
-        )}
-      </motion.div>
-
-      <FeatureStrip locked={isPreview} className="order-3 xl:col-start-1 xl:row-start-2" />
-    </motion.section>
-  );
-}
-
-function HomepagePreviewUnlock() {
-  return (
-    <motion.section variants={fadeUp} className="dzn-preview-conversion" aria-labelledby="dzn-preview-conversion-title">
-      <div className="dzn-preview-conversion__copy">
-        <p className="dzn-preview-conversion__eyebrow">
-          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-          Preview mode
-        </p>
-        <h2 id="dzn-preview-conversion-title">Build your DZN profile in minutes.</h2>
-        <p>
-          Public visitors can see the network pitch. Discord login unlocks the setup flow, full profiles, rankings, reviews, activity, events, and owner tools.
-        </p>
-        <div className="dzn-preview-conversion__badges" aria-label="Public setup highlights">
-          <span><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> Starter trial for eligible accounts</span>
-          <span><Shield className="h-3.5 w-3.5" aria-hidden="true" /> Protected owner tools</span>
-          <span><Zap className="h-3.5 w-3.5" aria-hidden="true" /> Pro upgrade path</span>
+            </>
+          )}
         </div>
       </div>
-      <div className="dzn-preview-conversion__steps">
-        {previewConversionSteps.map((step) => {
-          const Icon = step.icon;
-          return (
-            <a
-              key={step.key}
-              href={step.href}
-              target={step.external ? "_blank" : undefined}
-              rel={step.external ? "noopener noreferrer" : undefined}
-              className={`dzn-preview-conversion__step dzn-preview-conversion__step--${step.tone}`}
-            >
-              <span className="dzn-preview-conversion__step-icon" aria-hidden="true">
-                <Icon className="h-4 w-4" />
-              </span>
-              <span className="dzn-preview-conversion__step-copy">
-                <strong>{step.title}</strong>
-                <small>{step.text}</small>
-              </span>
-              <span className="dzn-preview-conversion__step-action">
-                {step.label}
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-            </a>
-          );
-        })}
-      </div>
-    </motion.section>
-  );
-}
-
-function AuthCheckingPanel() {
-  return (
-    <motion.section
-      variants={fadeUp}
-      className="rounded-xl border border-cyan-300/18 bg-cyan-300/[0.055] p-4 text-sm font-bold text-cyan-100 shadow-[0_18px_60px_rgba(0,0,0,0.22)] backdrop-blur-xl"
-      role="status"
-      aria-live="polite"
-    >
-      Checking account...
+      {!isPreview && (error || lastUpdated) ? (
+        <span className="dzn-hub-updated">
+          <RefreshCw aria-hidden="true" />
+          {error || ("Updated " + lastUpdated?.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }))}
+        </span>
+      ) : null}
     </motion.section>
   );
 }
@@ -1150,11 +996,7 @@ function TopServersPanel({ rows, locked = false, dataPending = false }: { rows: 
           <span className="dzn-top-servers-view dzn-top-servers-view--static">
             Preview
           </span>
-        ) : (
-          <a href="/leaderboards" className="dzn-top-servers-view">
-            View All <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-        )}
+        ) : null}
       </div>
 
       <div className="dzn-top-servers-table">
@@ -1259,19 +1101,14 @@ function LiveMapPanel({ homeStats, dataPending = false }: { homeStats: HomeStats
           <p className="text-[0.66rem] font-black uppercase tracking-[0.18em] text-cyan-200">
             Live Operational Map
           </p>
-          <p className="mt-1 text-sm font-bold text-white">DZN network intelligence online</p>
-          <p className="mt-1 text-xs text-zinc-400">
-            {homeStats.syncHealth.active > 0
-              ? `${homeStats.syncHealth.active} active public sync node${homeStats.syncHealth.active === 1 ? "" : "s"}`
-              : "Public server signals connected"}
-          </p>
+          <h2 className="mt-1 font-bold text-white">Connected communities</h2>
         </div>
         <DznOperationalGlobe nodes={nodes} />
       </div>
       <div className="relative mt-3 grid grid-cols-3 gap-2 text-center">
         <MiniMetric label="Sync Active" value={dataPending ? "Syncing" : formatNumber(homeStats.syncHealth.active)} />
         <MiniMetric label="Pending" value={dataPending ? "Syncing" : formatNumber(homeStats.syncHealth.pending)} />
-        <MiniMetric label="ADM Events" value={dataPending ? "Syncing events" : formatNumber(totalEventsTracked)} />
+        <MiniMetric label="Events Tracked" value={dataPending ? "Syncing events" : formatNumber(totalEventsTracked)} />
       </div>
     </div>
   );
@@ -1291,46 +1128,20 @@ function DznOperationalGlobePlaceholder() {
   );
 }
 
-function FeatureStrip({ className = "", locked }: { className?: string; locked: boolean }) {
-  return (
-    <motion.section variants={fadeUp} id="features" className={`dzn-feature-grid ${className}`}>
-      {featureCards.map((feature) => {
-        const Icon = feature.icon;
-        return (
-          <motion.article
-            key={feature.key}
-            id={feature.key === "events" ? "server-events" : undefined}
-            whileHover={{ y: -4 }}
-            className={`dzn-feature-card dzn-feature-card--${feature.accent} scroll-mt-28`}
-          >
-            <div className="dzn-feature-card__icon">
-              <Icon aria-hidden="true" />
-            </div>
-            <h2 className="dzn-feature-card__title">{feature.title}</h2>
-            <p className="dzn-feature-card__description">{feature.description}</p>
-            {locked ? (
-              <div className="dzn-feature-card__locked">
-                <Lock aria-hidden="true" />
-                Login Required
-              </div>
-            ) : null}
-          </motion.article>
-        );
-      })}
-    </motion.section>
-  );
-}
-
 function PricingUpgradeSection() {
   return (
-    <motion.section variants={fadeUp} id="pricing" className="scroll-mt-24 border-y border-white/15 py-8">
-      <p className="text-xs font-black uppercase text-cyan-200">DZN owner plans</p>
-      <h2 className="mt-2 text-2xl font-black text-white">Starter and Pro</h2>
-      <p className="mt-3 text-sm leading-6 text-zinc-300">{PAYMENT_COPY.player}</p>
-      <p className="mt-2 text-sm leading-6 text-zinc-300"><PriceCopy>{PAYMENT_COPY.starterOffer}</PriceCopy>. Pro: <PriceCopy>{PAYMENT_COPY.proPrice}</PriceCopy>, no trial.</p>
-      <CurrencyNote />
-      <p className="mt-2 text-sm leading-6 text-zinc-400">Payment method required. Both plans renew monthly until cancelled. Trial eligibility is checked on your account.</p>
-      <Link href="/pricing" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded border border-cyan-200/40 bg-cyan-400/10 px-4 py-3 text-sm font-bold text-cyan-100 hover:bg-cyan-400/20">
+    <motion.section variants={fadeUp} id="pricing" className="dzn-hub-pricing">
+      <div>
+        <h2>Server owner plans</h2>
+        <p>{PAYMENT_COPY.player}</p>
+        <details>
+          <summary>Starter and Pro pricing</summary>
+          <p className="mt-2 text-sm leading-6 text-zinc-300"><PriceCopy>{PAYMENT_COPY.starterOffer}</PriceCopy>. Pro: <PriceCopy>{PAYMENT_COPY.proPrice}</PriceCopy>, no trial.</p>
+          <CurrencyNote />
+          <p className="mt-2 text-sm leading-6 text-zinc-400">Payment method required. Both plans renew monthly until cancelled. Trial eligibility is checked on your account.</p>
+        </details>
+      </div>
+      <Link href="/pricing" className="dzn-hub-action">
         Compare owner plans <ChevronRight aria-hidden="true" className="h-4 w-4" />
       </Link>
     </motion.section>
@@ -1453,17 +1264,8 @@ function NetworkOverview({ homeStats, dataPending = false }: { homeStats: HomeSt
   ];
 
   return (
-    <motion.section variants={fadeUp} id="stats" className="dzn-home-panel dzn-stats-strip rounded-xl border border-white/10 bg-[#050914]/66 p-4 backdrop-blur-xl">
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <div>
-          <p className="text-[0.66rem] font-black uppercase tracking-[0.18em] text-cyan-200">Network Overview</p>
-          <h2 className="text-xl font-black uppercase text-white">Live server intelligence</h2>
-        </div>
-        <span className="rounded-full border border-emerald-300/20 bg-emerald-300/8 px-3 py-1 text-[0.62rem] font-black uppercase tracking-[0.16em] text-emerald-200">
-          Live pulse
-        </span>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <motion.section variants={fadeUp} id="stats" aria-label="Network overview" className="dzn-hub-stats">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
@@ -1474,77 +1276,9 @@ function NetworkOverview({ homeStats, dataPending = false }: { homeStats: HomeSt
               <div className="dzn-stat-copy">
                 <p className="dzn-stat-value">{stat.value}</p>
                 <p className="dzn-stat-label">{stat.label}</p>
-                {stat.detail ? <p className="dzn-stat-detail">{stat.detail}</p> : null}
+                {stat.detail ? <p className="sr-only">{stat.detail}</p> : null}
               </div>
             </div>
-          );
-        })}
-      </div>
-    </motion.section>
-  );
-}
-
-function NetworkPulse({ homeStats, dataPending = false }: { homeStats: HomeStats; dataPending?: boolean }) {
-  const topServer = homeStats.network_pulse.top_server ?? homeStats.topServers[0] ?? null;
-  const currentEvent = homeStats.network_pulse.current_event;
-  const totalEventsTracked = Math.max(homeStats.totalEventsTracked, homeStats.totals.totalEventsTracked, homeStats.network_pulse.events, homeStats.totals.recentEventsCount);
-  const topKills = numberOrZero(topServer?.total_kills);
-  const topDeaths = numberOrZero(topServer?.ranked_deaths);
-  const topKd = topServer ? (topKills === 0 ? "Awaiting data" : topDeaths > 0 ? (topKills / topDeaths).toFixed(2) : "Flawless") : "Pending";
-  const pulseCards = [
-    {
-      icon: Wifi,
-      eyebrow: "Active Servers",
-      value: dataPending ? "Syncing" : `${formatNumber(homeStats.network_pulse.active_servers || homeStats.syncHealth.active)} active`,
-      detail: "Live and online right now",
-      theme: "active",
-    },
-    {
-      icon: Activity,
-      eyebrow: "Events Tracked",
-      value: dataPending ? "Syncing events" : `${formatNumber(totalEventsTracked)} events`,
-      detail: "All-time ADM events tracked",
-      theme: "events",
-    },
-    {
-      icon: Trophy,
-      eyebrow: "Top Server",
-      value: topServer ? formatServerDisplayName(topServer.server_name) : "No ranked server yet",
-      detail: topServer ? `Score: ${topServer.score_label ?? formatNumber(topServer.score ?? 0)} | K/D: ${topKd}` : "Waiting for leaderboard data",
-      theme: "top",
-    },
-    {
-      icon: Timer,
-      eyebrow: "Current Event",
-      value: currentEvent ? currentEvent.title : "No event live",
-      detail: currentEvent?.description ?? "Next event coming soon",
-      theme: "event",
-    },
-  ];
-
-  return (
-    <motion.section variants={fadeUp} className="dzn-home-panel dzn-network-pulse rounded-xl border border-white/10 bg-[#050914]/66 p-4 backdrop-blur-xl">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div>
-          <p className="text-[0.66rem] font-black uppercase tracking-[0.18em] text-violet-200">Network Pulse</p>
-          <h2 className="text-xl font-black uppercase text-white">Competition modes online</h2>
-        </div>
-        <span className="dzn-pulse-live-pill">Live</span>
-      </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        {pulseCards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <article key={card.eyebrow} className={`dzn-pulse-card dzn-pulse-card--${card.theme}`}>
-              <span className="dzn-pulse-icon" aria-hidden="true">
-                <Icon className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <p className="dzn-pulse-eyebrow">{card.eyebrow}</p>
-                <p className="dzn-pulse-value">{card.value}</p>
-                <p className="dzn-pulse-detail">{card.detail}</p>
-              </div>
-            </article>
           );
         })}
       </div>
@@ -1638,6 +1372,7 @@ function EventLeaderboardPanel({ homeStats }: { homeStats: HomeStats }) {
 }
 
 function BuildTrackingLeaderboard({ leaderboard }: { leaderboard: PublicEventLeaderboard }) {
+  useEffect(preloadBuildLeaderboardImages, []);
   const rows = leaderboard.rows.slice(0, 10);
   const topServer = rows[0] ?? null;
   const topServerHref = topServer?.slug ? `/servers/profile?slug=${encodeURIComponent(topServer.slug)}` : "/servers";
@@ -1831,42 +1566,6 @@ function getBuildRankTone(rank: number) {
   return "standard";
 }
 
-function BottomCta({ isPreview }: { isPreview: boolean }) {
-  return (
-    <motion.section
-      variants={fadeUp}
-      id="events"
-      className="dzn-home-cta relative overflow-hidden rounded-xl border border-violet-300/18 bg-[#080b16]/74 p-5 backdrop-blur-xl sm:p-6"
-    >
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_10%_20%,rgba(124,58,237,0.2),transparent_30%),radial-gradient(circle_at_90%_20%,rgba(34,211,238,0.12),transparent_26%)]" />
-      <div className="relative z-10 flex flex-col items-start justify-between gap-5 lg:flex-row lg:items-center">
-        <div className="max-w-3xl">
-          <p className="text-[0.66rem] font-black uppercase tracking-[0.2em] text-violet-200">
-            Be part of something bigger
-          </p>
-          <h2 className="mt-2 text-2xl font-black uppercase text-white sm:text-3xl">
-            {isPreview ? "Discover what DZN unlocks." : "Join a growing network of DayZ servers and communities."}
-          </h2>
-          <p className="mt-3 text-sm leading-6 text-zinc-300/82">
-            {isPreview
-              ? "Discord login unlocks full rankings, server profiles, reviews, activity, events, and invite links."
-              : "Build your community reputation, let every player and faction contribute to your server ranking, and prove your server is the best."}
-          </p>
-        </div>
-        {isPreview ? (
-          <a
-            href="#features"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-violet-200/45 bg-violet-600 px-5 py-3 text-xs font-black uppercase tracking-[0.14em] text-white shadow-[0_0_32px_rgba(124,58,237,0.36)] transition duration-300 hover:-translate-y-0.5 hover:bg-violet-500 sm:w-auto"
-          >
-            Learn More
-            <ChevronRight className="h-4 w-4" />
-          </a>
-        ) : null}
-      </div>
-    </motion.section>
-  );
-}
-
 function PanelShell({
   title,
   href,
@@ -1888,7 +1587,7 @@ function PanelShell({
           <h2 className="text-sm font-black uppercase tracking-[0.1em] text-white">{title}</h2>
         </div>
         <a href={href} className="text-[0.66rem] font-black uppercase tracking-[0.14em] text-violet-200 hover:text-white">
-          View All
+          Servers
         </a>
       </div>
       {children}
@@ -1898,9 +1597,9 @@ function PanelShell({
 
 function MiniMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-white/[0.06] bg-black/18 px-2 py-2">
+    <div title={label === "Events Tracked" ? "All-time ADM events tracked" : undefined} className="rounded-lg border border-white/[0.06] bg-black/18 px-2 py-2">
       <p className="text-sm font-black text-white">{value}</p>
-      <p className="text-[0.62rem] font-bold uppercase tracking-[0.12em] text-zinc-500">{label}</p>
+      <p className="text-[0.62rem] font-bold uppercase tracking-[0.12em] text-zinc-300">{label}</p>
     </div>
   );
 }
@@ -2260,7 +1959,7 @@ function buildTopServerRows(homeStats: HomeStats): TopServerPanelRow[] {
     };
   });
 
-  return rows.length > 0 ? rows : fallbackTopServers;
+  return rows;
 }
 
 function isScoreBreakdown(value: unknown): value is ScoreBreakdown {
