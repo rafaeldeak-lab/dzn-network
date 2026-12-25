@@ -36,6 +36,9 @@ for (const update of DZN_OFFICIAL_UPDATES) {
 }
 
 const ordered = officialDznUpdates();
+const networkHome = ordered.find((update) => update.id === "network-home-feature-explorer");
+assert.equal(networkHome?.href, "/#features", "The Network announcement must open the feature picker directly.");
+assert.equal(networkHome?.audience, "Everyone", "The feature explorer is available before sign-in.");
 assert.equal(ordered[0].id,DZN_OFFICIAL_UPDATES[0].id,"Place the newest entry first so the release ping matches the feed.");
 for(const id of ["comms-mobile-and-group-tools","comms-private-invitations","competition-centre-server-wars","public-server-profile-refresh","player-rankings-by-mode"]){
   assert.ok(ordered.some(item=>item.id===id),"Keep the launch note for "+id);
