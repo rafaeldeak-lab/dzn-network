@@ -1,4 +1,5 @@
 "use client";
+import { prepareReveal, RewardReveal } from "./reward-reveal";
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { ArrowLeft, PackageOpen } from "lucide-react";
@@ -7,7 +8,7 @@ import { sampleCrate, tryReward } from "@/lib/fitting-room";
 import type { Survivor } from "@/lib/survivor";
 import { supplyCases, type SupplyCase } from "@/lib/vault-supplies";
 import type { VaultCatalogItem } from "@/lib/vault";
-import { SupplyArt, supplyStyle } from "./supply-art";
+import { supplyStyle } from "./supply-art";
 import { CaseModel } from "./supply-room";
 import { useVaultMotion } from "./use-vault-motion";
 
@@ -21,6 +22,7 @@ export function TestCrates({ onBack, onFit }: { onBack: () => void; onFit: (kit:
   const style = tier ? { "--case": box.colour, "--chest": `url("/vault/caches/${box.art}-v1.png")` } as CSSProperties : supplyStyle(box);
   useEffect(() => {
     if (!opening) return;
+    prepareReveal();
     const timer = setTimeout(() => setOpening(false), motion ? 2340 : 0);
     return () => clearTimeout(timer);
   }, [opening, motion]);
@@ -38,17 +40,8 @@ export function TestCrates({ onBack, onFit }: { onBack: () => void; onFit: (kit:
     </div>
     <div className="case-stage" aria-live="polite">
       <div className="case-line"><small>{box.name}</small><small>Test only</small></div>
-      {revealed ? <>
-        <h3>Try a reward on a matching kit</h3>
-        <div className="case-won" data-count={won.length}>
-          {won.map((item, index) => <button key={item.id} data-rarity={item.rarity}
-            style={{ "--delay": index * .28 + "s" } as CSSProperties} onClick={() => onFit(tryReward(item))}>
-            <small>{item.kind}</small>
-            <span className="case-visual"><SupplyArt item={item} motion={motion} /></span>
-            <strong>{item.name}</strong><span>Try on</span>
-          </button>)}
-        </div>
-      </> : <>
+      {revealed ? <RewardReveal key={won.map(item => item.id).join(",")} test items={won}
+        motion={motion} onInspect={item => onFit(tryReward(item))} /> : <>
         <CaseModel opening={opening} tier={tier} />
         <h3>{opening ? "Breaking the seal" : box.name}</h3>
         <p>{box.id === "mythic" ? "Three test rewards with a 50% chance of a fourth." : "Three different test rewards."}</p>

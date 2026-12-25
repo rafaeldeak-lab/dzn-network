@@ -1,0 +1,218 @@
+.reveal {
+  width: min(100%, 820px);
+  margin: 0 auto 15px;
+  container-type: inline-size;
+}
+.stage {
+  height: clamp(212px, 34svh, 365px);
+  position: relative;
+  isolation: isolate;
+  scroll-margin-block: 55px;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--case) 14%, transparent), transparent 70%);
+}
+.light {
+  position: absolute;
+  inset: -12% -4% -4%;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse, black 26%, transparent 74%);
+}
+.light::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse, #fff9 2%, var(--case) 12%, transparent 60%);
+  animation: bloom 0.9s ease-out both;
+}
+.light i {
+  position: absolute;
+  inset: -100% 0 0;
+  background:
+    radial-gradient(ellipse 1px 2px at 16% 40%, #fff, transparent),
+    radial-gradient(ellipse 1.5px 2px at 80% 87%, var(--case), transparent);
+  background-size: 116px 134px;
+  animation: drift 7s linear infinite;
+  opacity: 0.72;
+}
+.light i:nth-child(2) {
+  animation-duration: 11s;
+  animation-delay: -5s;
+  left: 10%;
+  filter: blur(1px);
+}
+.light i:nth-child(3) {
+  animation-duration: 5s;
+  animation-delay: -3s;
+  left: -15%;
+  opacity: 0.45;
+}
+.model,
+.model canvas,
+.print {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.model canvas {
+  display: block;
+  cursor: grab;
+  touch-action: pan-y;
+  opacity: 0;
+}
+.model[data-model="ready"] canvas {
+  opacity: 1;
+}
+.stage :global(.dzn-supply-art) {
+  background-color: transparent;
+  background-image: none;
+}
+.model canvas:active {
+  cursor: grabbing;
+}
+.model canvas:focus-visible,
+.reveal button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.hint {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  inset: auto 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ced8ed;
+  pointer-events: none;
+  text-shadow: 0 1px 4px #000;
+}
+.print {
+  inset: 5% 0;
+  height: 90%;
+  animation: arrive 0.48s ease-out both;
+}
+.controls {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 6px;
+  max-width: 620px;
+  margin: 10px auto 14px;
+}
+.controls button {
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  background: #0b101bc9;
+}
+.controls h3 {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.controls small {
+  letter-spacing: 0.09em;
+  text-wrap: balance;
+}
+.rail {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  justify-content: center;
+  height: clamp(52px, 11cqi, 76px);
+}
+.rail button {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  max-width: 100px;
+  padding: 0;
+  min-width: 0;
+  background: #0c111d;
+}
+.rail button[aria-pressed="true"] {
+  box-shadow: 0 0 16px color-mix(in srgb, var(--case) 16%, transparent);
+}
+.rail b {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 2px 4px;
+  background: var(--case);
+  color: #080d16;
+  text-transform: uppercase;
+  font:
+    900 9px/1.1 ui-monospace,
+    monospace;
+  border-bottom-left-radius: 4px;
+}
+.rail .inspect {
+  flex: 0 0 96px;
+  color: var(--case);
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--case);
+  transform: scaleX(0);
+  transform-origin: left;
+  box-shadow: 0 0 10px var(--case);
+}
+@container (max-width:420px) {
+  .rail {
+    gap: 5px;
+  }
+  .rail .inspect {
+    flex-basis: 56px;
+    font-size: 11px;
+  }
+  .controls small {
+    font-size: 9px;
+    letter-spacing: 0.04em;
+  }
+  .controls h3 {
+    font-size: 18px;
+  }
+  .stage {
+    height: clamp(172px, 56cqi, 226px);
+  }
+}
+@keyframes bloom {
+  from {
+    opacity: 0.86;
+    transform: scale(0.36);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+@keyframes drift {
+  from {
+    transform: translateY(134px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.87);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .print {
+    animation: none;
+  }
+}
