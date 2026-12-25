@@ -1,42 +1,48 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Check, ChevronRight, CircleHelp, Columns2, Layers, Pause, Play } from "lucide-react";
 import styles from "./plans.module.css";
 
-export function Outpost() {
+import { startScene, type Scene } from "./scene-motion";
+
+const Motion = createContext({ paused: false, toggle: () => {} });
+
+export function ActionScenes({ children }: { children: ReactNode }) {
   const [paused, setPaused] = useState(false);
-  const frame = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(true);
+  return <Motion.Provider value={{ paused, toggle: () => setPaused(p => !p) }}>
+    <main className={styles.plans} data-paused={paused}>{children}</main>
+  </Motion.Provider>;
+}
+
+function SceneArt({ kind, className }: { kind: Scene; className: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const { paused } = useContext(Motion);
   useEffect(() => {
-    if (!frame.current || !window.IntersectionObserver) return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
-    observer.observe(frame.current);
-    return () => observer.disconnect();
-  }, []);
+    if (canvas.current && !paused) return startScene(canvas.current, kind);
+  }, [kind, paused]);
+  return <div aria-hidden="true" className={className}>
+    <Image src={"/media/pricing/plans-" + kind + ".webp"} alt="" fill sizes={kind === "breakout" || kind === "stormfront" ? "100vw" : "(min-width: 800px) 50vw, 100vw"} priority={kind === "breakout"} />
+    <canvas ref={canvas} />
+  </div>;
+}
+
+export function CityScene() {
+  return <SceneArt kind="stormfront" className={styles.city} />;
+}
+
+export function PlanWeather({ kind }: { kind: "whiteout" | "airlift" }) {
+  return <SceneArt kind={kind} className={styles.weather} />;
+}
+
+export function Chase() {
+  const { paused, toggle } = useContext(Motion);
   const Action = paused ? Play : Pause;
-  const label = paused ? "Play outpost animation" : "Pause outpost animation";
+  const label = paused ? "Play background animations" : "Pause background animations";
   return <>
-    <div aria-hidden="true" className={styles.scene} ref={frame} data-paused={paused || !visible}>
-      <Image src="/media/pricing/dzn-pricing-command-outpost-v1.webp" alt="" fill sizes="(max-width: 650px) 650px, 85vw" priority />
-      <div className={styles.mist} />
-      <div className={styles.beam} />
-      <div className={styles.beacon} />
-      <div className={styles.windows} />
-      <div className={styles.flight}>
-        <svg viewBox="0 0 104 44" fill="#060a14">
-          <path d="M8 20 1 5h6l11 13 26 3 6-7h20l5 3c12 0 18 8 20 12 2 6-18 7-29 6l-18-3-6-6-27-5-6 5H5l3-6Z" />
-          <path d="M76 19h5c4 1 8 5 10 9l-12-3Zm-4 0 3 6-8-1v-5Z" fill="#455374" />
-          <path stroke="#060a14" strokeWidth="2.5" fill="none" d="M62 15V9M57 33l-3 6m27-5 2 6m-38-1 43 1 5-2" />
-          <ellipse className={styles.rotor} cx="62" cy="9" rx="41" ry="1.5" />
-          <circle cx="11" cy="19" r="6" fill="none" stroke="#10131f" strokeWidth="2" />
-          <circle className={styles.lamp} cx="8" cy="8" r="2.4" fill="#ff6759" />
-          <circle cx="91" cy="31" r="1.5" fill="#ffddb1" />
-        </svg>
-      </div>
-    </div>
-    <button type="button" className={styles.pause} title={label} aria-label={label} onClick={() => setPaused(!paused)}>
+    <SceneArt kind="breakout" className={styles.scene} />
+    <button type="button" className={styles.pause} title={label} aria-label={label} onClick={toggle}>
       <Action aria-hidden="true" />
     </button>
   </>;

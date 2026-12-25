@@ -193,6 +193,10 @@ export async function updateServerSettings(linkedServerId: string, data: {
   });
 }
 
+export async function getPlanSchedule(signal: AbortSignal) {
+  return request<import("../../lib/billing/plan-schedule").PlanSnapshot>("/api/billing/plan-schedule", { cache: "no-store", signal });
+}
+
 export async function getBillingStatus() {
   return request<BillingStatus>("/api/billing/status");
 }
