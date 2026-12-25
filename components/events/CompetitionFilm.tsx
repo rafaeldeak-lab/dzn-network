@@ -1,105 +1,72 @@
 "use client";
 
-import { Pause, Play, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Trophy } from "lucide-react";
+import { useEffect, useRef } from "react";
 
 import styles from "./competition.module.css";
 
-export function StadiumFilm() {
+// Keep the poster until the film is on screen and playback is allowed.
+export function useVisibleFilm(threshold = 0.15) {
   const player = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const paused = useRef<boolean | null>(null);
-
   useEffect(() => {
     const video = player.current;
-    if (!video) return;
+    if (!video || !("IntersectionObserver" in window)) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
     let visible = false;
     const sync = () => {
-      const stop = paused.current ?? (motion.matches || connection?.saveData);
-      if (stop || document.hidden || !visible || video.closest("section")?.querySelector("dialog[open]")) {
+      if (!visible || document.hidden || motion.matches || connection?.saveData) {
         video.pause();
         return;
       }
-      void video.play().catch(() => { /* Autoplay blocked. Keep the poster and manual play control. */ });
+      void video.play().catch(() => { /* The still frame remains visible if autoplay is blocked. */ });
     };
-    const preference = () => { paused.current = null; sync(); };
     const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
+      visible = entry.isIntersecting && entry.intersectionRatio >= threshold;
       sync();
-    });
+    }, { threshold });
     observer.observe(video);
-    const dialog = video.closest("section")?.querySelector("dialog");
-    dialog?.addEventListener("close", sync);
-    motion.addEventListener("change", preference);
+    motion.addEventListener("change", sync);
+    connection?.addEventListener?.("change", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
       observer.disconnect();
-      motion.removeEventListener("change", preference);
-      dialog?.removeEventListener("close", sync);
+      motion.removeEventListener("change", sync);
+      connection?.removeEventListener?.("change", sync);
       document.removeEventListener("visibilitychange", sync);
       video.pause();
     };
-  }, []);
+  }, [threshold]);
+  return player;
+}
 
+export function StadiumFilm() {
+  const player = useVisibleFilm();
   return (
     <div className={styles.art}>
-      <video ref={player} src="/media/competition-centre/stadium.mp4" aria-hidden="true" loop muted playsInline preload="none"
-        poster="/media/competition-centre/stadium.webp" onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)}
-        onError={() => setFailed(true)} hidden={failed} />
-      {!failed && (
-        <button type="button" className={styles.motion} aria-label={playing ? "Pause background" : "Play background"}
-          onClick={() => {
-            const video = player.current;
-            if (!video) return;
-            paused.current = !video.paused;
-            if (video.paused) void video.play().catch(() => setFailed(true));
-            else video.pause();
-          }}>
-          {playing ? <Pause size={16} /> : <Play size={16} />}
-        </button>
-      )}
+      <video ref={player} src="/media/competition-centre/stadium.mp4" aria-hidden="true" loop muted playsInline
+        preload="none" poster="/media/competition-centre/stadium.webp" />
     </div>
   );
 }
 
-export function BracketFilm({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const player = useRef<HTMLVideoElement>(null);
-  const [failed, setFailed] = useState(false);
-  function show() {
-    const modal = dialog.current;
-    if (!modal) return;
-    modal.showModal();
-    onOpenChange?.(true);
-    modal.closest("section")?.querySelector<HTMLVideoElement>("video[aria-hidden]")?.pause();
-    if (player.current) {
-      player.current.currentTime = 0;
-      void player.current.play().catch(() => { /* Native controls remain available. */ });
-    }
-  }
-
+export function BracketFilm() {
+  const player = useVisibleFilm(0.55);
   return (
-    <>
-      <button type="button" className={styles.secondary} onClick={show} aria-haspopup="dialog">
-        <Play size={16} fill="currentColor" />Bracket preview
-      </button>
-      <dialog ref={dialog} aria-label="Server Wars bracket preview" className={styles.dialog}
-        onClose={() => { player.current?.pause(); onOpenChange?.(false); }} onClick={(event) => { if (event.target === dialog.current) dialog.current?.close(); }}>
-        <div>
-          <header>
-            <strong>Server Wars · Example bracket</strong>
-            <button type="button" aria-label="Close preview" onClick={() => dialog.current?.close()}><X size={20} /></button>
-          </header>
-          {failed ? <p>Video unavailable. Each winning server advances to the next round.</p> : (
-            <video controls muted playsInline preload="none" ref={player} src="/media/feature-artwork/events-bracket.mp4"
-              aria-label="Eight fictional servers progress through quarter-finals, semi-finals and the final" onError={() => setFailed(true)} />
-          )}
-          <p>Eight fictional servers. Four quarter-finals, two semi-finals and one final decide the winner.</p>
-        </div>
-      </dialog>
-    </>
+    <figure className={styles.bracketFilm} aria-label="Server Wars example bracket">
+      <video ref={player} src="/media/feature-artwork/events-bracket.mp4" poster="/media/feature-artwork/events.webp"
+        loop muted playsInline preload="none" width="800" height="506" aria-hidden="true" />
+      <figcaption>
+        <div className={styles.kicker}><Trophy size={16} />Server Wars example</div>
+        <h2>Road to the final</h2>
+        <p>Eight fictional servers face off in a knockout tournament. Each win takes a server to the next round.</p>
+        <ol aria-label="Servers in each round">
+          <li><strong>8</strong>Quarter-finals</li>
+          <li><strong>4</strong>Semi-finals</li>
+          <li><strong>2</strong>Final</li>
+          <li><strong>1</strong>Champion</li>
+        </ol>
+      </figcaption>
+    </figure>
   );
 }
