@@ -1,0 +1,213 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { ArrowRight, Bell, Check, LockKeyhole, Search, X, Plus } from "lucide-react";
+import { sendCommsMessage, updateConversation, type CommsChannel, type CommsHistoryMessage } from "./comms-history-client";
+import ui from "./chat.module.css";
+
+export const privacy = "Only members can join. For support and safety, the DZN platform owner can search messages, including originals, deleted messages and reported versions, for 30 days from sending.";
+
+export function Sheet({title,close,children}:{title:string;close:()=>void;children:ReactNode}) {
+  const ref=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const dialog=ref.current!;
+    dialog.showModal();
+    return ()=>dialog.close();
+  },[]);
+  return <dialog ref={ref} aria-label={title} className={ui.sheet} onCancel={close} onClick={e=>{if(e.target===ref.current)close();}}>
+    <div>
+      <header><h2>{title}</h2><button type="button" aria-label="Close" onClick={close}><X size={20}/></button></header>
+      {children}
+    </div>
+  </dialog>;
+}
+
+const gifs = {
+  gg:"GG good game win", hype:"Let’s go hype excited", rip:"RIP back to the coast dead", lol:"LOL laugh funny",
+  squad:"Squad up team", oops:"Oops sorry", clutch:"Clutch last alive", brb:"Be right back looting"
+};
+const emojiSets = [
+  ["Popular","😂laugh 🔥fire 💜heart 👍yes 🫡salute 💀skull 🚀boost 👀eyes 🥳party 🫶love 🙌yay 👏clap 😎cool 🤣lol 🏆trophy 👋wave"],
+  ["Faces","😀grin 😃smile 😁happy 😅sweat 😉wink 😊blush 😇angel 😍love 🥰hearts 😘kiss 😋yum 😜tongue 🤪crazy 🤔think 🤫quiet 😬grimace 🙄eyes 🫠melt 🥹moved 😭cry 😱scream 🥺please 😢sad 😤mad 😡angry 🤯mind 🥶cold 😴sleep 🤡clown 👻ghost 🤖robot 😈devil 😮wow"],
+  ["Gestures","👎no 👌ok ✌peace 🤞luck 🤙call 🤝deal 🙏thanks 💪strong 👊fist 👉right 👈left 👆up 👇down 🤚stop 👐hands 🫵you"],
+  ["Survival","🧟zombie 🪖helmet 🎒bag 🥾boot 🧤gloves 🧢cap 🔦light 🔪knife 🪓axe 🪚saw 🔨hammer 🛠tools 🧱brick 🛢barrel ⛺camp 🏕camp 🧭compass 🗺map 🚗car 🚁heli 🛶boat 🌲tree 🐻bear 🐺wolf 🦌deer 🐔chicken 🥫food 🍎apple 💧water 🩹bandage 🩸blood 💊pills"],
+  ["Symbols","💯hundred 💥boom ⚡lightning ✨sparkle ⭐star 🎉party 🥇first 🎯target 🎮game 👑crown ✅check ❌cross ⛔stop 🚨alert 🔔bell 💬chat 💙blue 💚green 🖤black 💛yellow 🧡orange 💔broken 💕love 💎diamond"]
+];
+function Gif({id}:{id:string}) {
+  const label=gifs[id as keyof typeof gifs];
+  return <span className={ui.gif}><Image unoptimized src={"/comms/"+id+".gif"} width={240} height={136} alt={label}/><span>{label}</span></span>;
+}
+export function MessageBody({body}:{body:string}) {
+  return <div className={ui.body}>{body.split(/(\[GIF:[a-z]+\])/g).map((part,i)=>{
+    const id=part.slice(5,-1);
+    return i%2 && Object.hasOwn(gifs,id) && i<8 ? <Gif key={i} id={id}/> : part;
+  })}</div>;
+}
+export function Picker({mode,close,pick,allowed,chosen=[]}:{mode:"emoji"|"gif"|"react";close:()=>void;pick:(symbol:string)=>void;allowed?:string[];chosen?:string[]}) {
+  const [query,setQuery]=useState("");
+  const q=query.toLowerCase().trim();
+  const catalog=emojiSets.map(([title,list])=>({title,items:list.split(" ").filter(item=>(!allowed || allowed.includes([...item][0])) && (title.toLowerCase()+" "+item).includes(q))})).filter(group=>group.items.length);
+  const choices=Object.entries(gifs).filter(([id,label])=>(id+" "+label.toLowerCase()).includes(q));
+  return <Sheet title={mode==="gif"?"DZN GIFs":mode==="react"?"React to message":"Emoji"} close={close}>
+    <label className={ui.search}><Search size={18}/><input aria-label="Search picker" placeholder={mode==="gif"?"Search GIFs":"Search emoji"} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+    {mode==="react" && <p>Tap a highlighted emoji to remove your reaction.</p>}
+    <div className={ui.options}>
+      {mode==="gif"? <div className={ui.gifs}>{choices.map(([id,label])=><button type="button" key={id} aria-label={label} onClick={()=>pick("[GIF:"+id+"]")}><Gif id={id}/></button>)}</div>
+        :catalog.map(({title,items})=><section key={title}><h3>{title}</h3><div className={ui.emojis}>{items.map(item=>{
+          const [symbol,...name]=[...item];
+          return <button type="button" key={item} aria-pressed={chosen.includes(symbol)} title={name.join("")} aria-label={symbol+" "+name.join("")} onClick={()=>pick(symbol)}>{symbol}</button>;
+        })}</div></section>)}
+      {!(mode==="gif"?choices:catalog).length && <p>No matches. Try another search.</p>}
+    </div>
+  </Sheet>;
+}
+
+type Invite={slug:string;sender:string;name:string};
+type Room={slug:string;latest:string|null;created_at:string|null;mention:number;members:string;pending:number};
+type Inbox={rooms:Room[];requests:Invite[]};
+const empty:Inbox={rooms:[],requests:[]};
+const prefKey="dzn.chat.alerts";
+export function useInbox(enabled:boolean,current:string) {
+  const [data,setData]=useState<Inbox>(empty);
+  const [notice,setNotice]=useState("");
+  const [unread,setUnread]=useState<string[]>([]);
+  const [mode,setMode]=useState("priority");
+  const [revision,refresh]=useState(0);
+  const before=useRef<Inbox|null>(null);
+  const active=useRef(current);
+  useEffect(()=>{active.current=current;},[current]);
+  useEffect(()=>{
+    if (!enabled) return;
+    const controller=new AbortController();
+    let timer:number;
+    let busy=false;
+    async function read(){
+      if (busy || document.hidden || controller.signal.aborted) return;
+      busy=true;
+      let retry=true;
+      try {
+        const res=await fetch("/api/comms/conversations",{cache:"no-store",credentials:"same-origin",redirect:"error",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
+        if ([401,403,404].includes(res.status)) {
+          retry=false; before.current=null; setData(empty); setNotice(""); setUnread([]); return;
+        }
+        if (!res.ok) return;
+        const next=await res.json() as Inbox;
+        if (controller.signal.aborted || !Array.isArray(next.rooms) || !Array.isArray(next.requests)) return;
+        let pref="priority";
+        try {pref=localStorage.getItem(prefKey)||pref;} catch {}
+        setMode(pref);
+        const prev=before.current;
+        const fresh=next.rooms.filter(r=>{
+          const old=prev?.rooms.find(x=>x.slug===r.slug);
+          return old && r.slug!==active.current && r.latest && r.latest!==old.latest && (!old.created_at || (r.created_at||"")>=old.created_at);
+        });
+        const alert=fresh.find(r=>pref==="all" || r.mention || r.slug!=="global-chat");
+        if (pref!=="mute" && prev) {
+          if(next.requests.some(r=>!prev.requests.some(i=>i.slug===r.slug))) setNotice("requests");
+          else if(alert) setNotice(alert.slug);
+        }
+        setUnread(old=>next.rooms.filter(r=>r.slug!==active.current && (old.includes(r.slug)||fresh.includes(r))).map(r=>r.slug));
+        before.current=next; setData(next);
+      } catch { /* Retry a transient outage without manufacturing activity. */ }
+      finally {busy=false; if(retry && !controller.signal.aborted) timer=window.setTimeout(read,active.current?9000:20000);}
+    }
+    function wake(){window.clearTimeout(timer); void read();}
+    void read();
+    document.addEventListener("visibilitychange",wake);
+    return ()=>{controller.abort();window.clearTimeout(timer);document.removeEventListener("visibilitychange",wake);};
+  },[enabled,revision]);
+  useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(""),6500);return ()=>window.clearTimeout(timer);},[notice]);
+  function preference(value:string) {
+    try {localStorage.setItem(prefKey,value);} catch {}
+    setMode(value); setNotice("");
+  }
+  function seen(slug:string){setUnread(prev=>prev.filter(s=>s!==slug));setNotice("");}
+  return {data:enabled?data:empty,notice,unread,seen,mode,preference,refresh:()=>refresh(v=>v+1)};
+}
+export function Notice({slug,close,open}:{slug:string;close:()=>void;open:(slug:string)=>void}) {
+  if(!slug)return null;
+  return <div role="status" className={ui.notice}>
+    <button type="button" onClick={()=>open(slug)}><Bell size={17}/>{slug==="requests"?"New chat invitation":slug==="global-chat"?"New message in Global Chat":"New private message"}<ArrowRight size={16}/></button>
+    <button type="button" aria-label="Dismiss notification" onClick={close}><X size={17}/></button>
+  </div>;
+}
+export function SiteAlerts(){
+  const router=useRouter();
+  const inbox=useInbox(true,"");
+  return <Notice slug={inbox.notice} close={()=>inbox.seen("")} open={slug=>{ router.push("/community#"+encodeURIComponent(slug)); }}/>;
+}
+
+export function Conversations({inbox,close,open,initial}:{inbox:ReturnType<typeof useInbox>;close:()=>void;open:(slug:string)=>void;initial?:{id:string;name:string}}) {
+  const [contacts,setContacts]=useState<{id:string;name:string}[]>([]);
+  const [picked,setPicked]=useState<Record<string,string>>(initial?{[initial.id]:initial.name}:{});
+  const [query,setQuery]=useState("");
+  const [name,setName]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    const controller=new AbortController();
+    void fetch("/api/comms/conversations?contacts=1",{signal:controller.signal,cache:"no-store",redirect:"error"}).then(r=>r.json()).then(res=>{
+      if(Array.isArray(res.contacts))setContacts(res.contacts);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[]);
+  const ids=Object.keys(picked);
+  const handle="@"+query.trim().replace(/^@/,"");
+  function toggle(key:string,label:string) {
+    const next={...picked};
+    if(Object.hasOwn(next,key)) delete next[key];
+    else if(ids.length<9) next[key]=label;
+    setPicked(next);setQuery("");setError("");
+  }
+  async function submit(input:Parameters<typeof updateConversation>[0]){
+    if(busy)return;
+    setBusy(true);setError("");
+    try {
+      const result=await updateConversation(input);
+      inbox.refresh();
+      if(typeof result.slug==="string")open(result.slug);
+      else close();
+    } catch(e){setError(e instanceof Error?e.message:"Please retry.");}
+    finally{setBusy(false);}
+  }
+  return <Sheet title="New conversation" close={close}>
+    {inbox.data.requests.length>0 && <div className={ui.requests}><h3>Invitations</h3>{inbox.data.requests.map(i=><div key={i.slug}><strong>{i.sender} · {i.name}</strong>
+      <button disabled={busy} onClick={()=>submit({action:"accept",slug:i.slug})}>Accept</button><button disabled={busy} onClick={()=>submit({action:"decline",slug:i.slug})}>Decline</button></div>)}</div>}
+    <p>Select a player for a DM or up to nine for a group. Invitations expire in seven days.</p>
+    <label className={ui.search}><Search size={17}/><input value={query} maxLength={60} onChange={e=>setQuery(e.target.value)} placeholder="Recent player or @public-handle" aria-label="Find a player"/></label>
+    <div className={ui.chips}>{ids.map(id=><button key={id} onClick={()=>toggle(id,picked[id])}>{picked[id]} <X size={15}/></button>)}</div>
+    <div className={ui.list}>
+      {contacts.filter(c=>c.name.toLowerCase().includes(query.toLowerCase())).map(c=><button key={c.id} aria-pressed={!!picked[c.id]} onClick={()=>toggle(c.id,c.name)}>{c.name}{picked[c.id]?<Check size={16}/>:<Plus aria-hidden size={16}/>}</button>)}
+      {/^@[a-z0-9_.-]{2,60}$/i.test(handle) && <button onClick={()=>toggle(handle,handle)}>Use DZN handle {handle}</button>}
+      {!contacts.length && !query && <p>Enter the handle from a public player profile.</p>}
+    </div>
+    {ids.length>1 && <input className={ui.input} aria-label="Group name" placeholder="Group name (optional)" maxLength={40} value={name} onChange={e=>setName(e.target.value)}/>}
+    <p><LockKeyhole size={14} className="inline"/> {privacy} Members can forward messages elsewhere.</p>
+    {error && <p role="alert">{error}</p>}
+    <button className={ui.primary} disabled={busy||!ids.length} onClick={()=>submit({action:"create",name,recipients:ids})}>{busy?"Working…":ids.length>1?"Create group & invite":"Start direct message"}</button>
+  </Sheet>;
+}
+
+export function Forward({message,channels,source,close,done}:{message:CommsHistoryMessage;channels:CommsChannel[];source:string;close:()=>void;done:(slug:string)=>void}) {
+  const [target,setTarget]=useState("");
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [id]=useState(()=>crypto.randomUUID());
+  async function send(){
+    setBusy(true);setError("");
+    try{await sendCommsMessage(target,message.body,id,{forwardFrom:message.id});done(target);}
+    catch(e){setError(e instanceof Error?e.message:"Forward failed.");setBusy(false);}
+  }
+  const choices=channels.filter(c=>c.slug!==source);
+  return <Sheet title="Forward message" close={close}>
+    <blockquote>{message.body}</blockquote>
+    <p>This sends a separate copy. Deleting the original won’t remove the copy.</p>
+    <div className={ui.list}>{choices.map(c=><button key={c.slug} disabled={busy} aria-pressed={target===c.slug} onClick={()=>setTarget(c.slug)}>{c.name} {c.slug===target?<Check size={16}/>:null}</button>)}</div>
+    {!choices.length && <p>Start a direct message or group to get another destination.</p>}
+    {target==="global-chat" && <p role="alert">Everyone in Global Chat will see this private message.</p>}
+    {error && <p role="alert">{error}</p>}
+    <button disabled={!target||busy} className={ui.primary} onClick={send}>{busy?"Sending…":target==="global-chat"?"Forward publicly":"Forward"}</button>
+  </Sheet>;
+}

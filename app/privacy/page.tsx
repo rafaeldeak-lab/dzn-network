@@ -31,6 +31,7 @@ export default function PrivacyPage() {
       </PolicySection>
 
       <PolicySection title="Public and private information">
+        <p>Global Chat is public. Direct messages and private groups require an accepted invitation. Members can forward copies to other conversations. For safety and support, only the DZN platform owner can search the chat archive. Original messages, including deleted messages and versions captured when reported, are retained for up to 30 days from sending. Invitations expire after seven days.</p>
         <p>Public server pages and leaderboards can display server and gameplay information. A player public profile is shown only through the saved publishing and section-visibility controls. Private account identifiers, raw award evidence, payment details, and owner-only setup information are not part of the public profile contract.</p>
       </PolicySection>
 
