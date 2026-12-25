@@ -1,3 +1,4 @@
+import { leaderboardModeSql, type LeaderboardMode } from "./leaderboard-mode";
 import type { ParsedAdmEvent } from "./adm-parser";
 import { requireDb } from "./db";
 import type { Env } from "./types";
@@ -412,7 +413,7 @@ export async function rebuildServerBuildStats(env: Env, linkedServerId: string) 
     .run();
 }
 
-export async function getRankedBuildServers(env: Env, limit = 10): Promise<PublicBuildLeaderboardRow[]> {
+export async function getRankedBuildServers(env: Env, limit = 10, mode: LeaderboardMode = "all"): Promise<PublicBuildLeaderboardRow[]> {
   await ensureBuildEventSchema(env);
   const db = requireDb(env);
   const result = await db
@@ -435,6 +436,7 @@ export async function getRankedBuildServers(env: Env, limit = 10): Promise<Publi
        WHERE ${serverLifecycleSqlExpression("linked_servers")} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES)})
          AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'
          AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
+         ${leaderboardModeSql(mode)}
        ORDER BY build_score DESC, structures_built DESC, last_build_at DESC
        LIMIT ?`,
     )
