@@ -1109,6 +1109,22 @@ async function main() {
     const summary = '20:03:00 | ' + victim + ' ' + stats;
     const cases = [
       { lines: [summary], deaths: 1, kills: 0 },
+      { lines: ['20:03:00 | Player "Solo"(id=SOLO_ID, pos=<1, 2, 3>) bled out', summary], deaths: 1, kills: 0 },
+      { lines: ['20:03:00 | ' + victim + ' bled out', '20:03:22 | Player "Solo" (id=SOLO_ID) is choosing to respawn'], deaths: 1, kills: 0 },
+      { lines: [
+        '20:02:20 | Player "Solo" (id=SOLO_ID pos=<1, 2, 3>)[HP: 76] hit by Infected into Torso(1) for 24 damage (MeleeInfectedLong)',
+        '20:03:00 | ' + victim + ' bled out',
+        summary,
+      ], deaths: 1, kills: 0 },
+      { lines: [
+        '20:02:20 | Player "Solo" (id=SOLO_ID pos=<1, 2, 3>)[HP: 76] hit by Player "Rival" (id=RIVAL_ID pos=<3, 2, 3>) into Torso(1) for 24 damage (Bullet_556x45) with M4-A1 from 2 meters',
+        '20:03:00 | ' + victim + ' bled out',
+      ], deaths: 1, kills: 0 },
+      { lines: [
+        '20:03:00 | ' + victim + ' killed by Player "Rival" (id=RIVAL_ID pos=<3, 2, 3>) with M4-A1 from 2 meters',
+        '20:03:00 | ' + victim + ' bled out',
+        summary,
+      ], deaths: 1, kills: 1 },
       { lines: [infected, summary], deaths: 1, kills: 0 },
       { lines: ['20:03:00 | ' + victim + ' committed suicide', summary], deaths: 1, kills: 0 },
       { lines: ['20:03:00 | ' + victim + ' killed by Player "Rival" (id=RIVAL_ID pos=<3, 2, 3>) with M4-A1 from 2 meters', summary], deaths: 1, kills: 1 },
@@ -1129,7 +1145,10 @@ async function main() {
       }
       for (const replay of [false, true]) {
         if (replay) await importAdmTextForServer(env, args);
-        assert.equal(db.admRawEvents.length, test.lines.length + 2);
+        // Hit details are optional in a scheduled import. All death evidence must survive.
+        for (const line of test.lines.filter(value => !value.includes(" hit by "))) {
+          assert.equal(db.admRawEvents.filter(row => row.raw_line === line).length, 1);
+        }
         assert.equal(db.serverStats.get(linkedServerId)?.total_deaths, test.deaths, JSON.stringify({ lines: test.lines, replay, types: db.playerEvents.map(row => row.event_type) }));
         assert.equal(db.serverStats.get(linkedServerId)?.total_kills, test.kills);
         assert.equal(db.killEvents.length, test.kills);

@@ -222,7 +222,7 @@ export function parsePlayerBlock(value: string): AdmPlayerBlock | null {
   const nameMatch = /Player\s+"([^"]+)"/i.exec(value);
   if (!nameMatch) return null;
 
-  const idMatch = /\bid\s*=\s*([^\s)]+)/i.exec(value);
+  const idMatch = /\bid\s*=\s*([^\s,)]+)/i.exec(value.slice((nameMatch.index ?? 0) + nameMatch[0].length));
   return {
     name: nameMatch[1].trim(),
     id: idMatch?.[1]?.trim() ?? null,
@@ -266,6 +266,10 @@ export function normaliseWeaponName(value: string | null | undefined): string | 
 
 const packedTent = /\bpacked\s+((?:(?:medium|large|car|party|canopy)\s+)?tent)(?:<[^<>]+>)?\s+with\s+([^<>]+?)(?:\s*<[^<>]+>)?\s*$/i;
 
+// DayZ's standalone blood-loss message names the victim, not an attacker.
+// Anchor the full player record so a chat message cannot supply a false death.
+const bloodLossLine = /^Player\s+"[^"]+"\s*(?:\(DEAD\)\s*)?\(id=[^)]+\)\s+bled out\.?$/i;
+
 export function classifyAdmEvent(rawLine: string, context: AdmParseContext = {}): AdmEventType {
   const line = rawLine.trim();
   const body = parseTimestamp(line, context).body;
@@ -273,6 +277,7 @@ export function classifyAdmEvent(rawLine: string, context: AdmParseContext = {})
   if (/^AdminLog started\b/i.test(body)) return "admin_log_started";
   if (/^#####\s*PlayerList log:\s*\d+\s+players?/i.test(body)) return "playerlist_snapshot";
   if (/^#####\s*$/i.test(body)) return "playerlist_delimiter";
+  if (bloodLossLine.test(body)) return "player_killed_environment";
   if (/\bkilled by\s+Player\s+"/i.test(body)) return "player_killed";
   if (/\bhit by\s+Player\s+"/i.test(body)) return "player_hit";
   if (/\bhit by explosion\b/i.test(body)) return "player_hit_explosion";
@@ -423,7 +428,7 @@ export function parseDeathCauseLine(line: string, rawLine = line, timestamp = pa
     victimId: victim?.id ?? null,
     position: victim?.position ?? null,
     victimPosition: victim?.position ?? null,
-    cause: causeMatch?.[1]?.trim() ?? null,
+    cause: bloodLossLine.test(timestamp.body) ? "Blood loss" : causeMatch?.[1]?.trim() ?? null,
     isDead: victim?.isDead ?? false,
     victimDead: true,
     isPvpKill: false,

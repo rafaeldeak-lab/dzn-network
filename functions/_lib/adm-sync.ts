@@ -6375,7 +6375,7 @@ function toSafeRecentSyncEvent(row: AdmRecentSyncEvent & { raw_line?: string | n
     distance,
     occurred_at: row.occurred_at ?? parsed?.occurredAt ?? null,
     created_at: row.created_at,
-    event_label: syncEventLabel(eventType, isKill),
+    event_label: eventType === "player_killed_environment" && cause === "Blood loss" ? "Bled out" : syncEventLabel(eventType, isKill),
     detail: syncEventDetail({
       eventType,
       isKill,
@@ -8963,7 +8963,8 @@ async function persistParsedEvent(
 
   // The raw ADM line is already stored. A matching summary must never become
   // a second derived death in player_events, profile counters or telemetry.
-  if (parsed.eventType === "player_died_stats" && wasDeathRecentlyCounted(deathContext.recentDeathLines, parsed, lineNumber)) {
+  const isSummary = parsed.eventType === "player_died_stats" || (parsed.eventType === "player_killed_environment" && parsed.cause === "Blood loss");
+  if (isSummary && wasDeathRecentlyCounted(deathContext.recentDeathLines, parsed, lineNumber)) {
     return result;
   }
   const eventPlayer = getPlayerForPlayerEvent(parsed);
