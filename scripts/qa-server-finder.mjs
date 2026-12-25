@@ -105,6 +105,18 @@ try {
     else await page.waitForFunction(() => document.querySelector("main video")?.currentTime > 0.05);
     await check("browse");
     assert.notEqual(await page.locator(".dzn-comms-launcher-root").evaluate(el => getComputedStyle(el).position), "fixed");
+    assert.deepEqual(await platform.locator("option").evaluateAll(options => options.map(o => [o.textContent, o.disabled])), [
+      ["All platforms", false], ["PSN", false], ["Xbox", false], ["PC coming soon", true],
+    ]);
+    await platform.selectOption({ label: "PSN" });
+    assert.equal(await cards.locator("h2").innerText(), base.server_name);
+    assert.equal(await button("Deathmatch").locator("span").innerText(), "1");
+    await platform.selectOption("Xbox");
+    assert.equal(await cards.locator("h2").innerText(), second.server_name);
+    assert.equal(await button("Deathmatch").locator("span").innerText(), "0");
+    await platform.selectOption("");
+    await search.fill("PSN");
+    assert.equal(await cards.locator("h2").innerText(), base.server_name);
     await search.fill("coast KOS");
     assert.equal(await cards.count(), 1);
     assert.equal(await button("PvP / PvE").locator("span").innerText(), "0");
@@ -157,6 +169,11 @@ try {
     assert.equal(await cards.count(), 1);
     assert.ok((await cards.innerText()).includes("—"));
     await check("long");
+    await platform.selectOption({ label: "PSN" });
+    assert.equal(await cards.count(), 0);
+    await platform.selectOption("Xbox");
+    assert.equal(await cards.count(), 1);
+    assert.equal(await button("Official Survival").getAttribute("aria-pressed"), "true");
     if (guest || width === 1440) {
       // Change only the query string. No full document reload should be needed to clear old actions.
       const visitProfile = async (slug, heading) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { listingMode, serverModeLabel, type ListingCategory } from "@/lib/server-modes";
+import { formatAliveTime, listingMode, serverModeLabel, type ListingCategory } from "@/lib/server-modes";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, CircleHelp, ChevronRight, ArrowRight, ChevronDown, Compass, Crosshair, Gamepad2, Hammer, LayoutGrid, Lock, Map, RadioTower, Route, Search, Shield, Skull, Swords, Trees, Trophy, UserRound, Users, X } from "lucide-react";
 import { ArenaFilm } from "@/components/leaderboards/ridge-film";
@@ -46,6 +46,7 @@ type LeaderboardPlayer = {
   rank: number;
   player_name: string;
   player_id: null;
+  total_time_alive_seconds?: number;
   server_name: string;
   server_slug: string | null;
   kills: number;
@@ -78,6 +79,7 @@ type LeaderboardsPayload = {
   data?: LeaderboardsPayload;
   top_servers?: LeaderboardServer[];
   top_players?: LeaderboardPlayer[];
+  player_leaderboards?: { total_survival_time_alive?: LeaderboardPlayer[] };
   best_overall_kill?: Omit<LongestKill, "rank"> | null;
   latest_kill?: Omit<LongestKill, "rank"> | null;
   personal_best_kills?: LongestKill[];
@@ -187,7 +189,9 @@ export default function LeaderboardsPage() {
   const [advancedLoading, setAdvancedLoading] = useState(true);
   const [advancedError, setAdvancedError] = useState("");
   const [activeBoard, setActiveBoard] = useState<LeaderboardBoard>("servers");
-  const [activeMode, setActiveMode] = useState<LeaderboardMode>("all");
+  const [activeMode, setActiveMode] = useState<LeaderboardMode>(() =>
+    typeof window === "undefined" ? "all" : listingMode(new URLSearchParams(window.location.search).get("mode"))?.value ?? "all",
+  );
   const [serverModeError, setServerModeError] = useState("");
   const [directoryPayload, setDirectoryPayload] = useState<ReturnType<typeof normalizeDirectoryPayload> | null>(null);
   const [directoryLoadState, setDirectoryLoadState] = useState<LeaderboardDirectoryState>("idle");
@@ -227,7 +231,7 @@ export default function LeaderboardsPage() {
       </button>
     );
   }
-  const activeDirectoryMode = activeDirectory === "servers" ? activeMode : "all";
+  const activeDirectoryMode = activeDirectory ? activeMode : "all";
 
   useEffect(() => {
     console.log("DZN LIVE LEADERBOARDS LOADED");
@@ -276,7 +280,7 @@ export default function LeaderboardsPage() {
         if (responsePayload.source === "empty_no_cache") {
           throw new Error("Leaderboard data is temporarily unavailable.");
         }
-        const normalized = normalizePayload(responsePayload);
+        const normalized = normalizePayload(responsePayload, activeMode);
         payloadMode.current = activeMode;
         setDisplayedMode(activeMode);
         setPayload(normalized);
@@ -331,7 +335,8 @@ export default function LeaderboardsPage() {
     async function loadAdvanced() {
       setAdvancedLoading(true);
       try {
-        const data = await fetchJsonWithRetry<AdvancedLeaderboardsPayload>("/api/public/leaderboards/advanced", {
+        const suffix = activeMode === "all" ? "" : `?mode=${encodeURIComponent(activeMode)}`;
+        const data = await fetchJsonWithRetry<AdvancedLeaderboardsPayload>(`/api/public/leaderboards/advanced${suffix}`, {
           cache: "no-store",
           credentials: "include",
           headers: { accept: "application/json" },
@@ -351,8 +356,9 @@ export default function LeaderboardsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeMode]);
 
+  const survival = activeMode === "survival";
   const totalPlayers = payload.top_players.length;
   const playerRankingSummary = payload.is_locked
     ? { label: "Player rankings", value: "Locked" }
@@ -389,9 +395,9 @@ export default function LeaderboardsPage() {
     label: player.player_name,
     detail: player.server_name,
     href: safePublicProfileHref(player.public_profile_href),
-    primaryLabel: "PvP kills",
-    primaryValue: formatNumber(player.kills),
-  })), [payload.top_players]);
+    primaryLabel: survival ? "Time alive" : "PvP kills",
+    primaryValue: survival ? formatAliveTime(player.total_time_alive_seconds) : formatNumber(player.kills),
+  })), [payload.top_players, survival]);
 
   useEffect(() => {
     if (!activeDirectory || !directoryBaseReady || payload.is_locked) {
@@ -421,7 +427,8 @@ export default function LeaderboardsPage() {
           full: "true",
           page_size: String(DIRECTORY_MAX_RANKS),
         });
-        if (directory === "servers" && directoryMode !== "all") params.set("mode", directoryMode);
+        if (directoryMode !== "all") params.set("mode", directoryMode);
+        if (directory === "players" && directoryMode === "survival") params.set("metric", "total_survival_time_alive");
         const data = await fetchJsonWithRetry<LeaderboardsPayload>(`/api/public/leaderboards?${params.toString()}`, {
           cache: "no-store",
           credentials: "include",
@@ -455,19 +462,16 @@ export default function LeaderboardsPage() {
     <LockedLeaderboardPanel title="Top Players" icon={Users} text="Log in with Discord to unlock ranked players, PvP kills, Ranked deaths, Ranked K/D, and personal records." />
   ) : (
     <LeaderboardTable
-      title="Top Players"
+      title={survival ? "Survival Time" : "Top Players"}
       icon={Skull}
-      empty="No ranked players yet."
-      headers={["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K/D", "Longest"]}
+      empty={survival ? "Survival time appears after a completed life or disconnect." : "No ranked players yet."}
+      headers={survival ? survivalHeaders : ["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K/D", "Longest"]}
       rankValues={payload.top_players.map((player) => player.rank)}
       rows={payload.top_players.map((player, index) => [
         `#${player.rank}`,
         <PlayerName key="player" name={player.player_name} index={index} href={player.public_profile_href} avatarUrl={player.public_profile_avatar_url} />,
         <ServerLink key="server" slug={player.server_slug} label={player.server_name} />,
-        formatNumber(player.kills),
-        formatNumber(player.deaths),
-        formatKd(player),
-        formatDistance(player.longest_kill),
+        ...playerStatCells(player, survival),
       ])}
     />
   );
@@ -501,8 +505,8 @@ export default function LeaderboardsPage() {
               <div className="leaderboard-ref-stats leaderboard-reference-stat-grid dzn-leaderboard-stat-grid" aria-label="Top ranking summary">
                 <StatCard icon={RadioTower} label="Servers Ranked" value={loading || modeTransitionLoading ? "Syncing" : serverModeError ? "—" : String(filteredServers.length)} onSelect={() => switchBoard("servers", true)} />
                 <StatCard icon={Skull} label="Kills Tracked" value={loading || modeTransitionLoading ? "Syncing" : serverModeError ? "—" : formatNumber(totalKills)} onSelect={() => switchBoard("servers", true)} />
-                <StatCard icon={Users} label={playerRankingSummary.label} value={loading ? "Syncing" : playerRankingSummary.value} onSelect={() => switchBoard("players", true)} />
-                <StatCard icon={Crosshair} label="Longest Kill" value={loading ? "Syncing" : payload.is_locked ? "Locked" : longestKill ? formatDistance(longestKill) : "—"} onSelect={() => switchBoard("records", true)} />
+                <StatCard icon={Users} label={playerRankingSummary.label} value={loading || modeTransitionLoading ? "Syncing" : serverModeError ? "-" : playerRankingSummary.value} onSelect={() => switchBoard("players", true)} />
+                <StatCard icon={Crosshair} label="Longest Kill" value={loading || modeTransitionLoading ? "Syncing" : serverModeError ? "-" : payload.is_locked ? "Locked" : longestKill ? formatDistance(longestKill) : "—"} onSelect={() => switchBoard("records", true)} />
               </div>
             </div>
           )}
@@ -524,7 +528,7 @@ export default function LeaderboardsPage() {
           ) : (
             <>
               <p><strong>Servers</strong> Kills, unique players, joins, longest kill and sync health add points. Ranked deaths cost points. Select a score to see available details.</p>
-              <p><strong>Game modes</strong> Filtering keeps each server’s global rank. The summary counts the top results shown. Use search to explore up to 250 ranks.</p>
+              <p><strong>Game modes</strong> Server ranks stay global. Players, records and the totals above follow your game mode. Official Survival ranks players by time alive across completed sessions (hours, minutes, seconds). Use search to explore up to 250 ranks.</p>
             </>
           )}
           <p><strong>Ranked K/D</strong> Only PvP deaths and suicides count against you. Natural deaths do not reduce K/D or server score.</p>
@@ -550,90 +554,88 @@ export default function LeaderboardsPage() {
                   <span>{showDirectory ? "Back to leaders" : activeBoard === "servers" ? "Find a server" : "Find a player"}</span>
                 </button>
               )}
-              {activeBoard === "servers" && (
-                <LeaderboardModeSwitcher
-                  activeMode={activeMode}
-                  onChange={(mode) => {
-                    if (mode === activeMode) {
-                      if (serverModeError) setReloadNonce((value) => value + 1);
-                      return;
-                    }
-                    setServerModeError("");
-                    setDirectoryPayload(null);
-                    setDirectoryError("");
-                    setDirectoryLoadState("loading");
-                    setActiveMode(mode);
-                  }}
-                />
-              )}
+              <LeaderboardModeSwitcher
+                activeMode={activeMode}
+                onChange={(mode) => {
+                  if (mode === activeMode) {
+                    if (serverModeError) setReloadNonce((value) => value + 1);
+                    return;
+                  }
+                  setServerModeError("");
+                  setDirectoryPayload(null);
+                  setDirectoryError("");
+                  setDirectoryLoadState("loading");
+                  setAdvancedPayload(null);
+                  setAdvancedLoading(true);
+                  const url = new URL(window.location.href);
+                  if (mode === "all") url.searchParams.delete("mode");
+                  else url.searchParams.set("mode", mode);
+                  window.history.replaceState(null, "", url);
+                  setActiveMode(mode);
+                }}
+              />
             </section>
 
-            {activeBoard === "servers" ? (
+            {modeTransitionLoading ? (
+              <LoadingGrid />
+            ) : serverModeError ? (
+              <MessagePanel message={serverModeError} onRetry={() => setReloadNonce((value) => value + 1)} />
+            ) : activeBoard === "servers" ? (
               <div id="leaderboard-servers-panel" role="tabpanel" aria-labelledby="summit-tab-servers" className="leaderboard-ref-board-view" data-board-view="servers">
-                {modeTransitionLoading ? (
-                  <LoadingGrid />
-                ) : serverModeError ? (
-                  <MessagePanel message={serverModeError} onRetry={() => setReloadNonce((value) => value + 1)} />
-                ) : (
-                  <>
-                    {!showDirectory && (
-                      <div className="leaderboard-ref-primary-grid summit-leaders">
-                        <LeaderboardPodium title="Server podium" items={serverPodium} />
-                        <LeaderboardTable
-                          title="Top Servers"
-                          icon={RadioTower}
-                          empty={activeMode === "all" ? "No ranked servers yet." : `No ranked ${formatModeFilter(activeMode)} servers yet.`}
-                          headers={["Rank", "Server", "Mode", "Players", "Kills", "Total deaths", "Ranked K/D", "Score"]}
-                          rankValues={filteredServers.map((server) => server.rank)}
-                          rows={filteredServers.map((server) => [
-                            `#${server.rank}`,
-                            <ServerLink key="server" slug={server.slug} label={server.server_name} />,
-                            <ModeBadge key="mode" mode={server.mode} />,
-                            formatNumber(server.unique_players ?? 0),
-                            formatNumber(server.kills),
-                            formatNumber(server.deaths),
-                            formatKd(server),
-                            scoreCell(server),
-                          ])}
-                        />
-                        <LeaderboardRecordSummary locked={payload.is_locked} bestOverall={payload.best_overall_kill} latestKill={payload.latest_kill} onViewRecords={() => switchBoard("records", true)} />
-                      </div>
-                    )}
-                    {showDirectory ? (
-                      <FullLeaderboardDirectory
-                        title="Full Server Ranking"
-                        icon={RadioTower}
-                        searchLabel="Search ranked servers"
-                        searchPlaceholder="Search a server or mode"
-                        headers={["Rank", "Server", "Mode", "Players", "Kills", "Ranked K/D", "Score"]}
-                        rows={directoryServers.map((server) => [
-                          `#${server.rank}`,
-                          <ServerLink key="server" slug={server.slug} label={server.server_name} />,
-                          <ModeBadge key="mode" mode={server.mode} />,
-                          formatNumber(server.unique_players ?? 0),
-                          formatNumber(server.kills),
-                          formatKd(server),
-                          scoreCell(server),
-                        ])}
-                        rankValues={directoryServers.map((server) => server.rank)}
-                        search={directorySearch}
-                        onSearchChange={setDirectorySearch}
-                        visibleCount={directoryVisible}
-                        onShowMore={() => setDirectoryVisible((count) => count + DIRECTORY_VISIBLE_STEP)}
-                        loading={directoryLoadState === "loading"}
-                        error={directoryError}
-                        onRetry={() => setDirectoryReloadNonce((value) => value + 1)}
-                        total={directoryPayload?.directory === "servers" ? directoryPayload.directory_total : 0}
-                        capped={directoryPayload?.directory === "servers" ? directoryPayload.directory_capped : false}
-                        empty="No ranked servers match this search."
-                      />
-                    ) : null}
-                  </>
+                {!showDirectory && (
+                  <div className="leaderboard-ref-primary-grid summit-leaders">
+                    <LeaderboardPodium title="Server podium" items={serverPodium} />
+                    <LeaderboardTable
+                      title="Top Servers"
+                      icon={RadioTower}
+                      empty={activeMode === "all" ? "No ranked servers yet." : `No ranked ${formatModeFilter(activeMode)} servers yet.`}
+                      headers={["Rank", "Server", "Mode", "Players", "Kills", "Total deaths", "Ranked K/D", "Score"]}
+                      rankValues={filteredServers.map((server) => server.rank)}
+                      rows={filteredServers.map((server) => [
+                        `#${server.rank}`,
+                        <ServerLink key="server" slug={server.slug} label={server.server_name} />,
+                        <ModeBadge key="mode" mode={server.mode} />,
+                        formatNumber(server.unique_players ?? 0),
+                        formatNumber(server.kills),
+                        formatNumber(server.deaths),
+                        formatKd(server),
+                        scoreCell(server),
+                      ])}
+                    />
+                    <LeaderboardRecordSummary locked={payload.is_locked} bestOverall={payload.best_overall_kill} latestKill={payload.latest_kill} onViewRecords={() => switchBoard("records", true)} />
+                  </div>
                 )}
+                {showDirectory ? (
+                  <FullLeaderboardDirectory
+                    title="Full Server Ranking"
+                    icon={RadioTower}
+                    searchLabel="Search ranked servers"
+                    searchPlaceholder="Search a server or mode"
+                    headers={["Rank", "Server", "Mode", "Players", "Kills", "Ranked K/D", "Score"]}
+                    rows={directoryServers.map((server) => [
+                      `#${server.rank}`,
+                      <ServerLink key="server" slug={server.slug} label={server.server_name} />,
+                      <ModeBadge key="mode" mode={server.mode} />,
+                      formatNumber(server.unique_players ?? 0),
+                      formatNumber(server.kills),
+                      formatKd(server),
+                      scoreCell(server),
+                    ])}
+                    rankValues={directoryServers.map((server) => server.rank)}
+                    search={directorySearch}
+                    onSearchChange={setDirectorySearch}
+                    visibleCount={directoryVisible}
+                    onShowMore={() => setDirectoryVisible((count) => count + DIRECTORY_VISIBLE_STEP)}
+                    loading={directoryLoadState === "loading"}
+                    error={directoryError}
+                    onRetry={() => setDirectoryReloadNonce((value) => value + 1)}
+                    total={directoryPayload?.directory === "servers" ? directoryPayload.directory_total : 0}
+                    capped={directoryPayload?.directory === "servers" ? directoryPayload.directory_capped : false}
+                    empty="No ranked servers match this search."
+                  />
+                ) : null}
               </div>
-            ) : null}
-
-            {activeBoard === "players" ? (
+            ) : activeBoard === "players" ? (
               <div id="leaderboard-players-panel" role="tabpanel" aria-labelledby="summit-tab-players" className="leaderboard-ref-board-view leaderboard-ref-area--players" data-board-view="players">
                 {!showDirectory && (
                   <div className="leaderboard-ref-primary-grid summit-leaders">
@@ -648,15 +650,12 @@ export default function LeaderboardsPage() {
                     icon={Users}
                     searchLabel="Search ranked players"
                     searchPlaceholder="Search a player or server"
-                    headers={["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K/D", "Longest"]}
+                    headers={survival ? survivalHeaders : ["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K/D", "Longest"]}
                     rows={directoryPlayers.map((player, index) => [
                       `#${player.rank}`,
                       <PlayerName key="player" name={player.player_name} index={index} href={player.public_profile_href} avatarUrl={player.public_profile_avatar_url} />,
                       <ServerLink key="server" slug={player.server_slug} label={player.server_name} />,
-                      formatNumber(player.kills),
-                      formatNumber(player.deaths),
-                      formatKd(player),
-                      formatDistance(player.longest_kill),
+                      ...playerStatCells(player, survival),
                     ])}
                     rankValues={directoryPlayers.map((player) => player.rank)}
                     search={directorySearch}
@@ -672,9 +671,7 @@ export default function LeaderboardsPage() {
                   />
                 ) : null}
               </div>
-            ) : null}
-
-            {activeBoard === "records" ? (
+            ) : (
               <div id="leaderboard-records-panel" role="tabpanel" aria-labelledby="summit-tab-records" className="leaderboard-ref-records-grid" data-board-view="records">
                 <div className="leaderboard-ref-area--longest">
                   <LongestKillsSection
@@ -687,14 +684,14 @@ export default function LeaderboardsPage() {
                   {personalBestContent}
                 </div>
               </div>
-            ) : null}
+            )}
           </div>
         ) : null}
 
         {!initialError ? <div className="leaderboard-ref-wars"><ServerWarsTeaser /></div> : null}
 
         {!initialError ? (
-          <AdvancedShowcaseSection payload={advancedPayload} loading={advancedLoading} error={advancedError} />
+          <AdvancedShowcaseSection key={activeMode} payload={advancedPayload} loading={advancedLoading} error={advancedError} />
         ) : null}
       </div>
     </main>
@@ -833,7 +830,7 @@ function LeaderboardModeSwitcher({
   ];
 
   return (
-    <div className="summit-modes" role="group" aria-label="Filter servers by game mode">
+    <div className="summit-modes" role="group" aria-label="Filter rankings by game mode">
       {modes.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
@@ -1416,7 +1413,8 @@ function LoadingGrid() {
   );
 }
 
-function normalizePayload(data: LeaderboardsPayload) {
+function normalizePayload(data: LeaderboardsPayload, mode: LeaderboardMode = "all") {
+  const players = mode === "survival" ? data.player_leaderboards?.total_survival_time_alive : data.top_players;
   const personalBestKills = Array.isArray(data.personal_best_kills)
     ? data.personal_best_kills.map(normalizeLongestKill)
     : Array.isArray(data.longest_kills)
@@ -1424,7 +1422,7 @@ function normalizePayload(data: LeaderboardsPayload) {
       : [];
   return {
     top_servers: Array.isArray(data.top_servers) ? data.top_servers.map(normalizeServer) : [],
-    top_players: Array.isArray(data.top_players) ? data.top_players.map(normalizePlayer) : [],
+    top_players: !data.is_locked && Array.isArray(players) ? players.map(normalizePlayer) : [],
     best_overall_kill: data.best_overall_kill ? normalizeKillHighlight(data.best_overall_kill) : null,
     latest_kill: data.latest_kill ? normalizeKillHighlight(data.latest_kill) : null,
     personal_best_kills: personalBestKills,
@@ -1534,11 +1532,19 @@ function normalizeServer(server: LeaderboardServer): LeaderboardServer {
   };
 }
 
+const survivalHeaders = ["Rank", "Player", "Server", "Time alive", "Kills", "Total deaths", "Ranked K/D"];
+
+function playerStatCells(player: LeaderboardPlayer, survival: boolean) {
+  const stats = [formatNumber(player.kills), formatNumber(player.deaths), formatKd(player)];
+  return survival ? [formatAliveTime(player.total_time_alive_seconds), ...stats] : [...stats, formatDistance(player.longest_kill)];
+}
+
 function normalizePlayer(player: LeaderboardPlayer): LeaderboardPlayer {
   return {
     rank: numberOrZero(player.rank),
     player_name: player.player_name || "Unknown Player",
     player_id: null,
+    total_time_alive_seconds: numberOrZero(player.total_time_alive_seconds),
     server_name: player.server_name || "Unnamed DZN Server",
     server_slug: player.server_slug ?? null,
     kills: numberOrZero(player.kills),

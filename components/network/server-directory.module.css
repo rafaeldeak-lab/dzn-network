@@ -130,6 +130,7 @@
 .search svg, .select svg { position: absolute; left: 14px; color: var(--blue); pointer-events: none }
 .select svg:last-child { left: auto; right: 11px; color: #c2d3e7 }
 .select option { background: #0b1625; color: white }
+.select option:disabled { color: #a4b3c6 }
 .search input, .select select {
   appearance: none;
   width: 100%;

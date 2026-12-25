@@ -1,3 +1,4 @@
+import { leaderboardModeSql, type LeaderboardMode } from "./leaderboard-mode";
 import { ensureAdmSyncSchema } from "./adm-sync";
 import { ensureBuildEventSchema } from "./build-events";
 import { requireDb } from "./db";
@@ -154,20 +155,22 @@ const SERVER_ADVANCED_EVENT_SAMPLE_LIMIT = 6_000;
 const publicAdvancedPayloadCache = new Map<string, CachedAdvancedValue>();
 const serverAdvancedPayloadCaches = new WeakMap<NonNullable<Env["DB"]>, Map<string, CachedAdvancedValue>>();
 
-export async function getPublicAdvancedLeaderboardsPayload(env: Env, options: { limit?: number } = {}) {
+export async function getPublicAdvancedLeaderboardsPayload(env: Env, options: { limit?: number; mode?: LeaderboardMode } = {}) {
   const limit = safeLimit(options.limit, 8, 20);
-  return cachedAdvancedPayload(publicAdvancedPayloadCache, `public:${limit}`, PUBLIC_ADVANCED_CACHE_TTL_MS, () => buildPublicAdvancedLeaderboardsPayload(env, { limit }));
+  const mode = options.mode ?? "all";
+  return cachedAdvancedPayload(publicAdvancedPayloadCache, `public:${mode}:${limit}`, PUBLIC_ADVANCED_CACHE_TTL_MS, () => buildPublicAdvancedLeaderboardsPayload(env, { limit, mode }));
 }
 
-async function buildPublicAdvancedLeaderboardsPayload(env: Env, options: { limit?: number } = {}) {
+async function buildPublicAdvancedLeaderboardsPayload(env: Env, options: { limit?: number; mode?: LeaderboardMode } = {}) {
   if (!env.DB) return emptyAdvancedLeaderboardsPayload();
   await ensureAdvancedReadSchema(env);
   const limit = safeLimit(options.limit, 8, 20);
+  const mode = options.mode ?? "all";
   const accessByServer = await resolvePublicAdvancedAccess(env);
   const [pvpBoards, buildBoards, hybridBoards] = await Promise.all([
-    queryPvpServerBoards(env, limit, accessByServer),
-    queryBuildServerBoards(env, limit, accessByServer),
-    queryHybridServerBoards(env, limit, accessByServer),
+    queryPvpServerBoards(env, limit, accessByServer, mode),
+    queryBuildServerBoards(env, limit, accessByServer, mode),
+    queryHybridServerBoards(env, limit, accessByServer, mode),
   ]);
 
   return {
@@ -483,10 +486,10 @@ async function resolveAdvancedServer(env: Env, serverRef: string, ownerScoped: b
     .first<PublicServerMeta>();
 }
 
-async function queryPvpServerBoards(env: Env, limit: number, accessByServer: Map<string, AdvancedShowcaseAccess>): Promise<AdvancedBoard[]> {
+async function queryPvpServerBoards(env: Env, limit: number, accessByServer: Map<string, AdvancedShowcaseAccess>, mode: LeaderboardMode): Promise<AdvancedBoard[]> {
   const db = requireDb(env);
   const [kills, kd, longest, uniquePlayers] = await Promise.all([
-    db.prepare(serverMetricSql("COUNT(kill_events.id)", "kill_events", "kill_events.linked_server_id = linked_servers.id", "COUNT(kill_events.id) > 0", "COUNT(kill_events.id) DESC")).bind(limit * 3).all<ServerMetricRow>(),
+    db.prepare(serverMetricSql(mode, "COUNT(kill_events.id)", "kill_events", "kill_events.linked_server_id = linked_servers.id", "COUNT(kill_events.id) > 0", "COUNT(kill_events.id) DESC")).bind(limit * 3).all<ServerMetricRow>(),
     db.prepare(
       `SELECT linked_servers.id,
               linked_servers.public_slug,
@@ -518,15 +521,16 @@ async function queryPvpServerBoards(env: Env, limit: number, accessByServer: Map
               MAX(COALESCE(kill_events.occurred_at, kill_events.created_at)) AS data_freshness
        FROM linked_servers
        LEFT JOIN kill_events ON kill_events.linked_server_id = linked_servers.id
-       WHERE ${publicServerWhereSql()}
+       WHERE ${publicServerWhereSql(mode)}
        GROUP BY linked_servers.id
        HAVING COUNT(kill_events.id) >= 25
        ORDER BY value DESC, supporting_a DESC
        LIMIT ?`,
     ).bind(limit * 3).all<ServerMetricRow>(),
-    db.prepare(serverMetricSql("MAX(COALESCE(kill_events.distance, 0))", "kill_events", "kill_events.linked_server_id = linked_servers.id", "MAX(COALESCE(kill_events.distance, 0)) > 0", "value DESC")).bind(limit * 3).all<ServerMetricRow>(),
+    db.prepare(serverMetricSql(mode, "MAX(COALESCE(kill_events.distance, 0))", "kill_events", "kill_events.linked_server_id = linked_servers.id", "MAX(COALESCE(kill_events.distance, 0)) > 0", "value DESC")).bind(limit * 3).all<ServerMetricRow>(),
     db.prepare(
       serverMetricSql(
+        mode,
         "COUNT(player_profiles.id)",
         "player_profiles",
         "player_profiles.linked_server_id = linked_servers.id",
@@ -545,7 +549,7 @@ async function queryPvpServerBoards(env: Env, limit: number, accessByServer: Map
   ];
 }
 
-async function queryBuildServerBoards(env: Env, limit: number, accessByServer: Map<string, AdvancedShowcaseAccess>): Promise<AdvancedBoard[]> {
+async function queryBuildServerBoards(env: Env, limit: number, accessByServer: Map<string, AdvancedShowcaseAccess>, mode: LeaderboardMode): Promise<AdvancedBoard[]> {
   const rows = await requireDb(env)
     .prepare(
       `SELECT linked_servers.id,
@@ -564,7 +568,7 @@ async function queryBuildServerBoards(env: Env, limit: number, accessByServer: M
               MAX(COALESCE(build_events.occurred_at, build_events.created_at)) AS data_freshness
        FROM linked_servers
        LEFT JOIN build_events ON build_events.linked_server_id = linked_servers.id
-       WHERE ${publicServerWhereSql()}
+       WHERE ${publicServerWhereSql(mode)}
        GROUP BY linked_servers.id
        HAVING value > 0
        ORDER BY value DESC, supporting_a DESC, data_freshness DESC
@@ -573,9 +577,9 @@ async function queryBuildServerBoards(env: Env, limit: number, accessByServer: M
     .bind(limit)
     .all<ServerMetricRow>();
 
-  const repairRows = await queryBuildMetric(env, "SUM(CASE WHEN build_events.event_type = 'repaired' THEN 1 ELSE 0 END)", "repairs", limit);
-  const raidRows = await queryBuildMetric(env, `SUM(CASE WHEN ${raidSql()} THEN 1 ELSE 0 END)`, "raid", limit);
-  const trapsRows = await queryBuildMetric(env, `SUM(CASE WHEN ${trapSql()} THEN 1 ELSE 0 END)`, "traps", limit);
+  const repairRows = await queryBuildMetric(env, "SUM(CASE WHEN build_events.event_type = 'repaired' THEN 1 ELSE 0 END)", "repairs", limit, mode);
+  const raidRows = await queryBuildMetric(env, `SUM(CASE WHEN ${raidSql()} THEN 1 ELSE 0 END)`, "raid", limit, mode);
+  const trapsRows = await queryBuildMetric(env, `SUM(CASE WHEN ${trapSql()} THEN 1 ELSE 0 END)`, "traps", limit, mode);
 
   return [
     serverBoard("build_score", "Highest Build Score", "Construction score from built, placed, repair, and defence actions. Raid/destruction is separate.", "builds", "free", rows.results ?? [], "score", limit, accessByServer),
@@ -585,7 +589,7 @@ async function queryBuildServerBoards(env: Env, limit: number, accessByServer: M
   ];
 }
 
-async function queryHybridServerBoards(env: Env, limit: number, accessByServer: Map<string, AdvancedShowcaseAccess>): Promise<AdvancedBoard[]> {
+async function queryHybridServerBoards(env: Env, limit: number, accessByServer: Map<string, AdvancedShowcaseAccess>, mode: LeaderboardMode): Promise<AdvancedBoard[]> {
   const rows = await requireDb(env)
     .prepare(
       `SELECT *
@@ -613,7 +617,7 @@ async function queryHybridServerBoards(env: Env, limit: number, accessByServer: 
                   (SELECT MAX(COALESCE(build_events.occurred_at, build_events.created_at)) FROM build_events WHERE build_events.linked_server_id = linked_servers.id)
                 ) AS data_freshness
          FROM linked_servers
-         WHERE ${publicServerWhereSql()}
+         WHERE ${publicServerWhereSql(mode)}
        )
        WHERE value > 0
        ORDER BY value DESC, data_freshness DESC
@@ -644,7 +648,7 @@ async function queryHybridServerBoards(env: Env, limit: number, accessByServer: 
                   (SELECT MAX(COALESCE(build_events.occurred_at, build_events.created_at)) FROM build_events WHERE build_events.linked_server_id = linked_servers.id)
                 ) AS data_freshness
          FROM linked_servers
-         WHERE ${publicServerWhereSql()}
+         WHERE ${publicServerWhereSql(mode)}
        )
        WHERE value > 0
        ORDER BY value DESC, data_freshness DESC
@@ -664,6 +668,7 @@ async function queryBuildMetric(
   expression: string,
   mode: string,
   limit: number,
+  filter: LeaderboardMode,
 ) {
   const rows = await requireDb(env)
     .prepare(
@@ -680,7 +685,7 @@ async function queryBuildMetric(
               MAX(COALESCE(build_events.occurred_at, build_events.created_at)) AS data_freshness
        FROM linked_servers
        LEFT JOIN build_events ON build_events.linked_server_id = linked_servers.id
-       WHERE ${publicServerWhereSql()}
+       WHERE ${publicServerWhereSql(filter)}
        GROUP BY linked_servers.id
        HAVING value > 0
        ORDER BY value DESC, data_freshness DESC
@@ -891,7 +896,7 @@ async function queryBoundedServerStatsFallback(env: Env, linkedServerId: string)
   };
 }
 
-function serverMetricSql(expression: string, joinTable: string, joinCondition: string, having: string, orderBy: string, freshnessExpression?: string) {
+function serverMetricSql(mode: LeaderboardMode, expression: string, joinTable: string, joinCondition: string, having: string, orderBy: string, freshnessExpression?: string) {
   return `SELECT linked_servers.id,
                  linked_servers.public_slug,
                  COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
@@ -905,7 +910,7 @@ function serverMetricSql(expression: string, joinTable: string, joinCondition: s
                  ${freshnessExpression ?? `MAX(COALESCE(${joinTable}.occurred_at, ${joinTable}.created_at))`} AS data_freshness
           FROM linked_servers
           LEFT JOIN ${joinTable} ON ${joinCondition}
-          WHERE ${publicServerWhereSql()}
+          WHERE ${publicServerWhereSql(mode)}
           GROUP BY linked_servers.id
           HAVING ${having}
           ORDER BY ${orderBy}, data_freshness DESC
@@ -1089,10 +1094,11 @@ function summarizeBuildRows(rows: PlayerMetricRow[]) {
   }), { buildScore: 0, structuresBuilt: 0, raidScore: 0 });
 }
 
-function publicServerWhereSql() {
+function publicServerWhereSql(mode: LeaderboardMode = "all") {
   return `${serverLifecycleSqlExpression("linked_servers")} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES)})
     AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'
-    AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')`;
+    AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
+    ${leaderboardModeSql(mode)}`;
 }
 
 function subscriptionPlanSql() {
