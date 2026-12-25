@@ -108,14 +108,13 @@
 }
 .sheet:has(:global(#dzn-assist)) {width:min(90rem,96vw);}
 .sheet:has(:global(#dzn-assist))>div>header {position:sticky;top:0;background:#101428;z-index:2;padding-block:4px;}
-.follow,.support,.leave,.rename,.identity,.people>div,.quick,.tabs,.rooms>div,.rooms button,.saved {display:flex;align-items:center;gap:8px;min-width:0;}
-.support,.leave,.follow,.rename button,.people button,.people summary,.tabs button,.quick button,.saved {padding:8px 11px;border-radius:9px;font-size:.8rem;font-weight:650;min-height:40px;}
+.support,.leave,.rename,.identity,.people>div,.quick,.tabs,.rooms>div,.rooms button,.saved {display:flex;align-items:center;gap:8px;min-width:0;}
+.support,.leave,.rename button,.people button,.people summary,.tabs button,.quick button,.saved {padding:8px 11px;border-radius:9px;font-size:.8rem;font-weight:650;min-height:40px;}
 .support,.leave {width:100%;justify-content:flex-start;color:#c5c9e0;}
 .support svg:last-child:not(:first-child) {margin-left:auto;}
 .leave {color:#ffacba;}
 .support:hover,.leave:hover,.rooms>div:hover,.tabs button:hover,.people button:hover,.quick button:hover {background:#ffffff0d;}
-.follow,.rename button,.people button,.tabs,.quick button,.saved[aria-selected=true] {background:#292643;color:#e4deff;}
-.follow[aria-pressed=true] {background:#173136;color:#7ce9d4;}
+.rename button,.people button,.tabs,.quick button,.saved[aria-selected=true] {background:#292643;color:#e4deff;}
 .privacy {color:#bec7e5;font-size:.8rem;}
 .privacy svg,.people svg {display:inline;}
 .privacy summary,.people summary {cursor:pointer;}
