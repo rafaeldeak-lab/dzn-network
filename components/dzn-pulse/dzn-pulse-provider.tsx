@@ -433,7 +433,14 @@ export function DznPulseBell({ className = "" }: { className?: string }) {
     <button
       type="button"
       data-dzn-pulse-bell
-      onClick={pulse.openDrawer}
+      onClick={(event) => {
+        const menu = event.currentTarget.closest("nav")?.querySelector<HTMLDetailsElement>("details.dzn-header-mobile-menu[open]");
+        if (menu) {
+          menu.open = false;
+          menu.querySelector("summary")?.focus();
+        }
+        pulse.openDrawer();
+      }}
       aria-label={count > 0 ? `Open DZN Pulse notifications, ${visibleCount} unread` : "Open DZN Pulse notifications"}
       className={`relative grid h-9 w-9 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-200 transition hover:border-violet-300/35 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300/60 ${className}`}
     >
@@ -488,7 +495,7 @@ function DznPulseDrawer() {
   if (!drawerOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[80] flex justify-end bg-black/58 backdrop-blur-sm" onMouseDown={(event) => {
+    <div className="fixed inset-0 z-[130] flex justify-end bg-black/58 backdrop-blur-sm" onMouseDown={(event) => {
       if (event.target === event.currentTarget) closeDrawer();
     }}>
       <aside
@@ -515,10 +522,10 @@ function DznPulseDrawer() {
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="mb-4 rounded-xl border border-violet-300/20 bg-violet-500/[.07] p-3">
-            <Link className="block text-xs font-bold text-violet-200" href="/community#dzn-updates" onClick={closeDrawer}>
+            <a className="block text-xs font-bold text-violet-200" href="/community#dzn-updates" onClick={closeDrawer}>
               DZN Updates <ChevronRight className="inline size-4"/>
               <span className="my-2 block text-sm text-white">{DZN_OFFICIAL_UPDATES[0].title}</span>
-            </Link>
+            </a>
             <FollowUpdates/>
           </div>
           {pulse.notificationsLoading && !pulse.notifications.length ? <NotificationSkeleton /> : null}

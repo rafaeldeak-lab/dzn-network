@@ -40,9 +40,11 @@ export function DznUpdatesFeed({ standalone = false }: { standalone?: boolean })
       <ol className="divide-y divide-white/10">
         {updates.map((update) => {
           const Icon = categoryIcons[update.category];
+          // In-page channel switches depend on the native hashchange event.
+          const EntryLink = update.href.startsWith("/community#") ? "a" : Link;
           return (
             <li key={update.id}>
-              <Link href={update.href} className="group grid gap-2 py-4 transition hover:bg-white/[0.025] sm:grid-cols-[2.8rem_minmax(0,1fr)_auto] sm:items-start sm:px-2">
+              <EntryLink href={update.href} className="group grid gap-2 py-4 transition hover:bg-white/[0.025] sm:grid-cols-[2.8rem_minmax(0,1fr)_auto] sm:items-start sm:px-2">
                 <span className="hidden sm:grid h-10 w-10 place-items-center rounded-md border border-white/10 bg-white/[0.04] text-violet-200">
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
@@ -57,7 +59,7 @@ export function DznUpdatesFeed({ standalone = false }: { standalone?: boolean })
                   <time dateTime={update.publishedAt}>{formatDznUpdateDate(update.publishedAt)}</time>
                   <ChevronRight className="h-4 w-4 text-violet-200 transition group-hover:translate-x-0.5" aria-hidden="true" />
                 </span>
-              </Link>
+              </EntryLink>
             </li>
           );
         })}

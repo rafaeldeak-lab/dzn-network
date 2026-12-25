@@ -23,6 +23,7 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
     const req=route.request();
     const {pathname,searchParams}=new URL(req.url());
     if(req.method()==="HEAD")return route.fulfill({status:200,body:""});
+    if(req.method()==="POST" && ["/api/comms/presence","/api/player/vault"].includes(pathname))return route.fulfill({json:{ok:true}});
     if(req.method()!=="GET"){errors.push("Unexpected write to "+pathname);return route.abort();}
     if(pathname==="/api/comms/message-history"){
       const f=commsHistoryFixture();
@@ -45,6 +46,9 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
       if(searchParams.has("members"))return route.fulfill({json:{roster:[{key:"1",name:"Rook",self:true,role:"owner"},{key:"2",name:"Scout",self:false,role:"member"}]}});
       return route.fulfill({json:{ok:true,rooms:[{slug:"global-chat",name:"Global Chat"},{...group,members:"Rook, Scout",activity:"2026-12-25 18:45:00"}],requests:[],release}});
     }
+    if(pathname==="/api/auth/me")return route.fulfill({json:{ok:true,authenticated:true}});
+    if(pathname==="/api/dzn-pulse/config")return route.fulfill({json:{ok:true,dznPulseEnabled:true}});
+    if(pathname.startsWith("/api/dzn-pulse/"))return route.fulfill({json:{ok:true,unreadCount:0,notifications:[],campaigns:[],items:[],popups:[]}});
     if(pathname.startsWith("/api/"))return route.fulfill({json:{ok:false},status:401});
     const file=resolve(root,"."+(pathname==="/community"?"/community.html":pathname));
     if(!file.startsWith(root+sep))return route.abort();
@@ -107,6 +111,34 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
     await page.locator("#dzn-assist").waitFor();
     await tap("Close");
     assert.equal(await page.locator("#dzn-assist").count(),0);
+    if(width===390 || width===1440 || width===320 || width===844){
+      release=undefined;
+      await page.evaluate(()=>{
+        localStorage.setItem("dzn.release.read","previous");
+        localStorage.setItem("dzn.chat.alerts","mute");
+      });
+      await page.goto("http://localhost/community");
+      await page.reload();
+      await button("Choose GIF").waitFor();
+      const menu=page.locator("summary.dzn-header-menu-button");
+      if(await menu.isVisible())await menu.click();
+      const bell=page.locator("[data-dzn-pulse-bell]");
+      await bell.waitFor({state:"visible"});
+      assert.equal(await bell.getAttribute("aria-label"),"Open DZN Pulse notifications, 1 unread");
+      assert.equal(await button("New in DZN Updates").count(),0);
+      await bell.click();
+      await tap("Following DZN Updates");
+      await button("Follow DZN Updates").waitFor();
+      await tap("Close DZN Pulse");
+      assert.equal(await page.locator("details.dzn-header-mobile-menu[open]").count(),0);
+      assert.equal(await bell.getAttribute("aria-label"),"Open DZN Pulse notifications");
+      if(await menu.isVisible())await menu.click();
+      await bell.click();
+      await page.getByRole("dialog").getByRole("link",{name:/DZN Updates/}).click();
+      await page.locator("#dzn-updates-title").waitFor();
+      await page.locator('#dzn-updates a[href="/community#global-chat"]').first().click();
+      await button("Choose GIF").waitFor();
+    }
     assert.deepEqual(errors,[]);
   } catch(error) {
     console.error(errors.slice(0,3), (await page.locator("body").innerText()).slice(-480));
