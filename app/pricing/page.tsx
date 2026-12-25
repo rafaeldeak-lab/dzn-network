@@ -7,8 +7,9 @@ import {
   Image as ImageIcon, Megaphone, Plus, Radar, Shield, ShieldCheck, Swords, X,
 } from "lucide-react";
 
-import { Comparison, FeatureGuide, Outpost, PlanNavigation } from "./plan-tools";
+import { ActionScenes, Comparison, FeatureGuide, Chase, CityScene, PlanNavigation, PlanWeather } from "./plan-tools";
 import styles from "./plans.module.css";
+import { PlanAccount, NewPlanCopy, PlanBadge } from "../../components/onboarding/plan-account";
 import { PricingCheckout, PricingCheckoutStatus } from "../../components/onboarding/pricing-checkout";
 import { PublicContact } from "../../components/site/public-contact";
 import { getSubscriptionPlanPublicContracts } from "../../lib/billing/plans";
@@ -30,37 +31,37 @@ const pro = plans.find((plan) => plan.key === "pro")!;
 const proFeatureGroups = [
   {
     icon: BarChart3,
-    image: "/media/pricing/dzn-pricing-intelligence-v1.webp",
+    image: "/media/pricing/plans-radar.webp",
     title: "Analytics",
     features: ["Advanced owner analytics where data is available", "Server-specific Advanced Showcase tools", "Event leaderboard detail", "Eligible log imports every 30 minutes"],
   },
   {
     icon: Megaphone,
-    image: "/media/pricing/dzn-pricing-discovery-v1.webp",
+    image: "/media/pricing/plans-rail.webp",
     title: "Discovery",
     features: ["Featured rotation eligibility", "Enhanced discovery and priority visibility", "Server spotlight eligibility", "2 promotion credits per billing period", "Public advert publishing every 24 hours", "Organic server bump every 7 days"],
   },
   {
     icon: ImageIcon,
-    image: "/media/player-hub/survival-command.webp",
+    image: "/media/pricing/plans-flag.webp",
     title: "Server profile",
     features: ["2,500-character server description", "Custom advert banner", "Up to 4 JPEG gallery images", "Advanced Showcase access", "Up to 8 earned badges in the showcase", "Pro profile presentation and frame"],
   },
   {
     icon: BellRing,
-    image: "/media/pricing/dzn-pricing-comms-v1.webp",
+    image: "/media/pricing/plans-signal.webp",
     title: "Discord",
     features: ["Fresh-wipe and event announcements", "Leaderboard, longest-kill and weekly recap posts", "Kill, PvE, hit, connection and build feeds", "Server-vs-server and event leaderboard embeds", "Milestone and network-ranking posts", "Admin alerts and admin-log posts"],
   },
   {
     icon: Swords,
-    image: "/media/server-wars-showdown/server-wars-banner-concept.webp",
+    image: "/media/pricing/plans-port.webp",
     title: "Server Wars",
     features: ["Server Wars challenge-hosting tools", "Event announcements and leaderboard posts", "Server-vs-server progress Discord posts", "Public network-ranking posts", "No paid score, rank or gameplay advantage"],
   },
   {
     icon: Radar,
-    image: "/media/player-hub/network-events.webp",
+    image: "/media/pricing/plans-server.webp",
     title: "Server sync",
     features: ["Up to 3 linked DayZ servers", "Server status refresh every 5 minutes", "10-minute Log discovery", "Priority Discord posting", "Owner announcements", "Public advert publishing every 24 hours"],
   },
@@ -117,11 +118,12 @@ const comparisonGroups = [
 
 export default function PricingPage() {
   return (
-    <main className={styles.plans}>
+    <ActionScenes>
+      <CityScene />
       <Suspense fallback={null}><PricingCheckoutStatus /></Suspense>
 
       <header className={styles.hero}>
-        <Outpost />
+        <Chase />
         <div className={styles.intro}>
           <p className={styles.label}>DZN Network <span>/</span> Server owners</p>
           <h1>Server <em>plans</em></h1>
@@ -139,44 +141,46 @@ export default function PricingPage() {
           <a href="#pro-plan">Pro · {PAYMENT_COPY.proPrice} <ArrowDown aria-hidden="true" /></a>
         </div>
         <CurrencyNote />
-        <div className={styles.cards}>
-          <article className={styles.card} aria-labelledby="starter-plan">
-            <div className={styles.cover}>
-              <Image src="/media/player-hub/survival-command.webp" alt="" fill sizes="(min-width: 800px) 50vw, 100vw" />
-              <div className={styles.planName}><Shield aria-hidden="true" /><h3 id="starter-plan">{starter.name}</h3></div>
-              <p><LocalPrice pence={starter.monthlyPriceGbp * 100} monthly>{PAYMENT_COPY.starterPrice}</LocalPrice></p>
-            </div>
-            <ul>
-              {["1 linked DayZ server", "Standard listing and search placement", "Public profile, stats and leaderboards", "4 basic Discord post types", "Show up to 3 earned badges"].map(feature =>
-                <li key={feature}><Check aria-hidden="true" />{feature}</li>)}
-            </ul>
-            <div className={styles.terms}>
-              <strong><PriceCopy>{PAYMENT_COPY.starterOffer}</PriceCopy></strong>
-              <p><PriceCopy>{PAYMENT_COPY.starterTerms}</PriceCopy></p>
-            </div>
-            <div className={styles.checkout}><PricingCheckout planKey="starter" /></div>
-          </article>
-          <article className={styles.card} data-pro aria-labelledby="pro-plan">
-            <div className={styles.cover}>
-              <Image src="/media/pricing/dzn-pricing-discovery-v1.webp" alt="" fill sizes="(min-width: 800px) 50vw, 100vw" />
-              <div className={styles.planName}><Crown aria-hidden="true" /><h3 id="pro-plan">DZN {pro.name}</h3></div>
-              <p><LocalPrice pence={pro.monthlyPriceGbp * 100} monthly>{PAYMENT_COPY.proPrice}</LocalPrice></p>
-            </div>
-            <ul>
-              {["Up to 3 linked DayZ servers", "Advanced analytics and Server Wars hosting", "24 Discord post and feed types", "Custom banner, gallery and up to 8 earned badges", "2 promotion credits per billing period"].map(feature =>
-                <li key={feature}><Check aria-hidden="true" />{feature}</li>)}
-            </ul>
-            <div className={styles.terms}>
-              <strong>Monthly subscription · Cancel anytime</strong>
-              <p><PriceCopy>{PAYMENT_COPY.proTerms}</PriceCopy></p>
-            </div>
-            <div className={styles.checkout}><PricingCheckout planKey="pro" /></div>
-          </article>
-        </div>
-        <div className={styles.consent}>
-          <p><PriceCopy>{PAYMENT_COPY.returningStarter}</PriceCopy></p>
-          <p>{PAYMENT_COPY.consent}</p>
-        </div>
+        <PlanAccount>
+          <div className={styles.cards}>
+            <article className={styles.card} aria-labelledby="starter-plan">
+              <div className={styles.cover}>
+                <PlanWeather kind="whiteout" /><PlanBadge plan="starter" />
+                <div className={styles.planName}><Shield aria-hidden="true" /><h3 id="starter-plan">{starter.name}</h3></div>
+                <p><LocalPrice pence={starter.monthlyPriceGbp * 100} monthly>{PAYMENT_COPY.starterPrice}</LocalPrice></p>
+              </div>
+              <ul>
+                {["1 linked DayZ server", "Standard listing and search placement", "Public profile, stats and leaderboards", "4 basic Discord post types", "Show up to 3 earned badges"].map(feature =>
+                  <li key={feature}><Check aria-hidden="true" />{feature}</li>)}
+              </ul>
+              <NewPlanCopy><div className={styles.terms}>
+                <strong><PriceCopy>{PAYMENT_COPY.starterOffer}</PriceCopy></strong>
+                <p><PriceCopy>{PAYMENT_COPY.starterTerms}</PriceCopy></p>
+              </div></NewPlanCopy>
+              <div className={styles.checkout}><PricingCheckout planKey="starter" /></div>
+            </article>
+            <article className={styles.card} data-pro aria-labelledby="pro-plan">
+              <div className={styles.cover}>
+                <PlanWeather kind="airlift" /><PlanBadge plan="pro" />
+                <div className={styles.planName}><Crown aria-hidden="true" /><h3 id="pro-plan">DZN {pro.name}</h3></div>
+                <p><LocalPrice pence={pro.monthlyPriceGbp * 100} monthly>{PAYMENT_COPY.proPrice}</LocalPrice></p>
+              </div>
+              <ul>
+                {["Up to 3 linked DayZ servers", "Advanced analytics and Server Wars hosting", "24 Discord post and feed types", "Custom banner, gallery and up to 8 earned badges", "2 promotion credits per billing period"].map(feature =>
+                  <li key={feature}><Check aria-hidden="true" />{feature}</li>)}
+              </ul>
+              <NewPlanCopy><div className={styles.terms}>
+                <strong>Monthly subscription · Cancel anytime</strong>
+                <p><PriceCopy>{PAYMENT_COPY.proTerms}</PriceCopy></p>
+              </div></NewPlanCopy>
+              <div className={styles.checkout}><PricingCheckout planKey="pro" /></div>
+            </article>
+          </div>
+          <NewPlanCopy><div className={styles.consent}>
+            <p><PriceCopy>{PAYMENT_COPY.returningStarter}</PriceCopy></p>
+            <p>{PAYMENT_COPY.consent}</p>
+          </div></NewPlanCopy>
+        </PlanAccount>
       </section>
 
       <section id="compare" aria-labelledby="comparison-title" className={styles.section}>
@@ -201,7 +205,7 @@ export default function PricingPage() {
         <div className={styles.heading}><h2 id="pro-tools-title">Explore Pro</h2><a href="#choose-plan">View prices <ArrowUp aria-hidden="true" /></a></div>
         <FeatureGuide labels={proFeatureGroups.map(({ icon: Icon, title }) => <span key={title}><Icon aria-hidden="true" />{title}</span>)}>
           {proFeatureGroups.map(({ title, image, features }) => (
-            <article key={title} className={styles.feature}>
+            <article key={title} className={styles.feature} data-topic={title}>
               <Image src={image} alt="" fill sizes="(min-width: 1000px) 620px, 100vw" />
               <h3>{title}</h3>
               <ul>{features.map(feature => <li key={feature}><Check aria-hidden="true" />{feature}</li>)}</ul>
@@ -229,7 +233,7 @@ export default function PricingPage() {
           </aside>
         </div>
       </section>
-    </main>
+    </ActionScenes>
   );
 }
 
