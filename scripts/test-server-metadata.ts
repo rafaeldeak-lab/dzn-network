@@ -177,7 +177,7 @@ assert.equal(dashboardSource.includes("void onRefreshRef.current()"), true);
 const homepageSource = readFileSync("components/dzn/dzn-landing-page.tsx", "utf8");
 const networkOverviewBlock = homepageSource.slice(
   homepageSource.indexOf("function NetworkOverview"),
-  homepageSource.indexOf("function NetworkPulse"),
+  homepageSource.indexOf("function EventLeaderboardPanel"),
 );
 assert.equal(homepageSource.includes("value: dataPending ? \"Syncing\" : formatNumber(playersOnline)"), true);
 assert.equal(homepageSource.includes("Awaiting ADM data"), false);

@@ -10,14 +10,31 @@ const headerSource = readFileSync("components/site-header.tsx", "utf8");
 const stylesheetSource = readFileSync("app/dzn-navigation.css", "utf8");
 const packageSource = readFileSync("package.json", "utf8");
 
-assert.equal(entryPageSource.includes("DznFeatureShowcase"), true, "The first DZN page must render the interactive feature tour.");
-assert.equal(networkPageSource.includes("DznLandingPage"), true, "The existing live network overview must remain available at /network.");
-assert.equal(showcaseSource.includes('href="/network"'), true);
+const homeSource = readFileSync("components/dzn/dzn-landing-page.tsx", "utf8");
+const homeCss = readFileSync("app/network-home.css", "utf8");
+assert.match(entryPageSource, /<DznLandingPage \/>/);
+assert.match(networkPageSource, /export \{ default, metadata \} from "\.\.\/page"/);
+assert.match(entryPageSource, /canonical: "\/"/);
+assert.equal((homeSource.match(/<DznFeatureShowcase /g) ?? []).length, 1);
+assert.doesNotMatch(showcaseSource, /<main|<h1|href="\/network"/);
+assert.equal((homeSource.match(/<h1 /g) ?? []).length, 1);
+assert.equal((homeSource.match(/href="\/leaderboards"/g) ?? []).length, 1);
+assert.doesNotMatch(homeSource, /fallbackTopServers|HomepagePreviewUnlock|<BottomCta|<NetworkPulse/);
+for (const id of ["feed", "map", "events", "features"]) {
+  assert.ok(homeSource.includes('id: "' + id + '", label:'));
+}
+assert.match(homeSource, /role="tablist"[\s\S]*?aria-selected=\{selected === id\}[\s\S]*?role="tabpanel"/);
+assert.match(homeSource, /hashchange[\s\S]*?popstate/);
+assert.match(homeSource, /ArrowRight[\s\S]*?ArrowLeft[\s\S]*?Home[\s\S]*?End/);
+assert.match(homeCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation: none/);
+assert.doesNotMatch(artworkSource, /Pause guided|<Play |<Pause |\scontrols[\s=>]/);
+assert.match(showcaseSource, /aria-pressed=\{feature.id === item.id\}/);
+assert.equal((showcaseSource.match(/<DznFeatureArtwork /g) ?? []).length, 1, "Mount only the selected animation.");
 assert.equal(showcaseSource.includes('href: "/leaderboards"'), true);
 assert.equal(showcaseSource.includes('href: "/servers"'), true);
 assert.equal(showcaseSource.includes('href: "/player"'), true);
 assert.equal(showcaseSource.includes('href: "/events"'), true);
-assert.equal(showcaseSource.includes('href: "/network#stats"'), true);
+assert.equal(showcaseSource.includes('href: "#stats"'), true);
 assert.equal(showcaseSource.includes('href: "/community"'), true);
 assert.equal(showcaseSource.includes('href: "/dashboard"'), true);
 const artworkPairs = [...showcaseSource.matchAll(/id: "([^"]+)"[\s\S]*?artwork: "([^"]+)"/g)].map((match) => [match[1], match[2]] as const);
@@ -27,7 +44,7 @@ for (const [feature, artwork] of artworkPairs) {
   assert.equal(feature, artwork, "Each feature must use art made for its own page: " + feature);
   assert.equal(artworkSource.includes('"'+artwork+'"'), true, "The art renderer must support: " + artwork);
 }
-assert.match(showcaseSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
+assert.match(homeSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
 assert.match(artworkSource, /variant === "events"[\s\S]*?<ServerWarsPreview poster=\{src\}/, "The events card must use the bracket movie with its own poster.");
 const bracketMovie = readFileSync("public/media/feature-artwork/events-bracket.mp4");
@@ -49,7 +66,7 @@ assert.equal(showcaseSource.includes("DEVELOPMENT PREVIEW"), true, "Preview card
 assert.match(showcaseSource, /type="button" disabled aria-label=/, "Unfinished feature actions must be disabled and accessible.");
 assert.match(showcaseSource, /aria-pressed=\{filter === option\.key\}/, "Feature filters must expose their current state.");
 assert.match(showcaseSource, /onClick=\{\(\) => setFilter\(option\.key\)\}/, "Feature filters must be interactive.");
-assert.match(showcaseSource, /feature\.status === "live" && feature\.href \?/, "Only live features with real routes may render links.");
+assert.match(showcaseSource, /feature\.status === "live" && destination \?/, "Only live features with real routes may render links.");
 
 for (const route of ["leaderboards", "servers", "player", "events", "dashboard", "games", "community"]) {
   assert.equal(existsSync("app/" + route + "/page.tsx"), true, "The live feature destination must exist: /" + route);
@@ -69,7 +86,8 @@ for (const image of [
   assert.equal(existsSync(image), true, "Showcase image must exist: " + image);
 }
 
-assert.equal(headerSource.includes('label: "Features"'), true);
+assert.equal(headerSource.includes('label: "Features"'), false);
+assert.equal(headerSource.split('href: "/", label: "Network"').length - 1, 3);
 assert.equal(headerSource.includes('label: "Network"'), true);
 assert.equal(headerSource.includes('className="dzn-mobile-quick-nav"'), true);
 assert.match(stylesheetSource, /\.dzn-header-shell \{[\s\S]*?position:\s*fixed;/, "Desktop side navigation must remain fixed.");

@@ -634,12 +634,9 @@ assert.equal(JSON.stringify(reviewPreview).includes("reviewer_discord_id"), fals
 const homepageSource = readFileSync("components/dzn/dzn-landing-page.tsx", "utf8");
 const networkOverviewBlock = homepageSource.slice(
   homepageSource.indexOf("function NetworkOverview"),
-  homepageSource.indexOf("function NetworkPulse"),
+  homepageSource.indexOf("function EventLeaderboardPanel"),
 );
-const loggedOutNavBlock = homepageSource.slice(
-  homepageSource.indexOf("const loggedOutNavItems"),
-  homepageSource.indexOf("const fallbackTopServers"),
-);
+const featureExplorer = readFileSync("components/dzn/dzn-feature-showcase.tsx", "utf8");
 const siteHeaderSource = readFileSync("components/site-header.tsx", "utf8");
 const signupPageSource = readFileSync("app/signup/page.tsx", "utf8");
 const pricingPageSource = readFileSync("app/pricing/page.tsx", "utf8");
@@ -649,11 +646,7 @@ const landingRenderBlock = homepageSource.slice(
 );
 const heroBlock = homepageSource.slice(
   homepageSource.indexOf("function HeroDashboard"),
-  homepageSource.indexOf("function HomepagePreviewUnlock"),
-);
-const previewBannerBlock = homepageSource.slice(
-  homepageSource.indexOf("function HomepagePreviewUnlock"),
-  homepageSource.indexOf("function LockedPreviewPanel"),
+  homepageSource.indexOf("function HomepageAuthDebug"),
 );
 const lockedPreviewPanelBlock = homepageSource.slice(
   homepageSource.indexOf("function LockedPreviewPanel"),
@@ -675,25 +668,9 @@ const publicDisplayFormattingBlock = homepageSource.slice(
   homepageSource.indexOf("function formatActivityDisplay"),
   homepageSource.indexOf("function formatNumber"),
 );
-const bottomCtaBlock = homepageSource.slice(
-  homepageSource.indexOf("function BottomCta"),
-  homepageSource.indexOf("function PanelShell"),
-);
 const buildLeaderboardBlock = homepageSource.slice(
   homepageSource.indexOf("function BuildTrackingLeaderboard"),
-  homepageSource.indexOf("function BottomCta"),
-);
-const featureCardsBlock = homepageSource.slice(
-  homepageSource.indexOf("const featureCards"),
-  homepageSource.indexOf("const previewConversionSteps"),
-);
-const previewConversionStepsBlock = homepageSource.slice(
-  homepageSource.indexOf("const previewConversionSteps"),
-  homepageSource.indexOf("function useHomeStats"),
-);
-const featureStripBlock = homepageSource.slice(
-  homepageSource.indexOf("function FeatureStrip"),
-  homepageSource.indexOf("function PricingUpgradeSection"),
+  homepageSource.indexOf("function PanelShell"),
 );
 const pricingUpgradeBlock = homepageSource.slice(
   homepageSource.indexOf("function PricingUpgradeSection"),
@@ -730,10 +707,6 @@ const buildLeaderboardCssBlock = globalsSource.slice(
   globalsSource.indexOf(".dzn-build-leaderboard"),
   globalsSource.indexOf(".dzn-game-modes-section"),
 );
-const featureCardsCssBlock = globalsSource.slice(
-  globalsSource.indexOf(".dzn-feature-grid"),
-  globalsSource.indexOf(".dzn-top-servers-panel"),
-);
 const pricingModalCssBlock = globalsSource.slice(
   globalsSource.indexOf(".dzn-pricing-modal-backdrop"),
   globalsSource.indexOf(".dzn-home-bg-image"),
@@ -766,12 +739,7 @@ assert.equal(homepageSource.includes("`${formatNumber(currentPlayersOnline)} /")
 assert.equal(networkOverviewBlock.includes("maxPlayersCapacity"), false);
 assert.equal(networkOverviewBlock.toLowerCase().includes("capacity"), false);
 assert.equal(networkOverviewBlock.toLowerCase().includes("slots"), false);
-assert.equal(loggedOutNavBlock.includes("Dashboard"), false);
-assert.equal(loggedOutNavBlock.includes("Add Your Server"), false);
-assert.equal(loggedOutNavBlock.includes("Servers"), false);
-assert.equal(loggedOutNavBlock.includes("Leaderboards"), false);
-assert.equal(loggedOutNavBlock.includes("Stats"), false);
-assert.equal(loggedOutNavBlock.includes("Events"), false);
+assert.doesNotMatch(loggedOutHeaderBlock, /Dashboard|Add Your Server|Leaderboards|Stats|Events/);
 assert.equal(homepageSource.includes("function Navbar"), false);
 assert.equal(landingRenderBlock.includes("authenticated={authState.status === \"logged_in\"}"), true);
 assert.equal(landingRenderBlock.includes("checkingAccount={authState.status === \"loading\"}"), true);
@@ -779,7 +747,7 @@ assert.equal(/>\s*Checking\s*</.test(siteHeaderSource), false);
 assert.equal(siteHeaderSource.includes("login?returnTo="), true);
 assert.equal(siteHeaderSource.includes("href=\"/setup\""), true);
 assert.equal((siteHeaderSource.match(/Add Your Server/g) ?? []).length, 1);
-assert.equal(loggedOutHeaderBlock.includes("Features"), true);
+assert.equal(loggedOutHeaderBlock.includes("Features"), false);
 assert.equal(loggedOutHeaderBlock.includes("Network"), true);
 assert.equal(loggedOutHeaderBlock.includes("Pricing"), true);
 assert.equal(loggedOutHeaderBlock.includes("Leaderboards"), false);
@@ -881,13 +849,17 @@ const homeBackground = readFileSync("public/media/dzn-cinematic-survivor-home.we
 assert.equal(homeBackground.toString("ascii", 8, 12), "WEBP");
 assert.ok(homeBackground.length < 300_000, "The homepage background must stay below 300 kB.");
 
-assert.match(initialHomepageHtml, /Recent activity unlocks after Discord login/);
-assert.match(initialHomepageHtml, /Global server nodes, sync status, and live map intelligence unlock after Discord login/);
+assert.match(initialHomepageHtml, /aria-label="Feature explorer"/);
+assert.doesNotMatch(initialHomepageHtml, /dzn-recent-activity-list|dzn-build-leaderboard|dzn-top-server-row|dzn-hub-stats|href="\/(?:setup|dashboard|events|player)"/);
+assert.match(landingRenderBlock, /isLoggedIn && <NetworkOverview/);
+assert.match(landingRenderBlock, /isPreviewMode \? \(\s*<LockedPreviewPanel title="Recent Activity"[\s\S]*?\) : \(\s*<RecentActivityPanel/);
+assert.match(landingRenderBlock, /isPreviewMode \? \(\s*<NetworkPreview id="discovery"[\s\S]*?\) : \(\s*<>\s*<LiveMapPanel/);
+assert.match(landingRenderBlock, /isPreviewMode \? \(\s*<NetworkPreview id="events"[\s\S]*?\) : \(\s*<>\s*<EventLeaderboardPanel/);
 assert.doesNotMatch(initialHomepageHtml, /Loading live DZN operational globe|0 SERVERS|dzn-game-mode-count/i);
 assert.equal(landingRenderBlock.includes("<NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />"), true);
 assert.equal(landingRenderBlock.includes("unlockHomeStatsForLoggedIn"), true);
 assert.equal(homepageSource.includes("function useHomepageAuth"), true);
-assert.equal(homepageSource.includes("Homepage Auth Debug"), true);
+assert.match(landingRenderBlock, /process\.env\.NODE_ENV === "development" && <HomepageAuthDebug/);
 assert.equal(homepageSource.includes("DZN HOMEPAGE AUTH STATE ALIGNED"), true);
 assert.equal(homepageSource.includes("Live stats temporarily unavailable"), false);
 assert.equal(homepageSource.includes("Awaiting first synced ADM data"), false);
@@ -905,21 +877,12 @@ assert.equal((homepageSource.match(/Add Your Server/g) ?? []).length, 1);
 assert.equal(siteHeaderSource.includes("Login"), true);
 assert.equal(heroBlock.includes("Login with Discord"), true);
 assert.equal(heroBlock.includes("Join DZN Discord"), true);
-assert.equal(heroBlock.includes("View Leaderboards"), true);
+assert.equal(heroBlock.includes("Leaderboards"), true);
 assert.equal(heroBlock.includes("Add Your Server"), true);
-assert.equal(previewConversionStepsBlock.includes("Start Setup"), true);
-assert.equal(previewConversionStepsBlock.includes("Compare Plans"), true);
-assert.equal(previewConversionStepsBlock.includes("Join Community"), true);
-assert.equal(previewConversionStepsBlock.includes("href: \"/login?returnTo=/setup\""), true);
-assert.equal(previewConversionStepsBlock.includes("href: \"/pricing\""), true);
-assert.equal(previewConversionStepsBlock.includes("href: DZN_PUBLIC_DISCORD_INVITE_URL"), true);
-assert.equal(previewBannerBlock.includes("dzn-preview-conversion"), true);
-assert.equal(previewBannerBlock.includes("dzn-preview-conversion__steps"), true);
-assert.equal(previewBannerBlock.includes("previewConversionSteps.map"), true);
-assert.equal(previewBannerBlock.includes("Build your DZN profile in minutes."), true);
-assert.equal(previewBannerBlock.includes("Starter trial for eligible accounts"), true);
-assert.equal(previewBannerBlock.includes("Login with Discord"), false);
-assert.equal(previewBannerBlock.includes("href=\"/login?returnTo=/\""), false);
+assert.match(heroBlock, /href=\{DZN_PUBLIC_DISCORD_INVITE_URL\}/);
+assert.match(featureExplorer, /feature.requiresLogin && !signedIn/);
+assert.match(featureExplorer, /setup \? "\/setup"/);
+assert.match(featureExplorer, /signIn \? "\/login\?returnTo=" \+ encodeURIComponent\(destination\)/);
 assert.equal(lockedPreviewPanelBlock.includes("Login to unlock"), false);
 assert.equal(lockedPreviewPanelBlock.includes("href="), false);
 assert.equal(lockedPreviewPanelBlock.includes("<Lock className=\"h-4 w-4\" />"), true);
@@ -932,44 +895,12 @@ assert.equal(homepageSource.includes("DZN BUILD LEADERBOARD IMAGE ASSETS FIXED")
 assert.equal(homepageSource.includes("DZN BUILD LEADERBOARD COMPACT POLISH READY"), true);
 assert.equal(homepageSource.includes("DZN BUILD LEADERBOARD TOP TEN POLISHED"), true);
 assert.equal(homepageSource.includes("DZN HOMEPAGE FEATURE CARDS POLISHED"), true);
-assert.equal(featureCardsBlock.includes("GLOBAL SERVER LEADERBOARDS"), true);
-assert.equal(featureCardsBlock.includes("SERVER CATEGORIES"), true);
-assert.equal(featureCardsBlock.includes("FACTION WARS"), true);
-assert.equal(featureCardsBlock.includes("SERVER ANALYTICS"), true);
-assert.equal(featureCardsBlock.includes("SERVER VS SERVER EVENTS"), true);
-assert.equal((featureCardsBlock.match(/key: "/g) ?? []).length, 5);
-assert.equal(featureCardsBlock.includes("accent: \"purple\""), true);
-assert.equal(featureCardsBlock.includes("accent: \"cyan\""), true);
-assert.equal(featureCardsBlock.includes("accent: \"red\""), true);
-assert.equal(featureCardsBlock.includes("accent: \"green\""), true);
-assert.equal(featureCardsBlock.includes("accent: \"violet\""), true);
-assert.equal(featureCardsBlock.includes("Trophy"), true);
-assert.equal(featureCardsBlock.includes("Server"), true);
-assert.equal(featureCardsBlock.includes("Swords"), true);
-assert.equal(featureCardsBlock.includes("BarChart3"), true);
-assert.equal(featureCardsBlock.includes("Shield"), true);
-assert.equal(featureStripBlock.includes("dzn-feature-grid"), true);
-assert.equal(featureStripBlock.includes("dzn-feature-card dzn-feature-card--${feature.accent}"), true);
-assert.equal(featureStripBlock.includes("dzn-feature-card__icon"), true);
-assert.equal(featureStripBlock.includes("dzn-feature-card__locked"), true);
-assert.equal(featureStripBlock.includes("{locked ? ("), true);
-assert.equal(featureStripBlock.includes("Login Required"), true);
-assert.equal(featureStripBlock.includes("Login with Discord"), false);
-assert.equal(featureStripBlock.includes("href=\"/login?returnTo=/\""), false);
-assert.equal(featureCardsCssBlock.includes("grid-template-columns: repeat(5, minmax(0, 1fr));"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-feature-card--purple"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-feature-card--cyan"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-feature-card--red"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-feature-card--green"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-feature-card--violet"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-feature-card__locked"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-preview-conversion"), true);
-assert.equal(featureCardsCssBlock.includes("grid-template-columns: minmax(0, 0.9fr) minmax(460px, 1.1fr);"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-preview-conversion__steps"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-preview-conversion__step--gold"), true);
-assert.equal(featureCardsCssBlock.includes(".dzn-preview-conversion__step--cyan"), true);
-assert.equal(featureCardsCssBlock.includes("@media (max-width: 1180px)"), true);
-assert.equal(featureCardsCssBlock.includes("@media (max-width: 760px)"), true);
+assert.doesNotMatch(homepageSource, /FeatureStrip|previewConversionSteps|BottomCta/);
+assert.match(landingRenderBlock, /<DznFeatureShowcase signedIn=\{isLoggedIn\}/);
+for (const id of ["player-hub", "events", "owner-tools", "network-stats"]) {
+  const card = featureExplorer.split('id: "' + id + '"')[1].split("},")[0];
+  assert.match(card, /requiresLogin: true/);
+}
 assert.equal(homepageSource.includes("DZN BUILD IMAGE ASSET MISSING:"), true);
 assert.equal(homepageSource.includes("preloadBuildLeaderboardImages"), true);
 assert.equal(homepageSource.includes("BUILD_LEADERBOARD_IMAGE_PATHS"), true);
@@ -1056,10 +987,7 @@ assert.equal(recentActivityCssBlock.includes("overflow-wrap: anywhere;"), true);
 assert.equal(recentActivityCssBlock.includes("white-space: nowrap;"), true);
 assert.equal(homeStatsSource.includes("killerName: row.source === \"kill\" ? row.killer_name : null"), true);
 assert.equal(homeStatsSource.includes("distance: row.source === \"kill\" ? finiteNumber(row.distance) : null"), true);
-assert.equal(bottomCtaBlock.includes("Login with Discord"), false);
-assert.equal(bottomCtaBlock.includes("Add Your Server"), false);
-assert.equal(bottomCtaBlock.includes("href=\"#features\""), true);
-assert.equal(bottomCtaBlock.includes("/login?returnTo=/setup"), false);
+assert.doesNotMatch(pricingUpgradeBlock, /Login with Discord|Add Your Server|\/login\?returnTo=/);
 assert.equal(homepageSource.includes("dzn-preview-locked-panel__button"), false);
 
 Promise.all([assertRecentActivityIgnoresSyncRows(), assertHistoricalArchiveVisibility()])

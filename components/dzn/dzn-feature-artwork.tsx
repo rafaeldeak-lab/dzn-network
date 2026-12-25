@@ -3,7 +3,7 @@
 import Image from "next/image";
 import dynamic from "next/dynamic";
 import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
-import { ArrowLeft, ArrowUpRight, Pause, Play, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
@@ -328,25 +328,6 @@ function PlayerHubFeaturePreview() {
             </div>
             <div className="dzn-hub-tour__top-actions">
               <span className="dzn-hub-tour__sync"><i /> SYNCED</span>
-              <button
-                className="dzn-hub-tour__tour-button"
-                type="button"
-                aria-label={prefersReducedMotion ? "Automatic tour disabled by reduced motion preference" : isTourPlaying ? "Pause guided Player Hub tour" : "Restart guided Player Hub tour"}
-                title={prefersReducedMotion ? "Use the tabs to explore" : isTourPlaying ? "Pause guided tour" : "Restart guided tour"}
-                disabled={prefersReducedMotion}
-                onClick={() => {
-                  if (prefersReducedMotion) return;
-                  if (isTourPlaying) {
-                    setTourPlaying(false);
-                  } else {
-                    setView("profile");
-                    setTourPlaying(true);
-                  }
-                }}
-              >
-                {prefersReducedMotion ? null : isTourPlaying ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-                <span>{prefersReducedMotion ? "MANUAL" : isTourPlaying ? "PAUSE" : "TOUR"}</span>
-              </button>
             </div>
           </header>
 

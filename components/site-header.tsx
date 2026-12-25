@@ -9,7 +9,6 @@ import {
   Gamepad2,
   Home,
   LayoutDashboard,
-  LayoutGrid,
   LogIn,
   LogOut,
   Menu,
@@ -32,7 +31,7 @@ import { clearClientAuthState, logoutAndRedirect } from "@/components/onboarding
 import type { AuthNavigationSummary } from "@/components/onboarding/types";
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "@/lib/public-discord";
 
-type SiteHeaderActive = "features" | "network" | "player" | "games" | "leaderboards" | "servers" | "store" | "pricing" | "stats" | "events" | "community" | "dashboard";
+type SiteHeaderActive = "network" | "player" | "games" | "leaderboards" | "servers" | "store" | "pricing" | "stats" | "events" | "community" | "dashboard";
 
 type SiteHeaderProps = {
   active?: SiteHeaderActive;
@@ -80,8 +79,7 @@ const rootHeaderHiddenPrefixes = [
 ];
 
 const loggedOutHeaderLinks: HeaderNavLink[] = [
-  { href: "/", label: "Features", active: "features", icon: LayoutGrid },
-  { href: "/network", label: "Network", active: "network", icon: Home },
+  { href: "/", label: "Network", active: "network", icon: Home },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
   { href: "/community", label: "Chat & Help", active: "community", icon: MessageCircle },
   { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
@@ -89,8 +87,7 @@ const loggedOutHeaderLinks: HeaderNavLink[] = [
 ];
 
 const starterHeaderLinks: HeaderNavLink[] = [
-  { href: "/", label: "Features", active: "features", icon: LayoutGrid },
-  { href: "/network", label: "Network", active: "network", icon: Home },
+  { href: "/", label: "Network", active: "network", icon: Home },
   { href: "/player", label: "Player Hub", active: "player", icon: User },
   { href: "/games", label: "Games", active: "games", icon: Gamepad2 },
   { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
@@ -101,14 +98,13 @@ const starterHeaderLinks: HeaderNavLink[] = [
 ];
 
 const proHeaderLinks: HeaderNavLink[] = [
-  { href: "/", label: "Features", active: "features", icon: LayoutGrid },
-  { href: "/network", label: "Network", active: "network", icon: Home },
+  { href: "/", label: "Network", active: "network", icon: Home },
   { href: "/player", label: "Player Hub", active: "player", icon: User },
   { href: "/games", label: "Games", active: "games", icon: Gamepad2 },
   { href: "/store", label: "Store & Vaults", active: "store", icon: ShoppingBag },
   { href: "/leaderboards", label: "Leaderboards", active: "leaderboards", icon: Trophy },
   { href: "/servers", label: "Servers", active: "servers", icon: Server },
-  { href: "/network#stats", label: "Stats", active: "stats", icon: Activity },
+  { href: "/#stats", label: "Stats", active: "stats", icon: Activity },
   { href: "/events", label: "Events", active: "events", icon: CalendarDays },
   { href: "/community", label: "Chat & Help", active: "community", icon: MessageCircle },
 ];
@@ -228,8 +224,8 @@ export function SiteHeader({
   const primaryAction = resolvedNavigation?.primary_action ?? defaultPrimaryActionForTier(planTier);
   const showAddServer = resolvedAuthenticated && (resolvedNavigation?.can_link_more_servers ?? true);
   const mobileQuickLinkOrder: SiteHeaderActive[] = resolvedAuthenticated
-    ? ["features", "leaderboards", "servers", "events", "player"]
-    : ["features", "network", "servers", "community", "store"];
+    ? ["network", "leaderboards", "servers", "events", "player"]
+    : ["network", "servers", "community", "store", "pricing"];
   const mobileQuickLinks = mobileQuickLinkOrder
     .map((activeLink) => navLinks.find((link) => link.active === activeLink))
     .filter((link): link is HeaderNavLink => Boolean(link));
@@ -266,11 +262,12 @@ export function SiteHeader({
         <div id={mobileLinksId} className="dzn-header-links">
           {navLinks.map((link) => {
             const LinkIcon = link.icon;
+            const NavLink = link.active === "stats" && pathname === "/" ? "a" : Link;
             return (
-              <Link key={link.href} href={link.href} aria-current={active === link.active ? "page" : undefined}>
+              <NavLink key={link.href} href={link.href} aria-current={active === link.active ? "page" : undefined}>
                 <LinkIcon className="dzn-header-link-icon" aria-hidden="true" />
                 <span>{link.label}</span>
-              </Link>
+              </NavLink>
             );
           })}
         </div>
@@ -427,8 +424,7 @@ function HeaderLogoVideo() {
 }
 
 function activeFromPathname(pathname: string): SiteHeaderActive | undefined {
-  if (pathname === "/") return "features";
-  if (pathname.startsWith("/network")) return "network";
+  if (pathname === "/" || pathname.startsWith("/network")) return "network";
   if (pathname.startsWith("/games")) return "games";
   if (pathname.startsWith("/store") || pathname.startsWith("/player/cabinet")) return "store";
   if (pathname.startsWith("/player")) return "player";
