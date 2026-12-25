@@ -4,7 +4,10 @@ import Link from "next/link";
 import { eventUrl } from "./competition-view";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, CheckCircle2, Flag, Lightbulb, Loader2, MessageSquareWarning, ShieldCheck } from "lucide-react";
+import {
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, ChevronDown, Flag,
+  Lightbulb, Loader2, MessageSquare, Plus, Radio, Send, Sparkles, TrendingUp,
+} from "lucide-react";
 
 import { fetchJsonWithRetry, FetchJsonError } from "@/lib/client-fetch";
 
@@ -89,7 +92,6 @@ const FORMAT_OPTIONS = [
 
 const PLATFORM_OPTIONS = [
   ["playstation", "PlayStation"],
-
   ["unsure", "Unsure"],
 ] as const;
 
@@ -151,7 +153,25 @@ const initialForm = {
   additional_notes: "",
 };
 
-export function EventSuggestionsPage() {
+const templates = [
+  {
+    format: "server_vs_server", title: "Hold the bridge", art: "bridge",
+    hint: "Capture the crossing and defend it.",
+    description: "Two servers in the same category send equal squads to opposite ends of a railway bridge. Each side has one life per round and identical starting gear. Hold the centre for three minutes to win the round. The first team to win two rounds takes the match.",
+  },
+  {
+    format: "stat_race", title: "Midnight sprint", art: "race",
+    hint: "Race through checkpoints before dawn.",
+    description: "Start at the coast at night with a torch, a compass and one bandage. Runners must reach three marked checkpoints on foot in order. Marshals record each arrival and the fastest verified finish wins. No vehicles, outside supplies or help from teammates are allowed.",
+  },
+  {
+    format: "community_challenge", title: "Operation airdrop", art: "drop",
+    hint: "Recover supplies and bring them home.",
+    description: "Teams of four have thirty minutes to find a marked supply drop and carry its contents back to camp. Every team starts with the same equipment. Each item returned scores one point. A marshal checks the supplies at the finish and the quickest team wins a tie.",
+  },
+] as const;
+
+export function EventSuggestionsPage({ film }: { film: ReactNode }) {
   const router = useRouter();
   const [sort, setSort] = useState("trending");
   const [statusFilter, setStatusFilter] = useState("all_public");
@@ -161,6 +181,14 @@ export function EventSuggestionsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [form, setForm] = useState(initialForm);
+  const [editing, setEditing] = useState(false);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [serversReady, setServersReady] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const report = useRef<HTMLDialogElement>(null);
+  const hasDraft = form !== initialForm;
+  const preview = templates.find(t => t.format === form.competition_format) ?? templates[0];
   const [submitting, setSubmitting] = useState(false);
   const [submitMessage, setSubmitMessage] = useState<{ tone: "success" | "error" | "info"; text: string } | null>(null);
   const [voteState, setVoteState] = useState<Record<string, -1 | 0 | 1>>({});
@@ -168,11 +196,16 @@ export function EventSuggestionsPage() {
   const [serverOptions, setServerOptions] = useState<PublicServerOption[]>([]);
   const [reportDraft, setReportDraft] = useState<{ suggestion: Suggestion; reason: string; note: string } | null>(null);
   const [pendingReports, setPendingReports] = useState<Record<string, boolean>>({});
-  const [reportMessage, setReportMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [boardMessage, setBoardMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
   const suggestionListRequestIdRef = useRef(0);
   const suggestionListAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (reportDraft && !report.current?.open) report.current?.showModal();
+  }, [reportDraft]);
+
+  useEffect(() => {
+    if (!editing || form.open_to_any_server || serversReady) return;
     let active = true;
     fetchJsonWithRetry<PublicServersPayload>("/api/public/servers?limit=60", {
       headers: { accept: "application/json" },
@@ -185,14 +218,14 @@ export function EventSuggestionsPage() {
       })
       .catch(() => {
         if (active) setServerOptions([]);
-      });
+      }).finally(() => { if (active) setServersReady(true); });
     return () => {
       active = false;
     };
-  }, []);
+  }, [editing, form.open_to_any_server, serversReady]);
 
   const wordCount = form.description.split(/\s+/).filter(Boolean).length;
-  const canLoadMore = Boolean(nextCursor && suggestions.length < MAX_ACCUMULATED_SUGGESTIONS && !loadingMore);
+  const canLoadMore = Boolean(nextCursor && suggestions.length < MAX_ACCUMULATED_SUGGESTIONS);
 
   const invalidateSuggestionListRequests = useCallback(() => {
     suggestionListRequestIdRef.current += 1;
@@ -202,6 +235,20 @@ export function EventSuggestionsPage() {
 
   function updateField(key: keyof typeof form, value: string | boolean) {
     setForm((current) => ({ ...current, [key]: value }));
+    setSubmitMessage(null);
+  }
+
+  function showEditor(open: boolean, template?: typeof templates[number]) {
+    if (template && !hasDraft) {
+      setForm({ ...initialForm, competition_format: template.format, title: template.title, description: template.description });
+    }
+    setEditing(open);
+    setBoardMessage(null);
+    setSubmitMessage(null);
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "start" });
+    });
   }
 
   function changeSort(value: string) {
@@ -307,7 +354,7 @@ export function EventSuggestionsPage() {
   }, [invalidateSuggestionListRequests]);
 
   async function loadMore() {
-    if (!canLoadMore) return;
+    if (!canLoadMore || loadingMore) return;
     setLoadingMore(true);
     setLoadError(null);
     try {
@@ -342,12 +389,25 @@ export function EventSuggestionsPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
+    if (form.title.trim().length < 8 || wordCount < 40 || wordCount > 250) {
+      setSubmitMessage({ tone: "error", text: form.title.trim().length < 8
+        ? "Give your idea a title of at least 8 characters." : "Use 40 to 250 words to explain your idea." });
+      return;
+    }
+    if (form.suggested_date_start && form.suggested_date_end && form.suggested_date_end < form.suggested_date_start) {
+      setOptionsOpen(true);
+      setSubmitMessage({ tone: "error", text: "The end date must be on or after the start date." });
+      return;
+    }
     if (!form.open_to_any_server && !form.suggested_server_slug) {
+      setOptionsOpen(true);
       setSubmitMessage({ tone: "error", text: "Choose a public server or keep the suggestion open to any server." });
       return;
     }
     setSubmitting(true);
-    setSubmitMessage({ tone: "info", text: "Validating suggestion" });
+    setNeedsLogin(false);
+    setSubmitMessage({ tone: "info", text: "Sending your idea for review…" });
     try {
       const result = await fetchJsonWithRetry<SubmitPayload>("/api/events/suggestions", {
         method: "POST",
@@ -358,11 +418,14 @@ export function EventSuggestionsPage() {
         retries: 0,
       });
       if (!result.ok) throw new Error(result.message ?? result.error ?? "Suggestion could not be submitted.");
-      setSubmitMessage({ tone: "success", text: result.message ?? "Suggestion submitted for moderation." });
+      showEditor(false);
+      setSubmitMessage({ tone: "success", text: result.message ?? "Idea sent for review. It will appear here if approved." });
+      setOptionsOpen(false);
       setForm(initialForm);
     } catch (error) {
       if (error instanceof FetchJsonError && error.status === 401) {
-        router.push(`/login?returnTo=${encodeURIComponent("/events/suggest")}`);
+        setSubmitMessage(null);
+        setNeedsLogin(true);
         return;
       }
       setSubmitMessage({ tone: "error", text: error instanceof Error ? error.message : "Suggestion could not be submitted." });
@@ -377,6 +440,7 @@ export function EventSuggestionsPage() {
     const nextVote = nextSuggestionVote(previousVote, value);
     const previousSuggestion = suggestions.find((item) => item.id === suggestion.id) ?? suggestion;
     setPendingVotes((current) => ({ ...current, [suggestion.id]: true }));
+    setBoardMessage(null);
     setVoteState((current) => ({ ...current, [suggestion.id]: nextVote }));
     setSuggestions((current) => current.map((item) => item.id === suggestion.id ? applyOptimisticVote(item, previousVote, nextVote) : item));
     try {
@@ -399,6 +463,7 @@ export function EventSuggestionsPage() {
       } : item));
       setVoteState((current) => ({ ...current, [suggestion.id]: result.userVote }));
     } catch (error) {
+      setBoardMessage({ tone: "error", text: error instanceof Error ? error.message : "Your vote could not be saved. Please try again." });
       setSuggestions((current) => current.map((item) => item.id === suggestion.id ? previousSuggestion : item));
       setVoteState((current) => ({ ...current, [suggestion.id]: previousVote }));
       if (error instanceof FetchJsonError && error.status === 401) {
@@ -413,7 +478,7 @@ export function EventSuggestionsPage() {
     event.preventDefault();
     if (!reportDraft || pendingReports[reportDraft.suggestion.id]) return;
     setPendingReports((current) => ({ ...current, [reportDraft.suggestion.id]: true }));
-    setReportMessage(null);
+    setBoardMessage(null);
     try {
       const result = await fetchJsonWithRetry<ReportPayload>(`/api/events/suggestions/${encodeURIComponent(reportDraft.suggestion.id)}/report`, {
         method: "POST",
@@ -424,151 +489,233 @@ export function EventSuggestionsPage() {
         retries: 0,
       });
       if (!result.ok) throw new Error(result.message ?? "Report could not be submitted.");
-      setReportMessage({ tone: "success", text: result.message ?? "Report received for moderator review." });
+      setBoardMessage({ tone: "success", text: result.message ?? "Report received for moderator review." });
       setReportDraft(null);
     } catch (error) {
       if (error instanceof FetchJsonError && error.status === 401) {
         router.push(`/login?returnTo=${encodeURIComponent("/events/suggest")}`);
         return;
       }
-      setReportMessage({ tone: "error", text: error instanceof Error ? error.message : "Report could not be submitted." });
+      setBoardMessage({ tone: "error", text: error instanceof Error ? error.message : "Report could not be submitted." });
     } finally {
       setPendingReports((current) => reportDraft ? { ...current, [reportDraft.suggestion.id]: false } : current);
     }
   }
 
   return (
-    <>
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_390px]">
-          <section className="space-y-5">
-            <div className="rounded-lg border border-white/10 bg-white/[0.035] p-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-black uppercase text-zinc-300">
-                  <Lightbulb className="h-4 w-4 text-cyan-200" />
-                  Public voting board
+    <div className="ideas">
+      <header className="ideas-hero" data-events-hero data-editing={editing}>
+        {film}
+        <div className="ideas-copy">
+          <div className="ideas-band"><Radio size={17} /> DZN Events <span aria-hidden="true" /></div>
+          <h1 ref={heading} tabIndex={-1}>{editing ? "Your " : "Community "}<em>{editing ? "idea" : "ideas"}</em></h1>
+          {!editing && <p>Pitch the next competition or vote for your favourite.</p>}
+          <button type="button" className={editing ? "ideas-back" : "ideas-primary"} disabled={submitting} onClick={() => showEditor(!editing)}>
+            {editing ? <><ArrowLeft /> Back to voting</> : <><Plus /> {hasDraft ? "Resume draft" : "Suggest an idea"}</>}
+          </button>
+        </div>
+      </header>
+
+      {!editing ? (
+        <section className="ideas-board" aria-label="Community voting">
+          {submitMessage && <Message {...submitMessage} />}
+          <div className="ideas-toolbar">
+            <h2><MessageSquare /> Voting board</h2>
+            <SegmentedOptions options={STATUS_OPTIONS} value={statusFilter} onChange={changeStatus} />
+            <label className="ideas-sort">
+              <TrendingUp aria-hidden="true" />
+              <select aria-label="Sort ideas" value={sort} onChange={event => changeSort(event.target.value)}>
+                {SORT_OPTIONS.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
+              </select>
+            </label>
+          </div>
+          {loadingInitial ? <InlineLoading label="Loading suggestions" /> : null}
+          {loadError ? (
+            <div className="grid gap-3">
+              <Message tone="error" text={loadError} />
+              <button type="button" onClick={retryCurrentList} className="w-fit rounded-lg border border-white/10 bg-black/30 px-4 py-2 text-xs font-black uppercase text-zinc-300 hover:text-white">
+                Retry
+              </button>
+            </div>
+          ) : null}
+          {!loadError && !loadingInitial && suggestions.length === 0 && (
+            statusFilter === "all_public" ? (
+              <div className="ideas-empty">
+                <div>
+                  <h2><Sparkles /> {hasDraft ? "Your draft is ready" : "Start with a template"}</h2>
+                  <p>{hasDraft ? "Continue editing or discard your draft to see templates." : "No public ideas yet. Pick a template to get started."}</p>
                 </div>
-                <SegmentedOptions options={SORT_OPTIONS} value={sort} onChange={changeSort} />
+                {hasDraft ? (
+                  <div className="ideas-resume">
+                    <strong>{form.title.trim() || "Untitled idea"}</strong>
+                    <button type="button" className="ideas-back" onClick={() => {
+                      if (window.confirm("Discard this draft and show the templates?")) {
+                        setForm(initialForm);
+                        setOptionsOpen(false);
+                        setNeedsLogin(false);
+                      }
+                    }}>Discard draft</button>
+                  </div>
+                ) : (
+                  <div className="ideas-templates">
+                    {templates.map(t => (
+                      <button key={t.format} type="button" data-art={t.art} aria-label={"Use template " + t.title} onClick={() => showEditor(true, t)}>
+                        <span className="ideas-art" />
+                        <span className="ideas-chip">{FORMAT_OPTIONS.find(option => option[0] === t.format)?.[1]}</span>
+                        <span className="ideas-template-copy"><strong>{t.title}</strong>{t.hint}</span>
+                        <ArrowRight />
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="mt-3 border-t border-white/10 pt-3">
-                <SegmentedOptions options={STATUS_OPTIONS} value={statusFilter} onChange={changeStatus} />
+            ) : (
+              <div className="ideas-reset">
+                <span>No ideas in this stage yet.</span>
+                <button type="button" className="ideas-back" onClick={() => changeStatus("all_public")}>Show all ideas <ArrowRight /></button>
               </div>
-            </div>
+            )
+          )}
+          {!reportDraft && boardMessage && <Message {...boardMessage} />}
 
-            {loadingInitial ? <InlineLoading label="Loading suggestions" /> : null}
-            {loadError ? (
-              <div className="grid gap-3">
-                <Message tone="error" text={loadError} />
-                <button type="button" onClick={retryCurrentList} className="w-fit rounded-lg border border-white/10 bg-black/30 px-4 py-2 text-xs font-black uppercase text-zinc-300 hover:text-white">
-                  Retry
-                </button>
-              </div>
+          <div className="ideas-posts" aria-busy={loadingInitial || loadingMore}>
+            {!loadingInitial && suggestions.map((suggestion) => (
+              <SuggestionCard
+                key={suggestion.id}
+                suggestion={suggestion}
+                onVote={vote}
+                onOpenReport={(next) => {
+                  setBoardMessage(null);
+                  setReportDraft({ suggestion: next, reason: "unsafe_content", note: "" });
+                }}
+                vote={voteState[suggestion.id] ?? suggestion.userVote ?? 0}
+                votePending={Boolean(pendingVotes[suggestion.id])}
+                reportPending={Boolean(pendingReports[suggestion.id])}
+              />
+            ))}
+          </div>
+
+          {!loadingInitial && suggestions.length > 0 && <div className="ideas-paging">
+            {canLoadMore ? (
+              <button type="button" onClick={loadMore} disabled={loadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-4 py-2 text-xs font-black uppercase text-cyan-50 disabled:cursor-not-allowed disabled:opacity-60">
+                {loadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {loadingMore ? "Loading more" : "Load more"}
+              </button>
             ) : null}
-            {!loadError && !loadingInitial && suggestions.length === 0 ? <EmptyState /> : null}
-            {reportMessage ? <Message tone={reportMessage.tone} text={reportMessage.text} /> : null}
-
-            <div className="grid gap-3" aria-busy={loadingInitial || loadingMore}>
-              {suggestions.map((suggestion) => (
-                <SuggestionCard
-                  key={suggestion.id}
-                  suggestion={suggestion}
-                  onVote={vote}
-                  onOpenReport={(next) => {
-                    setReportMessage(null);
-                    setReportDraft({ suggestion: next, reason: "unsafe_content", note: "" });
-                  }}
-                  vote={voteState[suggestion.id] ?? suggestion.userVote ?? 0}
-                  votePending={Boolean(pendingVotes[suggestion.id])}
-                  reportPending={Boolean(pendingReports[suggestion.id])}
-                />
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              {canLoadMore ? (
-                <button type="button" onClick={loadMore} disabled={loadingMore} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-4 py-2 text-xs font-black uppercase text-cyan-50 disabled:cursor-not-allowed disabled:opacity-60">
-                  {loadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  {loadingMore ? "Loading more" : "Load more"}
-                </button>
-              ) : null}
-              {!loadingInitial && suggestions.length > 0 && !nextCursor ? <span className="text-xs font-bold uppercase text-zinc-500">End of results</span> : null}
-              {suggestions.length >= MAX_ACCUMULATED_SUGGESTIONS ? <span className="text-xs font-bold uppercase text-zinc-500">Showing latest {MAX_ACCUMULATED_SUGGESTIONS}</span> : null}
-            </div>
-          </section>
-
-          <aside className="rounded-lg border border-white/10 bg-white/[0.035] p-5">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-5 w-5 text-cyan-200" />
-              <h2 className="text-lg font-black text-white">Submit a suggestion</h2>
-            </div>
-            <p className="mt-2 text-sm leading-6 text-zinc-400">
-              Login is required. Suggestions are moderated before public voting and never become official events automatically.
-            </p>
-            <form onSubmit={submit} className="mt-5 grid gap-4">
+            {!loadingInitial && suggestions.length > 0 && !nextCursor ? <span className="text-xs font-bold uppercase text-zinc-500">End of results</span> : null}
+            {suggestions.length >= MAX_ACCUMULATED_SUGGESTIONS ? <span className="text-xs font-bold uppercase text-zinc-500">Showing latest {MAX_ACCUMULATED_SUGGESTIONS}</span> : null}
+          </div>}
+        </section>
+      ) : (
+        <section className="ideas-editor">
+          <form onSubmit={submit}>
+            <fieldset disabled={submitting}>
+              <h2><Lightbulb /> Event details</h2>
+              {!hasDraft && (
+                <select className={inputClass()} value="" aria-label="Start from a template" onChange={event => {
+                  const template = templates.find(t => t.format === event.target.value);
+                  if (template) showEditor(true, template);
+                }}>
+                  <option value="" disabled>Start from a template (optional)</option>
+                  {templates.map(t => <option key={t.format} value={t.format}>{t.title}</option>)}
+                </select>
+              )}
               <Field label="Title">
-                <input value={form.title} onChange={(event) => updateField("title", event.target.value)} maxLength={90} className={inputClass()} placeholder="Weekend server-vs-server cup" />
+                <input value={form.title} onChange={event => updateField("title", event.target.value)} required minLength={8} maxLength={90} className={inputClass()} placeholder="Event title (8–90 characters)" />
               </Field>
-              <Field label={`Description (${wordCount}/40-250 words)`}>
-                <textarea value={form.description} onChange={(event) => updateField("description", event.target.value)} maxLength={2400} className={`${inputClass()} min-h-36 resize-y`} placeholder="Describe the event idea, fair rules, expected participants, and why it fits DZN." />
+              <Field label="How does it work?">
+                <textarea value={form.description} onChange={event => updateField("description", event.target.value)} required maxLength={2400} rows={5} className={inputClass()} placeholder="Who plays? What are the rules? How do you win?" />
               </Field>
+              <div className="ideas-count" data-ready={wordCount >= 40 && wordCount <= 250}>
+                <span>{wordCount} {wordCount === 1 ? "word" : "words"}</span>
+                <span>{wordCount < 40 ? (40 - wordCount) + " more needed" : wordCount > 250 ? "Remove " + (wordCount - 250) + " words" : "Within 40–250 words"}</span>
+              </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Format">
                   <select value={form.competition_format} onChange={(event) => updateField("competition_format", event.target.value)} className={inputClass()}>
                     {FORMAT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </Field>
-                <Field label="Platform · Xbox in testing · PC coming soon">
+                <Field label="Platform">
                   <select value={form.platform} onChange={(event) => updateField("platform", event.target.value)} className={inputClass()}>
                     {PLATFORM_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </select>
                 </Field>
               </div>
-              <Field label="Map or preference">
-                <input value={form.map_name} onChange={(event) => updateField("map_name", event.target.value)} maxLength={80} className={inputClass()} placeholder="Chernarus, Livonia, any" />
-              </Field>
-              <label className="flex items-start gap-3 rounded-lg border border-white/10 bg-black/20 p-3 text-sm text-zinc-300">
-                <input type="checkbox" checked={form.open_to_any_server} onChange={(event) => updateField("open_to_any_server", event.target.checked)} className="mt-1" />
-                Open to any eligible server
-              </label>
-              {!form.open_to_any_server ? (
-                <Field label="Suggested public server">
-                  <select value={form.suggested_server_slug} onChange={(event) => updateField("suggested_server_slug", event.target.value)} className={inputClass()}>
-                    <option value="">Choose a public server</option>
-                    {serverOptions.map((server) => {
-                      const slug = server.public_slug ?? server.slug ?? "";
-                      return <option key={slug} value={slug}>{server.server_name ?? server.name ?? slug}</option>;
-                    })}
-                  </select>
-                </Field>
-              ) : null}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Preferred start">
-                  <input type="date" value={form.suggested_date_start} onChange={(event) => updateField("suggested_date_start", event.target.value)} className={inputClass()} />
-                </Field>
-                <Field label="Preferred end">
-                  <input type="date" value={form.suggested_date_end} onChange={(event) => updateField("suggested_date_end", event.target.value)} className={inputClass()} />
-                </Field>
-              </div>
-              <Field label="Proposed structure">
-                <textarea value={form.structure_notes} onChange={(event) => updateField("structure_notes", event.target.value)} maxLength={1000} className={`${inputClass()} min-h-24 resize-y`} placeholder="Round robin, best-of-three, timed kill race, manual referee..." />
-              </Field>
-              <Field label="Additional notes">
-                <textarea value={form.additional_notes} onChange={(event) => updateField("additional_notes", event.target.value)} maxLength={1000} className={`${inputClass()} min-h-20 resize-y`} placeholder="Scheduling constraints, referee needs, or moderation context." />
-              </Field>
-              <button type="submit" disabled={submitting} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-cyan-300/35 bg-cyan-300/12 px-4 py-3 text-xs font-black uppercase text-cyan-50 hover:bg-cyan-300/18 disabled:cursor-not-allowed disabled:opacity-55">
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Lightbulb className="h-4 w-4" />}
-                {submitting ? "Validating" : "Submit for moderation"}
+              <small>Xbox in testing &middot; PC coming soon</small>
+              <details open={optionsOpen} onToggle={event => setOptionsOpen(event.currentTarget.open)}>
+                <summary>Map, server, dates &amp; notes <ChevronDown /></summary>
+                <div className="ideas-extras">
+                  <Field label="Map or preference">
+                    <input value={form.map_name} onChange={(event) => updateField("map_name", event.target.value)} maxLength={80} className={inputClass()} placeholder="Chernarus, Livonia, any" />
+                  </Field>
+                  <label className="flex items-start gap-3 rounded-lg border border-white/10 bg-black/20 p-3 text-sm text-zinc-300">
+                    <input type="checkbox" checked={form.open_to_any_server} onChange={(event) => updateField("open_to_any_server", event.target.checked)} className="mt-1" />
+                    Open to any eligible server
+                  </label>
+                  {!form.open_to_any_server ? (
+                    <>
+                      <Field label="Suggested public server">
+                        <select value={form.suggested_server_slug} onChange={(event) => updateField("suggested_server_slug", event.target.value)} className={inputClass()}>
+                          <option value="">Choose a public server</option>
+                          {serverOptions.map((server) => {
+                            const slug = server.public_slug ?? server.slug ?? "";
+                            return <option key={slug} value={slug}>{server.server_name ?? server.name ?? slug}</option>;
+                          })}
+                        </select>
+                      </Field>
+                      {!serversReady ? <span role="status">Loading servers…</span> : serverOptions.length === 0 && (
+                        <button type="button" className="ideas-back" onClick={() => setServersReady(false)}>No servers found. Retry</button>
+                      )}
+                    </>
+                  ) : null}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Preferred start">
+                      <input type="date" value={form.suggested_date_start} onChange={(event) => updateField("suggested_date_start", event.target.value)} className={inputClass()} />
+                    </Field>
+                    <Field label="Preferred end">
+                      <input type="date" value={form.suggested_date_end} onChange={(event) => updateField("suggested_date_end", event.target.value)} className={inputClass()} />
+                    </Field>
+                  </div>
+                  <Field label="Proposed structure">
+                    <textarea value={form.structure_notes} onChange={(event) => updateField("structure_notes", event.target.value)} maxLength={1000} className={`${inputClass()} min-h-24 resize-y`} placeholder="Round robin, best-of-three, timed kill race, manual referee..." />
+                  </Field>
+                  <Field label="Additional notes">
+                    <textarea value={form.additional_notes} onChange={(event) => updateField("additional_notes", event.target.value)} maxLength={1000} className={`${inputClass()} min-h-20 resize-y`} placeholder="Scheduling constraints, referee needs, or moderation context." />
+                  </Field>
+                </div>
+              </details>
+              {submitMessage && <Message {...submitMessage} />}
+              {needsLogin && (
+                <p className="ideas-login" role="alert"><a href="/login?returnTo=%2Fevents%2Fsuggest" target="_blank" rel="noopener noreferrer">Sign in with Discord in a new tab</a>, then return here to submit your draft.</p>
+              )}
+              <button type="submit" disabled={submitting} className="ideas-primary">
+                {submitting ? <Loader2 className="animate-spin" /> : <Send />} {submitting ? "Sending…" : "Submit for moderation"}
               </button>
-              {submitMessage ? <Message tone={submitMessage.tone} text={submitMessage.text} /> : null}
-            </form>
+              <small>Sign in to submit. DZN reviews ideas before public voting.</small>
+            </fieldset>
+          </form>
+          <aside className="ideas-preview" data-art={preview.art} aria-label="Draft preview">
+            <span className="ideas-art" />
+            <span className="ideas-chip">Draft preview</span>
+            <div>
+              <small>{FORMAT_OPTIONS.find(option => option[0] === form.competition_format)?.[1]}</small>
+              <h2>{form.title.trim() || "Your event title"}</h2>
+              <p>{form.description || "Your description will appear here."}</p>
+            </div>
           </aside>
-        </div>
+        </section>
+      )}
 
       {reportDraft ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 px-4">
-          <form onSubmit={submitReport} className="w-full max-w-lg rounded-lg border border-white/10 bg-[#080b14] p-5 shadow-2xl">
+        <dialog ref={report} className="ideas-report" aria-labelledby="ideas-report-title" onCancel={event => {
+          if (pendingReports[reportDraft.suggestion.id]) event.preventDefault();
+          else setReportDraft(null);
+        }}>
+          <form onSubmit={submitReport} className="grid gap-2">
             <div className="flex items-center gap-2">
               <Flag className="h-5 w-5 text-rose-200" />
-              <h2 className="text-lg font-black text-white">Report suggestion</h2>
+              <h2 id="ideas-report-title">Report suggestion</h2>
             </div>
             <p className="mt-2 text-sm leading-6 text-zinc-400">{reportDraft.suggestion.title}</p>
             <div className="mt-4 grid gap-4">
@@ -581,8 +728,9 @@ export function EventSuggestionsPage() {
                 <textarea value={reportDraft.note} onChange={(event) => setReportDraft((current) => current ? { ...current, note: event.target.value } : current)} maxLength={280} className={`${inputClass()} min-h-24 resize-y`} />
               </Field>
             </div>
+            {boardMessage && <Message {...boardMessage} />}
             <div className="mt-5 flex flex-wrap justify-end gap-2">
-              <button type="button" onClick={() => setReportDraft(null)} className="rounded-lg border border-white/10 bg-black/30 px-4 py-2 text-xs font-black uppercase text-zinc-300 hover:text-white">
+              <button type="button" disabled={pendingReports[reportDraft.suggestion.id]} onClick={() => setReportDraft(null)} className="rounded-lg border border-white/10 bg-black/30 px-4 py-2 text-xs font-black uppercase text-zinc-300 hover:text-white">
                 Cancel
               </button>
               <button type="submit" disabled={Boolean(pendingReports[reportDraft.suggestion.id])} className="inline-flex items-center gap-2 rounded-lg border border-rose-300/25 bg-rose-300/10 px-4 py-2 text-xs font-black uppercase text-rose-100 disabled:cursor-not-allowed disabled:opacity-60">
@@ -591,21 +739,21 @@ export function EventSuggestionsPage() {
               </button>
             </div>
           </form>
-        </div>
+        </dialog>
       ) : null}
-    </>
+    </div>
   );
 }
 
 function SegmentedOptions({ options, value, onChange }: { options: readonly (readonly [string, string])[]; value: string; onChange: (value: string) => void }) {
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="ideas-filters" role="group" aria-label="Filter by status">
       {options.map(([nextValue, label]) => (
         <button
           key={nextValue}
           type="button"
           onClick={() => onChange(nextValue)}
-          className={`rounded-lg border px-3 py-2 text-[11px] font-black uppercase ${value === nextValue ? "border-cyan-300/40 bg-cyan-300/12 text-cyan-50" : "border-white/10 bg-black/30 text-zinc-400 hover:text-white"}`}
+          aria-pressed={value === nextValue}
         >
           {label}
         </button>
@@ -629,8 +777,11 @@ function SuggestionCard({
   votePending: boolean;
   reportPending: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const shorten = suggestion.description.length > 195;
+  const excerpt = suggestion.description.slice(0, 190).replace(/\s+\S*$/, "");
   return (
-    <article className="rounded-lg border border-white/10 bg-white/[0.035] p-4">
+    <article className="ideas-post">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -649,7 +800,14 @@ function SuggestionCard({
           </span>
         ) : null}
       </div>
-      <p className="mt-3 text-sm leading-6 text-zinc-300">{suggestion.description}</p>
+      <p className="mt-3 text-sm leading-6 text-zinc-300">
+        {shorten && !expanded ? excerpt + "\u2026" : suggestion.description}
+      </p>
+      {shorten && (
+        <button type="button" className="ideas-read" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>
+          {expanded ? "Show less" : "Read full idea"} <ChevronDown size={15} />
+        </button>
+      )}
       <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-bold uppercase text-zinc-400">
         <span>{formatLabel(suggestion.competitionFormat)}</span>
         <span>/</span>
@@ -659,7 +817,7 @@ function SuggestionCard({
         <span>{suggestedServerLabel(suggestion)}</span>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="ideas-votes">
           <VoteButton active={vote === 1} disabled={votePending} label={`${suggestion.upvotes} upvotes`} onClick={() => onVote(suggestion, 1)} icon="up" />
           <VoteButton active={vote === -1} disabled={votePending} label={`${suggestion.downvotes} downvotes`} onClick={() => onVote(suggestion, -1)} icon="down" />
           <span className="rounded-lg border border-white/10 bg-black/25 px-3 py-2 text-xs font-black text-zinc-300">Net {suggestion.netScore}</span>
@@ -670,9 +828,14 @@ function SuggestionCard({
             {reportPending ? "Reporting" : "Report"}
           </button>
           {suggestion.votePercentage !== null ? <span>{suggestion.votePercentage}% support</span> : null}
-          <span>{suggestion.totalVotes} votes</span>
+          <span>{suggestion.totalVotes} {suggestion.totalVotes === 1 ? "vote" : "votes"}</span>
         </div>
       </div>
+      {suggestion.votePercentage !== null && (
+        <div aria-hidden="true" className="ideas-support">
+          <span style={{ width: Math.max(0, Math.min(100, suggestion.votePercentage)) + "%" }} />
+        </div>
+      )}
       {suggestion.creatorResponse ? (
         <div className="mt-4 rounded-lg border border-emerald-300/20 bg-emerald-300/[0.06] p-3 text-sm text-emerald-50">
           <CheckCircle2 className="mr-2 inline h-4 w-4" />
@@ -686,7 +849,7 @@ function SuggestionCard({
 function VoteButton({ active, label, icon, onClick, disabled }: { active: boolean; label: string; icon: "up" | "down"; onClick: () => void; disabled: boolean }) {
   const Icon = icon === "up" ? ArrowUp : ArrowDown;
   return (
-    <button type="button" disabled={disabled} aria-busy={disabled} onClick={onClick} className={`inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-black disabled:cursor-not-allowed disabled:opacity-60 ${active ? "border-cyan-300/40 bg-cyan-300/12 text-cyan-50" : "border-white/10 bg-black/25 text-zinc-300 hover:text-white"}`}>
+    <button type="button" disabled={disabled} aria-busy={disabled} aria-pressed={active} data-vote={icon} onClick={onClick} className={`inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-black disabled:cursor-not-allowed disabled:opacity-60 ${active ? "border-cyan-300/40 bg-cyan-300/12 text-cyan-50" : "border-white/10 bg-black/25 text-zinc-300 hover:text-white"}`}>
       <Icon className="h-3.5 w-3.5" />
       {disabled ? "Saving" : label}
     </button>
@@ -708,7 +871,7 @@ function Message({ tone, text }: { tone: "success" | "error" | "info"; text: str
     : tone === "error"
       ? "border-rose-300/25 bg-rose-300/10 text-rose-100"
       : "border-cyan-300/25 bg-cyan-300/10 text-cyan-100";
-  return <div className={`rounded-lg border p-3 text-sm ${classes}`}>{text}</div>;
+  return <div role={tone === "error" ? "alert" : "status"} className={`rounded-lg border p-3 text-sm ${classes}`}>{text}</div>;
 }
 
 function InlineLoading({ label }: { label: string }) {
@@ -716,15 +879,6 @@ function InlineLoading({ label }: { label: string }) {
     <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.035] p-3 text-sm text-zinc-300" aria-busy="true">
       <Loader2 className="h-4 w-4 animate-spin text-cyan-200" />
       {label}
-    </div>
-  );
-}
-
-function EmptyState() {
-  return (
-    <div className="rounded-lg border border-white/10 bg-white/[0.035] p-5 text-sm text-zinc-300">
-      <MessageSquareWarning className="mb-3 h-5 w-5 text-cyan-200" />
-      No public suggestions match this view.
     </div>
   );
 }
