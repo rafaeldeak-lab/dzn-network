@@ -1,3 +1,4 @@
+import { NOT_RESPAWN_SQL } from "./ranked-deaths";
 import { requireDb } from "./db";
 import { summarizeMapExploration } from "./map-exploration";
 import { getServerWarRuleset, type ServerWarRulesetKey } from "./server-war-categories";
@@ -205,12 +206,12 @@ async function getCombatMetrics(env: Env, serverId: string, start: string, end: 
        AND datetime(COALESCE(occurred_at, created_at)) < datetime(?)`,
     [serverId, start, end],
   );
-  const environmentalDeaths = await countFirst(
+  const suicides = await countFirst(
     env,
     `SELECT COUNT(*) AS count
      FROM player_events
      WHERE linked_server_id = ?
-       AND event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats')
+       AND event_type = 'player_suicide'
        AND datetime(COALESCE(occurred_at, created_at)) >= datetime(?)
        AND datetime(COALESCE(occurred_at, created_at)) < datetime(?)`,
     [serverId, start, end],
@@ -238,7 +239,7 @@ async function getCombatMetrics(env: Env, serverId: string, start: string, end: 
   );
   return {
     kills: numberOrZero(row?.kills),
-    deaths: deaths + environmentalDeaths,
+    deaths: deaths + suicides,
     uniqueFighters,
     longestKill: numberOrZero(row?.longest_kill),
     latestAt: row?.latest_at ?? null,
@@ -291,6 +292,9 @@ async function getBuildMetrics(env: Env, serverId: string, start: string, end: s
   };
 }
 
+const SCORED_ACTIVITY = `event_type NOT IN ('player_died_stats', 'player_killed_environment', 'player_suicide', 'plain_player_state')
+  AND (event_type <> 'player_connected' OR ${NOT_RESPAWN_SQL})`;
+
 async function getActivityMetrics(env: Env, serverId: string, start: string, end: string): Promise<ActivityMetrics> {
   const row = await requireDb(env)
     .prepare(
@@ -302,6 +306,7 @@ async function getActivityMetrics(env: Env, serverId: string, start: string, end
          MAX(COALESCE(occurred_at, created_at)) AS latest_at
        FROM player_events
        WHERE linked_server_id = ?
+         AND ${SCORED_ACTIVITY}
          AND datetime(COALESCE(occurred_at, created_at)) >= datetime(?)
          AND datetime(COALESCE(occurred_at, created_at)) < datetime(?)`,
     )
@@ -390,6 +395,7 @@ export async function getWindowPositionSamples(env: Env, serverId: string, start
                 event_type AS source_event_type
          FROM player_events
          WHERE linked_server_id = ?
+           AND ${SCORED_ACTIVITY}
            AND position_x IS NOT NULL
            AND position_y IS NOT NULL
            AND datetime(COALESCE(occurred_at, created_at)) >= datetime(?)
@@ -498,6 +504,7 @@ async function getTopActivity(env: Env, serverId: string, start: string, end: st
       `SELECT player_name, COUNT(*) AS value
        FROM player_events
        WHERE linked_server_id = ?
+         AND ${SCORED_ACTIVITY}
          AND player_name IS NOT NULL
          AND datetime(COALESCE(occurred_at, created_at)) >= datetime(?)
          AND datetime(COALESCE(occurred_at, created_at)) < datetime(?)

@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "../../_lib/ranked-deaths";
 import { advertisingSortScore, publicAdvertisingFromState, type PublicAdvertising } from "../../_lib/advertising";
 import { requireDb } from "../../_lib/db";
 import { json, methodNotAllowed } from "../../_lib/http";
@@ -82,6 +83,8 @@ type PublicServerRow = {
   adm_sync_at: string | null;
   total_kills: number | null;
   total_deaths: number | null;
+  ranked_deaths?: number | null;
+  ranked_joins?: number | null;
   total_joins: number | null;
   total_disconnects: number | null;
   unique_players: number | null;
@@ -537,6 +540,8 @@ async function querySinglePublicServer(env: Env, whereClause: string, value: str
           (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
           + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
         ) AS total_deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
+        ${RANKED_JOINS_SQL} AS ranked_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS total_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_disconnected') AS total_disconnects,
         (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
@@ -621,8 +626,10 @@ function lightweightRankingFromPublicRow(row: PublicServerRow): PublicServerRank
     deaths > 0 ||
     joins > 0 ||
     uniquePlayers > 0;
-  const kd = calculatePublicServerKd(kills, deaths);
+  const kd = calculatePublicServerKd(kills, numberOrZero(row.ranked_deaths));
   const scoreBreakdown = calculateServerScoreBreakdown({
+    rankedDeaths: numberOrZero(row.ranked_deaths),
+    rankedJoins: numberOrZero(row.ranked_joins),
     kills,
     deaths,
     joins,
@@ -696,6 +703,8 @@ async function queryPublicServersPreview(env: Env) {
           (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
           + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
         ) AS total_deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
+        ${RANKED_JOINS_SQL} AS ranked_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS total_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_disconnected') AS total_disconnects,
         (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
@@ -842,6 +851,8 @@ async function queryPublicServers(env: Env) {
         (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
         + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
       ) AS total_deaths,
+      ${RANKED_DEATHS_SQL} AS ranked_deaths,
+      ${RANKED_JOINS_SQL} AS ranked_joins,
       (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS total_joins,
       (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_disconnected') AS total_disconnects,
       (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
@@ -1044,7 +1055,7 @@ async function toSafePublicServer(
     unique_players: numberOrZero(row.unique_players),
     longest_kill: numberOrZero(ranking?.longest_kill),
     kd: ranking?.kd ?? null,
-    kd_label: ranking?.kd_label ?? calculatePublicServerKd(numberOrZero(row.total_kills), numberOrZero(row.total_deaths)).label,
+    kd_label: ranking?.kd_label ?? calculatePublicServerKd(numberOrZero(row.total_kills), numberOrZero(row.ranked_deaths)).label,
     rank: ranking?.rank ?? null,
     score: ranking?.score ?? 0,
     score_label: ranking?.score_label ?? "Pending",
@@ -1311,8 +1322,8 @@ async function toSafePublicServerPreview(
     total_disconnects: numberOrZero(row.total_disconnects),
     unique_players: numberOrZero(row.unique_players),
     longest_kill: 0,
-    kd: totalDeaths === 0 ? (totalKills > 0 ? totalKills : null) : Number((totalKills / totalDeaths).toFixed(2)),
-    kd_label: calculatePublicServerKd(totalKills, totalDeaths).label,
+    kd: calculatePublicServerKd(totalKills, numberOrZero(row.ranked_deaths)).value,
+    kd_label: calculatePublicServerKd(totalKills, numberOrZero(row.ranked_deaths)).label,
     rank: null,
     score: 0,
     score_label: readable ? "ADM synced" : "Pending",

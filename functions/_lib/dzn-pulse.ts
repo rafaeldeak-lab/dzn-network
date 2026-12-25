@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { ensureMockUser, getLinkedServersForUserSummary, requireDb } from "./db";
 import { isDznPulseEnabled } from "./feature-flags";
 import { dispatchPulseEventDiscord } from "./pulse-discord-delivery";
@@ -757,9 +758,9 @@ async function readPulseSummaryRankings(env: Env) {
               linked_servers.current_players,
               COALESCE(linked_servers.max_players, linked_servers.player_slots) AS max_players,
               COALESCE(server_stats.total_kills, 0) AS kills,
-              COALESCE(server_stats.total_deaths, 0) AS deaths,
+              ${RANKED_DEATHS_SQL} AS deaths,
               COALESCE(server_stats.unique_players, 0) AS uniquePlayers,
-              COALESCE(server_stats.total_joins, 0) AS joins,
+              ${RANKED_JOINS_SQL} AS joins,
               0 AS longestKill,
               CASE
                 WHEN COALESCE(server_stats.total_kills, 0) > 0

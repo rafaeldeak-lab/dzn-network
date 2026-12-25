@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { buildServerBadgeCollection, automaticAwardableEvaluations, getBadgeRule, normalizeBadgeCode, type ServerBadgeStatsInput, type ServerBadgeCollection } from "../../lib/badges/rules";
 import { normalizePlanKey } from "../../lib/billing/plans";
 import { requireDb } from "./db";
@@ -37,6 +38,8 @@ type BadgeServerStatsRow = {
   plan_key: string | null;
   total_kills: number | null;
   total_deaths: number | null;
+  ranked_deaths?: number | null;
+  ranked_joins?: number | null;
   total_joins: number | null;
   total_disconnects: number | null;
   unique_players: number | null;
@@ -305,6 +308,8 @@ async function getServerBadgeStatsInput(env: Env, serverId: string): Promise<Ser
         COALESCE(server_subscriptions.plan_key, 'starter') AS plan_key,
         COALESCE(server_stats.total_kills, (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id), 0) AS total_kills,
         COALESCE(server_stats.total_deaths, (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL), 0) AS total_deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
+        ${RANKED_JOINS_SQL} AS ranked_joins,
         COALESCE(server_stats.total_joins, 0) AS total_joins,
         COALESCE(server_stats.total_disconnects, 0) AS total_disconnects,
         COALESCE(server_stats.unique_players, 0) AS unique_players,
@@ -346,6 +351,8 @@ async function getCrownCandidates(env: Env, limit: number) {
         COALESCE(server_subscriptions.plan_key, 'starter') AS plan_key,
         COALESCE(server_stats.total_kills, 0) AS total_kills,
         COALESCE(server_stats.total_deaths, 0) AS total_deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
+        ${RANKED_JOINS_SQL} AS ranked_joins,
         COALESCE(server_stats.total_joins, 0) AS total_joins,
         COALESCE(server_stats.total_disconnects, 0) AS total_disconnects,
         COALESCE(server_stats.unique_players, 0) AS unique_players,
@@ -367,9 +374,9 @@ async function getCrownCandidates(env: Env, limit: number) {
     ...row,
     score: calculateServerScore({
       kills: row.total_kills,
-      deaths: row.total_deaths,
+      deaths: row.ranked_deaths ?? 0,
       uniquePlayers: row.unique_players,
-      joins: row.total_joins,
+      joins: row.ranked_joins ?? row.total_joins,
       longestKill: row.longest_kill,
       statsSyncActive: Number(row.total_kills ?? 0) > 0 || Number(row.total_joins ?? 0) > 0,
     }),

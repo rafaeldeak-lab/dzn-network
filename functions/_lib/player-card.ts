@@ -24,7 +24,7 @@ export async function readCardXp(db: D1Database, userId: string): Promise<number
 export async function privateCardGameplay(db: D1Database, discordId: string): Promise<Gameplay | null> {
   const row = await readTrustedPlayerGameplayAggregate(db, discordId).catch(() => null);
   if (!row?.linked_public_servers) return null;
-  return { kills: row.total_kills ?? 0, deaths: row.total_deaths ?? 0,
+  return { kills: row.total_kills ?? 0, deaths: row.total_deaths ?? 0, ranked_deaths: row.ranked_deaths ?? 0,
     longest_kill_distance: row.longest_kill_distance ?? 0, linked_public_servers: row.linked_public_servers };
 }
 

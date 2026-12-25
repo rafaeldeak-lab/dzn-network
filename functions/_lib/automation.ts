@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { requireDb } from "./db";
 import {
   getAdmDiscoveryIntervalMinutes,
@@ -1629,8 +1630,8 @@ async function readNetworkRankSnapshot(env: Env, guildId: string) {
         linked_servers.id,
         linked_servers.guild_id,
         COALESCE(server_stats.total_kills, 0) AS kills,
-        COALESCE(server_stats.total_deaths, 0) AS deaths,
-        COALESCE(server_stats.total_joins, 0) AS joins,
+        ${RANKED_DEATHS_SQL} AS deaths,
+        ${RANKED_JOINS_SQL} AS joins,
         COALESCE(server_stats.unique_players, 0) AS unique_players,
         COALESCE((
           SELECT MAX(distance)
