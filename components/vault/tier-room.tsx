@@ -1,4 +1,5 @@
 "use client";
+import { prepareReveal, RewardReveal } from "./reward-reveal";
 
 import { useLocalPrices } from "../billing/local-price";
 
@@ -96,6 +97,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
 
   useEffect(() => {
     if (!opening) return;
+    prepareReveal();
     const timer = setTimeout(() => setOpening(false), motion ? 2480 : 0);
     return () => clearTimeout(timer);
   }, [opening, motion]);
@@ -139,7 +141,7 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
     }
   }
 
-  return <section id="crates" className="dzn-crates" style={art(tier)} data-motion={motion} data-stage={opening ? "opening" : "browse"}>
+  return <section id="crates" className="dzn-crates" style={art(tier)} data-motion={motion} data-stage={opening ? "opening" : selected ? "revealed" : "browse"}>
     <div className="case-toolbar">
       <div><small>{fixed ? "FIXED CONTENTS" : mode === "live" || mode === "test" ? "RANDOM COSMETICS" : "DZN SUPPLY"}</small><h2>Supply crates</h2></div>
       <button disabled={opening} onClick={onBack}><ArrowLeft size={15}/>Daily crates</button>
@@ -160,9 +162,8 @@ export function TierRoom({ data, initial, motion, onBack, onRefresh, onInspect }
           ? tier.id === "mythic" ? "3 random · 50% chance of +1" : "3 random editions"
           : contents ? "Fixed contents" : "DZN / Supply"}</small><small>{tier.name}</small></div>
         {selected && !opening ? <>
-          <h3>{selected.items.length === 4 ? "Bonus unlocked · 4 Mythics" : "Your " + tier.name + " drop"}</h3>
-          <EditionList items={selected.items} motion={motion} onInspect={onInspect} tier={tier}/>
-          <p>Delivered to your Player Vault. Select an item to inspect it.</p>
+          <RewardReveal key={selected.id} motion={motion} onInspect={onInspect}
+            items={selected.items.flatMap(id => data.items.find(({ catalog }) => catalog.id === id)?.catalog ?? [])} />
           <div className="case-actions">
             <button className="case-primary" onClick={() => choose(tier)}>Back to crates</button></div>
         </> : <>

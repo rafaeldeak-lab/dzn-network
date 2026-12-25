@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { frameTile, SupplyArt } from "../components/vault/supply-art";
 import { frameTiles } from "../components/vault/motion/frames";
 import { FlatKit } from "../components/vault/survivor";
-import { requiredModels } from "../components/vault/tide-rig";
+import { looseReward, requiredModels, rewardAsset } from "../components/vault/tide-rig";
 import { bindReactions } from "../components/vault/tide-effects";
 import { reactiveFinish } from "../components/vault/reactive-finish";
 import * as T from "three";
@@ -30,9 +30,15 @@ import {
 
 assert.equal(isProtectedAppPagePath("/player/compare"), true);
 assert.deepEqual(benchSlots, ["weapon", "attachment", "light", "benchFrame", "benchBackdrop"]);
+const assets = new Set(readdirSync("public/vault/tide/"));
 const samples = fittingSamples();
 const previewById = new Map(samples.map(({ id, catalog }) => [id, catalog]));
 for (const item of [...supplies, ...editions]) {
+  const asset = rewardAsset(item);
+  assert.equal(!!asset, item.kind !== "card" && item.kind !== "frame", item.id);
+  if (asset && asset !== "armband" && !asset.startsWith("badge-")) {
+    assert.ok(assets.has(asset + ".glb"), item.id + " is missing its reveal model");
+  }
   const equipped = projectSurvivor(tryReward(item), previewById);
   assert.equal(equipped[gearSlot(item)!]?.id, item.id, "Cannot try " + item.id);
   if (item.kind === "weapon") {
@@ -41,6 +47,25 @@ for (const item of [...supplies, ...editions]) {
     assert.equal(!!fx, item.rarity === "mythic" || item.rarity === "epic");
   }
 }
+// Exercise the same loose socket geometry as a real opening, without a GPU.
+for (const item of [...supplies, ...tierPool(crateTiers[2]).slice(0, 36)]) {
+  const asset = rewardAsset(item);
+  if (!asset) continue;
+  const base = new T.Group();
+  base.add(new T.Mesh(new T.BoxGeometry(1, 0.6, 0.2), new T.MeshStandardMaterial()));
+  const reward = looseReward(new Map([[asset, base]]), item);
+  const bounds = new T.Box3().setFromObject(reward);
+  assert.ok(bounds.getCenter(new T.Vector3()).length() < 1e-6);
+  assert.ok(Math.abs(Math.max(...bounds.getSize(new T.Vector3()).toArray()) - 1) < 1e-6);
+  reward.traverse(part => {
+    if (part.userData.finishItem) assert.equal(part.userData.finishItem.id, item.id);
+  });
+  const animate = bindReactions(reward);
+  assert.equal(!!animate, !!reactiveFinish(item), item.id);
+  animate?.(1.2, true);
+  assert.equal(base.children.length, 1);
+}
+assert.equal(rewardAsset({ ...supplies[0], id: "unknown" }), undefined);
 assert.equal(bindReactions(new T.Group()), undefined);
 assert.equal(reactiveFinish(projectSurvivor(fittingKit("ashfall"), new Map()).weapon), undefined);
 for (const box of [...supplyCases, ...crateTiers]) {

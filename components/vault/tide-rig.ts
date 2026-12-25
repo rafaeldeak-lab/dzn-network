@@ -182,6 +182,138 @@ function band(root: T.Group, x: number, y: number, z: number, rx: number, rz: nu
   return mesh;
 }
 
+function armband(item: Item, loose = false) {
+  const sleeve = new T.Group();
+  sleeve.userData.finishItem = item;
+  if (loose) {
+    // A rolled hem, dark lining and a return strap replace the hidden end caps.
+    for (const [rx, rz, tone, side] of [
+      [0.042, 0.054, dye(item), T.FrontSide],
+      [0.04, 0.052, "#20242f", T.BackSide],
+    ] as const) {
+      const cloth = new T.Mesh(
+        new T.CylinderGeometry(1, 1, 0.043, 64, 1, true),
+        new T.MeshStandardMaterial({ color: tone, side, roughness: 0.9 }),
+      );
+      cloth.scale.set(rx, 1, rz);
+      sleeve.add(cloth);
+    }
+    for (const side of [-1, 1]) {
+      const hem = new T.Mesh(
+        new T.TorusGeometry(0.053, 0.0018, 8, 64),
+        new T.MeshStandardMaterial({ color: "#17212a" }),
+      );
+      hem.rotation.x = Math.PI / 2;
+      hem.scale.x = 0.775;
+      hem.position.y = side * 0.021;
+      sleeve.add(hem);
+    }
+    block(sleeve, "#26303b", 0, 0, -0.054, 0.019, 0.041, 0.004);
+    for (const side of [-1, 1]) {
+      block(sleeve, "#888e91", side * 0.008, 0, -0.057, 0.002, 0.037, 0.003);
+      block(sleeve, "#888e91", 0, side * 0.018, -0.057, 0.018, 0.002, 0.003);
+    }
+    block(sleeve, dye(item), 0, 0, -0.058, 0.014, 0.026, 0.003);
+  } else {
+    band(sleeve, 0, 0, 0, 0.042, 0.054, 0.043, dye(item));
+    for (const s of [-1, 1]) band(sleeve, 0, s * 0.021, 0, 0.043, 0.055, 0.003, "#17212a");
+  }
+  block(sleeve, "#151e25", 0, 0, 0.054, 0.022, 0.031, 0.002);
+  const family = gearFamily(item);
+  const tape = (x: number, y: number, width: number, height: number, angle: number, color: string) => {
+    const part = block(sleeve, color, x, y, 0.056, width, height, 0.001);
+    part.rotation.z = angle;
+  };
+  if (family === "rescue") {
+    tape(0, 0, 0.016, 0.005, 0, "#eee6d8");
+    tape(0, 0, 0.005, 0.016, 0, "#eee6d8");
+  } else if (family === "quarantine") {
+    for (const x of [-0.005, 0, 0.005]) tape(x, 0, 0.002, 0.018, -0.35, "#ccfa5e");
+  } else if (family === "ashfall") {
+    tape(0, 0, 0.012, 0.012, Math.PI / 4, dye(item));
+  } else {
+    for (const y of [-0.006, 0, 0.006]) tape(0, y, 0.014, 0.002, 0, dye(item));
+  }
+  return sleeve;
+}
+
+const optics = {
+  whiteout: ["glacialglass", 0.264, 0.112, 0.091],
+  rescue: ["redline", 0.106, 0.062, 0.054],
+  quarantine: ["nightshift", 0.113, 0.076, 0.1],
+  ashfall: ["wick", 0.126, 0.064, 0.051],
+} as const;
+
+export function rewardAsset(item: Item): string | undefined {
+  const family = gearFamily(item) ?? undefined;
+  if (!family && !item.id.startsWith("login-")) return;
+  const index = item.artIndex ?? 0;
+  switch (item.kind) {
+    case "character":
+      return bodies[index];
+    case "helmet":
+      return helmets[index];
+    case "vest":
+      return vests[index];
+    case "armband":
+      return "armband";
+    case "weapon":
+      return family && weapons[family];
+    case "attachment":
+      return family && optics[family][0];
+    case "relic":
+      return family && relics[family];
+    case "insignia":
+      return family && "badge-" + family;
+  }
+}
+
+// Keep the same local coordinates as the equipped sockets. Scale the entire
+// mount, including lens flares and weapon emitters, around the bare item's centre.
+export function looseReward(models: Models, item: Item) {
+  const id = rewardAsset(item);
+  if (!id) throw new Error("No reward model");
+  const pivot = new T.Group();
+  const mount = new T.Group();
+  pivot.add(mount);
+  if (id === "armband") {
+    mount.add(armband(item, true));
+  } else if (item.kind === "insignia") {
+    // Seat the actual patch on both faces of a milled metal pin.
+    const pin = new T.Group();
+    mount.add(pin);
+    pin.userData.finishItem = item;
+    for (const [r, h, color] of [
+      [0.51, 0.072, "#3c4654"],
+      [0.493, 0.081, dye(item)],
+      [0.474, 0.087, "#101721"],
+    ] as const) {
+      const bevel = new T.Mesh(
+        new T.CylinderGeometry(r, r, h, 12),
+        new T.MeshStandardMaterial({ color, metalness: 0.58, roughness: 0.31 }),
+      );
+      bevel.rotation.x = Math.PI / 2;
+      pin.add(bevel);
+    }
+    for (const side of [-1, 1]) {
+      const face = model(models, id, mount, 0, 0, side * 0.046, 0.87, undefined, undefined, item);
+      if (side < 0) face.rotation.y = Math.PI;
+    }
+  } else if (item.kind === "attachment") {
+    const [, w, h, d] = optics[gearFamily(item)!];
+    const part = model(models, id, mount, 0, 0, 0, w, h, d, item);
+    if (id === "wick" || id === "redline") part.rotation.y = Math.PI;
+  } else {
+    model(models, id, mount, 0, 0, 0, 1, undefined, undefined, item);
+  }
+  const bounds = new T.Box3().setFromObject(mount);
+  const size = bounds.getSize(new T.Vector3());
+  const scale = 1 / Math.max(size.x, size.y, size.z);
+  mount.scale.setScalar(scale);
+  mount.position.copy(bounds.getCenter(new T.Vector3())).multiplyScalar(-scale);
+  return pivot;
+}
+
 // Each avatar includes its own outerwear. Draw in only the fabric beneath
 // equipped pieces and keep the cached body untouched when changing clothes.
 function fitLayers(person: T.Group, o: Outfit, head: number, center: number) {
@@ -263,31 +395,12 @@ export function rig(models: Models, o: Outfit, bench: boolean) {
     model(models, "nightshift", root, 0, eyeY + 0.012, z, 0.113 * headScale, 0.076, 0.1, o.eyes);
   }
   if (o.armband) {
-    const sleeve = new T.Group();
-    sleeve.userData.finishItem = o.armband;
+    const sleeve = armband(o.armband);
     sleeve.position.set(arm, armY, armZ);
     sleeve.rotation.x = -0.035;
     sleeve.scale.set(cuff * 1.025, 1, cuff * 1.025);
     sleeve.rotation.z = 0.145;
     root.add(sleeve);
-    band(sleeve, 0, 0, 0, 0.042, 0.054, 0.043, dye(o.armband));
-    for (const s of [-1, 1]) band(sleeve, 0, s * 0.021, 0, 0.043, 0.055, 0.003, "#17212a");
-    block(sleeve, "#151e25", 0, 0, 0.054, 0.022, 0.031, 0.002);
-    const family = gearFamily(o.armband);
-    const tape = (x: number, y: number, width: number, height: number, angle: number, color: string) => {
-      const part = block(sleeve, color, x, y, 0.056, width, height, 0.001);
-      part.rotation.z = angle;
-    };
-    if (family === "rescue") {
-      tape(0, 0, 0.016, 0.005, 0, "#eee6d8");
-      tape(0, 0, 0.005, 0.016, 0, "#eee6d8");
-    } else if (family === "quarantine") {
-      for (const x of [-0.005, 0, 0.005]) tape(x, 0, 0.002, 0.018, -0.35, "#ccfa5e");
-    } else if (family === "ashfall") {
-      tape(0, 0, 0.012, 0.012, Math.PI / 4, dye(o.armband));
-    } else {
-      for (const y of [-0.006, 0, 0.006]) tape(0, y, 0.014, 0.002, 0, dye(o.armband));
-    }
   }
   if (o.insignia) {
     const x = 0.057,
