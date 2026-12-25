@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "network-home-feature-explorer",
+    publishedAt: "2026-12-25",
+    audience: "Everyone",
+    category: "Website",
+    title: "Find Features on the Network home page",
+    summary: "Choose Features to explore eight interactive previews. Sign in for the Live feed, Server map and Events. Open a server profile to check its latest confirmed Nitrado status, even when nobody is playing.",
+    href: "/#features",
+  },
+  {
     id: "community-members-and-approvals",
     publishedAt: "2026-12-25",
     audience: "Everyone",
