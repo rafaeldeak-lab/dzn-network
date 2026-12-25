@@ -41,7 +41,9 @@ try {
           return route.abort();
         }
         if (url.pathname === "/api/events") {
-          return route.fulfill({ json: populated ? { ok: true, source: "live", summary, events: fixtures }
+          const term = url.searchParams.get("q")?.toLowerCase() ?? "";
+          const events = fixtures.filter((event) => event.name.toLowerCase().includes(term));
+          return route.fulfill({ json: populated ? { ok: true, source: "live", summary, events }
             : { ok: true, source: "display_fallback", events: [{ ...fixture, name: "Hidden placeholder" }] } });
         }
         if (url.pathname === "/api/events/open-cup") {

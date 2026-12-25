@@ -515,6 +515,12 @@ function TournamentSchedule() {
   const [type, setType] = useState("all");
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const term = search.trim();
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(term), 300);
+    return () => window.clearTimeout(timer);
+  }, [term]);
   function handleStatus(nextStatus: string) {
     const params = new URLSearchParams(searchParams.toString());
     if (nextStatus === "all") params.delete("status");
@@ -527,16 +533,17 @@ function TournamentSchedule() {
     setType("all");
     setCategory("all");
     setSearch("");
+    setDebouncedSearch("");
   }
   const params = new URLSearchParams({ limit: "100", full: "true" });
   if (status !== "all") params.set("status", status);
+  if (debouncedSearch) params.set("q", debouncedSearch);
   if (type !== "all") params.set("type", type);
   if (category !== "all") params.set("category", category);
   const fallback = useMemo(() => fallbackEventsPayload(), []);
   const { data, loadState } = useEventsPayload(`/api/events?${params}`, fallback);
   const visibleEvents = data.source === "live"
-    ? filterEventsForView(data.events, { status, type, category }).filter((event) =>
-      [event.name, event.event_type_label, event.category_label].some((field) => field.toLowerCase().includes(search.trim().toLowerCase())))
+    ? filterEventsForView(data.events, { status, type, category })
     : [];
   const filtered = [category, type, status].some((filter) => filter !== "all") || Boolean(search.trim());
 
@@ -545,7 +552,8 @@ function TournamentSchedule() {
       <EventHero page="tournaments" />
       <EventFilterPanel status={status} type={type} category={category} search={search}
         onSearch={setSearch} onStatus={handleStatus} onType={setType} onCategory={setCategory} onReset={reset} />
-      {loadState !== "loaded" ? <StaleNotice state={loadState} source={data.source} /> : (
+      {term !== debouncedSearch ? <p role="status" className="text-sm text-violet-200">Searching tournaments…</p> :
+        loadState !== "loaded" ? <StaleNotice state={loadState} source={data.source} /> : (
         <>
           <p role="status" className="text-sm font-semibold text-zinc-300">
             {visibleEvents.length ? `${visibleEvents.length} tournament${visibleEvents.length === 1 ? "" : "s"} shown` : filtered ? "No tournaments match these filters." : "No tournaments scheduled yet."}

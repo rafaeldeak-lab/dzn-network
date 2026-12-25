@@ -35,7 +35,7 @@ export function EventFilterPanel({
     <section className={styles.filters} aria-label="Filter tournaments">
       <div className={styles.fields}>
         <label>Search tournaments
-          <input type="search" value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Name, type or category" />
+          <input type="search" maxLength={120} value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Name, type or category" />
         </label>
         <Select label="Status" value={status} options={statusOptions} onChange={onStatus} />
         <Select label="Type" value={type} options={typeOptions} onChange={onType} />

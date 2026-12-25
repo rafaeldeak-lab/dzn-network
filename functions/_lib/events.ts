@@ -167,6 +167,7 @@ type ServerRow = {
 };
 
 type EventListOptions = {
+  search?: string | null;
   status?: string | null;
   category?: string | null;
   type?: string | null;
@@ -384,6 +385,24 @@ export async function getEventsListPayload(env: Env, viewer: SessionUser | null,
   if (type) {
     conditions.push("event_type = ?");
     bindings.push(type);
+  }
+  // Apply literal text matching to the same eligible rows for the list and totals, before LIMIT.
+  const search = options.search?.trim().slice(0, 120);
+  if (search) {
+    const term = search.toLowerCase();
+    const clauses = ["instr(lower(name), lower(?)) > 0"];
+    bindings.push(search);
+    const types = EVENT_TYPES.filter((key) => eventTypeLabel(key).toLowerCase().includes(term));
+    const categories = SERVER_CATEGORIES.filter((key) => getServerCategoryLabel(key).toLowerCase().includes(term));
+    if (types.length) {
+      clauses.push(`event_type IN (${types.map(() => "?").join(", ")})`);
+      bindings.push(...types);
+    }
+    if (categories.length) {
+      clauses.push(`category IN (${categories.map(() => "?").join(", ")})`);
+      bindings.push(...categories);
+    }
+    conditions.push(`(${clauses.join(" OR ")})`);
   }
   const [result, summaryRow] = await Promise.all([
     db.prepare(

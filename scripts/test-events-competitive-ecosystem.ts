@@ -525,6 +525,28 @@ async function assertD1BackedEventSummaries() {
     assert.equal(all.summary.completed_events, 11, "Summary counts include events beyond the page limit.");
     assert.equal(all.summary.registered_servers, 2, "A server registered in multiple events is counted once.");
 
+    const missing = Array.from({ length: 11 }, (_, i) => `Ended Cup ${i + 1}`)
+      .find((name) => !all.events.some((event) => event.name === name) && !name.endsWith(" 1"));
+    assert.ok(missing);
+    const exact = await getEventsListPayload(env, null, { full: true, search: missing.toUpperCase() });
+    assert.deepEqual(exact.events.map((event) => event.name), [missing], "Search must include eligible events beyond the first ten.");
+    assert.equal(exact.teaserMode, true);
+    assert.equal(exact.summary.completed_events, 1);
+    const byType = await getEventsListPayload(env, null, { full: true, search: "Community Cup" });
+    assert.equal(byType.events.length, 10, "Matching more than ten records must preserve the teaser limit.");
+    assert.equal(byType.summary.completed_events, 11);
+    const byCategory = await getEventsListPayload(env, null, { status: "active", search: "Deathmatch" });
+    assert.equal(byCategory.events.length, 1);
+    const unmatched = await getEventsListPayload(env, null, { status: "active", search: "ended cup" });
+    assert.equal(unmatched.events.length, 0);
+    const literal = await getEventsListPayload(env, null, { search: "%_" });
+    assert.equal(literal.events.length, 0, "Search characters must be treated literally.");
+    await eventInsert.bind("hidden", "Private race", "private-race", "live", timestamp, timestamp, timestamp, timestamp).run();
+    await db.prepare("UPDATE competitive_events SET visibility = 'private' WHERE id = 'hidden'").run();
+    const hidden = await getEventsListPayload(env, null, { search: "private race" });
+    assert.equal(hidden.events.length, 0);
+    assert.equal(hidden.summary.active_events, 0);
+
     const completed = await getEventsListPayload(env, null, { status: "completed", limit: 24 });
     assert.equal(completed.events.length, 10);
     assert.equal(completed.summary.active_events, 0);
