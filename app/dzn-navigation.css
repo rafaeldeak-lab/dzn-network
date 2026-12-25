@@ -2876,3 +2876,36 @@ body:has(.dzn-header-shell) .dzn-app-content {
   }
 }
 
+@media (max-height: 560px) and (max-width: 900px) {
+  .dzn-comms-shell {
+    overflow: visible;
+  }
+
+  .dzn-comms-workspace {
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .dzn-comms-layout {
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+
+  .dzn-comms-channel-summary {
+    display: none;
+  }
+
+  .dzn-comms-message-wrap {
+    min-height: 0;
+    flex: 0 0 auto;
+  }
+
+  .dzn-comms-message-log {
+    height: 12rem;
+    min-height: 12rem;
+    max-height: none;
+    flex: 1 0 12rem;
+  }
+}
+
