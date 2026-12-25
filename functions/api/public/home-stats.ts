@@ -285,6 +285,16 @@ function isFreshHomeStatsSnapshot(generatedAt: string | null | undefined, viewer
   return Number.isFinite(timestamp) && Date.now() - timestamp <= maxAgeMs;
 }
 
+// Only pass known public platform labels through live and cached map data.
+function publicMapPlatform(value: unknown) {
+  if (typeof value !== "string") return null;
+  const platform = value.trim().toLowerCase();
+  if (["xbox", "xbox one", "xbox series x|s", "xb", "x1", "dayzxb"].includes(platform)) return "Xbox";
+  if (["playstation", "playstation 4", "ps4", "ps5", "ps", "dayzps"].includes(platform)) return "PlayStation";
+  if (["pc", "steam"].includes(platform)) return "PC";
+  return null;
+}
+
 export function sanitizePublicHomeStatsSnapshot<T>(payload: T): T {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
   const record = payload as Record<string, unknown>;
@@ -302,6 +312,7 @@ export function sanitizePublicHomeStatsSnapshot<T>(payload: T): T {
       name: firstString(node.name, node.display_name) ?? "Unnamed DZN Server",
       display_name: firstString(node.display_name, node.name) ?? "Unnamed DZN Server",
       slug: firstString(node.slug),
+      platform: publicMapPlatform(node.platform),
       mode: normalizeText(firstString(node.mode, node.server_type), "UNKNOWN"),
       server_type: normalizeText(firstString(node.server_type, node.mode), "UNKNOWN"),
       status: node.status === "active" ? "active" : "pending",
@@ -309,10 +320,10 @@ export function sanitizePublicHomeStatsSnapshot<T>(payload: T): T {
       active: node.active === true,
       x: roundOne(clamp(x, 5, 95)),
       y: roundOne(clamp(y, 8, 90)),
-      country: firstString(node.country),
-      region: firstString(node.region),
+      country: safePublicRegion(firstString(node.country)),
+      region: safePublicRegion(firstString(node.region)),
       approximate: true,
-      location_label: firstString(node.location_label) ?? "Location awaiting metadata",
+      location_label: safePublicRegion(firstString(node.location_label)) ?? "Location awaiting metadata",
     }];
   });
 
@@ -1485,6 +1496,7 @@ export function buildPublicMapNodeFromRow(row: MapNodeRow, index = 0, coordinate
     name: serverName,
     display_name: serverName,
     slug: row.public_slug,
+    platform: publicMapPlatform(row.platform),
     mode: normalizeText(row.server_type, "UNKNOWN"),
     server_type: normalizeText(row.server_type, "UNKNOWN"),
     status: active ? "active" : "pending",

@@ -2016,6 +2016,7 @@ function normalizeHomeStats(payload: HomeStatsResponse): HomeStats {
             name: displayName,
             display_name: displayName,
             slug: typeof rawNode.slug === "string" && rawNode.slug.trim() ? rawNode.slug : null,
+            platform: rawNode.platform ?? null,
             mode: typeof rawNode.mode === "string" ? rawNode.mode : typeof rawNode.server_type === "string" ? rawNode.server_type : null,
             server_type: typeof rawNode.server_type === "string" ? rawNode.server_type : null,
             status: typeof rawNode.status === "string" ? rawNode.status : "pending",
