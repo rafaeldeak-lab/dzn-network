@@ -7,7 +7,7 @@ import { ArrowRight, Bell, Check, LockKeyhole, Search, X, Plus } from "lucide-re
 import { sendCommsMessage, updateConversation, type CommsChannel, type CommsHistoryMessage } from "./comms-history-client";
 import ui from "./chat.module.css";
 
-export const privacy = "Only members can join. For support and safety, the DZN platform owner can search messages, including originals and deletions, for 30 days.";
+export const privacy = "Only members can join. For support and safety, the DZN platform owner can search messages, including originals, deleted messages and reported versions, for 30 days from sending.";
 
 export function Sheet({title,close,children}:{title:string;close:()=>void;children:ReactNode}) {
   const ref=useRef<HTMLDialogElement>(null);

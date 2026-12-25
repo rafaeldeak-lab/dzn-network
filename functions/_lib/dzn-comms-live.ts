@@ -362,16 +362,25 @@ export async function handleDznCommsReport(request: Request, env: Env) {
   const dbReport = await db.prepare("SELECT id FROM dzn_comms_reports WHERE message_id = ? AND reporter_user_id = ? LIMIT 1").bind(messageId, user.id).first<{ id: string }>();
   if (dbReport) return json({ ok: true, code: "REPORT_RECEIVED", replayed: true }, { status: 202, headers: privateNoStoreHeaders() });
   const now = new Date();
+  const reportId = crypto.randomUUID();
+  const captureReport = readDznCommsOwnerArchiveFlags(env, request).enabled;
   try {
     const results = await db.batch([
       allocateReportSlot(db, user.id, now.toISOString().slice(0, 16)),
       db.prepare(`INSERT INTO dzn_comms_reports (id, message_id, reporter_user_id, reason_code)
-        SELECT ?, ?, ?, ?
-        WHERE ? = 'public' OR EXISTS (
-          SELECT 1 FROM dzn_comms_private_group_members
-          WHERE channel_id = ? AND user_id = ? AND membership_state = 'active'
-        )`).bind(crypto.randomUUID(), messageId, user.id, reason, message.kind, message.channel_id, user.id),
+        SELECT ?, id, ?, ? FROM dzn_comms_messages
+        WHERE id=? AND visibility_state='visible' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))
+          AND (? = 'public' OR EXISTS (
+            SELECT 1 FROM dzn_comms_private_group_members
+            WHERE channel_id = ? AND user_id = ? AND membership_state = 'active'
+          ))`).bind(reportId, user.id, reason, messageId, message.kind, message.channel_id, user.id),
+      ...(captureReport ? [db.prepare(`INSERT INTO dzn_comms_report_snapshots(report_id,message_id,body)
+        SELECT r.id,r.message_id,m.body FROM dzn_comms_reports r
+        JOIN dzn_comms_messages m ON m.id=r.message_id
+        JOIN dzn_comms_owner_message_archive a ON a.message_id=m.id
+        WHERE r.id=? AND julianday(a.retained_until)>julianday('now')`).bind(reportId)] : []),
     ]);
+    if (message.kind === "public" && Number(results[1]?.meta?.changes ?? 0) !== 1) return error(400, "INVALID_REPORT", "That message is unavailable.");
     if (message.kind === "private_group" && Number(results[1]?.meta?.changes ?? 0) !== 1) {
       return error(403, "PRIVATE_GROUP_ACCESS_REVOKED", "Your access to this private DZN Comms group has changed.");
     }
@@ -536,6 +545,8 @@ export async function handleDznCommsOwnerArchive(request: Request, env: Env) {
   const db = requireDb(env);
   const result = await db.prepare(`SELECT archive.message_id, channels.slug AS channel_slug, channels.name AS channel_name,
       CASE WHEN messages.edited_at IS NOT NULL AND messages.visibility_state IN ('visible','hidden') THEN messages.body END AS edited_body,
+      (SELECT GROUP_CONCAT(DISTINCT snap.body) FROM dzn_comms_report_snapshots snap
+        WHERE snap.message_id=archive.message_id AND snap.body<>archive.original_body) AS reported_body,
       archive.author_display_name, archive.author_role_label, archive.original_body, archive.sent_at,
       archive.deleted_at, archive.deletion_kind, users.username AS deleted_by_name,
       COALESCE(messages.visibility_state, CASE WHEN archive.deleted_at IS NOT NULL THEN 'deleted' ELSE 'unavailable' END) AS current_visibility_state
@@ -547,6 +558,7 @@ export async function handleDznCommsOwnerArchive(request: Request, env: Env) {
       AND (? = 'all' OR COALESCE(messages.visibility_state, CASE WHEN archive.deleted_at IS NOT NULL THEN 'deleted' ELSE 'unavailable' END) = ?)
       AND (lower(archive.author_display_name) LIKE ? ESCAPE '\\' OR lower(archive.original_body) LIKE ? ESCAPE '\\'
         OR lower(channels.name) LIKE ? ESCAPE '\\' OR lower(channels.slug) LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM dzn_comms_report_snapshots snap WHERE snap.message_id=archive.message_id AND lower(snap.body) LIKE ? ESCAPE '\\')
         OR lower(messages.body) LIKE ? ESCAPE '\\' OR EXISTS (
           SELECT 1 FROM dzn_comms_private_group_members m JOIN users participant ON participant.id=m.user_id
           WHERE m.channel_id=channels.id AND lower(participant.username) LIKE ? ESCAPE '\\'))
@@ -556,7 +568,7 @@ export async function handleDznCommsOwnerArchive(request: Request, env: Env) {
     LIMIT ?`).bind(
       effectiveFilter,
       effectiveFilter,
-      pattern, pattern, pattern, pattern, pattern, pattern,
+      pattern, pattern, pattern, pattern, pattern, pattern, pattern,
       cursor?.sentAt ?? null,
       cursor?.sentAt ?? null,
       cursor?.sentAt ?? null,
@@ -587,16 +599,19 @@ export async function handleDznCommsModerationQueue(request: Request, env: Env) 
   const reportQuery = archiveEnabled
     ? `SELECT messages.id AS message_id,
         CASE WHEN messages.visibility_state = 'deleted' THEN COALESCE(archive.author_display_name, messages.author_display_name) ELSE messages.author_display_name END AS author_display_name,
-        CASE WHEN messages.visibility_state = 'deleted' THEN COALESCE(archive.original_body, messages.body) ELSE messages.body END AS body,
-        CASE WHEN messages.visibility_state = 'deleted' AND archive.message_id IS NOT NULL THEN 'archive' ELSE 'public' END AS body_source,
+        COALESCE(GROUP_CONCAT(DISTINCT snapshot.body),
+          CASE WHEN messages.visibility_state = 'deleted' THEN COALESCE(archive.original_body, messages.body) ELSE messages.body END) AS body,
+        CASE WHEN COUNT(snapshot.report_id)>0 OR (messages.visibility_state = 'deleted' AND archive.message_id IS NOT NULL)
+          THEN 'archive' ELSE 'public' END AS body_source,
         messages.visibility_state, messages.created_at, messages.expires_at,
         COUNT(reports.id) AS report_count, MIN(reports.created_at) AS first_reported_at,
         GROUP_CONCAT(DISTINCT reports.reason_code) AS reasons
       FROM dzn_comms_reports AS reports
       JOIN dzn_comms_messages AS messages ON messages.id = reports.message_id
       JOIN dzn_comms_channels AS channels ON channels.id = messages.channel_id
-      LEFT JOIN dzn_comms_owner_message_archive AS archive ON archive.message_id = messages.id
-      WHERE reports.status = 'open'
+      LEFT JOIN dzn_comms_owner_message_archive AS archive ON archive.message_id = messages.id AND julianday(archive.retained_until)>julianday('now')
+      LEFT JOIN dzn_comms_report_snapshots AS snapshot ON snapshot.report_id=reports.id AND snapshot.message_id=archive.message_id
+      WHERE reports.status = 'open' AND (messages.expires_at IS NULL OR julianday(messages.expires_at)>julianday('now'))
         AND ((channels.slug = 'global-chat' AND channels.kind = 'public' AND channels.visibility = 'public')
           OR (? = 1 AND channels.kind = 'private_group' AND channels.visibility = 'private_group'))
       GROUP BY messages.id

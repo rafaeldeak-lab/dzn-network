@@ -91,9 +91,12 @@ async function create(db:D1Database, user:SessionUser, recipients:unknown, name:
     return reply({message:"Choose different players with a public DZN handle or a recent Global Chat message."},400);
   }
   const direct = players.length===1;
-  const title = direct ? [user.username,players[0]!.name].map(x=>x.slice(0,32)).join(" & ") : name.trim() || "Squad chat";
-  const checked = moderateDznCommsBody(title);
-  if (checked.decision!=="allow" || /[\r\n]/.test(title) || checked.body.length>80) return reply({message:"Choose an appropriate group name."},400);
+  // Generated identity labels are not free-form messages. Strip controls, including bidi overrides.
+  const identity=(value:string)=>[...value.normalize("NFC").replace(/[\p{Cc}\p{Cf}]/gu,"").trim()].slice(0,18).join("") || "Player";
+  const checked = direct
+    ? {decision:"allow",body:[identity(user.username),identity(players[0]!.name)].join(" & ")}
+    : moderateDznCommsBody(name.trim() || "Squad chat");
+  if (checked.decision!=="allow" || /[\r\n]/.test(checked.body) || checked.body.length>80) return reply({message:"Choose an appropriate group name."},400);
   if (direct) {
     const existing = await db.prepare(`SELECT c.slug FROM dzn_comms_channels c JOIN dzn_comms_private_group_members a ON a.channel_id=c.id
       JOIN dzn_comms_private_group_members b ON b.channel_id=c.id WHERE a.user_id=? AND b.user_id=? AND a.membership_state='active'

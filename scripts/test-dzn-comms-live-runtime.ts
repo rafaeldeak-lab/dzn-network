@@ -40,6 +40,7 @@ async function fixture() {
   sqlite.exec(readFileSync("migrations/0071_dzn_comms_live_moderation.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0072_dzn_comms_private_rate_ledgers.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0093_dzn_comms_owner_message_archive.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0122_comms_invitations.sql", "utf8"));
   const requiredTables = ["dzn_comms_channels", "dzn_comms_messages", "dzn_comms_send_receipts", "dzn_comms_reports", "dzn_comms_moderation_audit", "dzn_comms_owner_message_archive", "dzn_comms_owner_message_archive_events"];
   const installedTables = new Set(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => String(row.name)));
   assert.deepEqual(requiredTables.filter((table) => !installedTables.has(table)), [], "Both Comms migrations must install the required tables.");
@@ -711,7 +712,7 @@ async function testOwnerArchiveAndSelfDeleteRuntime() {
     const archiveResponse = await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive?filter=deleted&query=safety%20archive", "owner-token"), f.env);
     assert.equal(archiveResponse.status, 200);
     const archive = await archiveResponse.json() as { rows?: Array<{ message_id: string; original_body: string; sent_at: string; deleted_at: string; current_visibility_state: string }> };
-    assert.deepEqual(archive.rows, [{ message_id: messageId, channel_slug: "global-chat", channel_name: "Global Chat", edited_body:null, author_display_name: "Player", author_role_label: "Member", original_body: "Keep this for the safety archive", sent_at: archive.rows?.[0]?.sent_at, deleted_at: archive.rows?.[0]?.deleted_at, deletion_kind: "self_deleted", deleted_by_name: "Player", current_visibility_state: "deleted" }]);
+    assert.deepEqual(archive.rows, [{ message_id: messageId, channel_slug: "global-chat", channel_name: "Global Chat", edited_body:null, reported_body:null, author_display_name: "Player", author_role_label: "Member", original_body: "Keep this for the safety archive", sent_at: archive.rows?.[0]?.sent_at, deleted_at: archive.rows?.[0]?.deleted_at, deletion_kind: "self_deleted", deleted_by_name: "Player", current_visibility_state: "deleted" }]);
     f.sqlite.prepare(`INSERT INTO dzn_comms_messages
       (id,channel_id,author_user_id,author_display_name,author_role_label,body,visibility_state)
       VALUES ('hidden-archive-message','dzn-global-chat','other','Other','Member','Hidden archive evidence','hidden')`).run();
@@ -721,7 +722,7 @@ async function testOwnerArchiveAndSelfDeleteRuntime() {
     const hiddenArchiveResponse = await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive?filter=hidden&query=hidden%20archive", "owner-token"), f.env);
     assert.equal(hiddenArchiveResponse.status, 200);
     const hiddenArchive = await hiddenArchiveResponse.json() as { rows?: Array<{ message_id: string; sent_at: string; current_visibility_state: string }> };
-    assert.deepEqual(hiddenArchive.rows, [{ message_id: "hidden-archive-message", channel_slug: "global-chat", channel_name: "Global Chat", edited_body:null, author_display_name: "Other", author_role_label: "Member", original_body: "Hidden archive evidence", sent_at: hiddenArchive.rows?.[0]?.sent_at, deleted_at: null, deletion_kind: null, deleted_by_name: null, current_visibility_state: "hidden" }]);
+    assert.deepEqual(hiddenArchive.rows, [{ message_id: "hidden-archive-message", channel_slug: "global-chat", channel_name: "Global Chat", edited_body:null, reported_body:null, author_display_name: "Other", author_role_label: "Member", original_body: "Hidden archive evidence", sent_at: hiddenArchive.rows?.[0]?.sent_at, deleted_at: null, deletion_kind: null, deleted_by_name: null, current_visibility_state: "hidden" }]);
     const visibleArchiveResponse = await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive?filter=visible&query=hidden%20archive", "owner-token"), f.env);
     assert.equal(visibleArchiveResponse.status, 200);
     assert.deepEqual((await visibleArchiveResponse.json() as { rows?: unknown[] }).rows, [], "Hidden content must not appear under the visible archive filter.");
@@ -1020,7 +1021,7 @@ async function testRecentModerationContextQueryPlan() {
 async function testConversations() {
   const f = await fixture();
   try {
-    f.sqlite.exec(readFileSync("migrations/0122_comms_invitations.sql", "utf8"));
+    f.sqlite.exec("UPDATE users SET username='ich_bin' WHERE id='player'");
     f.sqlite.exec(`INSERT INTO dzn_comms_messages(id,channel_id,author_user_id,author_display_name,body,expires_at)
       VALUES ('public-other','dzn-global-chat','other','Other','Hi',datetime('now','+1 day')),
              ('public-owner','dzn-global-chat','owner','Owner','Hey',datetime('now','+1 day'))`);
@@ -1057,6 +1058,16 @@ async function testConversations() {
     assert.equal((await send("other-token","global-chat","Changed",{forwardFrom:mid})).status,404);
     assert.equal((await send("other-token","global-chat","Meet at base",{forwardFrom:mid})).status,201);
     assert.equal((await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive","owner-token"),f.env)).status,400);
+    const report = await handleDznCommsReport(request("/api/comms/reports","other-token",{messageId:mid,reason:"other"}),f.env);
+    assert.equal(report.status,202);
+    assert.equal((await edit("player-token","Replacement message")).status,200);
+    const queueBody = async () => {
+      const res=await handleDznCommsModeration(getRequest("/api/owner/comms/moderate","owner-token"),f.env);
+      return (await res.json() as {reports:Array<{message_id:string;body:string}>}).reports.find(row=>row.message_id===mid)?.body;
+    };
+    assert.equal(await queueBody(),"Meet at base");
+    assert.equal((await handleDznCommsSelfDelete(deleteRequest("/api/comms/messages/"+mid,"player-token"),f.env,mid)).status,200);
+    assert.equal(await queueBody(),"Meet at base");
     const search = await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive?query="+slug,"owner-token"),f.env);
     const results = await search.text();
     assert.ok(results.includes("Meet at camp") && results.includes("Meet at base") && results.includes("Coming"));
@@ -1070,6 +1081,7 @@ async function testConversations() {
     assert.equal((await post("other-token",{action:"accept",slug:group.slug})).status,200);
     await runDznCommsRetention(f.env.DB,new Date(Date.now()+31*86400000));
     assert.equal(f.count("dzn_comms_invitations"),0);
+    assert.equal(f.count("dzn_comms_report_snapshots"),0);
     assert.equal(f.count("dzn_comms_owner_message_archive"),0);
   } finally { f.close(); }
 }
