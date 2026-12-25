@@ -7,9 +7,9 @@ import { useEffect, useRef } from "react";
 
 const ownerDiscordAccessUiEnabled = process.env.NEXT_PUBLIC_DZN_OWNER_DISCORD_ACCESS_UI_ENABLED === "true";
 
-export function DznCommsLauncher() {
+export function DznCommsLauncher({ inSettingsHeader = false }: { inSettingsHeader?: boolean } = {}) {
   const pathname = usePathname() ?? "/";
-  const compactOnGames = pathname.startsWith("/games");
+  const compactOnGames = pathname.startsWith("/games") || inSettingsHeader;
   const hideOnHomeMobile = pathname === "/";
   // Keep the help controls in the document flow on the phone-width pages
   // where the floating shortcut covered actions during scroll.
@@ -34,6 +34,7 @@ export function DznCommsLauncher() {
   }, [pathname]);
 
   if (pathname.startsWith("/community")) return null;
+  if (!inSettingsHeader && pathname.replace(/\/$/, "") === "/dashboard/server-settings") return null;
 
   return (
     <details
@@ -44,7 +45,7 @@ export function DznCommsLauncher() {
           closeDisclosure();
         }
       }}
-      className={`dzn-comms-launcher-root group z-40 flex max-w-[calc(100vw-2rem)] gap-2 md:fixed md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:left-[max(1rem,env(safe-area-inset-left))] md:flex-col-reverse md:items-start ${inlineOnMobile ? "max-md:relative max-md:mx-4 max-md:my-4 max-md:flex-col max-md:items-start" : "max-md:fixed max-md:bottom-[max(1rem,env(safe-area-inset-bottom))] max-md:right-[max(1rem,env(safe-area-inset-right))] max-md:flex-col-reverse max-md:items-end"} ${hideOnHomeMobile ? "max-md:hidden" : ""}`}
+      className={inSettingsHeader ? "group" : `dzn-comms-launcher-root group z-40 flex max-w-[calc(100vw-2rem)] gap-2 md:fixed md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:left-[max(1rem,env(safe-area-inset-left))] md:flex-col-reverse md:items-start ${inlineOnMobile ? "max-md:relative max-md:mx-4 max-md:my-4 max-md:flex-col max-md:items-start" : "max-md:fixed max-md:bottom-[max(1rem,env(safe-area-inset-bottom))] max-md:right-[max(1rem,env(safe-area-inset-right))] max-md:flex-col-reverse max-md:items-end"} ${hideOnHomeMobile ? "max-md:hidden" : ""}`}
     >
       <summary
         aria-label="Open DZN Comms"
@@ -59,7 +60,7 @@ export function DznCommsLauncher() {
         {!compactOnGames ? <ChevronRight className="hidden h-4 w-4 text-cyan-300 transition md:block group-hover:translate-x-0.5 group-open:rotate-90" aria-hidden="true" /> : null}
       </summary>
 
-      <div className="hidden group-open:block">
+      <div className={inSettingsHeader ? "absolute right-0 top-full z-40 hidden max-h-[70svh] overflow-y-auto group-open:block" : "hidden group-open:block"}>
         <section
           id="dzn-comms-launcher-panel"
           aria-label="DZN Comms quick access"

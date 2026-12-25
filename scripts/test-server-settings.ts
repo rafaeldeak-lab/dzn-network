@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { listingPatch, sections, sectionUrl, selectedSection } from "../components/onboarding/settings-sections";
 
 import {
   OWNER_SERVER_CATEGORIES,
@@ -131,6 +132,38 @@ includesAll(dashboard, [
 assert.equal(/Server Settings[\s\S]{0,120}href="\/setup"/.test(dashboard), false, "Dashboard Server Settings buttons must not route to setup.");
 
 const settingsUi = source("components/onboarding/server-settings-page.tsx");
+const directLink = new URL("https://example.org/dashboard/server-settings?serverId=a&focus=category");
+assert.equal(selectedSection(directLink), "category");
+directLink.hash = "#discord-event-channels";
+assert.equal(selectedSection(directLink), "discord-event-channels");
+for (const key of [...sections, null]) {
+  const url = sectionUrl(directLink, "server & 2", key);
+  assert.equal(selectedSection(url), key);
+  assert.equal(url.searchParams.get("serverId"), "server & 2");
+  assert.equal(url.searchParams.has("focus"), false);
+  assert.equal(url.pathname, directLink.pathname);
+}
+assert.equal(selectedSection(new URL("https://example.org/#unknown")), null);
+
+const drafts = {
+  description: "A community server with a long-running survival league.",
+  visibility: "hidden" as const,
+  advertBannerUrl: "", advertBannerAlt: "", ownerAnnouncement: "Survive",
+  freshWipePromo: "", discordEmbedBannerUrl: "", discordEmbedAccentColor: "#112233",
+};
+const pro = { canUseCustomBanner: true, canUseOwnerAnnouncement: true, canUseProDiscordEmbeds: true };
+for (const plan of [undefined, pro]) {
+  assert.deepEqual(listingPatch("description", drafts, plan), { description: drafts.description });
+  assert.deepEqual(listingPatch("visibility", drafts, plan), { visibility: "hidden" });
+}
+assert.deepEqual(listingPatch("proAdvert", drafts), {});
+assert.deepEqual(listingPatch("proAdvert", drafts, { ...pro, canUseOwnerAnnouncement: false, canUseProDiscordEmbeds: false }),
+  { advertBannerUrl: "", advertBannerAlt: "" });
+assert.deepEqual(listingPatch("proAdvert", drafts, pro), {
+  advertBannerUrl: "", advertBannerAlt: "", ownerAnnouncement: "Survive",
+  freshWipePromo: "", discordEmbedBannerUrl: "", discordEmbedAccentColor: "#112233",
+});
+
 includesAll(settingsUi, [
   "Manage how your server appears across DZN",
   "Open Setup Page",

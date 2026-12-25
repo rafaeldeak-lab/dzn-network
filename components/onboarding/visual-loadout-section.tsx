@@ -67,7 +67,14 @@ const LOCKED_BADGE_PREVIEWS = [
   lockedBadge("summer_champion", "Summer Champion", "seasonal", "Permanent seasonal championship badge."),
 ];
 
-export function VisualLoadoutSection({ serverId, serverName, planKey }: { serverId: string; serverName: string; planKey: string }) {
+export function VisualLoadoutSection({ serverId, serverName, planKey, onDirtyChange, onBusyChange }: {
+  serverId: string;
+  serverName: string;
+  planKey: string;
+  onDirtyChange?: (dirty: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const [picker, setPicker] = useState("Badges");
   const [payload, setPayload] = useState<VisualLoadoutResponse | null>(null);
   const [loadError, setLoadError] = useState<ApiErrorDetails | null>(null);
   const [loading, setLoading] = useState(true);
@@ -120,6 +127,9 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
   ));
   const planLabel = payload?.loadout.access?.source === "complimentary_showcase"
     ? "Pro (complimentary)" : formatPlan(limits.planKey || planKey);
+
+  useEffect(() => { onDirtyChange?.(changed); }, [changed, onDirtyChange]);
+  useEffect(() => { onBusyChange?.(saveProgress.isBusy); }, [saveProgress.isBusy, onBusyChange]);
 
   function toggleBadge(code: string) {
     if (!availableBadgeCodes.has(code)) return;
@@ -204,26 +214,38 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
                   </div>
                 </PreviewCard>
 
-                <PreviewCard title="Current profile header preview">
-                  <ServerThemeBanner theme={selectedTheme}>
-                    <div className="flex min-h-[154px] min-w-0 items-end gap-4 p-5">
-                      <div className="flex min-w-0 flex-col items-start gap-4 sm:flex-row sm:items-end">
-                        <ServerProfileFrame frame={selectedFrame} className="shrink-0">
-                          <div className="grid h-20 w-20 place-items-center rounded-xl bg-black/56 text-2xl font-black text-white">{serverInitials(serverName)}</div>
-                        </ServerProfileFrame>
-                        <div className="min-w-0 pb-1">
-                          <p className="break-words text-xl font-black text-white">{serverName}</p>
-                          <p className="mt-1 text-xs font-black uppercase text-zinc-300">{selectedFrame?.label ?? "Default frame"} / {selectedTheme?.label ?? "Default theme"}</p>
+                <details>
+                  <summary className="cursor-pointer py-3 text-sm font-bold text-cyan-100">Preview profile header</summary>
+                  <PreviewCard title="Current profile header preview">
+                    <ServerThemeBanner theme={selectedTheme}>
+                      <div className="flex min-h-[154px] min-w-0 items-end gap-4 p-5">
+                        <div className="flex min-w-0 flex-col items-start gap-4 sm:flex-row sm:items-end">
+                          <ServerProfileFrame frame={selectedFrame} className="shrink-0">
+                            <div className="grid h-20 w-20 place-items-center rounded-xl bg-black/56 text-2xl font-black text-white">{serverInitials(serverName)}</div>
+                          </ServerProfileFrame>
+                          <div className="min-w-0 pb-1">
+                            <p className="break-words text-xl font-black text-white">{serverName}</p>
+                            <p className="mt-1 text-xs font-black uppercase text-zinc-300">{selectedFrame?.label ?? "Default frame"} / {selectedTheme?.label ?? "Default theme"}</p>
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  </ServerThemeBanner>
-                </PreviewCard>
+                    </ServerThemeBanner>
+                  </PreviewCard>
+                </details>
               </div>
 
-              <div className="grid min-w-0 grid-cols-1 gap-4">
+              <div className="grid min-w-0 grid-cols-1 content-start gap-3">
+                <div role="group" aria-label="Appearance tools" className="grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-black/25 p-1">
+                  {["Badges", "Frames", "Themes"].map((name) => (
+                    <button key={name} type="button" aria-pressed={picker === name} onClick={() => setPicker(name)}
+                      className="min-h-11 rounded-lg text-xs font-bold text-zinc-300 hover:bg-white/5 aria-pressed:bg-cyan-300/15 aria-pressed:text-cyan-100">
+                      {name}
+                    </button>
+                  ))}
+                </div>
+                {picker === "Badges" ? (
                 <SelectorPanel title="Showcase badge selector" helper={`${selectedCount}/${limits.maxShowcaseBadges} selected. Only earned badges can be selected; locked crowns, founder rewards, and seasonal wins are previews until awarded.`}>
-                  <div className="grid max-h-[230px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                  <div className="grid max-h-[240px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                     {(payload.availableShowcaseBadges.length ? payload.availableShowcaseBadges : []).map((badge) => {
                       const selected = selectedBadgeCodes.includes(badge.code);
                       const disabled = !selected && selectedBadgeCodes.length >= limits.maxShowcaseBadges;
@@ -255,8 +277,7 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
                   </div>
                   {!payload.availableShowcaseBadges.length ? <p className="mt-3 text-xs font-bold text-zinc-400">Earn badges through activity, reputation, events, and admin-awarded milestones before selecting a showcase.</p> : null}
                 </SelectorPanel>
-
-                <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+                ) : picker === "Frames" ? (
                   <SelectorPanel title="Frame selector" helper="Unavailable frames stay locked by plan or earned status.">
                     <div className="grid max-h-[210px] gap-2 overflow-y-auto pr-1">
                       {ALL_FRAMES.map((frame) => {
@@ -275,7 +296,7 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
                       })}
                     </div>
                   </SelectorPanel>
-
+                ) : (
                   <SelectorPanel title="Theme selector" helper="Pro unlocks all themes.">
                     <div className="grid max-h-[210px] gap-2 overflow-y-auto pr-1">
                       {ALL_THEMES.map((theme) => {
@@ -294,15 +315,17 @@ export function VisualLoadoutSection({ serverId, serverName, planKey }: { server
                       })}
                     </div>
                   </SelectorPanel>
-                </div>
-
+                )}
               </div>
             </div>
 
             <div className="mt-4 flex flex-col gap-3 rounded-lg border border-white/10 bg-black/24 p-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="grid min-w-0 grid-cols-1 gap-1 text-sm font-bold text-zinc-300">
                 <span>{planLabel} can display {limits.maxShowcaseBadges} showcase badges. You are using {selectedCount} slot{selectedCount === 1 ? "" : "s"}.</span>
+                <details>
+                  <summary className="cursor-pointer py-2 text-xs font-bold text-zinc-300">Plan benefits</summary>
                 {limits.animationsAllowed ? <span className="text-cyan-100">Pro visual loadout unlocked: 8 slots, animations, premium-style frames, premium-style themes, and stronger public presentation.</span> : <span className="text-amber-100">Pro unlocks 8 slots, animated frames, all theme banners, and full visual loadout benefits. Earned competitive badges still cannot be faked.</span>}
+                </details>
               </div>
               <SaveProgressButton
                 idleLabel="Save Visual Loadout"

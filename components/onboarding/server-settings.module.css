@@ -1,0 +1,195 @@
+.shell {
+  --line: #ffffff16;
+  --muted: #a2acc1;
+  --cyan: #89e9fc;
+  min-height: 100svh;
+  background: radial-gradient(ellipse 60% 26rem at 35% -8%, #16344688, transparent),
+    radial-gradient(ellipse 45% 26rem at 96% 0%, #271b4955, transparent), #060810;
+  color: #f4f7ff;
+  padding: 0 clamp(14px, 3vw, 36px) calc(18px + env(safe-area-inset-bottom));
+  color-scheme: dark;
+}
+.inner { max-width: 1216px; margin: auto; }
+.header, .header > :is(a,button), .status, .publicLink, .back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.header { position: relative; min-height: 68px; border-bottom: 1px solid var(--line); gap: 22px; margin-bottom: 20px; }
+.header > :is(a,button), .back { min-height: 44px; color: #cdd6e9; }
+.header > :is(a,button):hover, .back:hover { color: var(--cyan); }
+.header > a:first-child, .header :global(.dzn-logo-frame) {
+  width: 72px;
+  height: 46px;
+  min-height: 0;
+  min-width: 0;
+  flex: none;
+}
+.header :global(.dzn-logo-img) { width: 100%; max-height: 100%; }
+.header :global(.dzn-logo-frame) { padding: 0; }
+.header > a:nth-child(2) { margin-right: auto; }
+.header > details > summary { box-shadow: none; background: transparent; border-color: var(--line); }
+.header > details[open] > div { box-shadow: 0 14px 50px #000a; }
+.header > details section { max-width: calc(100vw - 32px); }
+.shell :is(button,a,select,textarea,input,summary):focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.shell button:enabled, .shell select:enabled, .shell summary { cursor: pointer; }
+
+.serverBar {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 18px 22px;
+  background: linear-gradient(105deg, #112330 0%, #111725 50%, #151528 100%);
+  border: 1px solid #98d9ff2b;
+  border-radius: 16px;
+  margin-bottom: 20px;
+}
+.identity { min-width: 0; }
+.identity h1, .menu h2 {
+  color: var(--cyan);
+  text-transform: uppercase;
+  font: 700 11px/1.4 ui-monospace, monospace;
+  letter-spacing: .13em;
+}
+.switcher { position: relative; display: block; }
+.switcher select {
+  max-width: 100%;
+  min-height: 44px;
+  background: transparent;
+  appearance: none;
+  padding-right: 28px;
+  font-size: clamp(19px, 2.1vw, 27px);
+  font-weight: 850;
+  letter-spacing: -.035em;
+  text-overflow: ellipsis;
+}
+.switcher select:hover { color: var(--cyan); }
+.switcher option { background: #111725; color: white; font-size: 16px; }
+.switcher svg { position: absolute; top: 50%; right: 0; transform: translateY(-50%); pointer-events: none; color: var(--cyan); }
+.status { flex: none; color: #c4cde1; font-size: 12px; gap: 12px; }
+.status > button { min-height: 44px; }
+.status > span + span { padding-left: 12px; border-left: 1px solid #ffffff35; }
+.publicLink {
+  margin-left: auto;
+  flex: none;
+  padding: 0 14px;
+  min-height: 44px;
+  border: 1px solid #b5c7ff40;
+  border-radius: 9px;
+  background: #cbd7ff0a;
+}
+.publicLink:hover { background: #cbd7ff18; }
+
+.columns { display: grid; grid-template-columns: 280px minmax(0,1fr); gap: 20px; align-items: start; }
+.menu { display: grid; gap: 17px; }
+.menu, .editor { outline: none; min-width: 0; }
+.menu h2 { color: var(--muted); padding: 3px 12px 7px; }
+.menu button, .setup {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: left;
+  transition: background .16s ease;
+}
+.menu svg { color: #a0b1cd; }
+.menu svg:last-child { opacity: .65; }
+.menu strong, .menu small { display: block; }
+.menu strong { font-size: 14px; line-height: 20px; font-weight: 730; }
+.menu small { line-height: 17px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.menu button:hover, .setup:hover { background: #ffffff09; }
+.workspace .menu button[aria-current] { color: var(--cyan); border-color: #78def841; background: #57dfff10; }
+.menu button[aria-current] svg, .menu button[aria-current] small { color: #b4dfeb; }
+.setup { border-color: var(--line); background: #ffffff03; }
+.dirty { font-size: 10px; font-weight: 700; color: #ffda93; }
+.back { display: none; color: var(--cyan); }
+.panels, .stack { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.panels { padding: 0; border: 0; overflow-wrap: anywhere; }
+.panels :is(section, div, label, select, input) { min-width: 0; }
+.panels :is(section, .more) { margin-top: 0; }
+.panels :is(section:global(.glass-surface), .more) {
+  background: #0e121e;
+  border: 1px solid var(--line);
+  box-shadow: none;
+  border-radius: 14px;
+  overflow: visible;
+  padding: 21px;
+}
+.panels section:global(.animated-border)::before, .panels section:global(.animated-border)::after { display: none; }
+.panels :is(input,textarea,select,button) { max-width: 100%; }
+.panels :is(input,select) { width: 100%; }
+.panels :is(button,select) { min-height: 42px; }
+.panels button { font-weight: 700; text-transform: none; font-size: 13px; }
+.panels :global(.text-zinc-500) { color: #a2acc1; }
+.panels h2 { font-size: 19px; letter-spacing: -.02em; line-height: 1.2; }
+.panels .more { padding: 0 16px; margin-top: 12px; background: #101624; }
+.panels .stack > .more { margin-top: 0; }
+.more summary { color: #d9e4fb; padding: 14px 0; font-size: 14px; font-weight: 700; }
+.more[open] { padding-bottom: 16px; }
+
+@media (min-width: 901px) and (min-height: 820px) {
+  .menu { position: sticky; top: 14px; }
+}
+@media (max-width: 900px) {
+  .columns { display: block; }
+  .workspace[data-picked="true"] .menu, .workspace[data-picked="false"] .editor { display: none; }
+  .back { display: flex; width: 100%; position: sticky; top: 0; z-index: 15; background: #060810f5; margin-bottom: 4px; }
+  .menu { gap: 11px; }
+  .menu > div { border: 1px solid var(--line); background: #0e121e; border-radius: 14px; }
+  .menu h2 { color: var(--cyan); padding: 11px 14px 4px; font-size: 10px; }
+  .menu button, .workspace .menu button[aria-current] {
+    background: transparent;
+    color: inherit;
+    border: 0;
+    padding: 6px 14px;
+  }
+  .menu button + button { border-top: 1px solid var(--line); border-radius: 0; }
+  .menu button[aria-current] small { color: var(--muted); }
+  .menu button svg:first-child { color: var(--cyan); }
+  .menu > div + div button svg:first-child { color: #c3adff; }
+  .menu button:active { background: #ffffff0c; }
+  .serverBar { flex-wrap: wrap; padding: 12px 15px 6px; gap: 0 8px; margin-bottom: 12px; }
+  .identity { width: 100%; }
+  .switcher select { width: 100%; }
+  .status { gap: 8px; flex-wrap: wrap; }
+  .status > span + span { padding-left: 8px; }
+  .status > button > span { font-size: 11px; padding: 4px 7px; }
+  .publicLink { font-size: 12px; color: var(--cyan); border: 0; background: transparent; padding: 0; }
+  .workspace[data-picked="true"] .serverBar { margin-bottom: 0; }
+  .panels :is(input, select, textarea) { font-size: 16px; }
+  .panels :is(button,select) { min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .header { min-height: 54px; margin-bottom: 10px; gap: 12px; }
+  .header > button, .header > .network { justify-content: center; min-width: 36px; font-size: 12px; }
+  .header > button span { display: none; }
+  .header > a:first-child, .header :global(.dzn-logo-frame) { width: 57px; height: 40px; }
+  .identity h1 { font-size: 10px; }
+  .panels section:global(.glass-surface) { padding: 15px; }
+  .panels h2 { font-size: 17px; }
+  .panels p { line-height: 1.5; }
+  .panels :is(input, select, textarea) { padding-inline: 9px; }
+  .panels select { white-space: nowrap; text-overflow: ellipsis; }
+  .menu small { font-size: 12px; }
+  .panels :is(button,summary,select,textarea,input) { scroll-margin-top: 56px; }
+  .panels :is(section, .more) { padding-inline: 12px; }
+  .panels :global(.min-h-\[132px\]) { min-height: auto; padding: 10px; }
+  .panels :global(.min-h-\[132px\]) > div { flex-direction: row; align-items: center; }
+}
+@media (max-width: 410px) {
+  .publicLink { font-size: 11px; min-width: 44px; justify-content: center; gap: 5px; }
+  .publicLink svg { width: 15px; height: 15px; }
+}
+@media (max-width: 355px) {
+  .publicLink span { display: none; }
+  .header > a:first-child, .header :global(.dzn-logo-frame) { width: 42px; }
+  .header > button { min-width: 30px; }
+  .header { gap: 5px; }
+  .header > a:nth-child(2) { gap: 3px; font-size: 12px; }
+}
