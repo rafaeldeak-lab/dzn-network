@@ -12,7 +12,7 @@ const name = "Very_Long_Player_Name_With_No_Spaces_123456789";
 const serverName = "A very long DayZ community server name that must remain readable";
 const avatarUrl = "/api/public/players/qa-player/avatar";
 const kill = { rank: 1, player_name: name, victim_name: "Another_Player_With_A_Long_Name", server_name: serverName, server_slug: "qa-server", weapon: "Mosin 91/30", distance: 106.7, occurred_at: "2026-09-09T06:00:00Z", player_public_profile_href: "/players/qa-player", player_public_profile_avatar_url: avatarUrl };
-const serverRow = { rank: 1, server_id: "qa-server", server_name: serverName, slug: "qa-server", mode: "HARDCORE", category: "pvp", kills: 500, deaths: 200, kd: 2.5, kd_label: "2.50", longest_kill: 106.7, unique_players: 142, score: 1000, score_label: "1000", score_breakdown: null };
+const serverRow = { rank: 1, server_id: "qa-server", server_name: serverName, slug: "qa-server", mode: "HARDCORE", category: "pvp", kills: 500, deaths: 200, kd: 2.5, kd_label: "2.50", longest_kill: 106.7, unique_players: 142, score: 1000, score_label: "1000", score_breakdown: { kills_points: 850, unique_players_points: 80, joins_points: 16, longest_kill_points: 54, sync_bonus: 25, death_penalty: 25, final_score: 1000 } };
 const deathmatchRow = { ...serverRow, rank: 11, server_id: "qa-deathmatch", server_name: "QA Deathmatch", slug: "qa-deathmatch", mode: "DEATHMATCH", category: "deathmatch", score: 700, score_label: "700" };
 const directoryServerRows = Array.from({ length: 63 }, (_, index) => ({
   ...serverRow,
@@ -93,27 +93,61 @@ if (process.argv.includes("--serve")) {
         const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion, timezoneId: "America/Los_Angeles" });
         const page = await context.newPage();
         const errors = [], failed = [], writes = [];
+        let directories = 0;
         page.on("pageerror", e => errors.push(e.message));
         page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
         page.on("response", r => { if (r.status() >= 400) failed.push(`${r.status()} ${new URL(r.url()).pathname}`); });
         await page.route("**/*", route => {
           const request = route.request();
+          // The shared header checks the daily streak, even outside the vault.
+          // Fulfil only its exact check-in locally. Every other write remains a failure.
+          if (request.url() === origin + "/api/player/vault" && request.method() === "POST" &&
+              request.postData() === JSON.stringify({ action: "check_in" })) {
+            return route.fulfill({ json: { ok: true } });
+          }
+          if (new URL(request.url()).searchParams.has("directory")) directories++;
           const isRead = ["GET", "HEAD"].includes(request.method());
           if (!isRead) writes.push(request.method());
           return new URL(request.url()).origin === origin && isRead ? route.continue() : route.abort();
         });
         await page.goto(`${origin}/leaderboards`, { waitUntil: "networkidle" });
         await page.getByRole("table", { name: "Top Servers", exact: true }).waitFor();
+        const film = page.locator(".summit-film");
+        assert.equal(await film.count(), 1);
+        if (reducedMotion === "reduce") {
+          assert.equal(await film.getAttribute("src"), null, "Reduced motion skips the video download.");
+        } else {
+          await page.waitForFunction(() => document.querySelector(".summit-film").currentTime > 0);
+          assert.equal(await film.getAttribute("src"), width <= 760 ? "/leaderboards/ridgeline-small.mp4" : "/leaderboards/ridgeline.mp4");
+          await page.getByRole("button", { name: "Pause background video" }).click();
+          await page.getByRole("button", { name: "Play background video" }).waitFor();
+          assert.ok(await film.evaluate(v => v.paused));
+          await page.getByRole("button", { name: "Play background video" }).click();
+          await page.getByRole("button", { name: "Pause background video" }).waitFor();
+        }
+        await page.getByRole("button", { name: "How ranks work", exact: true }).click();
+        await page.getByRole("dialog", { name: "How ranks work" }).waitFor();
+        await page.keyboard.press("Escape");
         await page.locator('[data-board-view="servers"]').screenshot({ path: path.join(output, `servers-${width}-${reducedMotion}.png`) });
+        await page.getByRole("button", { name: /^Score .*How ranks work/ }).click();
+        await page.getByRole("dialog", { name: serverName }).getByText("Unique players").waitFor();
+        await page.getByRole("button", { name: "Close ranking guide" }).click();
+        assert.equal(directories, 0, "The full directory must only load on demand.");
+        await page.getByRole("button", { name: "Find a server" }).click();
+        assert.equal(await page.getByRole("table", { name: "Top Servers" }).count(), 0, "Search replaces the summary table.");
         await page.getByRole("heading", { name: "Full Server Ranking", exact: true }).waitFor();
         const fullServerTable = page.getByRole("table", { name: "Full Server Ranking", exact: true });
         await fullServerTable.locator("tbody tr").first().waitFor();
+        assert.equal(directories, 1);
         assert.equal(await fullServerTable.locator("tbody tr").count(), 25, "The full server directory should begin with a scannable first page.");
         await page.getByRole("button", { name: "Show 25 more" }).click();
         assert.equal(await fullServerTable.locator("tbody tr").count(), 50, "The full server directory should reveal additional ranks without a page reload.");
         await page.getByRole("searchbox", { name: "Search ranked servers" }).fill("Directory Server 61");
         await page.getByText("Directory Server 61", { exact: true }).waitFor();
         assert.equal(await fullServerTable.locator("tbody tr").count(), 1, "Server search should narrow the already-ranked directory.");
+        await page.getByRole("searchbox", { name: "Search ranked servers" }).fill("dírectory.server61");
+        assert.equal(await fullServerTable.locator("tbody tr").count(), 1);
+        await page.getByRole("button", { name: "Back to leaders" }).click();
         await page.getByRole("button", { name: "View records", exact: true }).click();
         await page.getByRole("table", { name: "Personal best kills", exact: true }).waitFor();
         await page.getByRole("tab", { name: "Servers", exact: true }).click();
@@ -128,8 +162,10 @@ if (process.argv.includes("--serve")) {
         await page.getByRole("button", { name: "Deathmatch", exact: true }).click();
         await page.getByRole("table", { name: "Top Servers", exact: true }).getByText("QA Deathmatch", { exact: true }).waitFor();
         assert.equal(await page.getByRole("table", { name: "Top Servers", exact: true }).locator('td[data-label="Rank"]').innerText(), "#11", "Mode views must preserve global ranks outside the overall top ten");
-        await page.getByRole("tab", { name: "Players", exact: true }).click();
+        await page.getByRole("tab", { name: "Servers", exact: true }).press("ArrowRight");
+        assert.equal(await page.getByRole("tab", { name: "Players", exact: true }).getAttribute("aria-selected"), "true");
         await page.getByRole("table", { name: "Top Players", exact: true }).waitFor();
+        await page.getByRole("button", { name: "Find a player" }).click();
         await page.getByRole("heading", { name: "Full Player Ranking", exact: true }).waitFor();
         const fullPlayerTable = page.getByRole("table", { name: "Full Player Ranking", exact: true });
         await fullPlayerTable.locator("tbody tr").first().waitFor();
@@ -141,6 +177,7 @@ if (process.argv.includes("--serve")) {
         await page.waitForFunction(() => [...document.querySelectorAll('img[src*="/api/public/players/"]')].some(image => image.naturalWidth > 0));
         const layout = await page.evaluate(() => ({
           overflow: document.documentElement.scrollWidth > innerWidth,
+          boardWidth: document.querySelector('.leaderboard-ref-board-shell').getBoundingClientRect().width,
           playerPanelWidth: document.querySelector('.leaderboard-ref-area--players').getBoundingClientRect().width,
           betaNoticeCount: document.querySelectorAll(".dzn-beta-ticker").length,
           tableOverflow: [...document.querySelectorAll(".dzn-leaderboard-table-wrap")].some(e => e.scrollWidth > e.clientWidth + 1),
@@ -148,7 +185,8 @@ if (process.argv.includes("--serve")) {
           avatarLoaded: [...document.querySelectorAll('img[src*="/api/public/players/"]')].some(e => e.naturalWidth > 0),
         }));
         assert.equal(layout.overflow, false, `Page overflow at ${width}`);
-        assert.ok(layout.playerPanelWidth >= width - 40, `Player panel must fill the narrow viewport at ${width}px; rendered ${layout.playerPanelWidth}px`);
+        assert.ok(layout.playerPanelWidth >= layout.boardWidth - 1, "Player panel must fill the available board next to desktop navigation.");
+        if (width <= 900) assert.ok(layout.playerPanelWidth >= width - 40, `Player panel must fill the narrow viewport at ${width}px; rendered ${layout.playerPanelWidth}px`);
         assert.equal(layout.betaNoticeCount, 0, "The retired beta notice must not consume public-page space");
         assert.ok(layout.cells.every(c => c.label && c.display !== "none" && c.width > 0), "All original metrics remain visible and labelled");
         if (width <= 760) {
@@ -243,18 +281,33 @@ if (process.argv.includes("--serve")) {
         });
         await page.goto(`${origin}/${routeName}`, { waitUntil: "networkidle" });
         assert.equal(await page.locator(".dzn-beta-ticker").count(), 0, "Retired beta notice must stay absent");
-        const cards = page.locator('button[aria-describedby^="mission-briefing-intel-"]');
-        assert.ok(await cards.count() > 0);
-        for (const card of await cards.all()) {
-          await card.click();
-          await page.waitForTimeout(900);
-          const bounds = await card.evaluate(element => {
-            const panel = element.querySelector('[data-briefing-intel]');
-            const box = panel.getBoundingClientRect();
-            return { top: box.top, bottom: box.bottom, viewport: innerHeight, open: element.getAttribute('aria-expanded') };
-          });
-          assert.equal(bounds.open, "true");
-          assert.ok(bounds.top >= 0 && bounds.bottom <= bounds.viewport, `${routeName}/${width}: expanded details scrolled outside viewport ${JSON.stringify(bounds)}`);
+        if (routeName === "login") {
+          const guide = page.getByRole("complementary", { name: "What you can do on DZN" });
+          await guide.getByText("Players", { exact: true }).waitFor();
+          await guide.getByText("Server owners", { exact: true }).waitFor();
+          assert.equal(await guide.getByRole("link", { name: "Browse servers without signing in" }).getAttribute("href"), "/servers");
+          // Measure the copy and viewport. The decorative border extends one pixel into the padding.
+          assert.ok(await guide.evaluate(element =>
+            document.documentElement.scrollWidth <= innerWidth &&
+            Array.from(element.querySelectorAll("h2,dt,dd,a")).every(node => {
+              const rect = node.getBoundingClientRect();
+              return rect.left >= 0 && rect.right <= innerWidth && node.scrollWidth <= node.clientWidth;
+            })
+          ), "The sign-in guide must fit without clipping or sideways page scroll.");
+        } else {
+          const cards = page.locator('button[aria-describedby^="mission-briefing-intel-"]');
+          assert.ok(await cards.count() > 0);
+          for (const card of await cards.all()) {
+            await card.click();
+            await page.waitForTimeout(900);
+            const bounds = await card.evaluate(element => {
+              const panel = element.querySelector('[data-briefing-intel]');
+              const box = panel.getBoundingClientRect();
+              return { top: box.top, bottom: box.bottom, viewport: innerHeight, open: element.getAttribute('aria-expanded') };
+            });
+            assert.equal(bounds.open, "true");
+            assert.ok(bounds.top >= 0 && bounds.bottom <= bounds.viewport, `${routeName}/${width}: expanded details scrolled outside viewport ${JSON.stringify(bounds)}`);
+          }
         }
         assert.deepEqual(errors, []); assert.deepEqual(writes, []);
         await page.screenshot({ path: path.join(output, `${routeName}-${width}.png`) });
