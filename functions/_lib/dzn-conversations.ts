@@ -1,3 +1,6 @@
+import { DZN_OFFICIAL_UPDATES } from "../../lib/dzn-updates";
+import { hmacSha256 } from "./crypto";
+import { isPlatformOwnerDiscordId } from "./platform-owner";
 import { getSessionUser, requireDb } from "./db";
 import { json, methodNotAllowed, readBoundedJson } from "./http";
 import { privateNoStoreHeaders } from "./performance";
@@ -29,7 +32,14 @@ export async function handleConversations(request: Request, env: Env) {
         GROUP BY m.author_user_id ORDER BY latest DESC LIMIT 30`).bind(user.id).all();
       return reply({contacts:results});
     }
-    return inbox(db,user);
+    const channel = url.searchParams.get("members");
+    if (channel !== null) {
+      if (!/^group-[a-f0-9-]{36}$/.test(channel) || !env.SESSION_SECRET) return unavailable();
+      const roster = await members(db, channel, user.id, env.SESSION_SECRET);
+      if (!roster.length) return unavailable();
+      return reply({ roster:roster.map(({key,name,role,self})=>({key,name,role,self})) });
+    }
+    return inbox(db,user,isPlatformOwnerDiscordId(env,user.discord_id));
   }
   const parsed = await readBoundedJson<Record<string, unknown>>(request,4096);
   if (!parsed.ok || !parsed.value || typeof parsed.value !== "object") return reply({message:"Invalid request."},400);
@@ -39,13 +49,21 @@ export async function handleConversations(request: Request, env: Env) {
   const room = await db.prepare(`SELECT id FROM dzn_comms_channels WHERE slug=? AND is_readable=1
     AND kind='private_group' AND visibility='private_group'`).bind(slug).first<{id:string}>();
   if (!room) return unavailable();
+  if (slug.startsWith("group-") && ["rename","invite","remove","promote","demote","transfer","cancel"].includes(String(action))) {
+    if (!env.SESSION_SECRET) return unavailable();
+    return manage(db,user,slug,room.id,parsed.value,env.SESSION_SECRET);
+  }
   if (action === "leave") {
+    // An active group must always have an owner. A sole owner can leave and cancel outstanding invitations.
+    const group = slug.startsWith("group-");
     const [left] = await db.batch([
       db.prepare(`UPDATE dzn_comms_private_group_members SET membership_state='removed', updated_at=CURRENT_TIMESTAMP
-        WHERE user_id=? AND channel_id=? AND membership_state='active'`).bind(user.id,room.id),
-      db.prepare("UPDATE dzn_comms_invitations SET state='declined' WHERE channel_id=? AND inviter_id=? AND state='pending'").bind(room.id,user.id),
+        WHERE user_id=? AND channel_id=? AND membership_state='active'
+          AND (?=0 OR role<>'owner' OR NOT EXISTS (SELECT 1 FROM dzn_comms_private_group_members
+            WHERE channel_id=? AND user_id<>? AND membership_state='active'))`).bind(user.id,room.id,Number(group),room.id,user.id),
+      db.prepare("UPDATE dzn_comms_invitations SET state='declined' WHERE channel_id=? AND inviter_id=? AND state='pending' AND changes()=1").bind(room.id,user.id),
     ]);
-    return left.meta?.changes ? reply({}) : unavailable();
+    return left.meta?.changes ? reply({}) : reply({message:"Transfer ownership before leaving a group with other members."},409);
   }
   if (action === "decline") {
     const changed = await db.prepare("UPDATE dzn_comms_invitations SET state='declined' WHERE user_id=? AND channel_id=? AND state='pending'")
@@ -78,14 +96,7 @@ async function create(db:D1Database, user:SessionUser, recipients:unknown, name:
   }
   if (await atCapacity(db,user.id)) return full();
   if (await db.prepare("SELECT 1 FROM dzn_comms_timeouts WHERE actor_user_id=? AND julianday(expires_at)>julianday('now')").bind(user.id).first()) return unavailable();
-  const targets = await db.batch(recipients.map(key => key.startsWith("@")
-    ? db.prepare(`SELECT p.user_id AS id, p.handle AS name FROM player_public_profiles p
-       JOIN player_profile_privacy_preferences prefs ON prefs.user_id=p.user_id AND prefs.public_profile_enabled=1
-       WHERE lower(p.handle)=lower(?) AND p.status='active' LIMIT 1`).bind(key.slice(1))
-    : db.prepare(`SELECT m.author_user_id AS id, m.author_display_name AS name FROM dzn_comms_messages m
-       JOIN dzn_comms_channels c ON c.id=m.channel_id AND c.slug='global-chat' AND c.is_readable=1 AND c.kind='public' AND c.visibility='public'
-       WHERE m.id=? AND m.visibility_state='visible' AND julianday(m.expires_at)>julianday('now')`).bind(key)));
-  const players = targets.map(t=>t.results?.[0] as {id:string;name:string}|undefined);
+  const players = await resolveRecipients(db,recipients);
   const ids = players.map(p=>p?.id);
   if (players.some(p=>!p?.id || p.id===user.id) || new Set(ids).size!==ids.length) {
     return reply({message:"Choose different players with a public DZN handle or a recent Global Chat message."},400);
@@ -119,14 +130,106 @@ async function create(db:D1Database, user:SessionUser, recipients:unknown, name:
   return created.meta?.changes ? reply({slug}) : reply({message:"An invitation is already outstanding or the invitation limit was reached. Try again later."},429);
 }
 
-async function inbox(db:D1Database,user:SessionUser) {
+async function resolveRecipients(db:D1Database,recipients:string[]) {
+  const targets = await db.batch(recipients.map(key => key.startsWith("@")
+    ? db.prepare(`SELECT p.user_id AS id, p.handle AS name FROM player_public_profiles p
+       JOIN player_profile_privacy_preferences prefs ON prefs.user_id=p.user_id AND prefs.public_profile_enabled=1
+       WHERE lower(p.handle)=lower(?) AND p.status='active' LIMIT 1`).bind(key.slice(1))
+    : db.prepare(`SELECT m.author_user_id AS id, m.author_display_name AS name FROM dzn_comms_messages m
+       JOIN dzn_comms_channels c ON c.id=m.channel_id AND c.slug='global-chat' AND c.is_readable=1 AND c.kind='public' AND c.visibility='public'
+       WHERE m.id=? AND m.visibility_state='visible' AND julianday(m.expires_at)>julianday('now')`).bind(key)));
+  const players = targets.map(t=>t.results?.[0] as {id:string;name:string}|undefined);
+  return players;
+}
+
+async function members(db:D1Database,slug:string,viewer:string,secret:string) {
+  // Member handles are only meaningful in this room. Pending recipients are visible to the owner only.
+  const {results}=await db.prepare(`SELECT u.id,substr(u.username,1,60) AS name,m.role FROM dzn_comms_channels c
+    JOIN dzn_comms_private_group_members a ON a.channel_id=c.id AND a.user_id=? AND a.membership_state='active'
+    JOIN dzn_comms_private_group_members m ON m.channel_id=c.id AND m.membership_state='active'
+    JOIN users u ON u.id=m.user_id
+    WHERE c.slug=? AND c.kind='private_group' AND c.visibility='private_group' AND c.is_readable=1
+    UNION ALL SELECT u.id,substr(u.username,1,60),'pending' FROM dzn_comms_channels c
+    JOIN dzn_comms_private_group_members a ON a.channel_id=c.id AND a.user_id=? AND a.membership_state='active' AND a.role='owner'
+    JOIN dzn_comms_invitations i ON i.channel_id=c.id AND i.state='pending' AND i.created_at>datetime('now','-7 days')
+    JOIN users u ON u.id=i.user_id
+    WHERE c.slug=? AND c.kind='private_group' AND c.visibility='private_group' AND c.is_readable=1 LIMIT 10`)
+    .bind(viewer,slug,viewer,slug).all<{id:string;name:string;role:string}>();
+  return Promise.all((results??[]).map(async m=>({...m,self:m.id===viewer,
+    key:await hmacSha256("comms-member:"+slug+":"+m.id,secret)})));
+}
+
+async function manage(db:D1Database,user:SessionUser,slug:string,id:string,input:Record<string,unknown>,secret:string) {
+  const {action,name,recipients,target}=input;
+  const list=await members(db,slug,user.id,secret);
+  const actor=list.find(m=>m.self);
+  if (!actor || (actor.role!=="owner" && !(actor.role==="moderator" && action==="remove"))) return unavailable();
+  // Repeat authority checks inside every write so a stale details panel confers no privileges.
+  const allowed=`EXISTS (SELECT 1 FROM dzn_comms_private_group_members a JOIN dzn_comms_channels c ON c.id=a.channel_id
+    WHERE a.channel_id=? AND a.user_id=? AND a.membership_state='active' AND a.role=? AND c.slug=?
+      AND c.is_readable=1 AND c.kind='private_group' AND c.visibility='private_group'
+      AND NOT EXISTS(SELECT 1 FROM dzn_comms_timeouts WHERE actor_user_id=a.user_id AND julianday(expires_at)>julianday('now')))`;
+  const auth=[id,user.id,actor.role,slug];
+  if (action==="rename") {
+    if (typeof name!=="string" || !name.trim() || name.length>40 || /[\r\n]/.test(name)) return reply({message:"Enter a group name of up to 40 characters."},400);
+    const checked=moderateDznCommsBody(name);
+    if (checked.decision!=="allow") return reply({message:"Choose an appropriate group name."},400);
+    const saved=await db.prepare(`UPDATE dzn_comms_channels SET name=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND ${allowed}`)
+      .bind(checked.body,id,...auth).run();
+    return saved.meta?.changes?reply({}):unavailable();
+  }
+  if (action==="invite") {
+    if (!Array.isArray(recipients) || recipients.length!==1 || typeof recipients[0]!=="string"
+      || !/^(@[a-z0-9_.-]{2,60}|[\w-]{1,120})$/i.test(recipients[0])) return reply({message:"Select one player."},400);
+    const [person]=await resolveRecipients(db,recipients);
+    if (!person || person.id===user.id) return reply({message:"Choose a different player with a public handle or Global Chat message."},400);
+    const sent=await db.prepare(`INSERT INTO dzn_comms_invitations(channel_id,inviter_id,user_id)
+      SELECT ?,?,? WHERE ${allowed}
+        AND NOT EXISTS (SELECT 1 FROM dzn_comms_private_group_members WHERE channel_id=? AND user_id=?)
+        AND (SELECT count(*) FROM dzn_comms_private_group_members WHERE channel_id=? AND membership_state='active')
+          + (SELECT count(*) FROM dzn_comms_invitations WHERE channel_id=? AND state='pending' AND created_at>datetime('now','-7 days')) < 10
+        AND (SELECT count(*) FROM dzn_comms_invitations WHERE inviter_id=? AND created_at>datetime('now','-1 day'))<30
+        AND NOT EXISTS (SELECT 1 FROM dzn_comms_invitations WHERE inviter_id=? AND user_id=? AND created_at>datetime('now','-7 days') AND state IN ('pending','declined'))
+      ON CONFLICT(channel_id,user_id) DO UPDATE SET inviter_id=excluded.inviter_id,created_at=CURRENT_TIMESTAMP,state='pending'
+        WHERE created_at<=datetime('now','-7 days')`).bind(id,user.id,person.id,...auth,id,person.id,id,id,user.id,user.id,person.id).run();
+    return sent.meta?.changes?reply({slug}):reply({message:"Check the group limit, existing members and recent invitations."},409);
+  }
+  const person=list.find(m=>m.key===target);
+  if (!person || person.self || person.role==="owner") return unavailable();
+  if (action==="cancel" && person.role==="pending") {
+    const result=await db.prepare(`UPDATE dzn_comms_invitations SET state='declined' WHERE channel_id=? AND user_id=? AND state='pending' AND ${allowed}`)
+      .bind(id,person.id,...auth).run();
+    return result.meta?.changes?reply({}):unavailable();
+  }
+  if (person.role==="pending" || (actor.role==="moderator" && person.role!=="member")) return unavailable();
+  if (action==="transfer") {
+    const [promoted]=await db.batch([
+      db.prepare(`UPDATE dzn_comms_private_group_members SET role='owner',updated_at=CURRENT_TIMESTAMP
+        WHERE channel_id=? AND user_id=? AND membership_state='active' AND role=? AND ${allowed}`)
+        .bind(id,person.id,person.role,...auth),
+      db.prepare(`UPDATE dzn_comms_private_group_members SET role='member',updated_at=CURRENT_TIMESTAMP
+        WHERE channel_id=? AND user_id=? AND role='owner' AND changes()=1`).bind(id,user.id),
+      db.prepare(`UPDATE dzn_comms_invitations SET state='declined' WHERE channel_id=? AND state='pending' AND changes()=1`).bind(id)
+    ]);
+    return promoted.meta?.changes?reply({}):unavailable();
+  }
+  if (action!=="promote" && action!=="demote" && action!=="remove") return unavailable();
+  const result=await db.prepare(`UPDATE dzn_comms_private_group_members SET role=?,membership_state=?,updated_at=CURRENT_TIMESTAMP
+    WHERE channel_id=? AND user_id=? AND role=? AND membership_state='active' AND ${allowed}`)
+    .bind(action==="promote"?"moderator":"member",action==="remove"?"removed":"active",id,person.id,person.role,...auth).run();
+  return result.meta?.changes?reply({}):unavailable();
+}
+
+async function inbox(db:D1Database,user:SessionUser,platformOwner:boolean) {
   // Only routing metadata is returned. Message text and internal identity keys never enter a notification.
   const [requests, rooms] = await db.batch([
     db.prepare(`SELECT c.slug,c.name,substr(u.username,1,60) AS sender FROM dzn_comms_invitations i
       JOIN dzn_comms_channels c ON c.id=i.channel_id JOIN users u ON u.id=i.inviter_id
       WHERE i.user_id=? AND i.state='pending' AND i.created_at>datetime('now','-7 days')
       AND c.is_readable=1 AND c.kind='private_group' AND c.visibility='private_group' ORDER BY i.created_at DESC LIMIT 30`).bind(user.id),
-    db.prepare(`SELECT c.slug, m.id AS latest,m.created_at,
+    db.prepare(`SELECT c.slug, c.name,
+        (SELECT max(created_at) FROM dzn_comms_messages WHERE channel_id=c.id AND visibility_state='visible'
+          AND julianday(expires_at)>julianday('now')) AS activity, m.id AS latest,m.created_at,
         CASE WHEN instr(lower(m.body),lower(?))>0 OR parent.author_user_id=? THEN 1 ELSE 0 END AS mention,
         (SELECT group_concat(substr(u.username,1,40),', ') FROM dzn_comms_private_group_members a
           JOIN users u ON u.id=a.user_id WHERE a.channel_id=c.id AND a.membership_state='active') AS members,
@@ -140,5 +243,5 @@ async function inbox(db:D1Database,user:SessionUser) {
       AND ((c.slug='global-chat' AND c.visibility='public' AND c.kind='public') OR (c.kind='private_group' AND c.visibility='private_group')) LIMIT 21`)
       .bind("@"+user.username,user.id,user.id,user.id),
   ]);
-  return reply({requests:requests.results, rooms:rooms.results});
+  return reply({requests:requests.results, rooms:rooms.results,platformOwner,release:DZN_OFFICIAL_UPDATES[0].id});
 }

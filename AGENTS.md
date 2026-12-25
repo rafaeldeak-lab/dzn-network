@@ -36,6 +36,10 @@ DZN Network is a complete DayZ server competition platform. Treat this repositor
 
 The product owner should not normally be asked to edit source, run terminal commands, run Git, inspect logs, fix routine failures, or make low-level implementation choices. Escalate only for genuine product/business decisions, unavailable credentials that cannot be resolved automatically, irreversible or high-risk production operations, destructive data operations, live billing or financial mutation, legal/compliance decisions, or protected-system approval where required.
 
+## Public release announcements
+
+For every release with a material change for players or server owners, add a concise entry to `lib/dzn-updates.ts` in the same PR. Put the newest entry first, use the UK release date, a unique stable ID, an accurate audience and a working DZN link. Run `npm run test:dzn-updates`. The feed drives the opt-in in-app ping automatically. Review the release note or explain why the change is internal in the PR. Never publish private information, diagnostics, raw commit messages or unreleased features.
+
 ## Engineering Rules
 
 - Fix root causes. Do not add placeholder or TODO implementations unless explicitly requested.

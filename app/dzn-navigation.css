@@ -2809,3 +2809,21 @@ body:has(.dzn-header-shell) .dzn-app-content {
     display: none !important;
   }
 }
+
+/* On the conversation screen the site menu replaces the fixed five-link footer. */
+@media (max-width: 900px) {
+  body:has(main[data-dzn-chat]) {overflow:hidden;}
+  body:has(main[data-dzn-chat]) .dzn-app-content {padding:0;margin:0;}
+  body:has(main[data-dzn-chat]) main[data-dzn-chat] {padding:0;min-height:0;}
+  body:has(main[data-dzn-chat]) .dzn-mobile-quick-nav {display:none;}
+  body:has(main[data-dzn-chat]) .dzn-header-shell {padding:0;max-height:100dvh;overflow-y:auto;}
+  body:has(main[data-dzn-chat]) .dzn-header-nav {padding:3px 10px;gap:4px;border:0;}
+  body:has(main[data-dzn-chat]) .dzn-header-logo {width:91px;height:42px;min-height:42px;}
+  body:has(main[data-dzn-chat]) .dzn-header-menu-button {min-height:40px;font-size:.84rem;}
+  body:has(main[data-dzn-chat]) .dzn-app-content > aside[aria-label="DZN Network beta status"] {
+    position:fixed;top:13px;z-index:105;left:50%;transform:translateX(-50%);padding:2px 6px;
+    background:transparent;pointer-events:none;border:0;
+  }
+  body:has(main[data-dzn-chat]) .dzn-app-content > aside[aria-label="DZN Network beta status"] span:not(:first-child) {display:none;}
+  body:has(main[data-dzn-chat] [data-keyboard]) :is(.dzn-header-shell,aside[aria-label="DZN Network beta status"]) {visibility:hidden;}
+}
