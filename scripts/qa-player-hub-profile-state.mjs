@@ -47,7 +47,7 @@ function api(pathname, publicState = "published", statsState = "stats_available"
   if (pathname === "/api/auth/me") return { authenticated: true, user: { id: "profile-qa", username: name, avatar: null }, linkedServers: [], linkedServer: null };
   if (pathname === "/api/player/hub") return hub(publicState, statsState);
   if (pathname === "/api/player/supporter-cards") return { ok: true, private: true, scope: "current_user", cards: [{ product_key: "founding-supporter", product_name: "Founding Supporter", granted_at: "2026-10-02T20:00:00.000Z", order_number: "DZN-S-PRIVATE-001", receipt_number: "DZN-R-PRIVATE001", receipt_status: "issued" }] };
-  if (pathname === "/api/player/community-directory") return { ok: true, source: "server_community_directory", communities: [], private: true, presentation_only: true };
+  if (pathname === "/api/player/community-directory") return { ok: true, source: "server_community_directory", invitations: [], private: true, presentation_only: true };
   if (pathname === "/api/player/profile/privacy") return privacy(publicState === "published");
   if (pathname === "/api/player/game-identities") return { ok: true, source: "player_game_identity_links", active_links: [], claims: [], revoked_links: [{ id: "revoked-fixture", player_name: "Example Game Account", server_name: "Example Server", revoked_at: "2026-09-09 12:00:00", reason: "The proof did not match this game account. Contact support to submit current evidence." }], proof_flow: { player_step: "Choose your server.", owner_step: "Request approval.", match_rule: "A server owner checks the link." }, boundary: "Fixture game account data" };
   if (pathname === "/api/player/main-account") return { ok: true, state: "unverified" };
@@ -142,11 +142,7 @@ if (process.argv.includes("--serve")) {
           if (routePath === "/player/profile") {
             if (publicState === "published" && statsState === "stats_available") {
               await page.screenshot({ animations: "disabled", path: path.join(output, "overview-" + width + ".png") });
-              if (width >= 400) {
-                const pause = page.getByRole("button", { name:"Pause motion", exact:true });
-                await pause.click();
-                await page.getByRole("button", { name:"Resume motion", exact:true }).click();
-              }
+              assert.equal(await page.getByRole("button", { name: /^(Pause|Resume) motion$/ }).count(), 0);
             }
             const supporterCards = panel.getByRole("heading", { name: "My Supporter Cards", exact: true }).locator("..").locator("..").locator("..").locator("..");
             assert.doesNotMatch(await supporterCards.innerText(), /Founding Supporter|DZN-R-PRIVATE001/, "Private card details must stay concealed before reveal");

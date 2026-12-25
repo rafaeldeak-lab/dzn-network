@@ -3762,6 +3762,10 @@ function ServerDashboard({
                       <ExternalLink className="h-3.5 w-3.5" />
                     </Link>
                   ) : null}
+                  <Link href={`/dashboard/community?serverId=${encodeURIComponent(server.id)}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase text-violet-100">
+                    Manage members
+                    <Users className="h-4 w-4" />
+                  </Link>
                   <Link href={serverSettingsHref(server.id)} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-100">
                     Server Settings
                     <Settings className="h-3.5 w-3.5" />

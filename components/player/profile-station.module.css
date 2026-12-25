@@ -7,7 +7,7 @@
   font-size:14px;line-height:1.5;overflow-wrap:anywhere;
 }
 .banner,.tabs,.panels :is(section,div,article,nav,aside){min-width:0}
-.banner :is(button,a),.tabs button,.panels :is(button,a,summary){
+.banner a,.tabs button,.panels :is(button,a,summary){
   cursor:pointer;transition:color .18s,background-color .18s,border-color .18s,transform .24s,box-shadow .25s
 }
 :is(.banner,.tabs,.panels) :is(button,a,summary,input):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -45,16 +45,15 @@
 .flock i+i{transform-origin:left;animation-name:wingR}
 .flock span:nth-child(even) i{animation-duration:.38s}
 .flock span:nth-child(3) i{animation-delay:-.3s}
-.topline,.topline>div,.topline :is(a,button),.nameplate p,.nameplate>span,.tabs button,.flex,.panels :is(h2,h3),.person,.counts,.actions a,.featured,.textLink,.feedback,.finePrint{
+.topline,.topline>div,.topline a,.nameplate p,.nameplate>span,.tabs button,.flex,.panels :is(h2,h3),.person,.counts,.actions a,.featured,.textLink,.feedback,.finePrint{
   display:flex;align-items:center;gap:9px
 }
 .topline,.flex{justify-content:space-between;flex-wrap:wrap}
-.topline :is(a,button){color:#edf7ff;min-height:38px;font-weight:650;font-size:13px}
+.topline a{color:#edf7ff;min-height:38px;font-weight:650;font-size:13px}
 .topline>a svg{transform:rotate(180deg)}
-.topline>div :is(a,button){border:1px solid #d5e9ff45;border-radius:10px;background:#061120ba;backdrop-filter:blur(10px);padding:0 13px}
+.topline>div a{border:1px solid #d5e9ff45;border-radius:10px;background:#061120ba;backdrop-filter:blur(10px);padding:0 13px}
 .topline>div svg{width:15px}
-.topline>div button{padding:0 10px}
-.topline :is(a,button):hover{color:var(--accent);border-color:var(--accent)}
+.topline a:hover{color:var(--accent);border-color:var(--accent)}
 .nameplate{margin-top:22px;max-width:min(75%,740px)}
 .nameplate>span,.caption,.chip,.status,.metrics dt{
   font:700 11px/1.45 var(--mono);text-transform:uppercase;letter-spacing:.075em;color:var(--accent)
@@ -194,10 +193,9 @@
 @keyframes flash{0%,76%,85%,100%{opacity:.08}80%,90%{opacity:1}}
 @keyframes beam{from{transform:rotate(-12deg)}to{transform:rotate(12deg)}}
 @keyframes scan{0%,100%{opacity:0;transform:translateY(0)}50%{opacity:.65;transform:translateY(55px)}85%{opacity:0;transform:translateY(85px)}}
-.banner[data-paused=true] .scene *,.banner[data-paused=true] .scene::before{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){
   .banner *,.banner .scene::before,.panels *,.panels *::before,.tabs *,.tabs *::after{animation:none!important;transition:none!important}
-  .topline button,.flock,.sweep{display:none}
+  .flock,.sweep{display:none}
 }
 @media(max-width:1120px){
   .overview,.linkGrid,.privacyGrid{grid-template-columns:1fr}
@@ -215,15 +213,15 @@
   .scene::before{background-size:cover}
   .scene::after{background:linear-gradient(90deg,#061321df,#08142028 90%),linear-gradient(180deg,#060c17aa,transparent 50%,#061020bd)}
   .topline>div{gap:6px}
-  .topline>div :is(a,button){padding:0 9px}
+  .topline>div a{padding:0 9px}
   .topline a,.tabs button{font-size:13px}
   .tabs{top:72px}
 }
 @media(max-width:590px){
   .banner,.tabs,.panels{width:100%}
   .topline{gap:3px}
-  .topline :is(a,button){font-size:12px;gap:4px;min-height:37px}
-  .topline>div :is(a,button){padding:0 7px}
+  .topline a{font-size:12px;gap:4px;min-height:37px}
+  .topline>div a{padding:0 7px}
   .topline>div>a:first-child{display:none}
   .nameplate>span{font-size:9px}
   .nameplate p{font-size:12px}

@@ -114,11 +114,13 @@ export function PublicProfileOwnerPreviewPanel({
   publicProfileEnabled,
   publicProfileHref,
   publicProfileHandle,
+  onVerifiedHandle,
   sections,
 }: {
   publicProfileEnabled: boolean;
   publicProfileHref: string | null;
   publicProfileHandle: string | null;
+  onVerifiedHandle?: (handle: string | null) => void;
   sections: OwnerPreviewSection[];
 }) {
   const [remotePreviewState, setRemotePreviewState] = useState<RemotePreviewState | null>(null);
@@ -241,6 +243,11 @@ export function PublicProfileOwnerPreviewPanel({
   }
 
   const readyToShare = Boolean(previewState.status === "ready" && publicProfileEnabled && validatedHref && profileUrl);
+  useEffect(() => {
+    onVerifiedHandle?.(readyToShare ? validatedHandle : null);
+    return () => onVerifiedHandle?.(null);
+  }, [readyToShare, validatedHandle, onVerifiedHandle]);
+
   const sectionRows = previewState.status === "ready"
     ? publicProfileSectionRows(previewState.data)
     : settingsPreviewRows(sections);

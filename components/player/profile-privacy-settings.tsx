@@ -82,6 +82,7 @@ async function updatePrivacyPreference(key: PrivacyPreferenceKey, enabled: boole
 }
 
 export function PlayerProfilePrivacySettings({ onSaved }: { onSaved?: () => void } = {}) {
+  const [verifiedHandle, setVerifiedHandle] = useState<string | null>(null);
   const [state, setState] = useState<PrivacyState>({ status: "loading", data: null, message: null });
 
   useEffect(() => {
@@ -149,6 +150,10 @@ export function PlayerProfilePrivacySettings({ onSaved }: { onSaved?: () => void
 
       {state.data ? (
         <div className={field.privacyGrid}>
+          <CommunityDirectoryConsent
+            handle={state.data.settings.public_profile_enabled ? state.data.public_profile_handle : null}
+            canCopy={state.status !== "saving" && !!verifiedHandle && verifiedHandle === state.data.public_profile_handle}
+          />
           <div className={field.switchPanel}>
             <div className={field.flex}>
               <h3>What people see</h3>
@@ -192,9 +197,9 @@ export function PlayerProfilePrivacySettings({ onSaved }: { onSaved?: () => void
             publicProfileEnabled={state.data.settings.public_profile_enabled}
             publicProfileHref={state.data.public_profile_href}
             publicProfileHandle={state.data.public_profile_handle}
+            onVerifiedHandle={setVerifiedHandle}
             sections={state.data.sections}
           />}
-          <CommunityDirectoryConsent />
         </div>
       ) : null}
       {state.status === "error" && !state.data && <p role="alert" className={field.feedback}>{state.message}</p>}
