@@ -120,6 +120,9 @@ assert.equal(navigationStylesSource.includes('.dzn-comms-channel-summary {\n    
 assert.equal(navigationStylesSource.includes('env(safe-area-inset-bottom, 0px)'), true, "The composer must clear device safe areas when the site navigation is hidden.");
 assert.equal(navigationStylesSource.includes('.dzn-comms-drawer {\n  z-index: 110;\n  overscroll-behavior: contain;'), true, "The opened Comms drawers must stay above the shared header and avoid scroll chaining.");
 assert.equal(navigationStylesSource.includes('.dzn-comms-updates-panel {\n  min-height: 0;\n  flex: 1 1 auto;\n  overflow-y: auto;'), true, "The official updates channel must stay scrollable inside the fitted workspace.");
+assert.equal(navigationStylesSource.includes('@media (max-height: 560px) and (max-width: 900px)'), true, "Short landscape viewports must use the scrollable chat fallback.");
+assert.equal(navigationStylesSource.includes('.dzn-comms-workspace {\n    height: auto;\n    min-height: 0;\n    overflow: visible;'), true, "Short screens must allow the workspace to grow instead of clipping its controls.");
+assert.equal(navigationStylesSource.includes('.dzn-comms-message-log {\n    height: 12rem;\n    min-height: 12rem;\n    max-height: none;'), true, "Short screens must preserve a usable scrollable message rail.");
 assert.equal(commsSource.includes('text-violet-100 xl:hidden" aria-label="Open chat rooms"'), true, "Laptop readers must retain an explicit chat-rooms drawer control.");
 assert.equal(commsSource.includes('text-violet-100 xl:hidden" aria-label="Open event and server panel"'), true, "Laptop readers must retain an explicit event-and-server drawer control.");
 assert.equal(communityPageSource.includes("Open moderated DZN Global Chat"), true, "Default share metadata must describe the Comms destination accurately.");
