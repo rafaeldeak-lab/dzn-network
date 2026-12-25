@@ -10,7 +10,7 @@ const root = path.resolve("out");
 const output = path.resolve(process.env.DZN_SERVER_PROFILE_OUTPUT ?? "artifacts/public-server-profile");
 const players = Array.from({ length: 6 }, (_, index) => ({
   rank: index + 1,
-  player_name: ["xAKA-MINI_KickAs", "Tara.W", "Nightwatch", "NorthernNomad", "ZeroHour", "LastSurvivor"][index],
+  player_name: ["xAKA-MINI_KickAs", "Tara.W", "Nightwatch", "NorthernNomad", "ZeroHour", "LastSurvivor".repeat(5)][index],
   player_id: null,
   server_name: "NukeTown DEATHMATCH",
   server_slug: "nuketown-deathmatch",
@@ -20,7 +20,7 @@ const players = Array.from({ length: 6 }, (_, index) => ({
   kd_label: (2.95 - index * 0.31).toFixed(2),
   longest_kill: 476 - index * 31,
   last_seen: new Date().toISOString(),
-  public_profile_href: index < 2 ? `/players/player-${index + 1}` : null,
+  public_profile_href: index < 2 || index === 5 ? `/players/player-${index + 1}` : null,
   public_profile_avatar_url: index < 2 ? `/api/public/players/player-${index + 1}/avatar` : null,
 }));
 const badge = {
@@ -99,6 +99,7 @@ const serverData = {
   plan_key: "pro",
   premium_status: "premium",
   cardStyle: "pro",
+  advert_banner_url: "/media/server-profile/watch.webp",
   accentColour: "#22d3ee",
   badges: [badge],
   showcaseBadges: [badge],

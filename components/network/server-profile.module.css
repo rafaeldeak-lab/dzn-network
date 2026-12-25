@@ -136,7 +136,7 @@
 .metrics > div > div { gap: 6px }
 .metrics svg { color: var(--aqua) }
 .metrics > div:nth-child(2) :is(svg,p) { color: var(--gold) }
-.metrics > div > div p, .availability > div div p:first-child, .availability > div:nth-child(2) > div p { font-size: 11px; color: #b6c9dc; letter-spacing: .035em; line-height: 1.3 }
+.metrics > div > div p, .availability > div:first-child > div > div p, .availability > div:nth-child(2) > div p { font-size: 11px; color: #b6c9dc; letter-spacing: .035em; line-height: 1.3 }
 .metrics > div > p { font-size: clamp(18px,2.05cqw,28px); font-weight: 950; letter-spacing: -.045em; line-height: 1.15; margin-top: 6px; font-variant-numeric: tabular-nums }
 .availability { display: grid; grid-template-columns: 2fr 1fr 2fr; align-items: center; padding: var(--gap); gap: 12px }
 .availability > div:first-child > div, .availability > div:nth-child(2) { padding: 0 }

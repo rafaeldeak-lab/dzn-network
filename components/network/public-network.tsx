@@ -1657,7 +1657,7 @@ function ProProfileAdvertPanel({ server }: { server: PublicServer }) {
   return (
     <section className={pf.advert}>
       {server.advert_banner_url ? (
-        <div className="relative aspect-[16/4] min-h-[120px] max-h-[220px] overflow-hidden border-b border-violet-300/18 bg-[#060a16]">
+        <div className="relative aspect-[16/4] w-full max-w-full max-h-[280px] overflow-hidden border-b border-violet-300/18 bg-[#060a16]">
           <Image
             src={server.advert_banner_url}
             alt={server.advert_banner_alt || `${server.server_name} custom advert banner`}
@@ -2784,7 +2784,7 @@ function PublicPlayerProfileName({
       aria-label={`View public profile for ${name}`}
       className={`inline-flex max-w-full flex-wrap items-center gap-1.5 transition hover:text-cyan-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 ${className}`}
     >
-      <span className="break-words [overflow-wrap:anywhere]">{name}</span>
+      <span className="min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere]">{name}</span>
       {showBadge ? (
         <span className="rounded-full border border-cyan-300/25 bg-cyan-300/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-normal text-cyan-100">
           Profile
