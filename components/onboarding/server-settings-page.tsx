@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ChevronRight, ChevronDown, Palette, Megaphone, PanelsTopLeft,
   ArrowLeft,
   ArrowRight,
   BarChart3,
@@ -30,10 +31,13 @@ import Link from "next/link";
 
 import { formatLifetimeListingViews, preserveLifetimeListingViews, rememberLifetimeListingViews } from "@/lib/listing-view-display";
 import { DznLogo } from "@/components/dzn/dzn-logo";
+import { DznCommsLauncher } from "@/components/comms/dzn-comms-launcher";
 import { clearClientAuthState, getMe, logoutAndRedirect } from "./api";
 import { SaveProgressButton, useSaveProgress } from "./save-progress";
 import type { LinkedServer } from "./types";
 import { VisualLoadoutSection } from "./visual-loadout-section";
+import { listingPatch, sections, sectionUrl, selectedSection, type ListingEdit, type SettingsSection } from "./settings-sections";
+import styles from "./server-settings.module.css";
 
 type CategoryValue = "pvp" | "deathmatch" | "pve" | "pvp_pve";
 type ListingVisibility = "public" | "hidden";
@@ -380,11 +384,83 @@ const EVENT_CHANNEL_FIELDS: Array<{ key: EventChannelType; inputKey: string; lab
   },
 ];
 
+const menu: Record<SettingsSection, { label: string; hint: string; icon: typeof Text }> = {
+  profile: { label: "Public profile", hint: "Description and tags", icon: Text },
+  visibility: { label: "Listing visibility", hint: "Show or hide this server", icon: Eye },
+  category: { label: "Category", hint: "Matchmaking and rankings", icon: Gamepad2 },
+  "visual-loadout": { label: "Appearance", hint: "Badges, frames, themes and vault", icon: Palette },
+  "discord-event-channels": { label: "Discord channels", hint: "Event posts and player reviews", icon: Bell },
+  seasons: { label: "Seasons", hint: "Join and track competitions", icon: Trophy },
+  discovery: { label: "Discovery", hint: "Score and profile completeness", icon: BarChart3 },
+  promotions: { label: "Promotions", hint: "Credits, views and results", icon: Megaphone },
+  advertising: { label: "Advertising", hint: "Banners and announcements", icon: PanelsTopLeft },
+};
+
 export function ServerSettingsPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authError, setAuthError] = useState(false);
   const [servers, setServers] = useState<LinkedServer[]>([]);
   const [selectedServerId, setSelectedServerId] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams(window.location.search);
+    const requestedServerId = params.get("serverId") ?? "";
+    getMe()
+      .then((auth) => {
+        if (!active) return;
+        const linkedServers = auth.linkedServers ?? (auth.linkedServer ? [auth.linkedServer] : []);
+        setServers(linkedServers);
+        setSelectedServerId(requestedServerId || linkedServers[0]?.id || "");
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthError(true);
+        setAuthChecked(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  if (!authChecked) {
+    return <LoadingScreen />;
+  }
+
+  if (authError) {
+    return <LoginRequired />;
+  }
+
+  if (!selectedServerId) {
+    return (
+      <PageShell onLogout={signOut}>
+        <section className="glass-surface animated-border rounded-lg p-6">
+          <div className="relative z-10">
+            <p className="text-xs font-black uppercase text-violet-200/75">Server Settings</p>
+            <h1 className="mt-2 text-3xl font-black text-white">No connected server found</h1>
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-300">Connect Discord and Nitrado from setup before editing public listing settings.</p>
+            <Link href="/setup" className="mt-5 inline-flex items-center gap-2 rounded-lg bg-violet-500 px-4 py-3 text-xs font-black uppercase text-white">
+              Open Setup Page <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </section>
+      </PageShell>
+    );
+  }
+
+  return <ServerWorkspace key={selectedServerId} selectedServerId={selectedServerId} servers={servers} />;
+}
+
+function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: string; servers: LinkedServer[] }) {
+  const [picked, setPicked] = useState(() => selectedSection(new URL(window.location.href)));
+  const section = picked ?? "profile";
+  const [appearanceMounted, setAppearanceMounted] = useState(section === "visual-loadout");
+  const [appearanceDirty, setAppearanceDirty] = useState(false);
+  const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const editor = useRef<HTMLDivElement>(null);
+  const navigation = useRef<HTMLElement>(null);
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [settingsLoadError, setSettingsLoadError] = useState<ApiErrorDetails | null>(null);
   const [settingsReloadNonce, setSettingsReloadNonce] = useState(0);
@@ -436,30 +512,6 @@ export function ServerSettingsPage() {
   const playerLinkChannelProgress = useSaveProgress();
 
   useEffect(() => {
-    let active = true;
-    const params = new URLSearchParams(window.location.search);
-    const requestedServerId = params.get("serverId") ?? "";
-    getMe()
-      .then((auth) => {
-        if (!active) return;
-        const linkedServers = auth.linkedServers ?? (auth.linkedServer ? [auth.linkedServer] : []);
-        setServers(linkedServers);
-        setSelectedServerId(requestedServerId || linkedServers[0]?.id || "");
-        if (linkedServers.length === 0) setLoading(false);
-        setAuthChecked(true);
-      })
-      .catch(() => {
-        if (!active) return;
-        setAuthError(true);
-        setAuthChecked(true);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!selectedServerId) {
       return;
     }
@@ -503,62 +555,50 @@ export function ServerSettingsPage() {
     };
   }, [selectedServerId, settingsReloadNonce]);
 
-  useEffect(() => {
-    if (!settings) return;
-    const params = new URLSearchParams(window.location.search);
-    const hash = window.location.hash.replace(/^#/, "");
-    const focus = params.get("focus") || hash;
-    if (focus === "category" || focus === "discord-event-channels") {
-      window.requestAnimationFrame(() => document.getElementById(focus)?.scrollIntoView({ block: "start", behavior: "smooth" }));
-    }
-  }, [settings]);
+  function display(next: SettingsSection | null) {
+    setPicked(next);
+    if (next === "visual-loadout") setAppearanceMounted(true);
+    setConfirmingCategory(false);
+    setSaveState({ area: null, message: null, error: null });
+    window.requestAnimationFrame(() => {
+      (next ? editor : navigation).current?.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: "instant" });
+    });
+  }
+
+  function navigate(next: SettingsSection | null) {
+    if (next === picked) return;
+    const url = sectionUrl(new URL(window.location.href), selectedServerId, next);
+    window.history.pushState(null, "", url);
+    display(next);
+  }
 
   useEffect(() => {
-    if (!settings) return;
-    void refreshDiscordEventChannels(settings.server.id, false);
-    // The refresh helper intentionally reads the current selected server state; this effect is only keyed to the loaded server id.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings?.server.id]);
-
-  useEffect(() => {
-    if (!settings?.server.id) return;
-    const timer = window.setTimeout(() => void refreshVisibilityStatus(settings.server.id), 0);
+    const restore = () => display(selectedSection(new URL(window.location.href)));
+    window.addEventListener("popstate", restore);
+    window.addEventListener("hashchange", restore);
     return () => {
-      window.clearTimeout(timer);
+      window.removeEventListener("popstate", restore);
+      window.removeEventListener("hashchange", restore);
     };
-    // The refresh helper intentionally reads the current selected server state; this effect is only keyed to the loaded server id.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings?.server.id]);
+  }, []);
 
   useEffect(() => {
-    if (!settings?.server.id) return;
-    const timer = window.setTimeout(() => void refreshPromotionStatus(settings.server.id), 0);
-    return () => {
-      window.clearTimeout(timer);
-    };
-    // The refresh helper intentionally reads the current selected server state; this effect is only keyed to the loaded server id.
+    const serverId = settings?.server.id;
+    if (!serverId) return;
+    const timer = window.setTimeout(() => {
+      if (section === "discord-event-channels") void refreshDiscordEventChannels(serverId, false);
+      if (section === "discovery") void refreshVisibilityStatus(serverId);
+      if (section === "promotions") {
+        void refreshPromotionStatus(serverId);
+        void refreshPromotionAnalytics(serverId);
+      }
+      if (section === "seasons") void refreshSeasonStatus(serverId);
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // Refresh only when entering a tool. The handlers themselves update loading and response state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings?.server.id]);
-
-  useEffect(() => {
-    if (!settings?.server.id) return;
-    const timer = window.setTimeout(() => void refreshPromotionAnalytics(settings.server.id), 0);
-    return () => {
-      window.clearTimeout(timer);
-    };
-    // The refresh helper intentionally reads the current selected server state; this effect is only keyed to the loaded server id.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings?.server.id]);
-
-  useEffect(() => {
-    if (!settings?.server.id) return;
-    const timer = window.setTimeout(() => void refreshSeasonStatus(settings.server.id), 0);
-    return () => {
-      window.clearTimeout(timer);
-    };
-    // The refresh helper intentionally reads the current selected server state; this effect is only keyed to the loaded server id.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings?.server.id]);
+  }, [section, settings?.server.id]);
 
   const selectedServer = useMemo(() => servers.find((server) => server.id === selectedServerId) ?? null, [servers, selectedServerId]);
   const selectedCategoryOption = settings?.availableCategories.find((category) => category.value === selectedCategory) ?? null;
@@ -580,6 +620,30 @@ export function ServerSettingsPage() {
     discordEmbedAccentColor !== (settings.server.discordEmbedAccentColor ?? "")
   ));
 
+  const dirty: Partial<Record<SettingsSection, boolean>> = {
+    profile: descriptionChanged || tagsChanged,
+    visibility: visibilityChanged,
+    category: categoryChanged,
+    "visual-loadout": appearanceDirty,
+    advertising: proAdvertChanged,
+    "discord-event-channels": discordChanged || playerLinkChannelChanged,
+  };
+  const saving = appearanceBusy || promotionAction.busy || seasonJoinAction.busy || [
+    categoryProgress, tagsProgress, descriptionProgress, proAdvertProgress, visibilityProgress,
+    discordSaveProgress, discordTestProgress, playerLinkChannelProgress,
+  ].some((progress) => progress.isBusy);
+  const unsaved = Object.values(dirty).some(Boolean);
+
+  useEffect(() => {
+    if (!unsaved && !saving) return;
+    const guard = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [unsaved, saving]);
+
   async function saveCategory() {
     if (!settings || !selectedCategory) return;
     categoryProgress.start("Validating category change...", 15);
@@ -588,7 +652,7 @@ export function ServerSettingsPage() {
       categoryProgress.setStage("saving", "Saving category...", 35);
       const result = await postJson(`/api/servers/${encodeURIComponent(settings.server.id)}/settings/category`, { category: selectedCategory });
       categoryProgress.setStage("refreshing", "Refreshing category status...", 70);
-      await reloadSettings(settings.server.id);
+      await reloadSettings(settings.server.id, "category");
       setSaveState({ area: null, message: result.message ?? "Category updated.", error: null });
       setConfirmingCategory(false);
       categoryProgress.complete("Saved");
@@ -607,7 +671,7 @@ export function ServerSettingsPage() {
       tagsProgress.setStage("saving", "Saving tags...", 35);
       const result = await postJson(`/api/servers/${encodeURIComponent(settings.server.id)}/settings/tags`, { tags: selectedTags });
       tagsProgress.setStage("refreshing", "Refreshing saved tags...", 70);
-      await reloadSettings(settings.server.id);
+      await reloadSettings(settings.server.id, "tags");
       setSaveState({ area: null, message: result.message ?? "Tags updated.", error: null });
       tagsProgress.complete("Saved");
     } catch (error) {
@@ -617,14 +681,14 @@ export function ServerSettingsPage() {
     }
   }
 
-  async function saveListing(kind: "description" | "visibility" | "proAdvert") {
+  async function saveListing(kind: ListingEdit) {
     if (!settings) return;
     const progress = kind === "description" ? descriptionProgress : kind === "visibility" ? visibilityProgress : proAdvertProgress;
     progress.start(kind === "description" ? "Validating description..." : kind === "visibility" ? "Validating visibility..." : "Validating Pro advert settings...", 15);
     setSaveState({ area: null, message: null, error: null });
     try {
       progress.setStage("saving", kind === "description" ? "Saving public description..." : kind === "visibility" ? "Saving listing visibility..." : "Saving Pro advert settings...", 35);
-      const result = await postJson(`/api/servers/${encodeURIComponent(settings.server.id)}/settings/listing`, {
+      const result = await postJson(`/api/servers/${encodeURIComponent(settings.server.id)}/settings/listing`, listingPatch(kind, {
         description,
         visibility,
         advertBannerUrl,
@@ -633,9 +697,9 @@ export function ServerSettingsPage() {
         freshWipePromo,
         discordEmbedBannerUrl,
         discordEmbedAccentColor,
-      });
+      }, listingLimits));
       progress.setStage("refreshing", "Refreshing public listing status...", 70);
-      await reloadSettings(settings.server.id);
+      await reloadSettings(settings.server.id, kind);
       const fallback = kind === "visibility"
         ? visibility === "hidden"
           ? "Server hidden from public listings."
@@ -652,7 +716,7 @@ export function ServerSettingsPage() {
     }
   }
 
-  async function reloadSettings(serverId: string) {
+  async function reloadSettings(serverId: string, saved: ListingEdit | "category" | "tags" | "discord" | "review") {
     const endpoint = `/api/servers/${encodeURIComponent(serverId)}/settings`;
     const response = await fetch(endpoint, {
       cache: "no-store",
@@ -661,18 +725,24 @@ export function ServerSettingsPage() {
     const next = await readApiResponse<SettingsResponse>(response, endpoint, "Server settings are temporarily unavailable. Please retry.");
     setSettingsLoadError(null);
     setSettings(next);
-    setSelectedCategory(next.server.currentCategory ?? "");
-    setSelectedTags(next.currentTags);
-    setDescription(next.server.description ?? "");
-    setAdvertBannerUrl(next.server.advertBannerUrl ?? "");
-    setAdvertBannerAlt(next.server.advertBannerAlt ?? "");
-    setOwnerAnnouncement(next.server.ownerAnnouncement ?? "");
-    setFreshWipePromo(next.server.freshWipePromo ?? "");
-    setDiscordEmbedBannerUrl(next.server.discordEmbedBannerUrl ?? "");
-    setDiscordEmbedAccentColor(next.server.discordEmbedAccentColor ?? "");
-    setVisibility(next.server.visibility);
-    setEventChannelIds(channelIdsFromSettings(next));
-    void refreshDiscordEventChannels(serverId, false);
+    // A refresh updates the server snapshot. Other sections may still have unsaved edits.
+    if (saved === "category" || !categoryChanged) setSelectedCategory(next.server.currentCategory ?? "");
+    if (saved === "tags" || !tagsChanged) setSelectedTags(next.currentTags);
+    if (saved === "description" || !descriptionChanged) setDescription(next.server.description ?? "");
+    if (saved === "proAdvert" || !proAdvertChanged) {
+      setAdvertBannerUrl(next.server.advertBannerUrl ?? "");
+      setAdvertBannerAlt(next.server.advertBannerAlt ?? "");
+      setOwnerAnnouncement(next.server.ownerAnnouncement ?? "");
+      setFreshWipePromo(next.server.freshWipePromo ?? "");
+      setDiscordEmbedBannerUrl(next.server.discordEmbedBannerUrl ?? "");
+      setDiscordEmbedAccentColor(next.server.discordEmbedAccentColor ?? "");
+    }
+    if (saved === "visibility" || !visibilityChanged) setVisibility(next.server.visibility);
+    if (saved === "discord" || !discordChanged) setEventChannelIds(channelIdsFromSettings(next));
+    if (saved === "review" || !playerLinkChannelChanged) {
+      setPlayerLinkApprovalChannelId(next.discordEventChannels?.playerLinkApprovalChannel?.channelId ?? "");
+    }
+    if (saved === "discord" || saved === "review") void refreshDiscordEventChannels(serverId, false);
   }
 
   async function refreshDiscordEventChannels(serverId = settings?.server.id ?? selectedServerId, showMessage = true) {
@@ -688,7 +758,6 @@ export function ServerSettingsPage() {
       });
       const data = await readApiResponse<DiscordEventChannelsResponse>(response, endpoint, "Discord channels could not be loaded right now. Retry in a moment.");
       setDiscordChannels(data as DiscordEventChannelsResponse);
-      if (data.selected) setEventChannelIds(channelIdsFromSelected(data.selected));
       if (showMessage) setSaveState({ area: null, message: "Discord channels refreshed.", error: null });
     } catch (error) {
       const details = apiErrorDetails(error, endpoint, "Discord channels could not be loaded right now. Retry in a moment.");
@@ -866,8 +935,7 @@ export function ServerSettingsPage() {
       discordSaveProgress.setStage("saving", "Saving Discord event channel...", 35);
       const result = await postJson(`/api/servers/${encodeURIComponent(settings.server.id)}/settings/discord-channels`, body);
       discordSaveProgress.setStage("refreshing", "Refreshing channel status...", 70);
-      await reloadSettings(settings.server.id);
-      await refreshDiscordEventChannels(settings.server.id, false);
+      await reloadSettings(settings.server.id, "discord");
       setSaveState({ area: null, message: result.message ?? "Discord event channel saved.", error: null });
       discordSaveProgress.complete("Discord event channel saved.");
     } catch (error) {
@@ -887,8 +955,7 @@ export function ServerSettingsPage() {
         playerLinkApprovalChannelId,
       });
       playerLinkChannelProgress.setStage("refreshing", "Refreshing channel status...", 75);
-      await reloadSettings(settings.server.id);
-      await refreshDiscordEventChannels(settings.server.id, false);
+      await reloadSettings(settings.server.id, "review");
       setSaveState({ area: null, message: result.message ?? "Player-link review delivery updated.", error: null });
       playerLinkChannelProgress.complete("Saved");
     } catch (error) {
@@ -925,30 +992,7 @@ export function ServerSettingsPage() {
     });
   }
 
-  if (!authChecked || loading) {
-    return <LoadingScreen />;
-  }
-
-  if (authError) {
-    return <LoginRequired />;
-  }
-
-  if (!selectedServerId) {
-    return (
-      <PageShell onLogout={signOut}>
-        <section className="glass-surface animated-border rounded-lg p-6">
-          <div className="relative z-10">
-            <p className="text-xs font-black uppercase text-violet-200/75">Server Settings</p>
-            <h1 className="mt-2 text-3xl font-black text-white">No connected server found</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-300">Connect Discord and Nitrado from setup before editing public listing settings.</p>
-            <Link href="/setup" className="mt-5 inline-flex items-center gap-2 rounded-lg bg-violet-500 px-4 py-3 text-xs font-black uppercase text-white">
-              Open Setup Page <ArrowRight className="h-4 w-4" />
-            </Link>
-          </div>
-        </section>
-      </PageShell>
-    );
-  }
+  if (loading) return <LoadingScreen />;
 
   if (!settings) {
     const loadError = settingsLoadError ?? {
@@ -1011,485 +1055,511 @@ export function ServerSettingsPage() {
 
   return (
     <PageShell onLogout={signOut}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Link href="/dashboard" className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-100">
-          <ArrowLeft className="h-4 w-4" />
-          Back to Dashboard
-        </Link>
-        <label className="relative grid min-w-[260px] gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2">
-          <span className="text-[9px] font-black uppercase text-zinc-500">Selected Server</span>
-          <select
-            value={selectedServerId}
-            onChange={(event) => {
-              setLoading(true);
-              setSettings(null);
-              setSettingsLoadError(null);
-              setSelectedServerId(event.target.value);
-            }}
-            className="appearance-none bg-transparent pr-8 text-sm font-black text-white outline-none"
-          >
-            {settings && !selectedServer ? (
-              <option value={settings.server.id} className="bg-[#080b16] text-white">
-                {settings.server.name}
-              </option>
-            ) : null}
-            {servers.map((server) => (
-              <option key={server.id} value={server.id} className="bg-[#080b16] text-white">
-                {server.display_name ?? server.hostname ?? server.server_name ?? server.nitrado_service_name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      <section className="glass-surface animated-border rounded-lg p-5">
-        <div className="relative z-10 grid gap-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
-          <div>
-            <p className="text-xs font-black uppercase text-violet-200/75">Server Settings</p>
-            <h1 className="mt-2 text-3xl font-black tracking-normal text-white">{settings.server.name}</h1>
-            <p className="mt-3 max-w-3xl text-sm font-bold leading-6 text-zinc-300">
-              Manage how your server appears across DZN. Category changes affect matchmaking, public listing, and category leaderboards.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              <StatusChip tone={settings.server.visibility === "public" ? "emerald" : "zinc"} icon={settings.server.visibility === "public" ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}>
-                {settings.server.visibility === "public" ? "Public Listing Active" : "Hidden"}
-              </StatusChip>
-              <StatusChip tone="violet" icon={<Gamepad2 className="h-3.5 w-3.5" />}>{settings.categoryStatus.currentCategoryLabel}</StatusChip>
-              <StatusChip tone="cyan" icon={<ShieldCheck className="h-3.5 w-3.5" />}>{formatPlan(settings.plan.plan_key)}</StatusChip>
-              <StatusChip tone={settings.categoryStatus.cooldownUntil ? "amber" : "emerald"} icon={<Clock3 className="h-3.5 w-3.5" />}>
-                {settings.categoryStatus.cooldownUntil ? "Cooldown Active" : "Category Editable"}
-              </StatusChip>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2 lg:justify-end">
-            <Link href={setupUrl} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-100">
-              <Settings className="h-4 w-4" />
-              Open Setup Page
-            </Link>
-            <Link href={settings.publicPageUrl} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-400/10 px-3 py-2 text-xs font-black uppercase text-cyan-50">
-              <Globe2 className="h-4 w-4" />
-              View Public Page
-            </Link>
-          </div>
-        </div>
-      </section>
-
-      {saveState.message || saveState.error ? (
-        <div className={`mt-4 rounded-lg border px-4 py-3 text-sm font-bold ${saveState.error ? "border-red-300/25 bg-red-400/10 text-red-50" : "border-emerald-300/25 bg-emerald-400/10 text-emerald-50"}`}>
-          {saveState.error ?? saveState.message}
-        </div>
-      ) : null}
-
-      <VisibilityPromotionPanel
-        status={visibilityStatus}
-        loading={visibilityStatusLoading}
-        error={visibilityStatusError}
-        fallbackPlanKey={settings.plan.plan_key}
-        onRetry={() => refreshVisibilityStatus(settings.server.id)}
-      />
-
-      <PromotionCreditsPanel
-        status={promotionStatus}
-        loading={promotionStatusLoading}
-        error={promotionStatusError}
-        analytics={promotionAnalytics?.server.id === settings.server.id ? promotionAnalytics : null}
-        analyticsLoading={promotionAnalyticsLoading}
-        analyticsError={promotionAnalyticsError}
-        fallbackPlanKey={settings.plan.plan_key}
-        actionState={promotionAction}
-        onRetry={() => {
-          void refreshPromotionStatus(settings.server.id);
-          void refreshPromotionAnalytics(settings.server.id);
-        }}
-        onUseCredit={activatePromotionCredit}
-      />
-
-      <OwnerSeasonsPanel
-        status={seasonStatus}
-        loading={seasonStatusLoading}
-        error={seasonStatusError}
-        fallbackCategory={settings.server.currentCategory}
-        actionState={seasonJoinAction}
-        onRetry={() => refreshSeasonStatus(settings.server.id)}
-        onJoin={joinSeason}
-      />
-
-      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)]">
-        <section id="category" className="glass-surface animated-border rounded-lg p-5">
-          <div className="relative z-10">
-            <SectionTitle icon={<Gamepad2 className="h-5 w-5" />} title="Public Category" />
-            <p className="mt-2 text-sm leading-6 text-zinc-300">Choose one canonical category for public listing, matchmaking, and category leaderboards.</p>
-            <div className="mt-4 grid gap-3 md:grid-cols-2">
-              {settings.availableCategories.map((category) => {
-                const selected = selectedCategory === category.value;
-                const unavailable = Boolean(settings.categoryStatus.cooldownUntil || settings.categoryStatus.eventLock.locked) && !category.selected;
-                return (
-                  <button
-                    key={category.value}
-                    type="button"
-                    disabled={unavailable}
-                    onClick={() => setSelectedCategory(category.value)}
-                    className={`min-h-[152px] rounded-lg border p-4 text-left transition ${selected ? "border-violet-300/55 bg-violet-500/18 shadow-[0_0_28px_rgba(139,92,246,0.16)]" : "border-white/10 bg-white/[0.035] hover:border-white/20 hover:bg-white/[0.06]"} ${unavailable ? "cursor-not-allowed opacity-50" : ""}`}
-                  >
-                    <span className={`grid h-10 w-10 place-items-center rounded-lg border ${selected ? "border-violet-200/45 bg-violet-300/16 text-violet-50" : "border-white/10 bg-black/24 text-zinc-200"}`}>
-                      {CATEGORY_ICON[category.value]}
-                    </span>
-                    <span className="mt-3 block text-lg font-black text-white">{category.label}</span>
-                    <span className="mt-2 block text-sm leading-6 text-zinc-300">{category.description}</span>
-                    {unavailable ? <span className="mt-3 inline-flex text-xs font-black uppercase text-amber-100">Locked by policy</span> : null}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              disabled={!categoryChanged || categoryLocked || categoryProgress.isBusy}
-              onClick={() => setConfirmingCategory(true)}
-              className="mt-4 inline-flex items-center gap-2 rounded-lg bg-violet-500 px-4 py-3 text-xs font-black uppercase text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-55"
-            >
-              <Save className="h-4 w-4" />
-              Save Category
-            </button>
-          </div>
-        </section>
-
-        <section className="glass-surface animated-border rounded-lg p-5">
-          <div className="relative z-10">
-            <SectionTitle icon={<Clock3 className="h-5 w-5" />} title="Category Change Status" />
-            <div className="mt-4 grid gap-3">
-              <InfoRow label="Current category" value={settings.categoryStatus.currentCategoryLabel} />
-              <InfoRow label="Selected category" value={selectedCategoryOption?.label ?? "Not selected"} />
-              <InfoRow label="Category cooldown" value={`${settings.categoryPolicy.cooldownDays} days`} />
-              <InfoRow label="Next allowed change" value={settings.categoryStatus.nextAllowedChangeAt ? formatDate(settings.categoryStatus.nextAllowedChangeAt) : "Available now"} />
-              <InfoRow label="Monthly changes used" value={`${settings.categoryStatus.monthlyChangesUsed} of ${settings.categoryStatus.monthlyLimit}`} />
-              <InfoRow label="Effective date/time" value={settings.categoryStatus.categoryEffectiveAt ? formatDate(settings.categoryStatus.categoryEffectiveAt) : "After save"} />
-              <InfoRow label="Leaderboard timing" value="After next successful ADM sync" />
-            </div>
-            <div className={`mt-4 rounded-lg border px-3 py-3 text-sm font-bold leading-6 ${settings.categoryStatus.eventLock.locked ? "border-amber-300/25 bg-amber-400/10 text-amber-50" : settings.categoryStatus.graceAvailable ? "border-cyan-300/25 bg-cyan-400/10 text-cyan-50" : "border-white/10 bg-black/24 text-zinc-300"}`}>
-              {settings.categoryStatus.eventLock.locked
-                ? settings.categoryStatus.eventLock.reason
-                : settings.categoryStatus.graceAvailable
-                  ? "You have 1 setup correction available for the next 24 hours."
-                  : settings.categoryPolicy.fairnessNote}
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <div className="mt-5 grid gap-5 xl:grid-cols-2">
-        <section className="glass-surface animated-border rounded-lg p-5">
-          <div className="relative z-10">
-            <SectionTitle icon={<Tags className="h-5 w-5" />} title="Public Tags" />
-            <p className="mt-2 text-sm leading-6 text-zinc-300">Select up to 8 listing tags. Tags do not affect category leaderboards.</p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {settings.allowedTags.map((tag) => {
-                const active = selectedTags.includes(tag);
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    disabled={!active && selectedTags.length >= 8}
-                    onClick={() => toggleTag(tag)}
-                    className={`rounded-lg border px-3 py-2 text-xs font-black uppercase transition ${active ? "border-cyan-300/45 bg-cyan-300/14 text-cyan-50" : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/20"} disabled:cursor-not-allowed disabled:opacity-50`}
-                  >
-                    {tag}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <SaveProgressButton
-                idleLabel="Save Tags"
-                savingLabel="Saving Tags..."
-                refreshingLabel="Refreshing..."
-                successLabel="Saved"
-                errorLabel="Retry Save"
-                state={tagsProgress.state}
-                disabled={!tagsChanged || !settings.editState.canEditTags}
-                onClick={saveTags}
-                icon={<Save className="h-4 w-4" />}
-                buttonClassName="inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-4 py-3 text-xs font-black uppercase text-cyan-50 transition hover:border-cyan-300/45 disabled:cursor-not-allowed disabled:opacity-55"
-              />
-              <span className="text-xs font-bold text-zinc-400">{selectedTags.length}/8 active tags. {settings.editState.tagsCooldownUntil ? `Next edit ${formatDate(settings.editState.tagsCooldownUntil)}.` : `${settings.editState.tagEditsUsedLast7Days}/5 edits used this week.`}</span>
-            </div>
-          </div>
-        </section>
-
-        <section className="glass-surface animated-border rounded-lg p-5">
-          <div className="relative z-10">
-            <SectionTitle icon={<Text className="h-5 w-5" />} title="Public Description" />
-            <label className="mt-4 block">
-              <span className="text-[10px] font-black uppercase text-zinc-400">Listing Description</span>
-              <textarea
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
-                maxLength={descriptionLimit}
-                rows={7}
-                placeholder="Describe your community, server rules, and what makes it worth joining."
-                className="mt-2 w-full resize-none rounded-lg border border-white/10 bg-black/32 px-3 py-3 text-sm font-bold leading-6 text-white outline-none transition placeholder:text-zinc-600 focus:border-violet-300/45"
-              />
-            </label>
-            <div className="mt-2 flex items-center justify-between gap-3 text-xs font-bold text-zinc-500">
-              <span>40 to {descriptionLimit} characters on {listingLabel}. HTML is sanitized.</span>
-              <span>{description.length}/{descriptionLimit}</span>
-            </div>
-            <SaveProgressButton
-              idleLabel="Save Description"
-              savingLabel="Saving Description..."
-              refreshingLabel="Refreshing..."
-              successLabel="Saved"
-              errorLabel="Retry Save"
-              state={descriptionProgress.state}
-              disabled={!descriptionChanged || !settings.editState.canEditDescription}
-              onClick={() => saveListing("description")}
-              icon={<Save className="h-4 w-4" />}
-              className="mt-4"
-              buttonClassName="inline-flex items-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-4 py-3 text-xs font-black uppercase text-violet-50 transition hover:border-violet-300/45 disabled:cursor-not-allowed disabled:opacity-55"
-            />
-          </div>
-        </section>
-      </div>
-
-      <section className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-violet-300/30 bg-violet-400/[0.07] p-5" aria-label="Server collectible vault">
-        <div><h2 className="text-xl font-black text-white">Server Vault</h2><p className="mt-1 text-sm leading-6 text-zinc-300">Keep your server collectibles and choose a showcase for your community.</p></div>
-        <Link href={`/dashboard/vault?serverId=${encodeURIComponent(settings.server.id)}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-violet-200/40 bg-violet-300/10 px-4 py-2 text-sm font-bold text-violet-100 hover:bg-violet-300/20"><Trophy className="h-4 w-4" aria-hidden="true" />Open server vault</Link>
-      </section>
-      <VisualLoadoutSection key={settings.server.id} serverId={settings.server.id} serverName={settings.server.name} planKey={settings.plan.plan_key} />
-      <AdvertisingPackagePanel settings={settings} />
-      <ProAdvertSettingsPanel
-        settings={settings}
-        advertBannerUrl={advertBannerUrl}
-        setAdvertBannerUrl={setAdvertBannerUrl}
-        advertBannerAlt={advertBannerAlt}
-        setAdvertBannerAlt={setAdvertBannerAlt}
-        ownerAnnouncement={ownerAnnouncement}
-        setOwnerAnnouncement={setOwnerAnnouncement}
-        freshWipePromo={freshWipePromo}
-        setFreshWipePromo={setFreshWipePromo}
-        discordEmbedBannerUrl={discordEmbedBannerUrl}
-        setDiscordEmbedBannerUrl={setDiscordEmbedBannerUrl}
-        discordEmbedAccentColor={discordEmbedAccentColor}
-        setDiscordEmbedAccentColor={setDiscordEmbedAccentColor}
-        changed={proAdvertChanged}
-        progress={proAdvertProgress}
-        onSave={() => saveListing("proAdvert")}
-      />
-
-      <section id="discord-event-channels" className="glass-surface animated-border mt-5 rounded-lg p-5">
-        <div className="relative z-10">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-              <SectionTitle icon={<Bell className="h-5 w-5" />} title="Discord Event Channel" />
-              <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-300">
-                Choose where DZN should post event updates for this server.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={discordChannelsLoading}
-                onClick={() => refreshDiscordEventChannels(settings.server.id, true)}
-                className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-xs font-black uppercase text-cyan-50 disabled:opacity-55"
+      <div className={styles.workspace} data-picked={picked !== null}>
+        <div className={styles.serverBar}>
+          <div className={styles.identity}>
+            <h1>Server settings</h1>
+            <p className="sr-only">Manage how your server appears across DZN.</p>
+            <label className={styles.switcher}>
+              <span className="sr-only">Selected Server</span>
+              <select
+                disabled={saving}
+                value={selectedServerId}
+                onChange={(event) => {
+                  // A server switch starts a fresh document, so drafts and pending responses stay isolated.
+                  window.location.assign(sectionUrl(new URL(window.location.href), event.target.value, picked));
+                }}
               >
-                <RefreshCw className={`h-4 w-4 ${discordChannelsLoading ? "animate-spin" : ""}`} />
-                Refresh Discord Channels
-              </button>
-              <SaveProgressButton
-                idleLabel="Send Test Event Message"
-                savingLabel="Sending Test..."
-                refreshingLabel="Sending Test..."
-                successLabel="Test Sent"
-                errorLabel="Retry Test"
-                state={discordTestProgress.state}
-                disabled={!eventChannelIds.default_event}
-                onClick={testDiscordEventChannel}
-                icon={<Send className="h-4 w-4" />}
-                buttonClassName="inline-flex items-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase text-violet-50 disabled:opacity-55"
-              />
-            </div>
+                  {settings && !selectedServer ? (
+                    <option value={settings.server.id} className="bg-[#080b16] text-white">
+                      {settings.server.name}
+                    </option>
+                  ) : null}
+                  {servers.map((server) => (
+                    <option key={server.id} value={server.id} className="bg-[#080b16] text-white">
+                      {server.display_name ?? server.hostname ?? server.server_name ?? server.nitrado_service_name}
+                    </option>
+                  ))}
+              </select>
+              <ChevronDown size={18} aria-hidden />
+            </label>
           </div>
-
-          {discordChannels?.ok === false ? (
-            <div className="mt-4 rounded-lg border border-amber-300/20 bg-amber-400/10 p-4">
-              <p className="text-sm font-black text-amber-50">{discordChannels.message ?? "Discord channels are not ready."}</p>
-              <p className="mt-2 text-sm leading-6 text-amber-100/85">{discordChannelHelpCopy(discordChannels.error)}</p>
-              <Link href="/setup" className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-200/25 bg-amber-300/12 px-3 py-2 text-xs font-black uppercase text-amber-50">
-                Open Setup
-              </Link>
-            </div>
-          ) : null}
-
-          <div className="mt-4 grid gap-4">
-            {renderEventChannelSelect(EVENT_CHANNEL_FIELDS[0], {
-              channels: discordChannels?.channels ?? [],
-              selectedId: eventChannelIds.default_event,
-              primarySelected: Boolean(eventChannelIds.default_event),
-              highlighted: true,
-              onChange: (value) => setEventChannelIds((current) => ({ ...current, default_event: value })),
-            })}
-
-            {eventChannelIds.default_event ? (
-              <div className="rounded-lg border border-cyan-300/20 bg-cyan-400/10 p-4">
-                {!advancedRoutingSelected ? (
-                  <p className="text-sm font-bold text-cyan-50">All event posts will use {primaryChannelName ?? "the Primary Event Channel"}.</p>
-                ) : (
-                  <div className="grid gap-2 text-sm font-bold text-cyan-50">
-                    <p>Advanced routing enabled.</p>
-                    <p>Announcements: {selectedChannelSummaries.event_announcements ?? "Uses Primary Event Channel"}</p>
-                    <p>Live scoreboards: {selectedChannelSummaries.event_live_scoreboard ?? "Uses Primary Event Channel"}</p>
-                    <p>Results: {selectedChannelSummaries.event_results ?? "Uses Primary Event Channel"}</p>
-                  </div>
-                )}
+          <div className={styles.status}>
+            <button type="button" onClick={() => navigate("visibility")} disabled={saving} title="Edit listing visibility">
+              <StatusChip tone={settings.server.visibility === "public" ? "emerald" : "zinc"}
+                icon={settings.server.visibility === "public" ? <Eye size={14} /> : <EyeOff size={14} />}>
+                {settings.server.visibility === "public" ? "Public" : "Hidden"}
+              </StatusChip>
+            </button>
+            <span>{settings.categoryStatus.currentCategoryLabel}</span>
+            <span>{formatPlan(settings.plan.plan_key)}</span>
+          </div>
+          <Link href={settings.publicPageUrl} className={styles.publicLink} aria-label="View Public Page">
+            <Globe2 size={16} aria-hidden /><span>View page</span>
+          </Link>
+        </div>
+        <div className={styles.columns}>
+          <nav aria-label="Server settings" ref={navigation} tabIndex={-1} className={styles.menu}>
+            {(["Manage server", "Reach & promotion"] as const).map((group, index) => (
+              <div key={group}>
+                <h2>{group}</h2>
+                {(index === 0 ? sections.slice(0, 6) : sections.slice(6)).map((key) => {
+                  const { icon: Icon, label, hint } = menu[key];
+                  return (
+                    <button key={key} type="button" onClick={() => navigate(key)}
+                      aria-current={section === key ? "page" : undefined} disabled={saving}>
+                      <Icon aria-hidden size={19} />
+                      <span>
+                        <strong>{label}</strong>
+                        <small>{hint}</small>
+                      </span>
+                      {dirty[key] ? <span className={styles.dirty}>Unsaved</span> : <ChevronRight size={15} aria-hidden />}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+            <Link href={setupUrl} className={styles.setup} aria-label="Open Setup Page">
+              <Settings size={19} aria-hidden />
+              <span><strong>Server setup</strong><small>Discord bot and Nitrado connection</small></span>
+              <ArrowRight size={15} aria-hidden />
+            </Link>
+          </nav>
+          <div className={styles.editor} ref={editor} aria-label={menu[section].label} role="region" tabIndex={-1}>
+            <button type="button" className={styles.back} onClick={() => navigate(null)} disabled={saving}>
+              <ArrowLeft size={17} aria-hidden />All settings
+            </button>
+            {saveState.message || saveState.error ? (
+              <div role="status" className={`mb-3 rounded-lg border px-4 py-3 text-sm font-bold ${saveState.error ? "border-red-300/25 bg-red-400/10 text-red-50" : "border-emerald-300/25 bg-emerald-400/10 text-emerald-50"}`}>
+                {saveState.error ?? saveState.message}
               </div>
             ) : null}
-
-            <details
-              className="rounded-lg border border-white/10 bg-black/24 p-4"
-              onToggle={(event) => setAdvancedRoutingOpen(event.currentTarget.open)}
-            >
-              <summary className="cursor-pointer text-sm font-black text-white">Advanced channel routing</summary>
-              <p className="mt-2 text-xs leading-5 text-zinc-400">Optional. Send announcements, live scoreboards, and results to different channels.</p>
-              <div className="mt-4 grid gap-4 lg:grid-cols-3">
-                {EVENT_CHANNEL_FIELDS.slice(1).map((field) => renderEventChannelSelect(field, {
-                  channels: discordChannels?.channels ?? [],
-                  selectedId: eventChannelIds[field.key],
-                  primarySelected: Boolean(eventChannelIds.default_event),
-                  highlighted: false,
-                  onChange: (value) => setEventChannelIds((current) => ({ ...current, [field.key]: value })),
-                }))}
-              </div>
-            </details>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <SaveProgressButton
-              idleLabel={advancedRoutingOpen || advancedRoutingSelected ? "Save Discord Event Channels" : "Save Discord Event Channel"}
-              savingLabel="Saving Channel..."
-              refreshingLabel="Refreshing..."
-              successLabel="Saved"
-              errorLabel="Retry Save"
-              state={discordSaveProgress.state}
-              disabled={!discordChanged}
-              onClick={saveDiscordEventChannels}
-              icon={<Save className="h-4 w-4" />}
-              buttonClassName="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-3 text-xs font-black uppercase text-white transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-55"
-            />
-            <span className="text-xs font-bold text-zinc-400">
-              Required bot permissions: View Channel, Send Messages, Embed Links, Read Message History.
-            </span>
-          </div>
-
-          <div className="mt-6 border-t border-white/10 pt-5">
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)] lg:items-end">
-              <div>
-                <div className="flex items-center gap-2 text-sm font-black text-white">
-                  <LockKeyhole className="h-4 w-4 text-emerald-200" />
-                  Private Player-Link Review Channel
+            <fieldset className={styles.panels} disabled={saving} aria-label={menu[section].label}>
+              {section === "profile" ? (
+                <div className={styles.stack}>
+                  <section className="glass-surface animated-border rounded-lg p-5">
+                    <div className="relative z-10">
+                      <SectionTitle icon={<Text className="h-5 w-5" />} title="Public Description" />
+                      <label className="mt-2 block">
+                        <span className="sr-only">Listing Description</span>
+                        <textarea
+                          value={description}
+                          onChange={(event) => setDescription(event.target.value)}
+                          maxLength={descriptionLimit}
+                          rows={4}
+                          placeholder="Describe your community, server rules, and what makes it worth joining."
+                          className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-black/32 px-3 py-3 text-sm font-bold leading-6 text-white outline-none transition placeholder:text-zinc-600 focus:border-violet-300/45"
+                        />
+                      </label>
+                      <div className="mt-2 flex items-center justify-between gap-3 text-xs font-bold text-zinc-500">
+                        <span>40–{descriptionLimit} characters · {listingLabel}</span>
+                        <span>{description.length}/{descriptionLimit}</span>
+                      </div>
+                      <SaveProgressButton
+                        idleLabel="Save Description"
+                        savingLabel="Saving Description..."
+                        refreshingLabel="Refreshing..."
+                        successLabel="Saved"
+                        errorLabel="Retry Save"
+                        state={descriptionProgress.state}
+                        disabled={!descriptionChanged || !settings.editState.canEditDescription}
+                        onClick={() => saveListing("description")}
+                        icon={<Save className="h-4 w-4" />}
+                        className="mt-4"
+                        buttonClassName="inline-flex items-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-4 py-3 text-xs font-black uppercase text-violet-50 transition hover:border-violet-300/45 disabled:cursor-not-allowed disabled:opacity-55"
+                      />
+                    </div>
+                  </section>
+                  <section className="glass-surface animated-border rounded-lg p-5">
+                    <div className="relative z-10">
+                      <SectionTitle icon={<Tags className="h-5 w-5" />} title="Public Tags" />
+                      <p className="mt-2 text-sm leading-6 text-zinc-300">Choose up to 8 tags to help players find this server.</p>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {settings.allowedTags.map((tag) => {
+                          const active = selectedTags.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              aria-pressed={active}
+                              type="button"
+                              disabled={!active && selectedTags.length >= 8}
+                              onClick={() => toggleTag(tag)}
+                              className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${active ? "border-cyan-300/45 bg-cyan-300/14 text-cyan-50" : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/20"} disabled:cursor-not-allowed disabled:opacity-50`}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <SaveProgressButton
+                          idleLabel="Save Tags"
+                          savingLabel="Saving Tags..."
+                          refreshingLabel="Refreshing..."
+                          successLabel="Saved"
+                          errorLabel="Retry Save"
+                          state={tagsProgress.state}
+                          disabled={!tagsChanged || !settings.editState.canEditTags}
+                          onClick={saveTags}
+                          icon={<Save className="h-4 w-4" />}
+                          buttonClassName="inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-4 py-3 text-xs font-black uppercase text-cyan-50 transition hover:border-cyan-300/45 disabled:cursor-not-allowed disabled:opacity-55"
+                        />
+                        <span className="text-xs font-bold text-zinc-400">{selectedTags.length}/8 active tags. {settings.editState.tagsCooldownUntil ? `Next edit ${formatDate(settings.editState.tagsCooldownUntil)}.` : `${settings.editState.tagEditsUsedLast7Days}/5 edits used this week.`}</span>
+                      </div>
+                    </div>
+                  </section>
                 </div>
-                <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-300">
-                  Send new player stat-link requests to a channel hidden from @everyone. DZN rechecks privacy and bot access before every post, and uses a private owner message if the channel is unavailable.
-                </p>
-              </div>
-              <label className="block">
-                <span className="mb-2 block text-xs font-black uppercase text-zinc-300">Restricted Discord Channel</span>
-                <select
-                  value={playerLinkApprovalChannelId}
-                  onChange={(event) => setPlayerLinkApprovalChannelId(event.target.value)}
-                  className="w-full rounded-lg border border-white/10 bg-[#080b16] px-3 py-3 text-sm font-bold text-white outline-none focus:border-emerald-300/50"
-                >
-                  <option value="">Use private owner messages</option>
-                  {playerLinkApprovalChannelId && !(discordChannels?.channels ?? []).some((channel) => channel.id === playerLinkApprovalChannelId && channel.canSelect && channel.restrictedFromEveryone) ? (
-                    <option value={playerLinkApprovalChannelId} disabled>Saved channel needs a fresh private access check</option>
+              ) : null}
+              {section === "visibility" ? (
+                <section className="glass-surface animated-border rounded-lg p-5">
+                    <div className="relative z-10">
+                      <SectionTitle icon={<Globe2 className="h-5 w-5" />} title="Listing Visibility" />
+                      <p className="mt-2 text-sm leading-6 text-zinc-300">Hidden servers keep ADM sync running but do not appear in public listings.</p>
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        <button type="button" aria-pressed={visibility === "public"} onClick={() => setVisibility("public")} className={`rounded-lg border p-4 text-left transition ${visibility === "public" ? "border-emerald-300/45 bg-emerald-400/12" : "border-white/10 bg-white/[0.04]"}`}>
+                          <Eye className="h-5 w-5 text-emerald-100" />
+                          <span className="mt-2 block text-sm font-black text-white">Public</span>
+                          <span className="mt-1 block text-xs leading-5 text-zinc-400">Players can find this server on DZN.</span>
+                        </button>
+                        <button type="button" aria-pressed={visibility === "hidden"} onClick={() => setVisibility("hidden")} className={`rounded-lg border p-4 text-left transition ${visibility === "hidden" ? "border-zinc-300/35 bg-zinc-400/10" : "border-white/10 bg-white/[0.04]"}`}>
+                          <EyeOff className="h-5 w-5 text-zinc-100" />
+                          <span className="mt-2 block text-sm font-black text-white">Hidden</span>
+                          <span className="mt-1 block text-xs leading-5 text-zinc-400">Removed from public listings.</span>
+                        </button>
+                      </div>
+                      <SaveProgressButton
+                        idleLabel="Save Visibility"
+                        savingLabel="Saving Visibility..."
+                        refreshingLabel="Refreshing..."
+                        successLabel="Saved"
+                        errorLabel="Retry Save"
+                        state={visibilityProgress.state}
+                        disabled={!visibilityChanged || !settings.editState.canEditVisibility}
+                        onClick={() => saveListing("visibility")}
+                        icon={<Save className="h-4 w-4" />}
+                        className="mt-4"
+                        buttonClassName="inline-flex items-center gap-2 rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-4 py-3 text-xs font-black uppercase text-emerald-50 transition hover:border-emerald-300/45 disabled:cursor-not-allowed disabled:opacity-55"
+                      />
+                    </div>
+                  </section>
+              ) : null}
+              {section === "category" ? (
+                <div className={styles.stack}>
+                  <section id="category" className="glass-surface animated-border rounded-lg p-5">
+                    <div className="relative z-10">
+                      <SectionTitle icon={<Gamepad2 className="h-5 w-5" />} title="Public Category" />
+                      <p className="mt-2 text-sm leading-6 text-zinc-300">Your category sets the listing, event matchups and leaderboard for this server.</p>
+                      <div className={`mt-4 rounded-lg border px-3 py-3 text-sm font-bold leading-6 ${settings.categoryStatus.eventLock.locked ? "border-amber-300/25 bg-amber-400/10 text-amber-50" : settings.categoryStatus.graceAvailable ? "border-cyan-300/25 bg-cyan-400/10 text-cyan-50" : "border-white/10 bg-black/24 text-zinc-300"}`}>
+                        {settings.categoryStatus.eventLock.locked
+                          ? settings.categoryStatus.eventLock.reason
+                          : settings.categoryStatus.graceAvailable
+                            ? "You have 1 setup correction available for the next 24 hours."
+                            : settings.categoryPolicy.fairnessNote}
+                      </div>
+                      {settings.categoryStatus.nextAllowedChangeAt && !settings.editState.canEditCategory ? (
+                        <p className="mt-3 text-sm text-amber-200">Next change available {formatDate(settings.categoryStatus.nextAllowedChangeAt)}</p>
+                      ) : null}
+                      <div className="mt-4 grid gap-3 md:grid-cols-2">
+                        {settings.availableCategories.map((category) => {
+                          const selected = selectedCategory === category.value;
+                          const unavailable = Boolean(settings.categoryStatus.cooldownUntil || settings.categoryStatus.eventLock.locked) && !category.selected;
+                          return (
+                            <button
+                              key={category.value}
+                              aria-pressed={selected}
+                              type="button"
+                              disabled={unavailable}
+                              onClick={() => setSelectedCategory(category.value)}
+                              className={`rounded-lg border p-3 text-left transition ${selected ? "border-violet-300/55 bg-violet-500/18 shadow-[0_0_28px_rgba(139,92,246,0.16)]" : "border-white/10 bg-white/[0.035] hover:border-white/20 hover:bg-white/[0.06]"} ${unavailable ? "cursor-not-allowed opacity-50" : ""}`}
+                            >
+                              <span className={`float-left mr-3 grid h-8 w-8 place-items-center rounded-lg border ${selected ? "border-violet-200/45 bg-violet-300/16 text-violet-50" : "border-white/10 bg-black/24 text-zinc-200"}`}>
+                                {CATEGORY_ICON[category.value]}
+                              </span>
+                              <span className="block text-base font-black text-white">{category.label}</span>
+                              <span className="mt-1 block text-sm leading-5 text-zinc-300">{category.description}</span>
+                              {unavailable ? <span className="mt-3 inline-flex text-xs font-black uppercase text-amber-100">Locked by policy</span> : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!categoryChanged || categoryLocked || categoryProgress.isBusy}
+                        onClick={() => setConfirmingCategory(true)}
+                        className="mt-4 inline-flex items-center gap-2 rounded-lg bg-violet-500 px-4 py-3 text-xs font-black uppercase text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-55"
+                      >
+                        <Save className="h-4 w-4" />
+                        Save Category
+                      </button>
+                    </div>
+                  </section>
+                  <details className={styles.more}>
+                    <summary><Clock3 className="mr-2 inline h-4 w-4" />Category Change Status</summary>
+                      <div className="mt-4 grid gap-3">
+                        <InfoRow label="Current category" value={settings.categoryStatus.currentCategoryLabel} />
+                        <InfoRow label="Selected category" value={selectedCategoryOption?.label ?? "Not selected"} />
+                        <InfoRow label="Category cooldown" value={`${settings.categoryPolicy.cooldownDays} days`} />
+                        <InfoRow label="Next allowed change" value={settings.categoryStatus.nextAllowedChangeAt ? formatDate(settings.categoryStatus.nextAllowedChangeAt) : "Available now"} />
+                        <InfoRow label="Monthly changes used" value={`${settings.categoryStatus.monthlyChangesUsed} of ${settings.categoryStatus.monthlyLimit}`} />
+                        <InfoRow label="Effective date/time" value={settings.categoryStatus.categoryEffectiveAt ? formatDate(settings.categoryStatus.categoryEffectiveAt) : "After save"} />
+                        <InfoRow label="Leaderboard timing" value="After next successful ADM sync" />
+                      </div>
+                      <div className="mt-5 rounded-lg border border-white/10 bg-black/24 p-3">
+                        <p className="text-xs font-black uppercase text-zinc-300">Plan Fairness</p>
+                          <p className="mt-2 text-sm leading-6 text-zinc-400">Your plan controls server limits and Pro listing tools. Category cooldowns protect fair competition and cannot be bypassed by upgrading.</p>
+                      </div>
+                  </details>
+                </div>
+              ) : null}
+              {appearanceMounted ? (
+                <div hidden={section !== "visual-loadout"}>
+                  <div className={styles.stack}>
+                    <VisualLoadoutSection key={settings.server.id} serverId={settings.server.id} serverName={settings.server.name}
+                      planKey={settings.plan.plan_key} onDirtyChange={setAppearanceDirty} onBusyChange={setAppearanceBusy} />
+                    <section className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-violet-300/30 bg-violet-400/[0.07] p-5" aria-label="Server collectible vault">
+                      <div><h2 className="text-xl font-black text-white">Server Vault</h2><p className="mt-1 text-sm leading-6 text-zinc-300">Keep your server collectibles and choose a showcase for your community.</p></div>
+                      <Link href={`/dashboard/vault?serverId=${encodeURIComponent(settings.server.id)}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-violet-200/40 bg-violet-300/10 px-4 py-2 text-sm font-bold text-violet-100 hover:bg-violet-300/20"><Trophy className="h-4 w-4" aria-hidden="true" />Open server vault</Link>
+                    </section>
+                  </div>
+                </div>
+              ) : null}
+              {section === "discord-event-channels" ? (
+                <section id="discord-event-channels" className="glass-surface animated-border mt-5 rounded-lg p-5">
+                  <div className="relative z-10">
+                    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                      <div>
+                        <SectionTitle icon={<Bell className="h-5 w-5" />} title="Discord Event Channel" />
+                        <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-300">
+                          Choose where DZN should post event updates for this server.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={discordChannelsLoading}
+                          onClick={() => refreshDiscordEventChannels(settings.server.id, true)}
+                          className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-xs font-black uppercase text-cyan-50 disabled:opacity-55"
+                        >
+                          <RefreshCw className={`h-4 w-4 ${discordChannelsLoading ? "animate-spin" : ""}`} />
+                          Refresh Discord Channels
+                        </button>
+                      </div>
+                    </div>
+
+                    {discordChannels?.ok === false ? (
+                      <div className="mt-4 rounded-lg border border-amber-300/20 bg-amber-400/10 p-4">
+                        <p className="text-sm font-black text-amber-50">{discordChannels.message ?? "Discord channels are not ready."}</p>
+                        <p className="mt-2 text-sm leading-6 text-amber-100/85">{discordChannelHelpCopy(discordChannels.error)}</p>
+                        <Link href="/setup" className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-200/25 bg-amber-300/12 px-3 py-2 text-xs font-black uppercase text-amber-50">
+                          Open Setup
+                        </Link>
+                      </div>
+                    ) : null}
+
+                    <div className="mt-4 grid gap-4">
+                      {renderEventChannelSelect(EVENT_CHANNEL_FIELDS[0], {
+                        channels: discordChannels?.channels ?? [],
+                        selectedId: eventChannelIds.default_event,
+                        primarySelected: Boolean(eventChannelIds.default_event),
+                        highlighted: true,
+                        onChange: (value) => setEventChannelIds((current) => ({ ...current, default_event: value })),
+                      })}
+
+                      {eventChannelIds.default_event ? (
+                        <div className="rounded-lg border border-cyan-300/20 bg-cyan-400/10 p-4">
+                          {!advancedRoutingSelected ? (
+                            <p className="text-sm font-bold text-cyan-50">All event posts will use {primaryChannelName ?? "the Primary Event Channel"}.</p>
+                          ) : (
+                            <div className="grid gap-2 text-sm font-bold text-cyan-50">
+                              <p>Advanced routing enabled.</p>
+                              <p>Announcements: {selectedChannelSummaries.event_announcements ?? "Uses Primary Event Channel"}</p>
+                              <p>Live scoreboards: {selectedChannelSummaries.event_live_scoreboard ?? "Uses Primary Event Channel"}</p>
+                              <p>Results: {selectedChannelSummaries.event_results ?? "Uses Primary Event Channel"}</p>
+                            </div>
+                          )}
+                        </div>
+                      ) : null}
+
+                      <details
+                        open={advancedRoutingOpen}
+                        className="rounded-lg border border-white/10 bg-black/24 p-4"
+                        onToggle={(event) => setAdvancedRoutingOpen(event.currentTarget.open)}
+                      >
+                        <summary className="cursor-pointer text-sm font-black text-white">Advanced channel routing</summary>
+                        <p className="mt-2 text-xs leading-5 text-zinc-400">Optional. Send announcements, live scoreboards, and results to different channels.</p>
+                        <div className="mt-4 grid gap-4 xl:grid-cols-3">
+                          {EVENT_CHANNEL_FIELDS.slice(1).map((field) => renderEventChannelSelect(field, {
+                            channels: discordChannels?.channels ?? [],
+                            selectedId: eventChannelIds[field.key],
+                            primarySelected: Boolean(eventChannelIds.default_event),
+                            highlighted: false,
+                            onChange: (value) => setEventChannelIds((current) => ({ ...current, [field.key]: value })),
+                          }))}
+                        </div>
+                      </details>
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                      <SaveProgressButton
+                        idleLabel={advancedRoutingOpen || advancedRoutingSelected ? "Save Discord Event Channels" : "Save Discord Event Channel"}
+                        savingLabel="Saving Channel..."
+                        refreshingLabel="Refreshing..."
+                        successLabel="Saved"
+                        errorLabel="Retry Save"
+                        state={discordSaveProgress.state}
+                        disabled={!discordChanged}
+                        onClick={saveDiscordEventChannels}
+                        icon={<Save className="h-4 w-4" />}
+                        buttonClassName="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-3 text-xs font-black uppercase text-white transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-55"
+                      />
+                      <span className="order-last w-full text-xs font-bold text-zinc-400">
+                        Required bot permissions: View Channel, Send Messages, Embed Links, Read Message History.
+                      </span>
+                        <SaveProgressButton
+                          idleLabel="Send Test Event Message"
+                          savingLabel="Sending Test..."
+                          refreshingLabel="Sending Test..."
+                          successLabel="Test Sent"
+                          errorLabel="Retry Test"
+                          state={discordTestProgress.state}
+                          disabled={!eventChannelIds.default_event || discordChanged}
+
+                          onClick={testDiscordEventChannel}
+                          icon={<Send className="h-4 w-4" />}
+                          buttonClassName="inline-flex items-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase text-violet-50 disabled:opacity-55"
+                        />
+                      {discordChanged ? <span className="text-xs text-amber-100">Save your channels before sending a test.</span> : null}
+                    </div>
+
+                    <div className="mt-6 border-t border-white/10 pt-5">
+                      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)] lg:items-end">
+                        <div>
+                          <div className="flex items-center gap-2 text-sm font-black text-white">
+                            <LockKeyhole className="h-4 w-4 text-emerald-200" />
+                            Private Player-Link Review Channel
+                          </div>
+                          <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-300">
+                            Send new player stat-link requests to a channel hidden from @everyone. DZN rechecks privacy and bot access before every post, and uses a private owner message if the channel is unavailable.
+                          </p>
+                        </div>
+                        <label className="block">
+                          <span className="mb-2 block text-xs font-black uppercase text-zinc-300">Restricted Discord Channel</span>
+                          <select
+                            value={playerLinkApprovalChannelId}
+                            onChange={(event) => setPlayerLinkApprovalChannelId(event.target.value)}
+                            className="w-full rounded-lg border border-white/10 bg-[#080b16] px-3 py-3 text-sm font-bold text-white outline-none focus:border-emerald-300/50"
+                          >
+                            <option value="">Use private owner messages</option>
+                            {playerLinkApprovalChannelId && !(discordChannels?.channels ?? []).some((channel) => channel.id === playerLinkApprovalChannelId && channel.canSelect && channel.restrictedFromEveryone) ? (
+                              <option value={playerLinkApprovalChannelId} disabled>Saved channel needs a fresh private access check</option>
+                            ) : null}
+                            {(discordChannels?.channels ?? [])
+                              .filter((channel) => channel.canSelect && channel.restrictedFromEveryone)
+                              .map((channel) => (
+                                <option key={channel.id} value={channel.id}>
+                                  {channel.categoryName ? `${channel.categoryName} / ` : ""}#{channel.name}
+                                </option>
+                              ))}
+                          </select>
+                          {playerLinkApprovalChannelId && !(discordChannels?.channels ?? []).some((channel) => channel.id === playerLinkApprovalChannelId && channel.canSelect && channel.restrictedFromEveryone) ? (
+                            <span className="mt-2 block text-xs font-bold leading-5 text-amber-200">DZN will use a private owner message until this channel is confirmed hidden from @everyone with the required bot access.</span>
+                          ) : null}
+                        </label>
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center gap-3">
+                        <SaveProgressButton
+                          idleLabel="Save Review Delivery"
+                          savingLabel="Saving..."
+                          refreshingLabel="Refreshing..."
+                          successLabel="Saved"
+                          errorLabel="Retry Save"
+                          state={playerLinkChannelProgress.state}
+                          disabled={!playerLinkChannelChanged}
+                          onClick={savePlayerLinkApprovalChannel}
+                          icon={<Save className="h-4 w-4" />}
+                          buttonClassName="inline-flex items-center gap-2 rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-4 py-3 text-xs font-black uppercase text-emerald-50 disabled:cursor-not-allowed disabled:opacity-55"
+                        />
+                        <span className="text-xs font-bold text-zinc-400">Only channels Discord confirms are hidden from @everyone are listed.</span>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
+              {section === "seasons" ? (
+                <OwnerSeasonsPanel
+                  status={seasonStatus}
+                  loading={seasonStatusLoading}
+                  error={seasonStatusError}
+                  fallbackCategory={settings.server.currentCategory}
+                  actionState={seasonJoinAction}
+                  onRetry={() => refreshSeasonStatus(settings.server.id)}
+                  onJoin={joinSeason}
+                />
+              ) : null}
+              {section === "discovery" ? (
+                <VisibilityPromotionPanel
+                  status={visibilityStatus}
+                  loading={visibilityStatusLoading}
+                  error={visibilityStatusError}
+                  fallbackPlanKey={settings.plan.plan_key}
+                  onRetry={() => refreshVisibilityStatus(settings.server.id)}
+                />
+              ) : null}
+              {section === "promotions" ? (
+                <PromotionCreditsPanel
+                  status={promotionStatus}
+                  loading={promotionStatusLoading}
+                  error={promotionStatusError}
+                  analytics={promotionAnalytics?.server.id === settings.server.id ? promotionAnalytics : null}
+                  analyticsLoading={promotionAnalyticsLoading}
+                  analyticsError={promotionAnalyticsError}
+                  fallbackPlanKey={settings.plan.plan_key}
+                  actionState={promotionAction}
+                  onRetry={() => {
+                    void refreshPromotionStatus(settings.server.id);
+                    void refreshPromotionAnalytics(settings.server.id);
+                  }}
+                  onUseCredit={activatePromotionCredit}
+                />
+              ) : null}
+              {section === "advertising" ? (
+                <div className={styles.stack}>
+                  {listingLimits?.canUseCustomBanner || listingLimits?.canUseOwnerAnnouncement || listingLimits?.canUseProDiscordEmbeds ? (
+                    <ProAdvertSettingsPanel
+                      settings={settings}
+                      advertBannerUrl={advertBannerUrl}
+                      setAdvertBannerUrl={setAdvertBannerUrl}
+                      advertBannerAlt={advertBannerAlt}
+                      setAdvertBannerAlt={setAdvertBannerAlt}
+                      ownerAnnouncement={ownerAnnouncement}
+                      setOwnerAnnouncement={setOwnerAnnouncement}
+                      freshWipePromo={freshWipePromo}
+                      setFreshWipePromo={setFreshWipePromo}
+                      discordEmbedBannerUrl={discordEmbedBannerUrl}
+                      setDiscordEmbedBannerUrl={setDiscordEmbedBannerUrl}
+                      discordEmbedAccentColor={discordEmbedAccentColor}
+                      setDiscordEmbedAccentColor={setDiscordEmbedAccentColor}
+                      changed={proAdvertChanged}
+                      progress={proAdvertProgress}
+                      onSave={() => saveListing("proAdvert")}
+                    />
                   ) : null}
-                  {(discordChannels?.channels ?? [])
-                    .filter((channel) => channel.canSelect && channel.restrictedFromEveryone)
-                    .map((channel) => (
-                      <option key={channel.id} value={channel.id}>
-                        {channel.categoryName ? `${channel.categoryName} / ` : ""}#{channel.name}
-                      </option>
-                    ))}
-                </select>
-                {playerLinkApprovalChannelId && !(discordChannels?.channels ?? []).some((channel) => channel.id === playerLinkApprovalChannelId && channel.canSelect && channel.restrictedFromEveryone) ? (
-                  <span className="mt-2 block text-xs font-bold leading-5 text-amber-200">DZN will use a private owner message until this channel is confirmed hidden from @everyone with the required bot access.</span>
-                ) : null}
-              </label>
-            </div>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <SaveProgressButton
-                idleLabel="Save Review Delivery"
-                savingLabel="Saving..."
-                refreshingLabel="Refreshing..."
-                successLabel="Saved"
-                errorLabel="Retry Save"
-                state={playerLinkChannelProgress.state}
-                disabled={!playerLinkChannelChanged}
-                onClick={savePlayerLinkApprovalChannel}
-                icon={<Save className="h-4 w-4" />}
-                buttonClassName="inline-flex items-center gap-2 rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-4 py-3 text-xs font-black uppercase text-emerald-50 disabled:cursor-not-allowed disabled:opacity-55"
-              />
-              <span className="text-xs font-bold text-zinc-400">Only channels Discord confirms are hidden from @everyone are listed.</span>
-            </div>
+                  <AdvertisingPackagePanel settings={settings} />
+                </div>
+              ) : null}
+            </fieldset>
           </div>
         </div>
-      </section>
-
-      <div className="mt-5 grid gap-5 xl:grid-cols-2">
-        <section className="glass-surface animated-border rounded-lg p-5">
-          <div className="relative z-10">
-            <SectionTitle icon={<Globe2 className="h-5 w-5" />} title="Listing Visibility" />
-            <p className="mt-2 text-sm leading-6 text-zinc-300">Hidden servers keep ADM sync running but do not appear in public listings.</p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <button type="button" onClick={() => setVisibility("public")} className={`rounded-lg border p-4 text-left transition ${visibility === "public" ? "border-emerald-300/45 bg-emerald-400/12" : "border-white/10 bg-white/[0.04]"}`}>
-                <Eye className="h-5 w-5 text-emerald-100" />
-                <span className="mt-2 block text-sm font-black text-white">Public</span>
-                <span className="mt-1 block text-xs leading-5 text-zinc-400">Show in DZN browsing and public profiles.</span>
-              </button>
-              <button type="button" onClick={() => setVisibility("hidden")} className={`rounded-lg border p-4 text-left transition ${visibility === "hidden" ? "border-zinc-300/35 bg-zinc-400/10" : "border-white/10 bg-white/[0.04]"}`}>
-                <EyeOff className="h-5 w-5 text-zinc-100" />
-                <span className="mt-2 block text-sm font-black text-white">Hidden</span>
-                <span className="mt-1 block text-xs leading-5 text-zinc-400">Sync continues without public discovery.</span>
-              </button>
-            </div>
-            <SaveProgressButton
-              idleLabel="Save Visibility"
-              savingLabel="Saving Visibility..."
-              refreshingLabel="Refreshing..."
-              successLabel="Saved"
-              errorLabel="Retry Save"
-              state={visibilityProgress.state}
-              disabled={!visibilityChanged || !settings.editState.canEditVisibility}
-              onClick={() => saveListing("visibility")}
-              icon={<Save className="h-4 w-4" />}
-              className="mt-4"
-              buttonClassName="inline-flex items-center gap-2 rounded-lg border border-emerald-300/25 bg-emerald-400/10 px-4 py-3 text-xs font-black uppercase text-emerald-50 transition hover:border-emerald-300/45 disabled:cursor-not-allowed disabled:opacity-55"
-            />
-          </div>
-        </section>
-
-        <section className="glass-surface animated-border rounded-lg p-5">
-          <div className="relative z-10">
-            <SectionTitle icon={<LockKeyhole className="h-5 w-5" />} title="Advanced Setup" />
-            <p className="mt-2 text-sm leading-6 text-zinc-300">Need to update Discord, bot install, Nitrado token, or service ID? Open Setup.</p>
-            <Link href="/setup" className="mt-4 inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-4 py-3 text-xs font-black uppercase text-zinc-100">
-              <Settings className="h-4 w-4" />
-              Open Setup Page
-            </Link>
-            <div className="mt-5 rounded-lg border border-white/10 bg-black/24 p-3">
-              <p className="text-xs font-black uppercase text-zinc-300">Plan Fairness</p>
-                <p className="mt-2 text-sm leading-6 text-zinc-400">Your plan controls server limits and Pro listing tools. Category cooldowns protect fair competition and cannot be bypassed by upgrading.</p>
-            </div>
-          </div>
-        </section>
       </div>
 
       {confirmingCategory && selectedCategoryOption ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 px-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto py-4 bg-black/70 px-4 backdrop-blur-sm">
           <div className="w-full max-w-lg rounded-lg border border-white/10 bg-[#070b16] p-5 shadow-[0_24px_90px_rgba(0,0,0,0.65)]">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-black uppercase text-violet-200/75">Confirm Category</p>
                 <h2 className="mt-2 text-2xl font-black text-white">Change server category?</h2>
               </div>
-              <button type="button" onClick={() => setConfirmingCategory(false)} className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-200">
+              <button type="button" aria-label="Close" onClick={() => setConfirmingCategory(false)} className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-200">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -1526,19 +1596,14 @@ export function ServerSettingsPage() {
 
 function PageShell({ children, onLogout }: { children: React.ReactNode; onLogout: () => void }) {
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[#02030a] px-4 py-5 text-white sm:px-6 lg:px-8">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_8%,rgba(34,211,238,0.1),transparent_26%),radial-gradient(circle_at_84%_16%,rgba(139,92,246,0.12),transparent_28%)]" />
-      <div className="relative z-10 mx-auto max-w-7xl">
-        <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <main className={styles.shell}>
+      <div className={styles.inner}>
+        <header className={styles.header}>
           <DznLogo compact />
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href="/servers" className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-200">View Network</Link>
-            <Link href="/setup" className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-200">Setup</Link>
-            <button type="button" onClick={onLogout} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-200">
-              <LogOut className="h-4 w-4" />
-              Logout
-            </button>
-          </div>
+          <Link href="/dashboard"><ArrowLeft size={16} />Dashboard</Link>
+          <Link href="/servers" className={styles.network}>Network</Link>
+          <DznCommsLauncher inSettingsHeader />
+          <button type="button" onClick={onLogout} aria-label="Logout"><LogOut size={16} /><span>Logout</span></button>
         </header>
         {children}
       </div>
@@ -1594,13 +1659,16 @@ function OwnerSeasonsPanel({
           <InfoRow label="Eligible seasons" value={loading && !status ? "Loading" : `${eligible.length}`} />
           <InfoRow label="Active entries" value={`${activeEntries.length}`} />
         </div>
+        <details className={styles.more}>
+          <summary>How season matching works</summary>
 
-        <div className="mt-4 rounded-lg border border-cyan-300/18 bg-cyan-400/[0.055] p-4 text-sm font-bold text-cyan-50">
-          {status?.categorySafetyMessage ?? "Servers only compete against the same category."}
-          <span className="mt-2 block text-xs leading-5 text-cyan-100/80">
-            {"Deathmatch -> Deathmatch only. PvP -> PvP only. PvE -> PvE only. Survival -> Survival only."}
-          </span>
-        </div>
+          <div className="mt-4 rounded-lg border border-cyan-300/18 bg-cyan-400/[0.055] p-4 text-sm font-bold text-cyan-50">
+            {status?.categorySafetyMessage ?? "Servers only compete against the same category."}
+            <span className="mt-2 block text-xs leading-5 text-cyan-100/80">
+              {"Deathmatch -> Deathmatch only. PvP -> PvP only. PvE -> PvE only. Survival -> Survival only."}
+            </span>
+          </div>
+        </details>
 
         {error ? (
           <div className="mt-4 rounded-lg border border-amber-300/20 bg-amber-400/10 p-3 text-sm font-bold text-amber-50">
@@ -1614,7 +1682,7 @@ function OwnerSeasonsPanel({
           </div>
         ) : null}
 
-        <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(280px,0.72fr)]">
+        <div className="mt-5 grid gap-3">
           <div className="grid gap-4">
             <SeasonDashboardGroup
               title="Eligible seasons"
@@ -1626,8 +1694,8 @@ function OwnerSeasonsPanel({
             <JoinedSeasonGroup seasons={joined} />
           </div>
 
-          <div className="rounded-lg border border-white/10 bg-black/24 p-4">
-            <p className="text-xs font-black uppercase text-zinc-300">Ineligible seasons</p>
+          <details className={styles.more}>
+            <summary>Ineligible seasons ({ineligible.length})</summary>
             {ineligible.length ? (
               <div className="mt-3 grid gap-2">
                 {ineligible.slice(0, 5).map((season) => (
@@ -1651,7 +1719,7 @@ function OwnerSeasonsPanel({
                 Free listings can join normal seasons. Pro improves public presentation, discovery, and advertising tools around your server, but paid plans do not improve season scores or rank.
               </p>
             </div>
-          </div>
+          </details>
         </div>
       </div>
     </section>
@@ -1816,7 +1884,9 @@ function AdvertisingPackagePanel({ settings }: { settings: SettingsResponse }) {
             </Link>
           ) : null}
         </div>
-        <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <details className={styles.more}>
+          <summary>Compare advertising features</summary>
+        <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {features.map((feature) => {
             const Icon = feature.icon;
             return (
@@ -1839,6 +1909,7 @@ function AdvertisingPackagePanel({ settings }: { settings: SettingsResponse }) {
             );
           })}
         </div>
+        </details>
       </div>
     </section>
   );
@@ -2066,7 +2137,6 @@ function VisibilityPromotionPanel({
               <CompletenessMeter title="Badge showcase completeness" status={status.badgeShowcaseCompleteness} />
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-2">
               <div className="rounded-lg border border-white/10 bg-black/24 p-4">
                 <p className="text-xs font-black uppercase text-zinc-300">Recommended actions</p>
                 <ul className="mt-3 grid gap-2 text-sm leading-6 text-zinc-300">
@@ -2079,8 +2149,8 @@ function VisibilityPromotionPanel({
                 </ul>
               </div>
 
-              <div className={`rounded-lg border p-4 ${upgradeBenefits.length ? "border-violet-300/20 bg-violet-400/10" : "border-emerald-300/20 bg-emerald-400/10"}`}>
-                <p className="text-xs font-black uppercase text-zinc-200">{upgradeBenefits.length ? "Upgrade benefits" : "Pro listing tools active"}</p>
+            <details className={styles.more}>
+              <summary>{upgradeBenefits.length ? "Upgrade benefits" : "Pro listing tools active"}</summary>
                 {upgradeBenefits.length ? (
                   <ul className="mt-3 grid gap-2 text-sm leading-6 text-violet-50">
                     {upgradeBenefits.map((benefit) => (
@@ -2095,8 +2165,7 @@ function VisibilityPromotionPanel({
                     Pro presentation, spotlight eligibility, and featured rotation tools are active. No upgrade needed.
                   </p>
                 )}
-              </div>
-            </div>
+            </details>
 
             <p className="text-xs leading-5 text-zinc-500">{status.visibilityExplanation.fairness}</p>
           </div>
@@ -2190,46 +2259,19 @@ function PromotionCreditsPanel({
               </div>
             ) : null}
 
-            <PromotionResultsPanel
-              analytics={analytics}
-              loading={analyticsLoading}
-              error={analyticsError}
-              fallbackActivePromotionCount={status.activePromotions.length}
-              fallbackCreditsUsed={status.creditsUsed}
-              onRetry={onRetry}
-            />
+            <details className={styles.more}>
+              <summary>Promotion results</summary>
+              <PromotionResultsPanel
+                analytics={analytics}
+                loading={analyticsLoading}
+                error={analyticsError}
+                fallbackActivePromotionCount={status.activePromotions.length}
+                fallbackCreditsUsed={status.creditsUsed}
+                onRetry={onRetry}
+              />
+            </details>
 
-            <div className="grid gap-3 lg:grid-cols-2">
-              <div className="rounded-lg border border-white/10 bg-black/24 p-4">
-                <p className="text-xs font-black uppercase text-zinc-300">Active promotions</p>
-                {status.activePromotions.length ? (
-                  <div className="mt-3 grid gap-2">
-                    {status.activePromotions.map((promotion) => (
-                      <div key={promotion.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300/20 bg-emerald-400/10 px-3 py-2">
-                        <span className="text-sm font-black text-emerald-50">{promotion.label}</span>
-                        <span className="text-xs font-bold text-emerald-100/85">Ends {formatDate(promotion.endsAt)}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mt-3 text-sm leading-6 text-zinc-400">No active promotions.</p>
-                )}
-              </div>
-
-              <div className={`rounded-lg border p-4 ${upgradeBenefits.length ? "border-violet-300/20 bg-violet-400/10" : "border-emerald-300/20 bg-emerald-400/10"}`}>
-                <p className="text-xs font-black uppercase text-zinc-200">{upgradeBenefits.length ? "Upgrade benefits" : "Promotion tools active"}</p>
-                <ul className="mt-3 grid gap-2 text-sm leading-6 text-zinc-100">
-                  {(upgradeBenefits.length ? upgradeBenefits : status.promotionBenefits).map((benefit) => (
-                    <li key={benefit} className="flex gap-2">
-                      <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-cyan-200" />
-                      <span>{benefit}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
               {promotionTypes.map((promotion) => {
                 const active = activeTypes.has(promotion.promotionType);
                 const busy = actionState.busy && actionState.promotionType === promotion.promotionType;
@@ -2267,6 +2309,32 @@ function PromotionCreditsPanel({
                 );
               })}
             </div>
+              <div className="rounded-lg border border-white/10 bg-black/24 p-4">
+                <p className="text-xs font-black uppercase text-zinc-300">Active promotions</p>
+                {status.activePromotions.length ? (
+                  <div className="mt-3 grid gap-2">
+                    {status.activePromotions.map((promotion) => (
+                      <div key={promotion.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-300/20 bg-emerald-400/10 px-3 py-2">
+                        <span className="text-sm font-black text-emerald-50">{promotion.label}</span>
+                        <span className="text-xs font-bold text-emerald-100/85">Ends {formatDate(promotion.endsAt)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm leading-6 text-zinc-400">No active promotions.</p>
+                )}
+              </div>
+            <details className={styles.more}>
+              <summary>{upgradeBenefits.length ? "Upgrade benefits" : "Promotion tools active"}</summary>
+                <ul className="mt-3 grid gap-2 text-sm leading-6 text-zinc-100">
+                  {(upgradeBenefits.length ? upgradeBenefits : status.promotionBenefits).map((benefit) => (
+                    <li key={benefit} className="flex gap-2">
+                      <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-cyan-200" />
+                      <span>{benefit}</span>
+                    </li>
+                  ))}
+                </ul>
+            </details>
 
             <p className="text-xs leading-5 text-zinc-500">
               Free listings use standard discovery without monthly promotion credits. Pro Listing unlocks promotion tools for directory, featured, and spotlight surfaces. Promotions never change competitive rankings.
