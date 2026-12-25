@@ -72,7 +72,7 @@ const scenarios = {
       "Gameplay summary",
       "Calling cards",
       "Private by default",
-      "Last saved: not saved yet",
+      "No saved changes yet",
       "Choose which approved sections can appear on your public DZN profile link",
       "Profile attribution across other DZN surfaces remains blocked",
       "Turn on public profile only when you want approved sections",
@@ -213,6 +213,12 @@ async function main() {
         text = await inspectHubPanels(page, capture, ready);
       } else {
         await waitForText(page, scenario.mustContain[0]);
+        if (capture.scenario === "profilePrivacy") {
+          await waitForText(page, "How privacy works");
+          await page.send("Runtime.evaluate", {
+            expression: "document.querySelector('#profile-settings details summary')?.click()",
+          });
+        }
         await waitForText(page, scenario.mustContain.at(-1));
         text = await pageText(page);
       }

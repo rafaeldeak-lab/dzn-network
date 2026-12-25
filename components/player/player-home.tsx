@@ -35,6 +35,7 @@ import type { ReactNode } from "react";
 
 import { DznCommsLauncher } from "@/components/comms/dzn-comms-launcher";
 import { PlayerGameIdentityLinks } from "@/components/player/player-game-identity-links";
+import field from "./profile-station.module.css";
 import { PrivateSupporterCards } from "@/components/player/private-supporter-cards";
 import { PlayerProfilePrivacySettings } from "@/components/player/profile-privacy-settings";
 import { SiteHeaderAuthState } from "@/components/site-header";
@@ -292,12 +293,6 @@ const playerActionCards: PlayerActionCard[] = [
   },
 ];
 
-const profileStatusCards = [
-  "Discord login verifies the player account before this page unlocks.",
-  "Saved servers, reviews, challenges, calling cards, and profile visibility remain player-side features.",
-  "Competitive leaderboards, event scoring, Server Wars, and eligibility stay independent from profile display choices.",
-];
-
 const ownerSetupFallbackHref = "/pricing?intent=owner_setup&returnTo=%2Fsetup";
 
 async function requestPlayerHub(): Promise<PlayerHubRequestResult> {
@@ -369,7 +364,12 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
     const requestedSection = profileSectionFromHash(window.location.hash);
     if (!requestedSection || requestedSection !== activeProfileSection) return;
     const frame = requestAnimationFrame(() => {
-      document.getElementById(requestedSection)?.scrollIntoView({ block: "start", behavior: "auto" });
+      const target = document.getElementById(requestedSection);
+      if (!target) return;
+      const top = target.getBoundingClientRect().top;
+      if (top < 150 || top > window.innerHeight * 0.64) {
+        target.scrollIntoView({ block: "start", behavior: "auto" });
+      }
     });
     return () => cancelAnimationFrame(frame);
   }, [mode, authState.status, activeProfileSection]);
@@ -554,7 +554,7 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
         ) : (
           <>
           {authState.status === "logged_in" ? (
-            <ProfilePageIntro displayName={profileHandlePreview} />
+            <ProfilePageIntro displayName={profileHandlePreview} section={activeProfileSection} />
           ) : (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
           <div className="rounded-lg border border-cyan-300/25 bg-slate-950/78 p-5 shadow-[0_0_42px_rgba(34,211,238,0.12)] backdrop-blur">
@@ -615,7 +615,7 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
         )}
 
         {mode === "profile" && authState.status === "logged_in" ? (
-          <div className="min-w-0">
+          <div className={field.panels}>
             {visitedProfileSections.has("profile-summary") ? (
               <div hidden={activeProfileSection !== "profile-summary"}><ProfileProgressionPanel state={hubState} showPrivateSupporterCards /></div>
             ) : null}
@@ -813,71 +813,53 @@ function ProfileWorkspaceNavigation({
   activeSection: ProfileSectionId;
   onSelect: (section: ProfileSectionId) => void;
 }) {
-  const sections: Array<{ id: ProfileSectionId; label: string; description: string; icon: ReactNode }> = [
-    { id: "profile-summary", label: "Overview", description: "Stats and profile status", icon: <UserRound aria-hidden="true" className="h-4 w-4" /> },
-    { id: "game-account", label: "Game Stats", description: "Linked accounts and requests", icon: <Gamepad2 aria-hidden="true" className="h-4 w-4" /> },
-    { id: "profile-settings", label: "Privacy & Sharing", description: "Public profile controls", icon: <Share2 aria-hidden="true" className="h-4 w-4" /> },
+  const sections: Array<{ id: ProfileSectionId; label: string; icon: ReactNode }> = [
+    { id: "profile-summary", label: "Overview", icon: <UserRound aria-hidden="true" /> },
+    { id: "game-account", label: "Game Stats", icon: <Gamepad2 aria-hidden="true" /> },
+    { id: "profile-settings", label: "Privacy & Sharing", icon: <Share2 aria-hidden="true" /> },
   ];
-
   return (
-    <nav aria-label="Profile sections" className="sticky top-20 z-20 grid gap-2 rounded-lg border border-cyan-300/25 bg-slate-950/95 p-2 shadow-[0_16px_38px_rgba(2,6,23,0.55)] backdrop-blur md:grid-cols-3">
-      {sections.map((section) => {
-        const selected = activeSection === section.id;
-        return (
-          <button
-            key={section.id}
-            type="button"
-            onClick={() => onSelect(section.id)}
-            aria-current={selected ? "page" : undefined}
-            className={`flex min-h-14 items-center gap-3 rounded-md border px-3 py-2 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 ${
-              selected
-                ? "border-cyan-200/60 bg-cyan-300/14 text-white shadow-[inset_3px_0_0_rgba(34,211,238,0.9)]"
-                : "border-transparent bg-white/[0.03] text-slate-300 hover:border-white/15 hover:bg-white/[0.07]"
-            }`}
-          >
-            <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${selected ? "border-cyan-200/45 bg-cyan-300/12 text-cyan-100" : "border-white/10 bg-slate-950/70 text-slate-400"}`}>
-              {section.icon}
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-black uppercase">{section.label}</span>
-              <span className="mt-0.5 block text-xs font-semibold text-slate-400">{section.description}</span>
-            </span>
-          </button>
-        );
-      })}
+    <nav aria-label="Profile sections" className={field.tabs}>
+      {sections.map(({ id, label, icon }) => (
+        <button key={id} type="button" onClick={() => onSelect(id)} aria-current={activeSection === id ? "page" : undefined}>
+          {icon}<span>{label}</span>
+        </button>
+      ))}
     </nav>
   );
 }
 
-function ProfilePageIntro({ displayName }: { displayName: string }) {
+function ProfilePageIntro({ displayName, section }: { displayName: string; section: ProfileSectionId }) {
+  const [paused, setPaused] = useState(false);
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-cyan-300/25 bg-slate-950/88 p-4 shadow-[0_0_42px_rgba(34,211,238,0.12)] backdrop-blur sm:p-5 lg:flex-row lg:items-center lg:justify-between">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-2 rounded-md border border-cyan-300/35 bg-cyan-300/10 px-2.5 py-1 text-[0.68rem] font-black uppercase text-cyan-100">
-            <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
-            Private Player Profile
-          </span>
-          <span className="max-w-full truncate rounded-md border border-emerald-300/25 bg-emerald-300/10 px-2.5 py-1 text-[0.68rem] font-black uppercase text-emerald-100">
-            {displayName} - Discord verified
-          </span>
+    <header className={field.banner} data-paused={paused}>
+      <div className={field.scene} key={section} data-view={section} aria-hidden="true">
+        <div className={field.haze} />
+        {section === "profile-summary" ? <div className={field.flock}>
+          {[0,1,2,3,4].map(i => <span key={i}><i/><i/></span>)}
+        </div> : <div className={field.sweep} />}
+        <div className={field.signal} />
+      </div>
+      <div className={field.topline}>
+        <Link href="/player"><ChevronRight aria-hidden="true" /> Player Hub</Link>
+        <div>
+          <Link href="/servers">Servers <ExternalLink aria-hidden="true"/></Link>
+          <Link href="/player/fair-play"><ShieldCheck aria-hidden="true"/> Fair Play</Link>
+          <button type="button" aria-label={paused ? "Resume motion" : "Pause motion"} aria-pressed={paused}
+            onClick={() => setPaused(!paused)}>
+            <svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
+              <path d={paused ? "M5 2 L16 9 L5 16Z" : "M4 3h3v12H4zM11 3h3v12h-3z"}/>
+            </svg>
+          </button>
         </div>
-        <h1 className="mt-3 text-2xl font-black uppercase leading-tight text-white sm:text-3xl">Manage My Player Profile</h1>
-        <p className="mt-2 max-w-3xl text-sm font-semibold leading-6 text-slate-300">
-          Switch between your stats, linked game account, and public profile controls without searching through the full Player Hub.
-        </p>
       </div>
-      <div className="flex shrink-0 flex-wrap gap-2">
-        <Link href="/player" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-cyan-200/55 bg-cyan-300 px-3 text-xs font-black uppercase text-slate-950">
-          Player Hub
-          <ChevronRight aria-hidden="true" className="h-4 w-4" />
-        </Link>
-        <Link href="/servers" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-white/15 bg-white/8 px-3 text-xs font-black uppercase text-white">
-          Servers
-          <ExternalLink aria-hidden="true" className="h-4 w-4" />
-        </Link>
+      <div className={field.nameplate}>
+        <span><i/> DZN &nbsp; / &nbsp; Private Player Profile</span>
+        <h1>{displayName}</h1>
+        <p><ShieldCheck aria-hidden="true" /> Discord verified</p>
       </div>
-    </section>
+      <span className={field.caption}>Manage My Player Profile</span>
+    </header>
   );
 }
 
@@ -1070,84 +1052,52 @@ function ProfileProgressionPanel({ state, showPrivateSupporterCards = false }: {
       : profile?.public_profile_status === "unavailable" ? "Status unavailable" : "Not published";
 
   return (
-    <section id="profile-summary" aria-labelledby="profile-summary-title" className="min-w-0 scroll-mt-72 rounded-lg border border-emerald-300/25 bg-slate-950/78 p-3 backdrop-blur sm:p-4 md:scroll-mt-44">
-      <div className="flex items-center gap-3">
-        <span className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-emerald-300/35 bg-emerald-300/10 text-emerald-100">
-          <UserRound aria-hidden="true" className="h-4 w-4" />
-        </span>
-        <div>
-          <h2 id="profile-summary-title" className="text-base font-black uppercase text-white">My Profile</h2>
-        </div>
-      </div>
-
+    <section id="profile-summary" aria-labelledby="profile-summary-title" className={showPrivateSupporterCards ? field.summary : "min-w-0 rounded-lg border border-emerald-300/25 bg-slate-950/78 p-4"}>
       {profile && progression ? (
-        <div className="mt-3 space-y-3">
-          <div className="grid gap-3 xl:grid-cols-[minmax(0,0.95fr)_minmax(24rem,1.05fr)] xl:items-start">
-            <div className="min-w-0">
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex min-w-0 items-start gap-2.5">
-                  <DiscordIdentityAvatar displayName={profile.display_name} avatarUrl={profileAvatarUrl} size="summary" />
-                  <div className="min-w-0">
-                    <p className="break-words text-base font-black text-white [overflow-wrap:anywhere]">{profile.display_name}</p>
-                    <p className="mt-0.5 text-[0.68rem] font-black uppercase text-emerald-100">Discord verified private account</p>
-                    <p className="mt-1.5 text-sm font-semibold leading-5 text-slate-300">{profile.public_profile_message}</p>
-                  </div>
-                </div>
-                <span className="inline-flex w-fit items-center gap-2 rounded-md border border-emerald-300/25 bg-emerald-300/10 px-2.5 py-1 text-[0.68rem] font-black uppercase text-emerald-100">
-                  {publicStatus}
-                </span>
+        <div className="space-y-4">
+          <div className={field.overview}>
+            <div className={field.identity}>
+              <div className={field.flex}>
+                <h2 id="profile-summary-title"><UserRound aria-hidden="true"/>My Profile</h2>
+                <span className={field.status} data-public={publicStatus === "Public"}>{publicStatus}</span>
               </div>
-              <nav aria-label="My profile actions" className="mt-2.5 flex flex-wrap gap-1.5">
-                <Link href="/player/cabinet" className="inline-flex min-h-10 items-center gap-2 rounded-md border border-violet-300/40 bg-violet-400/10 px-2.5 py-1.5 text-xs font-bold text-violet-100 hover:bg-violet-400/20">
-                  <Sparkles aria-hidden="true" className="h-4 w-4 shrink-0" /> Player Vault
-                </Link>
-                <a href="/player/profile#profile-settings" className="inline-flex min-h-10 items-center gap-2 rounded-md border border-emerald-300/30 px-2.5 py-1.5 text-xs font-bold text-emerald-100 hover:bg-emerald-300/10">
-                  <Pencil aria-hidden="true" className="h-4 w-4 shrink-0" /> Edit profile
-                </a>
-                <a href="/player/profile#game-account" className="inline-flex min-h-10 items-center gap-2 rounded-md border border-cyan-300/30 px-2.5 py-1.5 text-xs font-bold text-cyan-100 hover:bg-cyan-300/10">
-                  <Gamepad2 aria-hidden="true" className="h-4 w-4 shrink-0" /> Game account
-                </a>
+              <div className={field.person}>
+                <DiscordIdentityAvatar displayName={profile.display_name} avatarUrl={profileAvatarUrl} size="summary" />
+                <div><strong>{profile.display_name}</strong><p>{profile.public_profile_message}</p></div>
+              </div>
+              <div className={field.counts}>
+                <MetricTile label={profile.linked_game_profiles === 1 ? "Game profile" : "Game profiles"} value={profile.linked_game_profiles === null ? "--" : String(profile.linked_game_profiles)} />
+                <MetricTile label={profile.linked_public_servers === 1 ? "Public server" : "Public servers"} value={profile.linked_public_servers === null ? "--" : String(profile.linked_public_servers)} />
+              </div>
+              <nav aria-label="My profile actions" className={field.actions}>
+                <a href="/player/profile#profile-settings"><Pencil aria-hidden="true" /> Edit profile</a>
+                <a href="/player/profile#game-account"><Gamepad2 aria-hidden="true" /> Game account</a>
+                <Link href="/player/cabinet"><Sparkles aria-hidden="true" /> Player Vault</Link>
                 {profile.public_profile_status === "published" && profile.public_profile_href ? (
-                  <Link href={profile.public_profile_href} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-white/25 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/10">
-                    <ExternalLink aria-hidden="true" className="h-4 w-4 shrink-0" /> View public profile
-                  </Link>
+                  <Link href={profile.public_profile_href}><ExternalLink aria-hidden="true" /> View public profile</Link>
                 ) : null}
               </nav>
-              <div className="mt-2.5 grid grid-cols-2 gap-1.5">
-                <MetricTile label="Game Profiles" value={profile.linked_game_profiles === null ? "--" : String(profile.linked_game_profiles)} />
-                <MetricTile label="Public Servers" value={profile.linked_public_servers === null ? "--" : String(profile.linked_public_servers)} />
-              </div>
-
             </div>
-
-            <div className="min-w-0 border-t border-white/10 pt-3 xl:border-l xl:border-t-0 xl:pl-3 xl:pt-0">
-              <div className="flex items-center gap-2.5">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-cyan-300/30 bg-cyan-300/10 text-cyan-100">
-                  <Activity aria-hidden="true" className="h-4 w-4" />
-                </span>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-black uppercase text-white">My Player Stats</h3>
-                  <p className="text-xs font-semibold leading-5 text-slate-300">{progression.message}</p>
-                </div>
-              </div>
-              <dl aria-label="Player statistics" className="mt-2.5 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-cyan-300/18 bg-white/10 sm:grid-cols-4">
+            <div className={field.stats}>
+              <h3><Activity aria-hidden="true"/>My Player Stats</h3>
+              {!hasStats && <p>{progression.message}</p>}
+              <dl aria-label="Player statistics" className={field.metrics}>
                 <CompactStat label="Kills" value={hasStats && progression.gameplay_totals.kills !== null ? String(progression.gameplay_totals.kills) : "--"} />
                 <CompactStat label="Total deaths" value={hasStats && progression.gameplay_totals.deaths !== null ? String(progression.gameplay_totals.deaths) : "--"} />
                 <CompactStat label="Suicides" value={hasStats && progression.gameplay_totals.suicides !== null ? String(progression.gameplay_totals.suicides) : "--"} />
                 <CompactStat label="Longest" value={hasStats && progression.gameplay_totals.longest_kill_distance !== null ? formatDistance(progression.gameplay_totals.longest_kill_distance) : "--"} />
               </dl>
-              {hasStats ? <p className="mt-2 text-[0.7rem] font-semibold leading-4 text-slate-400">Total deaths include recorded PvP, environment, and suicide deaths. Ranked K/D counts PvP deaths and suicides. Natural deaths do not affect K/D.</p> : null}
               {progression.featured_server ? (
                 <Link
                   href={`/servers/profile?slug=${encodeURIComponent(progression.featured_server.public_slug)}`}
-                  className="group mt-2.5 flex items-center justify-between gap-3 rounded-md border border-cyan-300/18 bg-slate-950/50 px-2.5 py-2 transition hover:border-cyan-200/45"
+                  className={field.featured}
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-black uppercase text-white transition group-hover:text-cyan-100">
                       {progression.featured_server.server_name}
                     </span>
                     <span className="mt-0.5 block truncate text-[0.6rem] font-bold uppercase text-slate-400">
-                      {progression.featured_server.server_type} - {progression.featured_server.platform ?? "Platform TBA"} - {publicMapLabel(progression.featured_server.map_name)}
+                      {[progression.featured_server.server_type?.replaceAll("_", " "), progression.featured_server.platform, publicMapLabel(progression.featured_server.map_name)].filter(Boolean).join(" · ")}
                     </span>
                     <span className="mt-0.5 block text-[0.7rem] font-semibold text-slate-300">
                       {progression.featured_server.kills} kills / {progression.featured_server.deaths} total deaths / {formatDistance(progression.featured_server.longest_kill_distance)} longest
@@ -1157,28 +1107,23 @@ function ProfileProgressionPanel({ state, showPrivateSupporterCards = false }: {
                 </Link>
               ) : null}
 
-              <div className="mt-2.5 border-t border-white/10 pt-2.5">
-                <h3 className="text-xs font-black uppercase text-white">Player Progression</h3>
-                <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                {progression.tracks.map((track) => (
-                  <li key={track.key} className="flex min-w-0 items-center gap-1.5 rounded-md border border-white/8 bg-white/[0.025] px-2 py-1 text-[0.68rem]">
-                    <span className="min-w-0 truncate font-bold text-violet-100">{track.label}</span>
-                    <span className="shrink-0 text-slate-400">Not available yet</span>
-                  </li>
-                ))}
-                </ul>
-              </div>
+              <details className={field.fold}>
+                <summary>Player progression &amp; K/D</summary>
+                <p>Total deaths include every recorded death. Ranked K/D counts PvP deaths and suicides. Natural deaths do not affect K/D.</p>
+                <ul>{progression.tracks.map((track) => (
+                  <li key={track.key}>{track.label}<span>Not available yet</span></li>
+                ))}</ul>
+              </details>
             </div>
           </div>
           {showPrivateSupporterCards ? <PrivateSupporterCards /> : null}
         </div>
       ) : (
-        <div className="mt-5 grid gap-3">
-          {profileStatusCards.map((copy) => (
-            <div key={copy} className="rounded-md border border-white/10 bg-white/6 p-3 text-sm font-semibold leading-6 text-slate-200">
-              {copy}
-            </div>
-          ))}
+        <div className={field.identity}>
+          <h2 id="profile-summary-title">My Profile</h2>
+          <p role="status" className={field.hint}>
+            {state.status === "loading" ? "Loading your profile…" : "Your profile is unavailable right now. Refresh to try again."}
+          </p>
         </div>
       )}
     </section>

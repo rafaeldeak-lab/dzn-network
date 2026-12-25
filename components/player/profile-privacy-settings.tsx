@@ -1,6 +1,7 @@
 "use client";
 
-import { ExternalLink, Eye, EyeOff, Loader2, ShieldCheck, ToggleLeft, ToggleRight } from "lucide-react";
+import { ExternalLink, Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
+import field from "./profile-station.module.css";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
@@ -130,25 +131,12 @@ export function PlayerProfilePrivacySettings({ onSaved }: { onSaved?: () => void
   }
 
   return (
-    <section id="profile-settings" aria-busy={state.status === "loading"} className="scroll-mt-72 rounded-lg border border-cyan-300/25 bg-slate-950/78 p-5 shadow-[0_0_42px_rgba(34,211,238,0.1)] backdrop-blur md:scroll-mt-44">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-cyan-300/35 bg-cyan-300/10 text-cyan-100">
-            <ShieldCheck aria-hidden="true" className="h-5 w-5" />
-          </span>
-          <div>
-            <h2 className="text-lg font-black uppercase text-white">Profile Privacy Preferences</h2>
-            <p className="mt-1 max-w-3xl text-sm font-semibold leading-6 text-slate-300">
-              Choose which approved sections can appear on your public DZN profile link. Profile attribution across other DZN surfaces remains blocked until its own approval slice.
-            </p>
-            <p className="mt-2 max-w-3xl text-xs font-semibold leading-5 text-slate-400">
-              Generated profile handles are presentation-only and never bypass the visibility choices saved here.
-            </p>
-          </div>
-        </div>
+    <section id="profile-settings" className={field.privacy} aria-busy={state.status === "loading"}>
+      <div className={field.flex}>
+        <h2><ShieldCheck aria-hidden="true" /> Profile Privacy Preferences</h2>
         <span className={`inline-flex w-fit items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-black uppercase ${publicStatus.tone}`}>
           {state.data?.settings.public_profile_enabled ? <Eye aria-hidden="true" className="h-4 w-4" /> : <EyeOff aria-hidden="true" className="h-4 w-4" />}
-          {publicStatus.label}
+          {state.status === "saving" ? "Saving…" : publicStatus.label}
         </span>
       </div>
 
@@ -160,8 +148,20 @@ export function PlayerProfilePrivacySettings({ onSaved }: { onSaved?: () => void
       ) : null}
 
       {state.data ? (
-        <div className="mt-5 space-y-4">
-          <div className="grid gap-3 md:grid-cols-2">
+        <div className={field.privacyGrid}>
+          <div className={field.switchPanel}>
+            <div className={field.flex}>
+              <h3>What people see</h3>
+              <button type="button" className={field.jump} disabled={state.status === "saving"} onClick={() => {
+                const preview = document.getElementById("profile-visitor-view");
+                preview?.focus({ preventScroll: true });
+                preview?.scrollIntoView({ block:"start" });
+              }}>Preview ↓</button>
+            </div>
+            <p>{state.data.settings.public_profile_enabled
+              ? "Each switch saves automatically."
+              : "Your profile is private. These settings apply when you publish."}</p>
+            <div className={field.switches}>
             {state.data.sections.map((section) => (
               <PrivacyToggle
                 key={section.key}
@@ -170,61 +170,49 @@ export function PlayerProfilePrivacySettings({ onSaved }: { onSaved?: () => void
                 onToggle={onToggle}
               />
             ))}
+            </div>
+            <div role="status" className={field.feedback} data-error={state.status === "error"}>
+              {state.status === "saving" && <Loader2 aria-hidden="true" className="animate-spin" />}
+              {state.message || (state.data.updated_at ? "Last saved · " + formatSavedAt(state.data.updated_at) : "No saved changes yet")}
+            </div>
+            <details className={field.fold}>
+              <summary>How privacy works</summary>
+              <p>Choose which approved sections can appear on your public DZN profile link. Profile attribution across other DZN surfaces remains blocked.</p>
+              <p>{state.data.message}</p>
+              {state.data.fairness_boundary.map(line => <p key={line}>{line}</p>)}
+              {state.status !== "saving" && state.data.settings.public_profile_enabled && state.data.public_profile_status === "published" && state.data.public_profile_href ? (
+                <Link href={state.data.public_profile_href} className={field.textLink}>
+                  View Public Profile <ExternalLink aria-hidden="true" />
+                </Link>
+              ) : null}
+            </details>
           </div>
-
+          {state.status === "saving" ? <div className={field.preview} role="status">Updating visitor preview…</div> :
           <PublicProfileOwnerPreviewPanel
             publicProfileEnabled={state.data.settings.public_profile_enabled}
             publicProfileHref={state.data.public_profile_href}
             publicProfileHandle={state.data.public_profile_handle}
             sections={state.data.sections}
-          />
-
+          />}
           <CommunityDirectoryConsent />
-
-          <div className="rounded-md border border-violet-300/20 bg-violet-300/8 p-4">
-            <p className="text-xs font-black uppercase text-violet-100">Saved Preference Boundary</p>
-            <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">{state.data.message}</p>
-            {state.data.public_profile_href ? (
-              <Link
-                href={state.data.public_profile_href}
-                className="mt-3 inline-flex min-h-10 items-center gap-2 rounded-md border border-cyan-200/45 bg-cyan-300/12 px-3 text-xs font-black uppercase text-cyan-50 transition hover:border-cyan-100/70 hover:bg-cyan-300/18"
-              >
-                <ExternalLink aria-hidden="true" className="h-4 w-4" />
-                View Public Profile
-              </Link>
-            ) : null}
-            <p className="mt-2 text-sm font-semibold leading-6 text-slate-400">
-              Last saved: {formatSavedAt(state.data.updated_at)}. Source: {state.data.source.replace(/_/g, " ")}.
-            </p>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {state.data.fairness_boundary.map((line) => (
-              <div key={line} className="rounded-md border border-amber-300/20 bg-amber-300/8 p-3 text-sm font-semibold leading-6 text-amber-50">
-                {line}
-              </div>
-            ))}
-          </div>
         </div>
       ) : null}
-
-      {state.status === "error" ? (
-        <div className="mt-5 rounded-md border border-rose-300/30 bg-rose-400/10 p-4 text-sm font-semibold leading-6 text-rose-50">
-          {state.message}
-        </div>
-      ) : null}
-
-      {state.status === "saving" ? (
-        <p className="mt-4 flex items-center gap-2 text-sm font-semibold text-cyan-100" aria-live="polite">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-          {state.message}
-        </p>
-      ) : state.message ? (
-        <p className="mt-4 text-sm font-semibold text-emerald-100" aria-live="polite">{state.message}</p>
-      ) : null}
+      {state.status === "error" && !state.data && <p role="alert" className={field.feedback}>{state.message}</p>}
     </section>
   );
 }
+
+const captions: Record<PrivacyPreferenceKey, string> = {
+  public_profile_enabled: "Let visitors open your DZN profile.",
+  show_display_name: "Your DZN player name.",
+  show_discord_identity: "Your Discord photo and connection status.",
+  show_gameplay_summary: "Stats across linked public servers.",
+  show_featured_server: "A highlight from a linked server.",
+  show_xp_progress: "XP and items you also share in the Vault.",
+  show_challenge_progress: "Progress on challenges you enter.",
+  show_calling_cards: "Calling cards you’ve earned.",
+  show_award_dates: "When you earned each award.",
+};
 
 function PrivacyToggle({
   section,
@@ -241,26 +229,17 @@ function PrivacyToggle({
       type="button"
       onClick={() => onToggle(section.key, !enabled)}
       disabled={saving}
-      className={`group flex min-h-[118px] items-start justify-between gap-4 rounded-md border p-4 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 disabled:cursor-not-allowed disabled:opacity-70 ${
-        enabled
-          ? "border-cyan-300/35 bg-cyan-300/10 hover:border-cyan-100/65"
-          : "border-white/10 bg-white/6 hover:border-white/25"
-      }`}
+      className={field.switchRow}
+      data-master={section.key === "public_profile_enabled"}
+      aria-describedby={"setting-" + section.key}
       aria-pressed={enabled}
       aria-label={`${enabled ? "Hide" : "Show"} ${section.label} on public profile surfaces`}
     >
-      <span className="min-w-0">
-        <span className="block text-sm font-black uppercase text-white">{section.label}</span>
-        <span className="mt-2 block text-sm font-semibold leading-6 text-slate-300">{section.description}</span>
-        <span className="mt-3 inline-flex rounded-md border border-white/10 bg-white/6 px-2 py-1 text-[10px] font-black uppercase text-slate-300">
-          Default {section.default_value ? "on" : "off"}
-        </span>
+      <span>
+        <strong>{section.label}</strong>
+        <span id={"setting-" + section.key}>{captions[section.key] ?? section.description}</span>
       </span>
-      <span className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${
-        enabled ? "border-cyan-300/45 bg-cyan-300/12 text-cyan-100" : "border-slate-500/40 bg-slate-900/80 text-slate-300"
-      }`}>
-        {enabled ? <ToggleRight aria-hidden="true" className="h-5 w-5" /> : <ToggleLeft aria-hidden="true" className="h-5 w-5" />}
-      </span>
+      <span aria-hidden="true" className={field.toggle}><i /></span>
     </button>
   );
 }

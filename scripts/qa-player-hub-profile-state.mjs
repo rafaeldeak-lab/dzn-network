@@ -35,7 +35,13 @@ function hub(publicState, statsState) {
   };
 }
 function privacy(enabled) {
-  return { ok: true, settings: { public_profile_enabled: enabled }, sections: [{ key: "public_profile_enabled", label: "Public profile", description: "Share the sections you choose.", default_value: false, enabled }], public_profile_status: enabled ? "published" : "private_by_default", public_profile_handle: enabled ? "profile-qa-player" : null, public_profile_href: enabled ? "/players/profile-qa-player" : null, source: "player_profile_privacy_preferences", updated_at: null, private: true, presentation_only: true, message: "Fixture privacy settings", fairness_boundary: [] };
+  const extras = [
+    ["show_display_name", "Display name"], ["show_discord_identity", "Discord photo and connection"],
+    ["show_gameplay_summary", "Gameplay summary"], ["show_featured_server", "Featured server"],
+    ["show_xp_progress", "XP progress"], ["show_challenge_progress", "Challenge progress"],
+    ["show_calling_cards", "Calling cards"], ["show_award_dates", "Award dates"],
+  ].map(([key, label]) => ({ key, label, description: label, enabled: key !== "show_discord_identity", default_value: false }));
+  return { ok: true, settings: { ...Object.fromEntries(extras.map(x => [x.key, x.enabled])), public_profile_enabled: enabled }, sections: [{ key: "public_profile_enabled", label: "Public profile", description: "Share the sections you choose.", default_value: false, enabled }, ...extras], public_profile_status: enabled ? "published" : "private_by_default", public_profile_handle: enabled ? "profile-qa-player" : null, public_profile_href: enabled ? "/players/profile-qa-player" : null, source: "player_profile_privacy_preferences", updated_at: null, private: true, presentation_only: true, message: "Fixture privacy settings", fairness_boundary: [] };
 }
 function api(pathname, publicState = "published", statsState = "stats_available") {
   if (pathname === "/api/auth/me") return { authenticated: true, user: { id: "profile-qa", username: name, avatar: null }, linkedServers: [], linkedServer: null };
@@ -44,7 +50,12 @@ function api(pathname, publicState = "published", statsState = "stats_available"
   if (pathname === "/api/player/community-directory") return { ok: true, source: "server_community_directory", communities: [], private: true, presentation_only: true };
   if (pathname === "/api/player/profile/privacy") return privacy(publicState === "published");
   if (pathname === "/api/player/game-identities") return { ok: true, source: "player_game_identity_links", active_links: [], claims: [], revoked_links: [{ id: "revoked-fixture", player_name: "Example Game Account", server_name: "Example Server", revoked_at: "2026-09-09 12:00:00", reason: "The proof did not match this game account. Contact support to submit current evidence." }], proof_flow: { player_step: "Choose your server.", owner_step: "Request approval.", match_rule: "A server owner checks the link." }, boundary: "Fixture game account data" };
-  if (pathname === "/api/public/servers") return { ok: true, servers: [] };
+  if (pathname === "/api/player/main-account") return { ok: true, state: "unverified" };
+  if (pathname === "/api/public/servers") return { ok: true, servers: [
+    { public_slug:"frost", server_name:"Frost Coast", platform:"PlayStation", map_name:"dayzOffline.chernarusplus" },
+    { public_slug:"north", server_name:"North Point", platform:"Xbox", map_name:"dayzOffline.chernarusplus" },
+    { public_slug:"bridge", server_name:"Bridge Camp", platform:"PC" },
+  ] };
   if (pathname === "/api/public/players/profile-qa-player") return { ok: true, handle: "profile-qa-player", href: "/players/profile-qa-player", display_name: name, published_at: null, updated_at: null,
     discord_profile: { visible: true, connected: true, avatar_url: null },
     sections: { display_name: { visible: true, value: name }, gameplay_summary: { visible: true, totals: { kills: 25, deaths: 0, suicides: 0, longest_kill_distance: 106.7, linked_public_servers: 1 }, last_seen_at: null }, featured_server: { visible: false, server: null },
@@ -98,6 +109,12 @@ if (process.argv.includes("--serve")) {
           const request = route.request(), url = new URL(request.url());
           if (url.origin !== origin) { await route.abort(); return; }
           if (!url.pathname.startsWith("/api/")) { await route.continue(); return; }
+          // The shared header checks the daily login on every authenticated page.
+          if (url.pathname === "/api/player/vault") {
+            if (request.method() === "POST") assert.deepEqual(request.postDataJSON(), { action:"check_in" });
+            else assert.equal(request.method(),"GET");
+            return route.fulfill({ json:{ ok:true } });
+          }
           if (request.method() !== "GET" && request.method() !== "HEAD") {
             mutations.push(`${request.method()} ${url.pathname}`);
             assert.equal(url.pathname, "/api/player/profile/privacy");
@@ -110,7 +127,7 @@ if (process.argv.includes("--serve")) {
           if (!payload) errors.push(`Unexpected API request: ${url.pathname}`);
           await route.fulfill({ status: payload ? 200 : 404, json: payload ?? { ok: false } });
         });
-        for (const routePath of ["/player", "/player/profile"]) {
+        for (const routePath of process.argv.includes("--profile-only") ? ["/player/profile"] : ["/player", "/player/profile"]) {
           await page.goto(`${origin}${routePath}#profile-summary`, { waitUntil: "networkidle" });
           const panel = page.locator("#profile-summary");
           await panel.getByRole("heading", { name: "My Player Stats" }).waitFor();
@@ -123,6 +140,14 @@ if (process.argv.includes("--serve")) {
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Page overflow at ${width}`);
           assert.deepEqual(mutations, [], "Reading the hub must not mutate anything");
           if (routePath === "/player/profile") {
+            if (publicState === "published" && statsState === "stats_available") {
+              await page.screenshot({ animations: "disabled", path: path.join(output, "overview-" + width + ".png") });
+              if (width >= 400) {
+                const pause = page.getByRole("button", { name:"Pause motion", exact:true });
+                await pause.click();
+                await page.getByRole("button", { name:"Resume motion", exact:true }).click();
+              }
+            }
             const supporterCards = panel.getByRole("heading", { name: "My Supporter Cards", exact: true }).locator("..").locator("..").locator("..").locator("..");
             assert.doesNotMatch(await supporterCards.innerText(), /Founding Supporter|DZN-R-PRIVATE001/, "Private card details must stay concealed before reveal");
             await supporterCards.getByRole("button", { name: "Reveal my cards", exact: true }).click();
@@ -141,6 +166,23 @@ if (process.argv.includes("--serve")) {
             assert.ok(await revoked.evaluate(el => el.scrollWidth <= el.clientWidth));
             const draftGamertag = `Draft-${width}`;
             await page.getByPlaceholder("For example: xAKA-MINI_KickAs").fill(draftGamertag);
+            if (publicState === "published" && statsState === "stats_available") {
+              const game=page.locator("#game-account");
+              await game.getByRole("button",{name:/North Point/}).click();
+              assert.equal(await game.getByRole("link",{name:"Open Fair Play",exact:false}).getAttribute("href"),"/player/fair-play");
+              assert.equal(await game.getByRole("button",{name:/Send For Check/i}).count(),0);
+              await page.screenshot({ animations: "disabled", path:path.join(output, "xbox-" + width + ".png") });
+              await game.getByRole("button",{name:/Bridge Camp/}).click();
+              await game.getByText("PC coming soon", {exact:true}).waitFor();
+              assert.equal(await game.getByRole("button",{name:/Send For Check/i}).count(),0);
+              await game.getByRole("button",{name:/Frost Coast/}).click();
+              assert.equal(await game.getByPlaceholder("For example: xAKA-MINI_KickAs").inputValue(),draftGamertag);
+              assert.equal(await game.getByRole("button",{name:/Send For Check/i}).isEnabled(),true);
+              await game.getByPlaceholder("Search for your server").fill("north");
+              assert.equal(await game.getByRole("button",{name:/Send For Check/i}).isEnabled(),false);
+              assert.equal(await game.getByRole("button",{name:/Frost Coast/}).count(),0);
+              assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+            }
             await page.getByRole("button", { name: /Privacy & Sharing/ }).click();
             await assertAnchorInView(page, "profile-settings");
             const sectionPositions = await page.evaluate(() => {
@@ -171,6 +213,14 @@ if (process.argv.includes("--serve")) {
         if (publicState === "published" && statsState === "stats_available") {
           await page.getByRole("button", { name: /Privacy & Sharing/ }).click();
           await page.locator("#profile-settings").waitFor();
+          await page.getByLabel("Visitor preview statistics", { exact: true }).waitFor();
+          assert.equal(await page.locator("#profile-settings button[aria-pressed]").count(), 9);
+          if (width < 900) {
+            await page.getByRole("button", { name: "Preview ↓" }).click();
+            assert.equal(await page.locator("#profile-visitor-view").evaluate(e => e === document.activeElement), true);
+          }
+          await page.screenshot({ animations: "disabled", path:path.join(output, "privacy-" + width + ".png") });
+          assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
           const initialReads = hubReads;
           await page.getByRole("button", { name: "Hide Public profile on public profile surfaces", exact: true }).click();
           await page.getByRole("button", { name: "Show Public profile on public profile surfaces", exact: true }).waitFor();
@@ -195,7 +245,7 @@ if (process.argv.includes("--serve")) {
       }
     }
     await writeFile(path.join(output, "results.json"), JSON.stringify({ synthetic: true, productionActions: false, checkedAt: new Date().toISOString(), results }, null, 2));
-    console.log(`Passed ${results.length} built scenarios (${process.argv.includes("--followup-only") ? "profile empty states and delayed navigation" : "two routes per scenario, privacy-save refresh and failure handling"}).`);
+    console.log(`Passed ${results.length} built scenarios (${process.argv.includes("--followup-only") ? "profile empty states and delayed navigation" : process.argv.includes("--profile-only") ? "player profile, console routing, draft persistence and privacy rollback" : "two routes per scenario, privacy-save refresh and failure handling"}).`);
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
 }
 
@@ -264,7 +314,7 @@ async function checkProfileFollowups(browser) {
             await page.locator("#profile-summary").getByRole("link", { name, exact: true }).click();
             await page.waitForLoadState("networkidle");
             await assertAnchorInView(page, id);
-            await page.screenshot({ path: path.join(output, `first-navigation-${id}-${width}.png`) });
+            await page.screenshot({ animations: "disabled", path: path.join(output, `first-navigation-${id}-${width}.png`) });
             await page.reload({ waitUntil: "networkidle" });
             await assertAnchorInView(page, id);
           }
@@ -302,7 +352,7 @@ async function checkProfileFollowups(browser) {
         assert.deepEqual(mutations, []);
         results.push({ width, scenario, publicAndPreview: true, delayedNavigation: scenario === "empty", errors, mutations });
       } catch (error) {
-        await page.screenshot({ path: path.join(output, `failure-${scenario}-${width}.png`) }).catch(() => {});
+        await page.screenshot({ animations: "disabled", path: path.join(output, `failure-${scenario}-${width}.png`) }).catch(() => {});
         throw error;
       } finally { await context.close(); }
     }
