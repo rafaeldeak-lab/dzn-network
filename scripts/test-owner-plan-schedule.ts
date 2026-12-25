@@ -56,6 +56,12 @@ async function main() {
       items:{ data:[{ price:{ id:"price_pro_fixture" }, current_period_end:end }] } };
     provider = pro;
     assert.deepEqual(await read(owner.token), { plan:"pro", state:"renewal", at:iso(end) });
+    env.STRIPE_PRICE_PREMIUM = "price_older";
+    env.STRIPE_PRICE_NETWORK = "price_network";
+    for (const id of ["price_older", "price_network", "price_legacy_fixture"]) {
+      provider = { ...pro, items: { data:[{ price:{ id }, current_period_end:end }] } };
+      assert.deepEqual(await read(owner.token), { plan:"pro", legacy:true, state:"renewal", at:iso(end) });
+    }
     provider = { ...pro, cancel_at_period_end:true };
     assert.deepEqual(await read(owner.token), { plan:"pro", state:"ending", at:iso(end) });
     provider = { ...account, cancel_at:trial };

@@ -6,6 +6,7 @@ import {
   stripeSubscriptionPeriodEnd, stripeSubscriptionPriceId,
 } from "../../_lib/stripe";
 import type { PagesFunction } from "../../_lib/types";
+import { getSubscriptionPlanPublicContract } from "../../../lib/billing/plans";
 import type { PlanSchedule } from "../../../lib/billing/plan-schedule";
 
 type Account = {
@@ -53,15 +54,17 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     if (sub.id !== account.stripe_subscription_id || stripeId(sub.customer) !== account.stripe_customer_id ||
         sub.livemode !== live || (sub.metadata?.discord_user_id != null && sub.metadata.discord_user_id !== user.discord_id) ||
         sub.items?.data?.length !== 1) return unavailable();
-    const plan = getPlanFromStripePriceId(env, stripeSubscriptionPriceId(sub));
-    if (plan !== "starter" && plan !== "pro") return unavailable();
+    const tier = getPlanFromStripePriceId(env, stripeSubscriptionPriceId(sub));
+    const plan = getSubscriptionPlanPublicContract(tier)?.key;
+    if (!plan) return unavailable();
+    const display = tier === "premium" ? { plan, legacy: true } : { plan };
 
     if (["canceled", "incomplete_expired"].includes(sub.status)) {
       // Keep checkout blocked until the existing webhook updates the account.
-      return send({ plan, state: "ended", at: null });
+      return send({ ...display, state: "ended", at: null });
     }
     if (sub.pause_collection != null || !["trialing", "active"].includes(sub.status)) {
-      return send({ plan, state: "attention", at: null });
+      return send({ ...display, state: "attention", at: null });
     }
     const state = sub.status === "trialing" ? "trial" : "renewal";
     const at = state === "trial" ? dateAt(sub.trial_end) : stripeSubscriptionPeriodEnd(sub);
@@ -69,13 +72,13 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     if (sub.cancel_at != null && !cancel) return unavailable();
     if (cancel && at && cancel > at) {
       // A future cancellation may still leave another invoice due first.
-      return send({ plan, state, at, endsLater: cancel });
+      return send({ ...display, state, at, endsLater: cancel });
     }
     if (cancel || sub.cancel_at_period_end === true) {
-      return send({ plan, state: "ending", at: cancel ?? stripeSubscriptionPeriodEnd(sub) });
+      return send({ ...display, state: "ending", at: cancel ?? stripeSubscriptionPeriodEnd(sub) });
     }
     if (sub.cancel_at_period_end !== false) return unavailable();
-    return send({ plan, state, at });
+    return send({ ...display, state, at });
   } catch {
     return unavailable();
   }

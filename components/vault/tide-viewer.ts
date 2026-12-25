@@ -1,6 +1,7 @@
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { room } from "./tide-room";
+import { bindReactions } from "./tide-effects";
 import { badgeModel, requiredModels, rig, type Outfit } from "./tide-rig";
 
 export type View = {
@@ -62,9 +63,28 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
     yaw = 0,
     tilt = 0;
   let start: { x: number; y: number; id: number } | undefined;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let animate: ReturnType<typeof bindReactions>;
+  let visible = true, contextLost = false, dirty = false, inspect = false;
+  let epoch = 0, painted = 0;
 
-  function draw() {
+  // Keep idle scenes on demand. Only the shader uniforms change on ambient frames.
+  function tick(now: number) {
     raf = 0;
+    if (!alive || contextLost || !visible || document.hidden || !subject) return;
+    const live = animate && !reduced.matches;
+    if (dirty || (live && now - painted >= 32)) {
+      if (dirty) frameCamera();
+      dirty = false;
+      animate?.(reduced.matches ? 0 : Math.max(0, (now - epoch) / 1000), inspect || reduced.matches);
+      inspect = false;
+      painted = now;
+      renderer.render(scene, camera);
+    }
+    if (live) raf = requestAnimationFrame(tick);
+  }
+
+  function frameCamera() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!alive || !subject || !last || !h || !w) return;
@@ -92,10 +112,10 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
     camera.zoom = last.zoom;
     camera.lookAt(target);
     camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
   }
   const schedule = () => {
-    if (!raf && alive) raf = requestAnimationFrame(draw);
+    dirty = true;
+    if (!raf && alive && !contextLost && visible && !document.hidden) raf = requestAnimationFrame(tick);
   };
   function resize() {
     renderer.setSize(Math.max(1, canvas.clientWidth), Math.max(1, canvas.clientHeight), false);
@@ -103,9 +123,18 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
   }
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
+  const visibility = new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    if (visible) schedule();
+  });
+  visibility.observe(canvas);
+  document.addEventListener("visibilitychange", schedule);
+  reduced.addEventListener("change", schedule);
   resize();
   function down(e: PointerEvent) {
     if (!e.isPrimary) return;
+    inspect = true;
+    schedule();
     start = { x: e.clientX, y: e.clientY, id: e.pointerId };
     canvas.setPointerCapture(e.pointerId);
   }
@@ -121,6 +150,7 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
     start = undefined;
   }
   function lost() {
+    contextLost = true;
     status("fallback");
   }
   canvas.addEventListener("pointerdown", down);
@@ -128,6 +158,7 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
   canvas.addEventListener("lostpointercapture", end);
   canvas.addEventListener("webglcontextlost", lost);
   async function update(view: View) {
+    if (last && (last.zoom !== view.zoom || last.turn !== view.turn)) inspect = true;
     if (
       !last ||
       last.reset !== view.reset ||
@@ -170,7 +201,7 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
           return cache.get(key);
         }),
       );
-      if (!alive || revision !== token) return;
+      if (!alive || contextLost || revision !== token) return;
       const projected = !!(view.bench ? view.outfit.benchBackdrop : view.outfit.backdrop);
       if (!background || mode !== view.bench || scenic !== projected) {
         if (background) {
@@ -196,8 +227,10 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
         cache.delete(key);
       }
       subject = rig(outputs, view.outfit, mode);
+      animate = bindReactions(subject, view.outfit.weaponModel);
+      epoch = performance.now();
       scene.add(subject);
-      draw();
+      schedule();
       status("ready");
     } catch {
       if (alive && revision === token) status("fallback");
@@ -206,6 +239,9 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
   function dispose() {
     alive = false;
     observer.disconnect();
+    visibility.disconnect();
+    document.removeEventListener("visibilitychange", schedule);
+    reduced.removeEventListener("change", schedule);
     cancelAnimationFrame(raf);
     canvas.removeEventListener("pointerdown", down);
     canvas.removeEventListener("pointermove", move);

@@ -124,6 +124,11 @@ export function NewPlanCopy({ children }: { children: ReactNode }) {
   return account.kind === "member" || account.kind === "error" ? null : children;
 }
 
+export function ProRate({ children }: { children: ReactNode }) {
+  const { account } = usePlanAccount();
+  return account.kind === "member" && account.schedule.legacy ? "Legacy rate" : children;
+}
+
 export function PlanBadge({ plan }: { plan: PlanSchedule["plan"] }) {
   const { account } = usePlanAccount();
   if (account.kind !== "member" || account.schedule.plan !== plan) return null;

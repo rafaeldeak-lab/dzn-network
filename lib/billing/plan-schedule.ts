@@ -3,6 +3,7 @@ export type PlanSchedule = {
   state: "trial" | "renewal" | "ending" | "attention" | "ended";
   at: string | null;
   endsLater?: string;
+  legacy?: boolean;
 };
 
 export type PlanSnapshot = { schedule: PlanSchedule | null; now: number };

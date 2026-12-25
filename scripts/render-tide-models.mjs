@@ -12,6 +12,7 @@ const client = buildSync({
     export * as T from "three";
     export { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
     export { assemble, requiredModels } from "./components/vault/tide-rig";
+    export { bindReactions } from "./components/vault/tide-effects";
     export { weaponModels } from "./lib/weapon-models";
     export { supplyCases, supplies } from "./lib/vault-supplies";
     export { starter, fitsWeapon } from "./lib/survivor";
@@ -43,7 +44,9 @@ try {
   });
   await page.goto("https://dzn.test/");
   await page.addScriptTag({ content: client });
-  const { weapons, mounts } = await page.evaluate(async () => {
+  // --effects bakes just the additive light for devices without WebGL and small card portraits.
+  const effects = process.argv.includes("--effects");
+  const { weapons, mounts, loops } = await page.evaluate(async (effects) => {
     const { T, GLTFLoader, weaponModels, assemble, requiredModels, starter, fitsWeapon, supplies, supplyCases } =
       window.studio;
     const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
@@ -66,16 +69,29 @@ try {
       models = new Map();
     const piece = (family, type) => supplies.find((item) => item.id === "supply-" + family + "-" + type);
     const weapons = [],
-      mounts = [];
+      mounts = [],
+      loops = {};
+    if (effects) {
+      renderer.setSize(204, 180);
+      camera.left -= 0.285;
+      camera.right = 0.114;
+      camera.top += 0.285;
+      camera.updateProjectionMatrix();
+    }
     async function build(outfit) {
       for (const name of requiredModels(outfit, true))
         if (!models.has(name)) models.set(name, (await loader.loadAsync("/vault/tide/" + name + ".glb")).scene);
       return assemble(models, outfit);
     }
-    function render(root) {
+    function render(root, frames, animate) {
       scene.add(root);
-      renderer.render(scene, camera);
-      const image = renderer.domElement.toDataURL().split(",")[1];
+      let image;
+      for (let i = 0; i < (frames ? 24 : 1); i++) {
+        animate?.(i / 16, false);
+        renderer.render(scene, camera);
+        image = renderer.domElement.toDataURL().split(",")[1];
+        frames?.push(image);
+      }
       scene.remove(root);
       root.traverse((node) => {
         if (!node.isMesh) return;
@@ -105,6 +121,16 @@ try {
         const scale = Math.min(1.09 / v.x, 0.53 / v.y);
         rig.scale.setScalar(scale);
         rig.position.copy(ctr.multiplyScalar(-scale));
+        if (effects) {
+          // Keep the depth of the actual model to occlude far-side flames and arcs.
+          rig.traverse((node) => {
+            if (node.isMesh) node.material.colorWrite = false;
+          });
+          const frames = [];
+          (loops[id] ??= []).push(frames);
+          render(rig, frames, window.studio.bindReactions(rig, weaponModel));
+          continue;
+        }
         // Render only the mounted objects with the exact same camera and transform.
         const both = { ...outfit, weaponModel: undefined };
         for (const [index, key] of ["whiteout", "rescue", "ashfall"].entries()) {
@@ -127,31 +153,49 @@ try {
       }
     }
     renderer.dispose();
-    return { weapons, mounts };
-  });
+    return { weapons, mounts, loops };
+  }, effects);
   assert.deepEqual(errors, []);
-  assert.equal(weapons.length, 20);
-  assert.equal(new Set(weapons).size, 20, "Duplicate render");
-  assert.equal(mounts.length, 60);
-  async function atlas(images, cell, name) {
-    const layers = [];
-    for (const [i, src] of images.entries()) {
-      if (!src) continue;
-      const input = await sharp(Buffer.from(src, "base64"))
-        .resize(cell, cell / 2)
-        .png()
+  if (effects) {
+    for (const [family, models] of Object.entries(loops)) {
+      const frames = [];
+      for (let i = 0; i < 24; i++) {
+        for (const cells of models)
+          frames.push(await sharp(Buffer.from(cells[i], "base64")).ensureAlpha().raw().toBuffer());
+      }
+      const height = 180 * models.length;
+      const output = await sharp(Buffer.concat(frames), {
+        raw: { width: 204, height: height * 24, channels: 4, pageHeight: height },
+      })
+        .webp({ quality: 74, alphaQuality: 55, delay: 63, loop: 0 })
         .toBuffer();
-      layers.push({ input, top: (Math.floor(i / 5) * cell) / 2, left: (i % 5) * cell });
+      writeFileSync("public/vault/motion/" + family + "-fx.webp", output);
+      console.log(family, output.length);
     }
-    const sheet = sharp({
-      create: { width: 5 * cell, height: (images.length * cell) / 10, channels: 4, background: "#00000000" },
-    });
-    const file = await sheet.composite(layers).webp({ quality: 93, alphaQuality: 100 }).toBuffer();
-    writeFileSync("public/vault/weapon-" + name + ".webp", file);
-    console.log(name, layers.length, "cells", file.length, "bytes");
+  } else {
+    assert.equal(weapons.length, 20);
+    assert.equal(new Set(weapons).size, 20, "Duplicate render");
+    assert.equal(mounts.length, 60);
+    async function atlas(images, cell, name) {
+      const layers = [];
+      for (const [i, src] of images.entries()) {
+        if (!src) continue;
+        const input = await sharp(Buffer.from(src, "base64"))
+          .resize(cell, cell / 2)
+          .png()
+          .toBuffer();
+        layers.push({ input, top: (Math.floor(i / 5) * cell) / 2, left: (i % 5) * cell });
+      }
+      const sheet = sharp({
+        create: { width: 5 * cell, height: (images.length * cell) / 10, channels: 4, background: "#00000000" },
+      });
+      const file = await sheet.composite(layers).webp({ quality: 93, alphaQuality: 100 }).toBuffer();
+      writeFileSync("public/vault/weapon-" + name + ".webp", file);
+      console.log(name, layers.length, "cells", file.length, "bytes");
+    }
+    await atlas(weapons, 768, "models");
+    await atlas(mounts, 480, "mounts");
   }
-  await atlas(weapons, 768, "models");
-  await atlas(mounts, 480, "mounts");
 } finally {
   await browser.close();
 }

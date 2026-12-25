@@ -51,9 +51,10 @@ import {
   type GearSlot,
   type Survivor,
 } from "@/lib/survivor";
-import { fitsModel, isModel, modelNames, weaponModels, type WeaponModel } from "@/lib/weapon-models";
+import { fitsModel, isModel, modelNames, weaponModels } from "@/lib/weapon-models";
 import { ArtMotion } from "./art-motion";
-import { backdropArt, frameTile, gearStyle, SupplyArt, Wearable } from "./supply-art";
+import { backdropArt, frameTile, gearStyle, SupplyArt, Wearable, WeaponPrint } from "./supply-art";
+import { reactiveFinish } from "./reactive-finish";
 import { supplyCaseFor } from "@/lib/vault-supplies";
 import { editionArt } from "@/lib/crate-editions";
 import { LiveAtmosphere } from "./live-atmosphere";
@@ -115,24 +116,6 @@ export function weaponTitle(outfit: Outfit) {
   return (outfit.weaponModel ? modelNames[outfit.weaponModel] + " · " : "") + outfit.weapon.name;
 }
 
-function WeaponPrint({ item, model, outfit }: { item: VaultCatalogItem; model?: WeaponModel; outfit?: Outfit }) {
-  const family = gearFamily(item);
-  if (!family) return null;
-  const index = model ? Object.keys(weaponModels[family]).indexOf(model) + 1 : 0;
-  const row = { whiteout: 0, quarantine: 1, rescue: 2, ashfall: 3 }[family];
-  const position = (y: number) => index * 25 + "% " + y + "%";
-  return <span className="tide-print" aria-hidden="true">
-    <i style={{ ...gearStyle(item), backgroundPosition: position(row * 100 / 3) }} />
-    {outfit && [outfit.attachment, outfit.light].map(part => {
-      if (!part) return null;
-      const offset = gearFamily(part) === "whiteout" ? 0 : gearFamily(part) === "rescue" ? 4 : 8;
-      return <i className="tide-mounted" key={part.id} style={{
-        ...gearStyle(part), backgroundPosition: position((row + offset) * 100 / 11),
-      }} />;
-    })}
-  </span>;
-}
-
 export function StandingModel({ outfit }: { outfit: Outfit }) {
   const bench = outfit.showcase === "weapon";
   const frame = bench ? outfit.benchFrame : outfit.frame;
@@ -188,17 +171,18 @@ export function FlatKit({ outfit, bench }: { outfit: Outfit; bench: boolean }) {
             <SupplyArt item={insignia} motion />
           </span>
         )}
-        {(["weapon", "attachment", "relic", "eyes", "light"] as const).map((slot) => {
+        {(["weapon", "relic", "eyes"] as const).map((slot) => {
           const item = outfit[slot];
           if (!item || (!editionArt(item.id) && !supplyCaseFor(item.id))) return null;
-          if (slot === "weapon" && outfit.weaponModel) return (
+          if (slot === "weapon") return (
             <span className="survivor-weapon tide-sling" key={slot}><WeaponPrint item={item} outfit={outfit} model={outfit.weaponModel}/></span>
           );
-          const row = slot === "weapon" ? 1 : slot === "relic" ? 3 : 2;
+          const row = slot === "relic" ? 3 : 2;
           return (
             <span
               key={slot}
               className={"survivor-tool survivor-" + slot}
+              data-current={reactiveFinish(item)?.power}
               style={
                 {
                   ...gearStyle(item),
@@ -394,6 +378,7 @@ export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: bool
     setReset((n) => n + 1);
   };
   const name = bench ? weaponTitle(outfit) : bodyName(outfit);
+  const reaction = bench && reactiveFinish(outfit.weapon)?.name;
   const frame = bench ? outfit.benchFrame : outfit.frame;
   const backdrop = bench ? outfit.benchBackdrop : outfit.backdrop;
   return (
@@ -426,7 +411,7 @@ export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: bool
         </div>
       )}
       <div className="tide-caption">
-        <small>{bench ? "02  /  WORKBENCH" : "01  /  SURVIVOR"}</small>
+        <small>{reaction ? "MYTHIC / " + reaction.toUpperCase() : bench ? "02  /  WORKBENCH" : "01  /  SURVIVOR"}</small>
         <strong>{name}</strong>
       </div>
       {frame && <StationFrame frame={frame} />}

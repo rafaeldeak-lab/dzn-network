@@ -14,7 +14,7 @@ try {
     [1840,"trial","starter"], [390,"trial","starter"], [320,"renewal","pro"],
     [1440,"renewal","pro"], [900,"ending","starter"], [375,"ending","pro"],
     [1440,"attention","starter"], [390,"missing","pro"], [390,"error","starter"],
-    [1440,"expiry","starter"], [390,"renewal","starter"],
+    [1440,"expiry","starter"], [390,"renewal","starter"], [385,"legacy","pro"],
   ];
   const checkout = [[1440,"ready"], [900,"login"], [390,"ready"], [320,"paused"], [1024,"confirmation_pending"], [375,"cancelled"]];
   for (const [width, mode, plan] of [...owners, ...checkout]) {
@@ -43,10 +43,10 @@ try {
           reads++;
           if (mode === "error") return route.fulfill({ status:503, json:{ error:"Fixture" } });
           const now = Date.UTC(2027, 1, 20, 15, 30, 22);
-          const state = mode === "expiry" ? (reads === 1 ? "trial" : "renewal") : mode === "missing" ? "renewal" : mode;
+          const state = mode === "expiry" ? (reads === 1 ? "trial" : "renewal") : ["missing","legacy"].includes(mode) ? "renewal" : mode;
           const offset = mode === "expiry" && reads === 1 ? 650 : state === "trial" ? 127364000 : 1604112000;
           const at = mode === "missing" ? null : new Date(now + offset).toISOString();
-          return route.fulfill({ json: { schedule:plan ? { plan, state, at } : null, now } });
+          return route.fulfill({ json: { schedule:plan ? { plan, state, at, legacy:mode === "legacy" } : null, now } });
         }
         if (key === "/api/billing/plans") return route.fulfill({ json:{ plans:["starter","pro"].map(plan_key => ({ plan_key, configured:true, checkout_enabled:mode !== "paused" })) } });
         if (key === "/api/auth/me") return route.fulfill({ json:mode === "login" ? { authenticated:false } : { authenticated:true, user:{ id:"fixture", username:"Test owner" }, linkedServers:[], linkedServer:null } });
@@ -84,6 +84,10 @@ try {
           assert.equal(await button("Retry plan check").count(), 2);
         } else {
           await own.locator("[data-owner-plan]").waitFor();
+          if (mode === "legacy") {
+            assert.match(await own.innerText(), /Legacy rate/);
+            assert.doesNotMatch(await own.innerText(), /£10/);
+          }
           if (mode === "expiry") {
             await own.getByText("Renews in").waitFor();
             assert.equal(reads, 2);

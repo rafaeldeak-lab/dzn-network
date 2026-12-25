@@ -9,7 +9,7 @@ import {
 
 import { ActionScenes, Comparison, FeatureGuide, Chase, CityScene, PlanNavigation, PlanWeather } from "./plan-tools";
 import styles from "./plans.module.css";
-import { PlanAccount, NewPlanCopy, PlanBadge } from "../../components/onboarding/plan-account";
+import { PlanAccount, NewPlanCopy, PlanBadge, ProRate } from "../../components/onboarding/plan-account";
 import { PricingCheckout, PricingCheckoutStatus } from "../../components/onboarding/pricing-checkout";
 import { PublicContact } from "../../components/site/public-contact";
 import { getSubscriptionPlanPublicContracts } from "../../lib/billing/plans";
@@ -136,12 +136,12 @@ export default function PricingPage() {
       <section id="choose-plan" aria-labelledby="choose-plan-title">
         <h2 id="choose-plan-title" className="sr-only">Choose your owner plan</h2>
         <p className={styles.eligibility}><ShieldCheck aria-hidden="true" /><span><strong>Players use DZN for free.</strong> To link a Discord server in DZN, use the account that owns the server or has Administrator permission.</span></p>
-        <div className={styles.shortcuts}>
-          <a href="#starter-plan">Starter · {PAYMENT_COPY.starterPrice} <ArrowDown aria-hidden="true" /></a>
-          <a href="#pro-plan">Pro · {PAYMENT_COPY.proPrice} <ArrowDown aria-hidden="true" /></a>
-        </div>
-        <CurrencyNote />
         <PlanAccount>
+          <div className={styles.shortcuts}>
+            <a href="#starter-plan">Starter · {PAYMENT_COPY.starterPrice} <ArrowDown aria-hidden="true" /></a>
+            <a href="#pro-plan">Pro · <ProRate>{PAYMENT_COPY.proPrice}</ProRate> <ArrowDown aria-hidden="true" /></a>
+          </div>
+          <CurrencyNote />
           <div className={styles.cards}>
             <article className={styles.card} aria-labelledby="starter-plan">
               <div className={styles.cover}>
@@ -163,7 +163,7 @@ export default function PricingPage() {
               <div className={styles.cover}>
                 <PlanWeather kind="airlift" /><PlanBadge plan="pro" />
                 <div className={styles.planName}><Crown aria-hidden="true" /><h3 id="pro-plan">DZN {pro.name}</h3></div>
-                <p><LocalPrice pence={pro.monthlyPriceGbp * 100} monthly>{PAYMENT_COPY.proPrice}</LocalPrice></p>
+                <p><ProRate><LocalPrice pence={pro.monthlyPriceGbp * 100} monthly>{PAYMENT_COPY.proPrice}</LocalPrice></ProRate></p>
               </div>
               <ul>
                 {["Up to 3 linked DayZ servers", "Advanced analytics and Server Wars hosting", "24 Discord post and feed types", "Custom banner, gallery and up to 8 earned badges", "2 promotion credits per billing period"].map(feature =>

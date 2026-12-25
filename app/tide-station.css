@@ -936,15 +936,78 @@
   position:absolute;
   inset:0;
   background:url(/vault/weapon-models.webp) no-repeat 0 0 / 500% 400%;
+  background-position:var(--cell);
   filter:var(--finish);
 }
 .tide-print > .tide-mounted {
   background-image:url(/vault/weapon-mounts.webp);
   background-size:500% 1200%;
 }
+.dzn-supply-art > .tide-print { width:min(83cqw,135cqh); transform:rotate(-14deg) translateX(3%) }
+.tide-models .tide-print { clip-path:inset(-15% -4%) }
+/* The light pass uses the same orthographic camera as the weapon sheet,
+   extended a quarter-width left and a half-height up to include the plume. */
+.tide-discharge {
+  position:absolute;
+  width:85%;
+  height:150%;
+  top:-50%;
+  left:-25%;
+  background-size:100% 500%;
+  background-repeat:no-repeat;
+  mix-blend-mode:screen;
+  pointer-events:none;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .tide-discharge[data-source=rescue] { background-image:url(/vault/motion/rescue-fx.webp) }
+  .tide-discharge[data-source=quarantine] { background-image:url(/vault/motion/quarantine-fx.webp) }
+  .tide-discharge[data-source=whiteout] { background-image:url(/vault/motion/whiteout-fx.webp) }
+  .tide-discharge[data-source=ashfall] { background-image:url(/vault/motion/ashfall-fx.webp) }
+  .tide-print > [data-current]::after,
+  .survivor-body > .dzn-kit[data-current]:is(.dzn-kit-helmet,.dzn-kit-vest)::after,
+  .dzn-supply-art[data-motion=true] > .dzn-kit[data-current]:is(.dzn-kit-helmet,.dzn-kit-vest)::after {
+    content:"";
+    position:absolute;
+    inset:0;
+    mask-image:url(/vault/weapon-models.webp);
+    mask-position:var(--cell);
+    mask-size:500% 400%;
+    mask-repeat:no-repeat;
+    mix-blend-mode:screen;
+    background:
+      repeating-radial-gradient(ellipse at 38% 60%,transparent 0 5%,var(--case) 5.5%,transparent 6.4% 9%),
+      radial-gradient(ellipse,var(--case),transparent 48%);
+    background-size:170% 210%,250% 180%;
+    animation:tide-current 3.8s ease-in-out infinite alternate;
+  }
+  .tide-print > .tide-mounted[data-current]::after {
+    mask-image:url(/vault/weapon-mounts.webp);
+    mask-size:500% 1200%;
+    animation-delay:-1s;
+  }
+  .dzn-supply-art[data-motion=true] > .dzn-kit { position:relative }
+  :is(.survivor-body,.dzn-supply-art[data-motion=true]) > .dzn-kit[data-current]:is(.dzn-kit-helmet,.dzn-kit-vest)::after {
+    mask-image:url(/vault/operatives.webp);
+    mask-size:400% auto;
+    mask-position:var(--col) 70.05%;
+    animation-duration:2.7s;
+  }
+  :is(.survivor-body,.dzn-supply-art[data-motion=true]) > .dzn-kit-vest.dzn-kit[data-current]::after { mask-position:var(--col) bottom }
+  .survivor-body > :is(.survivor-tool,.dzn-kit-armband)[data-current] { animation:tide-pilot 2s ease-in-out infinite alternate }
+}
+@keyframes tide-pilot {
+  from { opacity:.87 }
+  to { opacity:1; filter:var(--cutout, brightness(1)) var(--finish) drop-shadow(0 0 3px var(--case)) }
+}
+@keyframes tide-current {
+  0% { background-position:0 25%,100% 70%;opacity:.28 }
+  48% { opacity:.75 }
+  100% { background-position:95% 85%,0 25%;opacity:.4 }
+}
 .tide-blueprint > .tide-print { position:absolute; width:min(100%, 145cqh); transform:rotate(-12deg) }
 .tide-blueprint { container-type:size }
 .survivor-body .tide-sling { position:absolute; top:52%; left:-21%; width:115%; transform:rotate(-47deg) }
+.survivor-body .tide-sling:has([data-source=rescue]) { top:33%; left:12%; width:78%; transform:rotate(49deg) }
 .tide-models {
   display:grid;
   grid-template-columns:repeat(5,minmax(0,1fr));

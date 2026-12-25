@@ -13,6 +13,9 @@ import { frameTile, SupplyArt } from "../components/vault/supply-art";
 import { frameTiles } from "../components/vault/motion/frames";
 import { FlatKit } from "../components/vault/survivor";
 import { requiredModels } from "../components/vault/tide-rig";
+import { bindReactions } from "../components/vault/tide-effects";
+import { reactiveFinish } from "../components/vault/reactive-finish";
+import * as T from "three";
 import sharp from "sharp";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -32,7 +35,14 @@ const previewById = new Map(samples.map(({ id, catalog }) => [id, catalog]));
 for (const item of [...supplies, ...editions]) {
   const equipped = projectSurvivor(tryReward(item), previewById);
   assert.equal(equipped[gearSlot(item)!]?.id, item.id, "Cannot try " + item.id);
+  if (item.kind === "weapon") {
+    const fx = reactiveFinish(equipped.weapon);
+    assert.equal(!!fx?.signature, item.rarity === "mythic");
+    assert.equal(!!fx, item.rarity === "mythic" || item.rarity === "epic");
+  }
 }
+assert.equal(bindReactions(new T.Group()), undefined);
+assert.equal(reactiveFinish(projectSurvivor(fittingKit("ashfall"), new Map()).weapon), undefined);
 for (const box of [...supplyCases, ...crateTiers]) {
   const pool = "key" in box ? tierPool(box) : supplies.filter(item => item.id.startsWith("supply-" + box.id + "-"));
   const count = pool.length;
@@ -57,6 +67,30 @@ for (const box of supplyCases) {
   assert.equal(projected.weapon?.name, box.names[0]);
   assert.ok(projected.backdrop?.artUrl && projected.helmet && projected.vest && projected.frame);
   assert.ok(projected.benchBackdrop?.artUrl && projected.benchFrame);
+  assert.equal(reactiveFinish(projected.weapon)?.signature, box.id);
+  for(const slot of ["helmet", "vest", "attachment", "light", "eyes"] as const){
+    if(projected[slot]) assert.ok(reactiveFinish(projected[slot])?.power);
+  }
+  for (const model of [undefined,...Object.keys(weaponModels[box.id])]) {
+    const assembly = new T.Group(), host = new T.Group();
+    host.userData.finishItem = projected.weapon;
+    host.add(new T.Mesh(new T.BoxGeometry(1,.25,.2),new T.MeshStandardMaterial()));
+    assembly.add(host);
+    const bounds = new T.Box3().setFromObject(assembly);
+    const animate = bindReactions(assembly, isModel(model) ? model : undefined);
+    assert.ok(animate);
+    const lights = assembly.children.filter(node=>node.name==="relic-light");
+    assert.ok(lights.length>=2);
+    assert.ok(bounds.equals(new T.Box3().setFromObject(assembly)), "Emissions must not alter camera framing");
+    const shader = (lights[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material;
+    animate(2.8,false);
+    assert.equal(shader.uniforms.time.value,2.8);
+    assert.ok(shader.uniforms.charge.value < .5);
+    animate(2.81,true);
+    assert.equal(shader.uniforms.charge.value,1);
+    const beams = lights.filter(light => light instanceof T.Mesh && light.material.uniforms.startPoint);
+    assert.equal(beams.length, box.id==="rescue" ? 0 : box.id==="quarantine" || model==="furnace" ? 2 : 1);
+  }
   for (const key of Object.keys(modelNames)) {
     assert.ok(isModel(key));
     const current = displayOutfit(projectSurvivor({ ...kit, weaponModel:key, showcase:"weapon" }, previewById));
@@ -68,6 +102,7 @@ for (const box of supplyCases) {
     assert.equal(current.benchBackdrop, projected.benchBackdrop);
     const markup = renderToStaticMarkup(createElement(FlatKit, {outfit: current, bench:true}));
     assert.match(markup, /tide-print/);
+    assert.ok(markup.includes('data-source="'+box.id+'"'));
     assert.doesNotMatch(markup, /survivor-body/);
   }
   for (const slot of gearSlots) if (kit[slot]) assert.ok(projected[slot], box.id + " " + slot);
@@ -113,9 +148,9 @@ const fallback = projectSurvivor({
   attachment: "supply-rescue-attachment", light: "supply-ashfall-attachment",
 }, new Map(supplies.map(item => [item.id, item])));
 const fallbackBody = renderToStaticMarkup(createElement(FlatKit, { outfit: fallback, bench: false }));
-for (const part of ["eyes", "attachment", "light"]) {
-  assert.ok(fallbackBody.includes("survivor-tool survivor-" + part));
-}
+assert.ok(fallbackBody.includes("survivor-tool survivor-eyes"));
+for (const part of ["attachment","light"]) assert.ok(fallbackBody.includes('data-socket="'+part+'"'));
+assert.equal(fallbackBody.match(/tide-mounted/g)?.length, 2, "Render each part once, mounted on the sling");
 const fallbackBench = renderToStaticMarkup(createElement(FlatKit, { outfit: fallback, bench: true }));
 assert.match(fallbackBench, /Redline/);
 assert.match(fallbackBench, /Wick/);
@@ -290,6 +325,12 @@ for (const file of ["truebearing","deadair"]) {
 // Catch missing material maps, low-resolution substitutions and accidental
 // placeholder geometry across the entire wardrobe, including future assets.
 async function checkStationArt() {
+  for(const family of supplyCases){
+    const file=readFileSync("public/vault/motion/"+family.id+"-fx.webp");
+    const meta=await sharp(file,{animated:true}).metadata();
+    assert.ok(file.length < 750000 && meta.hasAlpha && (meta.pages??0)>=20);
+    assert.equal(meta.pageHeight, 180*(Object.keys(weaponModels[family.id]).length+1));
+  }
   const folder = "public/vault/tide/";
   const files = readdirSync(folder).filter(file => file.endsWith(".glb"));
   for (const box of supplyCases) {
