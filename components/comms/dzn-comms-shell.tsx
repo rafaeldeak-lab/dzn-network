@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
-import { Picker, Sheet, MessageBody, Conversations, useInbox, Notice, Forward, privacy } from "./chat-tools";
+import { Picker, Sheet, MessageBody, Conversations, useInbox, Notice, Forward, ChatPrivacy } from "./chat-tools";
 import { FollowUpdates, ReleasePing, useReleaseBadge } from "./release-alerts";
 import { RoomDetails, RoomList } from "./conversation-panel";
 import ui from "./chat.module.css";
@@ -871,7 +871,7 @@ export function DznCommsShell() {
                     {historyReady && !displayedMessages.length && !payload.page.has_more && !searchOpen && <div className={ui.start}>
                       <span>{payload.channel.kind==="private_group"?<LockKeyhole size={26}/>:<Hash size={29}/>}</span>
                       <h2>{payload.channel.kind==="private_group"?"Your private conversation":"Welcome, survivors"}</h2>
-                      <p>{payload.channel.kind==="private_group"?"Only invited members can join. See Details for chat privacy.":"Find a squad, share a story or say hello. Keep it respectful and chat in English."}</p>
+                      <p>{payload.channel.kind==="private_group"?"Only invited members can join.":"Find a squad, share a story or say hello. Keep it respectful and chat in English."}</p>
                     </div>}
                     {historyReady && (payload.page.has_more || historyPageMode === "earlier") ? <div className="flex items-center justify-center gap-2 border-b border-white/8 py-3">{historyPageMode === "earlier" ? <button type="button" onClick={returnToLatestMessages} className="min-h-8 rounded-md border border-white/12 bg-white/[0.035] px-3 text-xs font-bold text-zinc-300 transition hover:border-violet-300/35 hover:bg-violet-300/10 hover:text-white">Latest messages</button> : null}{payload.page.has_more ? <button type="button" onClick={() => void loadEarlierMessages()} disabled={loadingEarlierMessages} className="min-h-8 rounded-md border border-violet-300/25 bg-violet-300/8 px-3 text-xs font-bold text-violet-100 transition hover:border-violet-200 hover:bg-violet-300/15 disabled:cursor-wait disabled:opacity-60">{loadingEarlierMessages ? "Loading history..." : "Load earlier messages"}</button> : null}</div> : null}
                     {displayedMessages.length > 0 ? displayedMessages.map((message) => <MessageRow key={message.id} message={message} saved={saved.includes(message.id)} onSave={()=>bookmark(message.id)}
@@ -897,7 +897,7 @@ export function DznCommsShell() {
                     <textarea ref={composerRef} aria-label="Message" disabled={!sendingEnabled || sending} value={draft} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => { if(event.key==="Escape"){setReplyId("");return;} if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !canSend) return; event.preventDefault(); event.currentTarget.form?.requestSubmit(); }} placeholder={sendingEnabled ? `Message ${payload.channel.name}` : "Sending unavailable"} rows={1} className="min-h-10 max-h-28 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm font-semibold leading-5 text-zinc-200 placeholder:text-zinc-600 focus:outline-none" />
                     <button type="submit" disabled={!canSend} className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-black uppercase transition ${canSend ? "border-violet-300/50 bg-violet-500/65 text-white hover:bg-violet-500/80" : "border-white/8 bg-white/[0.03] text-zinc-600"}`} aria-label={sendingEnabled ? "Send message" : "Send is unavailable"}><Send className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Send</span></button>
                   </form>
-                  <div className={ui.hint}><span>Enter to send · Shift + Enter for a new line</span><button onClick={()=>setTool("safety")}><ShieldCheck size={13}/> Safety &amp; 30-day retention</button></div>
+                  <div className={ui.hint}><span>Enter to send · Shift + Enter for a new line</span><button onClick={()=>setTool("safety")}><ShieldCheck size={13}/> Chat safety</button></div>
                   {composerMessage ? <p role="alert" className="mt-2 text-sm font-bold text-amber-200">{composerMessage}</p> : null}
                 </div>
               </>}
@@ -922,7 +922,7 @@ export function DznCommsShell() {
         {tool==="invite" && canChatPrivately && <Conversations group={selectedChannel} inbox={inbox} close={closeTools} open={openRoom}/>}
         {tool==="members" && payload.channel.kind==="private_group" && <RoomDetails key={selectedChannel} slug={selectedChannel} title={payload.channel.name} inbox={inbox} close={closeTools} invite={()=>setTool("invite")} leave={leave}/>}
         {tool==="assist" && <Sheet title="DZN Assist" close={closeTools}><DznAssist /></Sheet>}
-        {tool==="safety" && <Sheet title="Chat safety" close={closeTools}><p>Chat in English. Report abuse using the flag on a message. Keep personal information and passwords out of chat.</p><p>Global Chat is public. {privacy} Members can forward copies.</p></Sheet>}
+        {tool==="safety" && <Sheet title="Chat safety" close={closeTools}><p>Global Chat is public. Chat in English and keep personal information and passwords out of messages.</p><p>To report abuse, open the message menu and select <strong>Report this message</strong>.</p><ChatPrivacy/></Sheet>}
         {tool==="alerts" && <Sheet title="Notifications" close={closeTools}>
           <FollowUpdates/>
           {hasRelease && <button className={ui.support} onClick={()=>openRoom("dzn-updates")}><Megaphone size={18}/> What’s new in DZN</button>}
@@ -1019,7 +1019,7 @@ function MessageRow({ message, onThread, saved, onSave, marked, mark, onMention,
   }
 
   async function deleteMessage() {
-    if (!canDelete || deleteState === "deleting" || !window.confirm("Delete this message? It will disappear from chat but remain in the 30-day platform-owner safety archive.")) return;
+    if (!canDelete || deleteState === "deleting" || !window.confirm("Delete this message from chat? An archived copy may remain for up to 30 days from sending.")) return;
     setDeleteState("deleting");
     try {
       await deleteCommsMessage(message.id);

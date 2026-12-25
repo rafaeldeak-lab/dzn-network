@@ -115,10 +115,10 @@
 .leave {color:#ffacba;}
 .support:hover,.leave:hover,.rooms>div:hover,.tabs button:hover,.people button:hover,.quick button:hover {background:#ffffff0d;}
 .rename button,.people button,.tabs,.quick button,.saved[aria-selected=true] {background:#292643;color:#e4deff;}
-.privacy {color:#bec7e5;font-size:.8rem;}
-.privacy svg,.people svg {display:inline;}
-.privacy summary,.people summary {cursor:pointer;}
-.privacy p {padding-top:.5rem;}
+.privacy {display:inline-flex;align-items:center;gap:6px;min-height:32px;width:fit-content;color:#c4b5fd;font-size:.8rem;text-decoration:underline;text-underline-offset:3px;}
+.privacy:is(:focus-visible,:hover) {color:white;}
+.people svg {display:inline;}
+.people summary {cursor:pointer;}
 .people {display:grid;gap:6px;}
 .people>div {padding:.65rem;background:#191f35;border-radius:11px;flex-wrap:wrap;}
 .people strong {overflow-wrap:anywhere;font-size:.9rem;}

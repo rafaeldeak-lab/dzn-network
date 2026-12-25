@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "chat-terms-and-reporting",
+    publishedAt: "2026-12-25",
+    audience: "Everyone",
+    category: "Community",
+    title: "How chat reports work",
+    summary: "DZN investigates chats only after a report. Read how to report a message, what automatic checks do and how long messages are kept.",
+    href: "/terms#chat",
+  },
+  {
     id: "comms-mobile-and-group-tools",
     publishedAt: "2026-12-25",
     audience: "Everyone",

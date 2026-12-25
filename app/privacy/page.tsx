@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="24 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="25 December 2026">
       <PolicySection title="Who is responsible for your data">
         <p>DZN Network is responsible for the personal data used to operate this website and its DZN services. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
@@ -30,8 +30,13 @@ export default function PrivacyPage() {
         <p>Subscription status does not alter competitive formulas, player rank, scoring, reviews, XP, badges, awards, Server Wars, CTF outcomes, or competitive eligibility.</p>
       </PolicySection>
 
+      <PolicySection id="chat" title="Chat messages and reports">
+        <p>Global Chat is public. Direct messages and private groups require an accepted invitation. Invitations expire after seven days. Members can forward copies elsewhere. New group members can see earlier messages still visible in the group.</p>
+        <p>DZN automatically checks messages for spam, abuse and other rule violations. We do not routinely read conversations. Only the DZN platform owner can search the full chat archive, including private chats. The owner uses that access only to investigate a report and may review related messages for context.</p>
+        <p>We keep original messages, deleted messages and versions captured when reported for up to 30 days from the time the message was sent. Deleting a message removes it from the conversation. Copies already forwarded may still be visible in other chats. See <a className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#chat">chat terms and reporting</a>.</p>
+      </PolicySection>
+
       <PolicySection title="Public and private information">
-        <p>Global Chat is public. Direct messages and private groups require an accepted invitation. Members can forward copies to other conversations. For safety and support, only the DZN platform owner can search the chat archive. Original messages, including deleted messages and versions captured when reported, are retained for up to 30 days from sending. Invitations expire after seven days.</p>
         <p>Public server pages and leaderboards can display server and gameplay information. A player public profile is shown only through the saved publishing and section-visibility controls. Private account identifiers, raw award evidence, payment details, and owner-only setup information are not part of the public profile contract.</p>
       </PolicySection>
 
