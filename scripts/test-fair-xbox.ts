@@ -3,7 +3,7 @@ import { transpileModule, ModuleKind, ScriptTarget } from "typescript";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { sha256 } from "../functions/_lib/crypto";
-import { xboxGamertag } from "../functions/_lib/fair-xbox";
+import { xboxConnection, xboxGamertag } from "../functions/_lib/fair-xbox";
 
 export async function testXboxPilot(){
   const connected={type:"xbox",id:"fixture",name:"Tester #321",verified:true};
@@ -11,6 +11,12 @@ export async function testXboxPilot(){
     [{...connected,type:"playstation"}],[{...connected,name:""}],[{...connected,id:null}],[]]) {
     assert.equal(xboxGamertag(bad),null);
   }
+  assert.equal(xboxConnection([]).result,"xbox_missing");
+  assert.equal(xboxConnection([{...connected,verified:false}]).result,"xbox_unverified");
+  assert.equal(xboxConnection([{...connected,revoked:true}]).result,"xbox_revoked");
+  assert.equal(xboxConnection([connected,connected]).result,"xbox_multiple");
+  assert.equal(xboxConnection([{...connected,name:""}]).result,"xbox_name");
+  assert.equal(xboxConnection(null).result,"xbox_retry");
   const rental=await sha256("fixture"),tuple=await sha256(JSON.stringify(["tester","guild","fixture"]));
   // Replace only the two routing identifiers in the disposable worker.
   const modules=["fair-xbox","private-xbox","crypto","http","ranked-deaths"].map(path=>{
