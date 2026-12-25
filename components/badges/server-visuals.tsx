@@ -263,6 +263,7 @@ function groupBadgesByCategory(badges: VisualBadge[]) {
 }
 
 function formatBadgeCategory(category: string) {
+  if (category === "survival") return "Official Survival";
   if (category === "pvp_pve") return "PvP / PvE";
   return category.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }

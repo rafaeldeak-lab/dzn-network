@@ -49,6 +49,10 @@ function assertEventDetailPayload(payload: unknown, message: string): asserts pa
   if (!("source" in payload) || !("registered_servers" in payload) || !Array.isArray(payload.registered_servers)) throw new Error(message);
 }
 
+assert.equal(assertSameServerCategory({ server_category: "survival" }, { server_type: "Official Survival" }), "survival");
+assert.throws(() => assertSameServerCategory({ server_category: "survival" }, { category: "pve" }), /same category/i);
+assert.throws(() => assertSameServerCategory({ server_category: "survival" }, { category: "pvp_pve" }), /same category/i);
+assert.equal(buildChallengePhaseTemplates("survival", "survival_challenge")[0].metricType, "player_activity_time");
 assert.equal(normalizeServerCategory("DM"), "deathmatch");
 assert.equal(normalizeServerCategory("PvP Only"), "pvp");
 assert.equal(normalizeServerCategory("PvE Only"), "pve");

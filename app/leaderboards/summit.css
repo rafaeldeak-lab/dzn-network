@@ -195,7 +195,7 @@
 .summit-tabs button[aria-selected=true] { background: linear-gradient(115deg,#37d4f6,#a4f7ff 72%,#50cff9); color: #031523;
   box-shadow: inset 0 1px #fff9, 0 0 15px #3fdfff4d; font-weight: 840; }
 .summit-tabs button[aria-selected=true]:focus-visible { outline-color: #042837; }
-.summit-modes { justify-self: center; }
+.summit-modes { justify-self: center; flex-wrap: wrap; justify-content: center; }
 .summit-modes button { font-size: 12px; padding: 0 9px; }
 .summit-modes button[aria-pressed=true], .summit-filters button[aria-pressed=true] { color: #ffdf96; background: linear-gradient(130deg,#3a2a1e,#251a14); border-color: #db9c45; box-shadow: inset 0 -2px #ffb54980, 0 0 13px #ec923218; }
 .summit-find { grid-column: 3; grid-row: 1; border-radius: 8px; border: 1px solid #60daf6a3; color: #abf5ff; background: linear-gradient(135deg,#184966,#0d2b40); padding: 0 16px; }
@@ -372,7 +372,7 @@
   .summit-tabs button { flex: 1; padding: 0 3px; font-size: 13px; gap: 5px; }
   .summit-find { padding: 0; }
   .summit-find span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .summit-modes { padding-top: 4px; }
+  .summit-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: 4px; }
   .summit-modes button { flex: 1 0 auto; padding: 0 4px; font-size: 12px; gap: 4px; }
   .summit-modes svg { display: none; }
   .summit-podium { grid-auto-flow: row; gap: 6px; }

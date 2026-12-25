@@ -7,6 +7,8 @@ assert.equal(detectServerModeFromText(["NukeTown DEATHMATCH"]), "DEATHMATCH");
 assert.equal(detectServerModeFromText(["Weekend raids KOS faction wars"]), "PVP");
 assert.equal(detectServerModeFromText(["No KOS roleplay survival"]), "PVE");
 assert.equal(detectServerModeFromText(["PvP weekdays and PvE safe zones"]), "PVP / PVE");
+assert.equal(detectServerModeFromText(["Official Survival", "KOS"]), "SURVIVAL");
+assert.equal(detectServerModeFromText(["Survival"]), "SURVIVAL");
 assert.equal(detectServerModeFromText(["quiet community server"]), "SURVIVAL");
 assert.equal(detectPlatform("dayzps"), "PlayStation", "Nitrado's DayZ PlayStation game code must populate the public platform label.");
 assert.equal(detectPlatform("dayzxb"), "Xbox", "Nitrado's DayZ Xbox game code must populate the public platform label.");

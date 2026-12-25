@@ -754,7 +754,7 @@ async function readPulseSummaryRankings(env: Env) {
       `SELECT linked_servers.id,
               linked_servers.public_slug AS slug,
               COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-              COALESCE(NULLIF(linked_servers.server_mode, ''), linked_servers.server_type, linked_servers.server_category) AS category,
+              COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_mode, ''), linked_servers.server_type) AS category,
               linked_servers.current_players,
               COALESCE(linked_servers.max_players, linked_servers.player_slots) AS max_players,
               COALESCE(server_stats.total_kills, 0) AS kills,

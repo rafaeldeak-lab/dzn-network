@@ -9,7 +9,7 @@ import { encryptToken } from "../functions/_lib/crypto";
 import { getAdmDiscoveryIntervalMinutes, getOwnerEntitlements, upsertBillingAccount } from "../functions/_lib/plans";
 import { canUseShowcaseFeature, NUKETOWN_SHOWCASE_SCOPE as scope, readServerShowcaseAccess, showcaseWriteGuard } from "../functions/_lib/server-showcase-access";
 import { changeShowcaseGrant, readShowcaseGrantSupport } from "../functions/_lib/server-showcase-grants";
-import { categoryPolicyForPlan, readOwnerServerSettings, updateServerListing } from "../functions/_lib/server-settings";
+import { categoryPolicyForPlan, readOwnerServerSettings, updateServerCategory, updateServerListing } from "../functions/_lib/server-settings";
 import { onRequest as gallery } from "../functions/api/servers/[serverId]/gallery";
 import { onRequest as ownerApi } from "../functions/api/owner/server-showcase-access";
 import type { Env, PagesFunction, SessionUser } from "../functions/_lib/types";
@@ -2648,6 +2648,24 @@ async function run() {
     await assert.rejects(invoke(gallery, env, actor, "PUT", { images: [image] }), /synthetic image failure/);
     assert.deepEqual(db.sqlite.prepare("SELECT * FROM server_gallery_images").all(), before);
   });
+  for (const [plan, status] of [["starter", "trialing"], ["starter", "active"], ["pro", "active"]]) {
+    await test("Official Survival listing on " + plan + " " + status, async ({ db, env }) => {
+      db.sqlite.prepare("UPDATE server_subscriptions SET plan_key=?, status=?").run(plan, status);
+      const id = "same-guild-other-server";
+      const input = { category: "Official Survival" };
+      assert.equal((await updateServerCategory(env, null, id, input)).status, 401);
+      assert.equal((await updateServerCategory(env, other, id, input)).status, 403);
+      db.sqlite.prepare("UPDATE linked_servers SET category_locked_until='2099-01-01' WHERE id=?").run(id);
+      assert.equal((await updateServerCategory(env, actor, id, input)).payload.ok, false);
+      db.sqlite.prepare("UPDATE linked_servers SET category_locked_until=NULL WHERE id=?").run(id);
+      assert.equal((await updateServerCategory(env, actor, id, input)).status, 200);
+      const row = db.sqlite.prepare("SELECT server_category, server_type, server_mode, server_mode_source FROM linked_servers WHERE id=?").get(id);
+      assert.deepEqual({ ...row }, { server_category: "survival", server_type: "SURVIVAL", server_mode: "SURVIVAL", server_mode_source: "manual" });
+      assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM server_category_change_events WHERE linked_server_id=? AND new_category='survival'").get(id)?.n, 1);
+      assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM linked_servers WHERE server_category='survival'").get()?.n, 1);
+      assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM server_subscriptions WHERE plan_key=? AND status=?").get(plan, status)?.n, 1);
+    });
+  }
   await test("settings show complimentary listing separately from truthful billing and category rules", async ({ env }) => {
     await grant(env);
     const result = await readOwnerServerSettings(env, actor, scope.linkedServerId);

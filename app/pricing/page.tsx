@@ -81,6 +81,7 @@ const comparisonGroups = [
     title: "Profiles",
     rows: [
       ["Public server profile", "Included", "Enhanced"],
+      ["Game modes", "All 5", "All 5"],
       ["Description length", "500 characters", "2,500 characters"],
       ["Custom advert banner", null, "Included"],
       ["JPEG gallery", null, "Up to 4 images"],
@@ -197,7 +198,7 @@ export default function PricingPage() {
         </Comparison>
         <aside className={styles.fair}>
           <ShieldCheck aria-hidden="true" />
-          <div><strong>Same rules for every server</strong><p>Pro includes a plan-status badge. Rankings, competitive badges and crowns must be earned. {pro.trackingGuarantee}</p></div>
+          <div><strong>Same rules for every server</strong><p>The Starter trial, Starter and Pro all include PvP, Deathmatch, PvE, PvP / PvE and Official Survival.</p><p>Pro includes a plan-status badge. Rankings, competitive badges and crowns must be earned. {pro.trackingGuarantee}</p></div>
         </aside>
       </section>
 

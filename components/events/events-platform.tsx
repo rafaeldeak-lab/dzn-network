@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- static trophy art is intentionally served directly on Cloudflare Pages. */
 
+import { listingMode } from "@/lib/server-modes";
 import Link from "next/link";
 import { eventUrl } from "./competition-view";
 import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -82,6 +83,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   pvp: "PvP",
   pve: "PvE",
   pvp_pve: "PvP / PvE",
+  survival: "Official Survival",
   hardcore: "Hardcore",
   roleplay: "Roleplay",
   faction_wars: "Faction Wars",
@@ -726,6 +728,7 @@ function normalizeClientCategory(value: unknown) {
   const raw = String(value ?? "").trim().toLowerCase().replace(/[\s/-]+/g, "_");
   if (!raw) return null;
   if (["deathmatch", "dm", "death_match"].includes(raw)) return "deathmatch";
+  if (listingMode(raw)?.value === "survival") return "survival";
   if (["pvp", "pvp_only"].includes(raw)) return "pvp";
   if (["pve", "pve_only"].includes(raw)) return "pve";
   if (["pvp_pve", "pvpve", "mixed"].includes(raw)) return "pvp_pve";

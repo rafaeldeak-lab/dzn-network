@@ -1,5 +1,6 @@
 "use client";
 
+import { serverModeLabel } from "@/lib/server-modes";
 import { Activity, AlertTriangle, CalendarDays, Check, Crosshair, EyeOff, Gamepad2, Loader2, Radio, Server, Share2, ShieldCheck, Sparkles, Trophy, UserRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -141,7 +142,7 @@ function PublishedProfile({ data }: { data: PublicPlayerProfilePayload }) {
           <ProfileBand icon={<Server aria-hidden="true" className="h-5 w-5" />} title="Featured Server" visible={data.sections.featured_server.visible}>
             {data.sections.featured_server.server ? (
               <Link href={data.sections.featured_server.server.href} className="group grid gap-4 border-l-2 border-cyan-300 bg-[#06111f]/80 p-4 transition hover:bg-[#081a2c] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-                <div><p className="text-lg font-black uppercase text-white group-hover:text-cyan-100">{data.sections.featured_server.server.server_name}</p><p className="mt-1 text-xs font-bold uppercase text-cyan-200">{data.sections.featured_server.server.server_type} / {data.sections.featured_server.server.platform ?? "Platform TBA"} / {publicMapLabel(data.sections.featured_server.server.map_name)}</p><p className="mt-3 text-sm font-semibold text-slate-300">{data.sections.featured_server.server.kills} kills / {data.sections.featured_server.server.deaths} total deaths / {formatDistance(data.sections.featured_server.server.longest_kill_distance)} longest</p></div>
+                <div><p className="text-lg font-black uppercase text-white group-hover:text-cyan-100">{data.sections.featured_server.server.server_name}</p><p className="mt-1 text-xs font-bold uppercase text-cyan-200">{serverModeLabel(data.sections.featured_server.server.server_type)} / {data.sections.featured_server.server.platform ?? "Platform TBA"} / {publicMapLabel(data.sections.featured_server.server.map_name)}</p><p className="mt-3 text-sm font-semibold text-slate-300">{data.sections.featured_server.server.kills} kills / {data.sections.featured_server.server.deaths} total deaths / {formatDistance(data.sections.featured_server.server.longest_kill_distance)} longest</p></div>
                 <span className="inline-flex min-h-10 items-center justify-center rounded-md border border-cyan-300/40 px-3 text-xs font-black uppercase text-cyan-100">View Server</span>
               </Link>
             ) : <HiddenCopy />}

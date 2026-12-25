@@ -1,5 +1,6 @@
 "use client";
 
+import { listingMode, serverModeLabel, type ListingCategory } from "@/lib/server-modes";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, CircleHelp, ChevronRight, ArrowRight, ChevronDown, Compass, Crosshair, Gamepad2, Hammer, LayoutGrid, Lock, Map, RadioTower, Route, Search, Shield, Skull, Swords, Trees, Trophy, UserRound, Users, X } from "lucide-react";
 import { ArenaFilm } from "@/components/leaderboards/ridge-film";
@@ -152,7 +153,7 @@ const LEADERBOARD_LAST_GOOD_KEY = "dzn:lastGoodLeaderboard";
 const LEADERBOARD_LAST_GOOD_MAX_AGE_MS = 10 * 60 * 1000;
 type LeaderboardLoadState = "loading_initial" | "loaded" | "refreshing" | "refresh_failed" | "empty_real_data" | "error_initial";
 type LeaderboardBoard = "servers" | "players" | "records";
-type LeaderboardMode = "all" | "deathmatch" | "pvp" | "pve" | "survival";
+type LeaderboardMode = "all" | ListingCategory;
 type LeaderboardDirectory = "servers" | "players";
 type LeaderboardDirectoryState = "idle" | "loading" | "loaded" | "error";
 
@@ -377,7 +378,7 @@ export default function LeaderboardsPage() {
     id: server.server_id,
     rank: server.rank,
     label: server.server_name,
-    detail: `${server.mode} · ${formatNumber(server.unique_players ?? 0)} player${server.unique_players === 1 ? "" : "s"}`,
+    detail: `${serverModeLabel(server.mode)} · ${formatNumber(server.unique_players ?? 0)} player${server.unique_players === 1 ? "" : "s"}`,
     href: server.slug ? `/servers/profile?slug=${encodeURIComponent(server.slug)}` : null,
     primaryLabel: "Score",
     primaryValue: server.score_label === "Pending" ? "Pending" : formatNumber(server.score),
@@ -827,7 +828,8 @@ function LeaderboardModeSwitcher({
     { id: "deathmatch", label: "Deathmatch", icon: Skull },
     { id: "pvp", label: "PvP", icon: Swords },
     { id: "pve", label: "PvE", icon: Users },
-    { id: "survival", label: "Survival", icon: Trees },
+    { id: "pvp_pve", label: "PvP / PvE", icon: Gamepad2 },
+    { id: "survival", label: "Official Survival", icon: Trees },
   ];
 
   return (
@@ -928,7 +930,7 @@ function AdvancedBoardCard({ board }: { board: AdvancedBoard }) {
               <div>
                 <strong>{row.serverName ?? row.playerName ?? "Awaiting data"}</strong>
                 <small>
-                  {[row.serverMode, row.mapName ? publicMapLabel(row.mapName) : null, row.topPlayer ? `Top: ${row.topPlayer}` : null].filter(Boolean).join(" · ")}
+                  {[serverModeLabel(row.serverMode, ""), row.mapName ? publicMapLabel(row.mapName) : null, row.topPlayer ? `Top: ${row.topPlayer}` : null].filter(Boolean).join(" · ")}
                 </small>
               </div>
               <b>{row.displayValue}</b>
@@ -1374,7 +1376,7 @@ function InlinePlayerProfileLink({ name, href, avatarUrl }: { name: string; href
 }
 
 function ModeBadge({ mode }: { mode: string }) {
-  const normalized = mode.trim() || "Unknown";
+  const normalized = serverModeLabel(mode);
   return (
     <span className={`leaderboard-ref-mode-badge leaderboard-ref-mode-badge--${modeTone(normalized)}`}>
       <Gamepad2 aria-hidden="true" />
@@ -1516,7 +1518,7 @@ function normalizeServer(server: LeaderboardServer): LeaderboardServer {
     server_id: server.server_id || "",
     server_name: server.server_name || "Unnamed DZN Server",
     slug: server.slug ?? null,
-    mode: server.mode || "UNKNOWN",
+    mode: listingMode(server.category)?.type ?? (server.mode || "UNKNOWN"),
     category: server.category || server.mode || "UNKNOWN",
     kills: numberOrZero(server.kills),
     deaths: numberOrZero(server.deaths),
@@ -1591,19 +1593,11 @@ function safePublicProfileAvatarUrl(value: string | null | undefined) {
 }
 
 function matchesLeaderboardMode(mode: string, filter: LeaderboardMode) {
-  if (filter === "all") return true;
-  const category = mode.trim().toLowerCase();
-  const normalized = mode.toLowerCase().replace(/[^a-z0-9]+/g, " ");
-  const tokens = normalized.trim().split(/\s+/);
-  if (filter === "deathmatch") return normalized.includes("deathmatch") || tokens.includes("dm");
-  if (filter === "survival") return category === "pve" || category === "pvp_pve";
-  return tokens.includes(filter);
+  return filter === "all" || listingMode(mode)?.value === filter;
 }
 
 function formatModeFilter(mode: LeaderboardMode) {
-  if (mode === "pvp") return "PvP";
-  if (mode === "pve") return "PvE";
-  return mode.replace(/^./, (letter) => letter.toUpperCase());
+  return mode === "all" ? "All" : serverModeLabel(mode);
 }
 
 function modeTone(mode: string) {

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ListingCategory } from "@/lib/server-modes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight, ChevronDown, Palette, Megaphone, PanelsTopLeft,
@@ -24,6 +25,7 @@ import {
   Swords,
   Tags,
   Text,
+  Trees,
   Trophy,
   X,
 } from "lucide-react";
@@ -40,7 +42,7 @@ import { listingPatch, sections, sectionUrl, selectedSection, type ListingEdit, 
 import { SettingsOutpost, Terrain } from "./settings-outpost";
 import styles from "./server-settings.module.css";
 
-type CategoryValue = "pvp" | "deathmatch" | "pve" | "pvp_pve";
+type CategoryValue = ListingCategory;
 type ListingVisibility = "public" | "hidden";
 
 type SettingsResponse = {
@@ -355,6 +357,7 @@ const CATEGORY_ICON: Record<CategoryValue, React.ReactNode> = {
   pvp: <Swords className="h-5 w-5" />,
   deathmatch: <Skull className="h-5 w-5" />,
   pve: <ShieldCheck className="h-5 w-5" />,
+  survival: <Trees className="h-5 w-5" />,
   pvp_pve: <Gamepad2 className="h-5 w-5" />,
 };
 
@@ -1269,7 +1272,7 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
                       {settings.categoryStatus.nextAllowedChangeAt && !settings.editState.canEditCategory ? (
                         <p className="mt-3 text-sm text-amber-200">Next change available {formatDate(settings.categoryStatus.nextAllowedChangeAt)}</p>
                       ) : null}
-                      <div className="mt-4 grid gap-3 md:grid-cols-2">
+                      <div className="mt-4 grid gap-3 md:grid-cols-2 md:[&>button:last-child:nth-child(odd)]:col-span-2">
                         {settings.availableCategories.map((category) => {
                           const selected = selectedCategory === category.value;
                           const unavailable = Boolean(settings.categoryStatus.cooldownUntil || settings.categoryStatus.eventLock.locked) && !category.selected;
@@ -1675,7 +1678,7 @@ function OwnerSeasonsPanel({
           <div className="mt-4 rounded-lg border border-cyan-300/18 bg-cyan-400/[0.055] p-4 text-sm font-bold text-cyan-50">
             {status?.categorySafetyMessage ?? "Servers only compete against the same category."}
             <span className="mt-2 block text-xs leading-5 text-cyan-100/80">
-              {"Deathmatch -> Deathmatch only. PvP -> PvP only. PvE -> PvE only. Survival -> Survival only."}
+              {"Deathmatch -> Deathmatch only. PvP -> PvP only. PvE -> PvE only. Official Survival -> Official Survival only."}
             </span>
           </div>
         </details>
@@ -2580,7 +2583,8 @@ function seasonCategoryLabel(value: string) {
   if (normalized === "deathmatch") return "Deathmatch";
   if (normalized === "pvp") return "PvP";
   if (normalized === "pve") return "PvE";
-  if (normalized === "survival") return "Survival";
+  if (normalized === "survival") return "Official Survival";
+  if (normalized === "pvp_pve") return "PvP / PvE";
   return value ? formatPlan(value) : "Not set";
 }
 

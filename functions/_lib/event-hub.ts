@@ -283,6 +283,7 @@ export async function getOwnerEventHub(env: Env, user: SessionUser | null, serve
         deathmatch: buildChallengePhaseTemplates("deathmatch", "capture_the_flag"),
         pvp: buildChallengePhaseTemplates("pvp", "capture_the_flag"),
         pve: buildChallengePhaseTemplates("pve", "survival_challenge"),
+        survival: buildChallengePhaseTemplates("survival", "survival_challenge"),
         pvp_pve: buildChallengePhaseTemplates("pvp_pve", "capture_the_flag"),
       },
     },
@@ -660,7 +661,7 @@ export function buildChallengePhaseTemplates(category: string | null, eventType:
       phaseTemplate(4, "Final Sweep", "Final confirmed eliminations.", "pvp_kill_count", 6, { pointsPerEvent: 3 }),
     ];
   }
-  if (normalized === "pve") {
+  if (normalized === "pve" || normalized === "survival") {
     return [
       phaseTemplate(1, "Survival Window", "Unique active players and session activity.", "player_activity_time", 12, { pointsPerEvent: 1 }),
       phaseTemplate(2, "Build the Stronghold", "Build and base expansion activity.", "build_score", 24, { pointsPerEvent: 1 }),
