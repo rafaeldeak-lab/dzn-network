@@ -1,27 +1,21 @@
 "use client";
 
 import Image from "next/image";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Check, ChevronRight, CircleHelp, Columns2, Layers, Pause, Play } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { BookOpen, Check, ChevronRight, CircleHelp, Columns2, Layers } from "lucide-react";
 import styles from "./plans.module.css";
 
 import { startScene, type Scene } from "./scene-motion";
 
-const Motion = createContext({ paused: false, toggle: () => {} });
-
 export function ActionScenes({ children }: { children: ReactNode }) {
-  const [paused, setPaused] = useState(false);
-  return <Motion.Provider value={{ paused, toggle: () => setPaused(p => !p) }}>
-    <main className={styles.plans} data-paused={paused}>{children}</main>
-  </Motion.Provider>;
+  return <main className={styles.plans}>{children}</main>;
 }
 
 function SceneArt({ kind, className }: { kind: Scene; className: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const { paused } = useContext(Motion);
   useEffect(() => {
-    if (canvas.current && !paused) return startScene(canvas.current, kind);
-  }, [kind, paused]);
+    if (canvas.current) return startScene(canvas.current, kind);
+  }, [kind]);
   return <div aria-hidden="true" className={className}>
     <Image src={"/media/pricing/plans-" + kind + ".webp"} alt="" fill sizes={kind === "breakout" || kind === "stormfront" ? "100vw" : "(min-width: 800px) 50vw, 100vw"} priority={kind === "breakout"} />
     <canvas ref={canvas} />
@@ -37,15 +31,7 @@ export function PlanWeather({ kind }: { kind: "whiteout" | "airlift" }) {
 }
 
 export function Chase() {
-  const { paused, toggle } = useContext(Motion);
-  const Action = paused ? Play : Pause;
-  const label = paused ? "Play background animations" : "Pause background animations";
-  return <>
-    <SceneArt kind="breakout" className={styles.scene} />
-    <button type="button" className={styles.pause} title={label} aria-label={label} onClick={toggle}>
-      <Action aria-hidden="true" />
-    </button>
-  </>;
+  return <SceneArt kind="breakout" className={styles.scene} />;
 }
 
 const links = [

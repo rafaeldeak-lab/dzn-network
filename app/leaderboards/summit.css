@@ -8,16 +8,22 @@
   isolation: isolate;
 }
 
-.summit.leaderboard-ref-page::before {
-  content: "";
+.summit-arena {
   position: fixed;
   inset: 0;
-  pointer-events: none;
-  opacity: .28;
-  background: linear-gradient(#07132166, #060c14 92%), url("/leaderboards/ridgeline.webp") center / cover;
   z-index: -1;
+  pointer-events: none;
+  background: #060c14 url("/leaderboards/arena.webp") center / cover;
 }
-
+.summit-film { display: block; width: 100%; height: 100%; object-fit: cover; }
+.summit-arena::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #03091524 30%, #06102072 60%, #02091384),
+    linear-gradient(90deg, #04091477 22%, #04091455 38%, transparent 65%);
+}
+.summit.leaderboard-ref-page::before,
 .summit.leaderboard-ref-page::after, .summit .summit-hero::before, .summit .summit-hero::after,
 .summit .leaderboard-ref-panel::before, .summit .leaderboard-ref-panel::after { content: none; }
 .summit-shell { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); margin: auto; max-width: 1360px; gap: 14px; }
@@ -29,25 +35,54 @@
   display: block;
   position: relative;
   isolation: isolate;
-  overflow: hidden;
   height: auto;
   min-height: auto;
   padding: 0;
-  background: #0b1724;
-  border: 1px solid #385063;
-  border-radius: 17px;
-  box-shadow: 0 10px 40px #0003;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  container-type: inline-size;
 }
-.summit .summit-art { z-index: 0; background: #0e2131; filter: none; bottom: 68px; animation: none; pointer-events: auto; }
-.summit-film { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 67% 36%; }
-.summit-art::after {
-  position: absolute;
-  content: "";
-  inset: 0;
-  background: linear-gradient(90deg, #050d17ee, #0716228a 27%, transparent 56%), linear-gradient(0deg,#07121ec7,transparent 35%);
+.summit .summit-art {
+  display: grid;
+  place-items: center;
+  inset: 0 2% 74px auto;
+  width: 43%;
+  z-index: 0;
+  background: radial-gradient(ellipse, #ffba461f 14%, transparent 66%);
+  filter: none;
+  animation: none;
   pointer-events: none;
 }
-.summit-motion, .summit-help button {
+.summit-crest {
+  position: relative;
+  width: min(91%, 480px);
+  filter: drop-shadow(0 8px 8px #000a);
+}
+.summit-crest::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  mask: url("/leaderboards/champion.webp") center / contain no-repeat;
+  background: linear-gradient(114deg,transparent 39%,#ffd77729 43%,#fff9dfeb 47%,#fff3d345 50%,transparent 56%) 125% 0 / 340% 100%;
+}
+.summit-art::before, .summit-art::after {
+  content: "";
+  position: absolute;
+  width: 68%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  z-index: -1;
+  background: conic-gradient(transparent, #ffe5ac 9%, transparent 18% 47%, #6defff 59%, transparent 68%);
+  mask: radial-gradient(closest-side, transparent 94%, #000 95% 96%, transparent 97% 99%, #000 99%);
+}
+.summit-art::after {
+  width: 74%;
+  background: repeating-conic-gradient(#eac78899 0deg .4deg, transparent .4deg 4deg);
+  mask: radial-gradient(closest-side, transparent 96%, #000 97%);
+}
+
+.summit-help button {
   display: grid;
   place-items: center;
   width: 44px;
@@ -57,17 +92,16 @@
   border-radius: 50%;
   color: white;
 }
-.summit-motion { position: absolute; right: 14px; top: 14px; z-index: 2; }
-.summit-motion svg, .summit-help button svg { width: 16px; height: 16px; }
-.summit-motion:hover, .summit-help button:hover { background: #275265; }
+.summit-help button svg { width: 16px; height: 16px; }
+.summit-help button:hover { background: #275265; }
 .summit-title {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 13px;
-  min-height: clamp(248px,20vw,306px);
-  padding: 24px clamp(20px, 3vw, 46px);
+  min-height: clamp(262px, 26cqw, 324px);
+  padding: 24px 2.5%;
   pointer-events: none;
 }
 .summit-title p, .summit-winner small, .summit-result small, .summit-stat span span:last-child {
@@ -77,34 +111,60 @@
   text-transform: uppercase;
   color: var(--muted);
 }
-.summit-title p { display: flex; gap: 10px; align-items: center; color: var(--ice); letter-spacing: .16em; }
+.summit-title p { display: flex; gap: 10px; align-items: center; color: var(--ice); letter-spacing: .16em; text-shadow: 0 2px 6px #000; }
 .summit-title p b { opacity: .6; }
 .summit-title p span { width: 7px; height: 7px; background: var(--ice); border-radius: 50%; box-shadow: 0 0 12px #55e7ff; }
 .summit-title h1 {
   width: fit-content;
-  font: 950 clamp(44px,4.45vw,74px)/.98 var(--font-geist-sans), Arial, sans-serif;
-  letter-spacing: -.06em;
-  text-shadow: 0 3px 16px #0208136b;
+  font: 950 clamp(36px, 6.1cqw, 82px)/.94 var(--font-geist-sans), Arial, sans-serif;
+  letter-spacing: -.055em;
+  text-transform: uppercase;
+  transform: skewX(-8deg);
+  padding-left: .08em;
 }
-.summit-title h1 span { display: block; color: var(--gold); }
+.summit-title h1 span {
+  --ink: linear-gradient(175deg, #fff 35%, #afd5e8 80%);
+  display: block;
+  width: fit-content;
+  padding-right: .06em;
+  background: linear-gradient(105deg, transparent 42%, #fff9 48%, transparent 54%) 130% 0 / 320% 100%,
+    var(--ink);
+  color: transparent;
+  background-clip: text;
+  filter: drop-shadow(0 2px #142337) drop-shadow(0 4px 9px #000);
+}
+.summit-title h1 span:last-child {
+  --ink: linear-gradient(178deg, #fff3c5 9%, #ffd471 47%, #f69938 87%);
+}
+.summit-title h1 span:first-child::after {
+  content: "";
+  display: inline-block;
+  margin: 0 0 .03em .18em;
+  width: .83em;
+  height: .54em;
+  transform: skewX(-18deg);
+  background: linear-gradient(90deg,#f7b443 21%, transparent 21% 34%,#ffca66ba 34% 55%, transparent 55% 68%,#ffca666e 68% 89%,transparent 89%);
+}
 .summit-info { display: flex; gap: 14px; align-items: center; color: #d6e4ec; font-size: 12px; text-shadow: 0 1px 4px #000; }
 .summit-info button, .summit-records button, .summit-find, .summit-score {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   min-height: 44px; font-size: 13px; font-weight: 700;
 }
-.summit-info button { color: var(--ice); pointer-events: auto; }
-.summit-info button:hover { color: white; }
+.summit-info button { color: #a0efff; pointer-events: auto; border: 1px solid #68e1ff66; border-radius: 8px; padding: 0 12px; background: #062235cc; }
+.summit-info button:hover { color: white; background: #125375; }
 .summit-info svg, .summit-records button svg, .summit-find svg, .summit-score svg { width: 16px; height: 16px; flex-shrink: 0; }
 .summit .summit-intel { display: block; position: relative; inset: auto; width: 100%; padding: 0; }
 .summit .summit-intel .leaderboard-ref-stats {
   width: 100%; max-width: none; padding: 0; gap: 1px !important;
-  border-top: 1px solid var(--seam); background: var(--seam);
+  border: 1px solid #9adfff52; border-radius: 13px; overflow: hidden; background: #0f314434;
 }
 .summit-stat {
   display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 8px clamp(14px,2vw,30px);
-  background: #0d1a27; text-align: left;
+  background: linear-gradient(125deg, #10334cac, #061322bc 67%);
+  border-top: 2px solid #58d9fc4a;
+  text-align: left;
 }
-.summit-stat > svg:first-child { width: 23px; color: var(--ice); }
+.summit-stat > svg:first-child { width: 24px; color: var(--ice); filter: drop-shadow(0 0 7px #3addff8c); }
 .summit-stat > svg:last-child { width: 15px; margin-left: auto; color: #96b6c8; transition: transform .2s; }
 .summit-stat:hover { background: #172e3f; }
 .summit-stat:hover > svg:last-child { transform: translateX(4px); }
@@ -121,7 +181,7 @@
   gap: 10px;
   padding: 6px;
   border: 1px solid var(--seam);
-  background: #0a1420;
+  background: linear-gradient(115deg,#07172aec,#040e1bd9);
   border-radius: 13px;
   box-shadow: none;
 }
@@ -132,12 +192,13 @@
   color: #c1d0de; font-size: 13px; font-weight: 700;
 }
 .summit-tabs svg, .summit-modes svg { width: 16px; height: 16px; }
-.summit-tabs button[aria-selected=true] { background: var(--ice); color: #05202b; box-shadow: 0 0 18px #7be9ff1a; }
+.summit-tabs button[aria-selected=true] { background: linear-gradient(115deg,#37d4f6,#a4f7ff 72%,#50cff9); color: #031523;
+  box-shadow: inset 0 1px #fff9, 0 0 15px #3fdfff4d; font-weight: 840; }
 .summit-tabs button[aria-selected=true]:focus-visible { outline-color: #042837; }
 .summit-modes { justify-self: center; }
 .summit-modes button { font-size: 12px; padding: 0 9px; }
-.summit-modes button[aria-pressed=true], .summit-filters button[aria-pressed=true] { color: var(--gold); background: #2a2622; border-color: #88693c; }
-.summit-find { grid-column: 3; grid-row: 1; border-radius: 8px; color: var(--ice); background: #112937; padding: 0 16px; }
+.summit-modes button[aria-pressed=true], .summit-filters button[aria-pressed=true] { color: #ffdf96; background: linear-gradient(130deg,#3a2a1e,#251a14); border-color: #db9c45; box-shadow: inset 0 -2px #ffb54980, 0 0 13px #ec923218; }
+.summit-find { grid-column: 3; grid-row: 1; border-radius: 8px; border: 1px solid #60daf6a3; color: #abf5ff; background: linear-gradient(135deg,#184966,#0d2b40); padding: 0 16px; }
 .summit-tabs button[aria-selected=false]:hover, .summit-find:hover, .summit :is(.summit-modes,.summit-filters) button[aria-pressed=false]:hover { background: #1c3648; color: white; }
 .summit .summit-leaders, .summit .leaderboard-ref-board-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .summit .leaderboard-ref-board-shell { padding: 0; grid-template-columns: minmax(0,1fr); }
@@ -148,15 +209,16 @@
   overflow: hidden;
   border-radius: 12px;
   --metal: #87e4fc;
-  background: radial-gradient(ellipse 55% 100% at 6% 30%, color-mix(in srgb, var(--metal) 17%, transparent), transparent), #0e1926;
-  border: 1px solid color-mix(in srgb, var(--metal) 34%, #17212a);
+  background: radial-gradient(ellipse 55% 100% at 6% 30%, color-mix(in srgb, var(--metal) 35%, transparent), transparent), linear-gradient(107deg,#0c1724ed,#0c1828cf);
+  border: 1px solid color-mix(in srgb, var(--metal) 62%, #17212a);
   transition: border-color .2s, transform .2s;
 }
 .summit-podium li[data-metal=gold] { --metal: #ffcf71; }
 .summit-podium li[data-metal=cyan] { --metal: #c2ddfa; }
 .summit-podium li[data-metal=orange] { --metal: #ffa46d; }
 .summit-podium li::before {
-  position: absolute; inset: 0; content: ""; z-index: -1; opacity: .48;
+  position: absolute; inset: 0; content: ""; z-index: -1; opacity: .9;
+  border-left: 3px solid var(--metal);
   background: linear-gradient(105deg,transparent 46%,#ffffff0d 46% 47%, transparent 47% 48%, #ffffff0d 48% 51%, transparent 51%);
 }
 .summit-podium li > :is(a,div) { display: flex; align-items: center; min-height: 108px; padding: 12px 16px; gap: 13px; height: 100%; }
@@ -172,7 +234,7 @@
 .summit-winner > span { font-size: 12px; color: var(--muted); }
 .summit-result { flex-shrink: 0; text-align: right; margin-left: auto; }
 .summit-result b { font-size: clamp(16px, 1.35vw, 22px); line-height: 1.1; letter-spacing: -.03em; }
-.summit-records { display: flex; gap: 16px; align-items: center; padding: 8px 18px; border: 1px solid var(--seam); border-radius: 12px; background: linear-gradient(100deg,#0b1b28 28%,#0b1724de), url("/leaderboards/ridgeline.webp") center 58% / cover; }
+.summit-records { display: flex; gap: 16px; align-items: center; padding: 8px 18px; border: 1px solid var(--seam); border-radius: 12px; background: linear-gradient(100deg,#0b1b28e6 28%,#092d3ec9); }
 .summit-records > svg, .summit-records button { color: var(--ice); }
 .summit-records dl { display: flex; gap: clamp(25px,5vw,72px); }
 .summit-records dl div { display: flex; align-items: baseline; gap: 10px; }
@@ -180,7 +242,7 @@
 .summit-records dd { font-size: 18px; color: white; font-weight: 800; }
 .summit-records button { margin-left: auto; }
 .summit .leaderboard-ref-panel, .summit .summit-fetch, .summit .dzn-server-wars-teaser {
-  background: linear-gradient(130deg,#101e2cf7,#09111dfc) !important;
+  background: linear-gradient(130deg,#091827cc,#050d18bf) !important;
   border: 1px solid var(--seam) !important;
   border-radius: 13px !important;
   box-shadow: none !important;
@@ -193,8 +255,7 @@
 .summit .leaderboard-ref-panel .leaderboard-ref-table th {
   font-size: 11px !important; color: var(--muted) !important; white-space: normal; letter-spacing: .035em;
 }
-.summit .leaderboard-ref-panel .leaderboard-ref-table td { background: #111f2d; border-color: #293947 !important; white-space: normal; overflow-wrap: anywhere; }
-.summit .leaderboard-ref-table tr:hover td { background-color: #162d40; }
+.summit .leaderboard-ref-panel .leaderboard-ref-table td { background: #142a3aa3; border-color: #293947 !important; white-space: normal; overflow-wrap: anywhere; }
 .summit .leaderboard-ref-table :is(a,strong) { white-space: normal; overflow-wrap: anywhere; }
 .summit .leaderboard-ref-panel .leaderboard-ref-table td span:not(.leaderboard-ref-rank):not(.leaderboard-ref-player):not(.leaderboard-reference-avatar) {
   font-size: 13px !important; line-height: 1.3;
@@ -265,6 +326,11 @@
   .summit-podium:has(li:nth-child(3)) .summit-medal { width: 56px; }
   .summit-podium:has(li:nth-child(3)) li svg { display: none; }
 }
+/* Keep the rank banners either side of the board on wide screens. */
+@media (min-width: 1280px) and (min-aspect-ratio: 5/4) and (max-aspect-ratio: 23/10) {
+  .summit-arena { left: 238px; }
+  .summit-film { object-fit: fill; }
+}
 @media (max-width: 1279px) {
   .summit .summit-controls { grid-template-columns: 1fr auto; }
   .summit-find { grid-column: 2; }
@@ -283,15 +349,17 @@
 @media (max-width: 760px) {
   .summit.leaderboard-ref-page { padding: 10px 10px 85px !important; }
   .summit-shell, .summit .summit-leaders { gap: 10px; }
-  .summit .summit-hero { border-radius: 12px; }
-  .summit-title { min-height: 216px; padding: 18px; gap: 14px; justify-content: flex-end; }
-  .summit-title h1 { font-size: clamp(32px, 8vw, 46px); }
-  .summit-title p { font-size: 9px; gap: 7px; }
-  .summit-motion { top: 9px; right: 9px; background: #061423b5; }
-  .summit .summit-art { bottom: 119px; }
-  .summit-film { object-position: 76% 40%; }
-  .summit-art::after { background: linear-gradient(90deg,#06121c9c,transparent 84%), linear-gradient(0deg,#04111ef7,transparent 85%); }
-  .summit-info { font-size: 10px; gap: 10px; line-height: 1.35; margin-bottom: -8px; }
+  .summit-arena, .summit-film { object-position: 96% center; background-position: 96% center; }
+  .summit-title { min-height: 226px; padding: 18px 18px 12px; gap: 12px; justify-content: flex-end; }
+  .summit-title h1 { font-size: clamp(25px, 8.5cqw, 43px); }
+  .summit-title p { font-size: 9px; gap: 7px; text-shadow: 0 1px 4px #000; }
+  .summit .summit-art { inset: 0 1% 201px auto; width: min(41%, 220px); }
+  .summit-crest { width: 95%; }
+  .summit-arena::after {
+    background: linear-gradient(90deg,#03071280,#03132233 90%), linear-gradient(#060e180a 26%,#03111c55 58%);
+  }
+  .summit-info button { padding: 0 7px; }
+  .summit-info { font-size: 10px; gap: 10px; line-height: 1.35; }
   .summit-info button { flex: none; font-size: 12px; }
   .summit .summit-intel .leaderboard-ref-stats { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
   .summit-stat { min-height: 59px; padding: 7px 12px; gap: 10px; }
@@ -310,6 +378,9 @@
   .summit-podium { grid-auto-flow: row; gap: 6px; }
   .summit-podium li > :is(a,div) { min-height: 76px; gap: 11px; padding: 9px 12px; }
   .summit-podium .summit-medal { width: 54px; }
+  /* Leave the trailing edge for the floating Comms shortcut. */
+  .summit-result { margin-right: 42px; }
+  .summit-podium li > a > svg { display: block; position: absolute; right: 18px; }
   .summit-winner small, .summit-result small { font-size: 9px; }
   .summit-winner > span { font-size: 11px; }
   .summit-records { gap: 6px; padding: 10px; }
@@ -321,13 +392,14 @@
   .summit .leaderboard-ref-panel { padding: 11px !important; }
   .summit .leaderboard-ref-panel h2 { font-size: 18px !important; }
   .summit .leaderboard-ref-table tr.dzn-leaderboard-row td { background: transparent !important; }
-  .summit .leaderboard-ref-table tr.dzn-leaderboard-row { background: #111f2d !important; border: 1px solid var(--seam) !important; border-radius: 10px; }
+  .summit .leaderboard-ref-table tr.dzn-leaderboard-row { background: #142a3aa3 !important; border: 1px solid var(--seam) !important; border-radius: 10px; }
   .summit .leaderboard-ref-table td::before { font-size: 10px !important; color: #adc5d8 !important; }
   .summit .leaderboard-ref-table td a { white-space: normal; overflow-wrap: anywhere; }
   .summit .summit-score { min-height: 40px; }
 }
 @media (max-width: 430px) {
-  .summit-title { padding: 14px; }
+  .summit-title { min-height: 216px; padding: 12px; }
+  .summit .summit-art { inset: 0 0 214px auto; width: 44%; }
   .summit-podium li > :is(a,div) { gap: 8px; padding: 9px; }
   .summit-tabs button { font-size: 12px; }
   .summit-modes button { padding: 0 2px; font-size: 11px; }
@@ -335,21 +407,67 @@
 }
 @media (max-width: 365px) {
   .summit-tabs svg { display: none; }
+  .summit-title p { letter-spacing: .08em; font-size: 8px; }
   .summit-modes button { font-size: 10px; }
   .summit-info { font-size: 9px; }
   .summit-stat { padding: 7px; gap: 7px; }
+  .summit-podium .summit-medal { width: 40px; }
+  .summit-result b { font-size: 14px; }
   .summit-records dl { gap: 8px; }
   .summit-records button svg { display: none; }
 }
+.summit :is(.summit-tabs,.summit-filters,.summit-modes) button,
+.summit-find, .summit-info button, .summit-stat, .summit-podium li { position: relative; overflow: hidden; }
+.summit :is(button[aria-selected=true], button[aria-pressed=true], .summit-find, .summit-stat, .summit-podium li)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(-115%);
+  background: linear-gradient(110deg,transparent 30%,#fff4 45%,#fffa 49%,transparent 57%);
+  opacity: .36;
+}
+.summit-result b { text-shadow: 0 0 15px color-mix(in srgb, var(--metal) 40%, transparent); font-variant-numeric: tabular-nums; }
+.summit .leaderboard-ref-panel h2, .summit .dzn-server-wars-teaser h2 { text-shadow: 0 0 14px #57d4ff38; }
+.summit .leaderboard-ref-panel .leaderboard-ref-table tr:is(:hover,:focus-within) td { background-color: #164361ee; }
+.summit .leaderboard-ref-table td { transition: background-color .2s; }
 @media (prefers-reduced-motion: no-preference) {
-  .summit-title h1, .summit-stat .leaderboard-reference-stat-value, .summit [role=tabpanel],
-  .summit .summit-podium li, .summit .leaderboard-ref-directory, .summit-help[open] {
+  .summit-title h1 span { animation: summit-glint 6.5s ease-in-out infinite, summit-arrive .58s ease-out backwards; }
+  .summit-title h1 span:last-child { animation-delay: .14s; }
+  .summit-title p span { animation: summit-pulse 2.4s ease-out infinite; }
+  .summit-crest { animation: summit-float 5s ease-in-out infinite; }
+  .summit-crest::after { animation: summit-glint 5s ease-in-out infinite .4s; }
+  .summit-art::before { animation: summit-turn 16s linear infinite; }
+  .summit-art::after { animation: summit-turn 60s linear reverse infinite; }
+  .summit-stat .leaderboard-reference-stat-value, .summit-result b { animation: summit-score-in .54s cubic-bezier(.22,.85,.22,1.1) backwards; }
+  .summit [role=tabpanel], .summit .summit-podium li, .summit .leaderboard-ref-directory, .summit-help[open] {
     animation: summit-enter .36s cubic-bezier(.18,.8,.24,1) backwards;
   }
   .summit-podium li:nth-child(2) { animation-delay: .07s; }
   .summit-podium li:nth-child(3) { animation-delay: .14s; }
-  .summit-tabs button[aria-selected=true] svg, .summit-modes button[aria-pressed=true] svg { animation: summit-mark .36s ease-out; }
+  .summit-medal { animation: summit-float 4s ease-in-out infinite; }
+  .summit-podium li:nth-child(2) .summit-medal { animation-delay: -1.3s; }
+  .summit-podium li:nth-child(3) .summit-medal { animation-delay: -2.6s; }
+  .summit :is(.summit-tabs button[aria-selected=true], .summit-modes button[aria-pressed=true], .summit-find:hover, .summit-stat:hover) svg:first-child { animation: summit-mark .36s ease-out; }
+  .summit-tabs button[aria-selected=true]::after, .summit-podium li[data-metal=gold]::after { animation: summit-sweep 6s ease-in-out infinite; }
+  .summit-podium li[data-metal=gold]::after { animation-delay: 1.3s; }
+  .summit :is(.summit-stat,.summit-find,button[aria-pressed=true],.summit-podium li:not([data-metal=gold])):hover::after { animation: summit-sweep 2.5s ease-out; }
+  .summit :is(.summit-tabs,.summit-modes,.summit-filters) button, .summit :is(.summit-find,.summit-stat,.summit-info button) {
+    transition: transform .16s, background-color .18s, color .18s, box-shadow .18s;
+  }
+  .summit :is(.summit-tabs,.summit-modes,.summit-filters) button:hover, .summit :is(.summit-find,.summit-info button):hover { transform: translateY(-2px); }
+  .summit :is(.summit-tabs,.summit-modes,.summit-filters) button:active, .summit :is(.summit-find,.summit-stat,.summit-info button):active { transform: scale(.96); }
 }
+@media (forced-colors: active) {
+  .summit-title h1 span { color: CanvasText; }
+}
+@keyframes summit-arrive { from { opacity: .3; transform: translateX(-22px); } }
+@keyframes summit-turn { to { transform: rotate(360deg); } }
+@keyframes summit-float { 50% { transform: translateY(-4%) } }
+@keyframes summit-glint { 0%, 14% { background-position: 130% 0, 0 0; } 45%, 100% { background-position: -26% 0, 0 0; } }
+@keyframes summit-pulse { 0% { box-shadow: 0 0 0 0 #64edffbd; } 65%, 100% { box-shadow: 0 0 0 9px #64edff00; } }
+@keyframes summit-score-in { from { opacity: .1; transform: translateY(6px) scale(.88); } 70% { transform: scale(1.05); } }
+@keyframes summit-sweep { 0% { transform: translateX(-110%); } 25%, 100% { transform: translateX(110%); } }
 @media (prefers-reduced-motion: reduce) {
   .summit *, .summit *::before, .summit *::after { animation: none !important; transition: none !important; }
 }

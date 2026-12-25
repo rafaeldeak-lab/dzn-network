@@ -133,13 +133,8 @@ try {
           assert.equal(await plans.getByText(/Checkout is currently unavailable/).count(), 2);
         }
       }
-      const pause = button("Pause background animations");
-      assert.equal(await pause.isVisible(), !reduced);
-      if (!reduced) {
-        await pause.click();
-        assert.equal(await page.locator("main[data-paused=true]").count(), 1);
-        await button("Play background animations").click();
-      }
+      assert.equal(await page.getByRole("button", { name: /^(play|pause) background/i }).count(), 0);
+      assert.equal(await page.locator("main canvas").first().isVisible(), !reduced);
       if (width <= 790) {
         for (const plan of ["pro", "starter"]) {
           await plans.locator('a[href="#' + plan + '-plan"]').click();
