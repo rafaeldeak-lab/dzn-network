@@ -84,6 +84,7 @@ function model(
   root.position.set(x, y, z);
   root.scale.set(w / size.x, h ? h / size.y : w / size.x, d ? d / size.z : w / size.x);
   root.name = id;
+  root.userData.finishItem = finish;
   root.traverse((obj) => {
     if (!(obj instanceof T.Mesh)) return;
     const mat: T.MeshStandardMaterial = obj.material.clone();
@@ -223,6 +224,7 @@ export function rig(models: Models, o: Outfit, bench: boolean) {
   const index = bodyOf(o);
   const [head, width, depth, center, arm, armY, armZ, cuff, headScale] = fittings[index];
   const person = model(models, bodies[index], root, 0, 0.5, 0, 1);
+  person.userData.finishItem = o.character;
   person.scale.setScalar(1);
   fitLayers(person, o, head, center);
   if (o.vest) {
@@ -262,6 +264,7 @@ export function rig(models: Models, o: Outfit, bench: boolean) {
   }
   if (o.armband) {
     const sleeve = new T.Group();
+    sleeve.userData.finishItem = o.armband;
     sleeve.position.set(arm, armY, armZ);
     sleeve.rotation.x = -0.035;
     sleeve.scale.set(cuff * 1.025, 1, cuff * 1.025);

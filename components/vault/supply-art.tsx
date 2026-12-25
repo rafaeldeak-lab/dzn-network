@@ -4,6 +4,9 @@ import { fieldSeries } from "@/lib/store-field-series";
 import type { CSSProperties } from "react";
 import type { VaultCatalogItem } from "@/lib/vault";
 import { supplyCaseFor, supplyCases, type SupplyCase } from "@/lib/vault-supplies";
+import { gearFamily, type Survivor } from "@/lib/survivor";
+import { weaponModels, type WeaponModel } from "@/lib/weapon-models";
+import { reactiveFinish } from "./reactive-finish";
 
 export function supplyStyle(box: SupplyCase) {
   return { "--case": box.tone, "--col": supplyCases.indexOf(box) * 100 / 3 + "%" } as CSSProperties;
@@ -43,7 +46,31 @@ export function gearStyle(item: VaultCatalogItem) {
 
 export function Wearable({ item }: { item: VaultCatalogItem }) {
   return <span className={`dzn-kit dzn-kit-${item.kind}`} style={gearStyle(item)}
-    data-unit={editionArt(item.id)?.box.id} aria-hidden="true"/>;
+    data-unit={editionArt(item.id)?.box.id} data-current={reactiveFinish(item)?.power} aria-hidden="true"/>;
+}
+
+export function WeaponPrint({ item, model, outfit }: {
+  item: VaultCatalogItem; model?: WeaponModel; outfit?: Survivor<VaultCatalogItem>;
+}) {
+  const family = gearFamily(item);
+  if (!family) return null;
+  const index = model ? Object.keys(weaponModels[family]).indexOf(model) + 1 : 0;
+  const row = { whiteout: 0, quarantine: 1, rescue: 2, ashfall: 3 }[family];
+  const position = (y: number) => index * 25 + "% " + y + "%";
+  const fx = reactiveFinish(item);
+  return <span className="tide-print" aria-hidden="true">
+    <i data-current={fx?.power} style={{ ...gearStyle(item), "--cell": position(row * 100 / 3) } as CSSProperties} />
+    {outfit && (["attachment", "light"] as const).map(slot => {
+      const part = outfit[slot];
+      if (!part) return null;
+      const offset = gearFamily(part) === "whiteout" ? 0 : gearFamily(part) === "rescue" ? 4 : 8;
+      return <i className="tide-mounted" key={part.id} data-socket={slot} data-current={reactiveFinish(part)?.power} style={{
+        ...gearStyle(part), "--cell": position((row + offset) * 100 / 11),
+      } as CSSProperties} />;
+    })}
+    {fx?.signature && <span className="tide-discharge" data-source={fx.signature}
+      style={{ backgroundPosition: "0 " + index * 25 + "%" }}/>}
+  </span>;
 }
 
 export function backdropArt(item: VaultCatalogItem) {
@@ -60,6 +87,11 @@ export function backdropArt(item: VaultCatalogItem) {
 export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: boolean }) {
   const edition = editionArt(item.id);
   const box = edition?.box ?? supplyCaseFor(item.id) ?? supplyCases[item.artIndex ?? 0];
+  if (motion && item.kind === "weapon" && reactiveFinish(item)) return (
+    <span className="dzn-supply-art" data-kind="weapon" data-grade={edition?.tier.id} style={gearStyle(item)} aria-hidden="true">
+      <WeaponPrint item={item}/>
+    </span>
+  );
   if (item.kind === "scene") return <span aria-hidden="true" className="dzn-supply-art tide-scenery" style={{ backgroundImage: `url("${backdropArt(item)}")` }}><ArtMotion scene="portal"/></span>;
   if (["character","armband","helmet","vest","frame"].includes(item.kind)) return (
     <span className="dzn-supply-art" style={gearStyle(item)} data-grade={edition?.tier.id}
