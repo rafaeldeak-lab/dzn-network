@@ -34,6 +34,7 @@ import { getPlanVisualTreatment, getServerVisualShowcase, type PlanVisualTreatme
 import { buildServerBadgeCollection, type PublicLockedBadge, type ServerBadgeCollection } from "../../../lib/badges/rules";
 import { normalizeListingPlanKey } from "../../../lib/billing/plans";
 import { formatPublicServerName } from "../../../lib/public-display-text";
+import { publicServerPlatform } from "../../../lib/public-server-platform";
 import { countPublicServerDirectoryModes } from "../../../lib/public-server-directory-modes";
 import {
   SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES,
@@ -77,6 +78,7 @@ type PublicServerRow = {
   adm_logs_found: number | null;
   adm_last_checked_at: string | null;
   adm_sync_latest_file: string | null;
+  last_processed_file: string | null;
   adm_sync_latest_path: string | null;
   adm_sync_status: string | null;
   adm_sync_message: string | null;
@@ -531,6 +533,7 @@ async function querySinglePublicServer(env: Env, whereClause: string, value: str
         onboarding_checks.adm_logs_found AS adm_logs_found,
         onboarding_checks.last_tested_at AS adm_last_checked_at,
         adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+        adm_sync_state.last_processed_file,
         adm_sync_state.latest_adm_path AS adm_sync_latest_path,
         adm_sync_state.last_sync_status AS adm_sync_status,
         adm_sync_state.last_sync_message AS adm_sync_message,
@@ -694,6 +697,7 @@ async function queryPublicServersPreview(env: Env) {
         CASE WHEN COALESCE(adm_sync_state.latest_adm_file, '') <> '' OR COALESCE(adm_sync_state.last_processed_file, '') <> '' THEN 1 ELSE 0 END AS adm_logs_found,
         adm_sync_state.last_sync_at AS adm_last_checked_at,
         adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+        adm_sync_state.last_processed_file,
         adm_sync_state.latest_adm_path AS adm_sync_latest_path,
         adm_sync_state.last_sync_status AS adm_sync_status,
         adm_sync_state.last_sync_message AS adm_sync_message,
@@ -842,6 +846,7 @@ async function queryPublicServers(env: Env) {
       onboarding_checks.adm_logs_found AS adm_logs_found,
       onboarding_checks.last_tested_at AS adm_last_checked_at,
       adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+      adm_sync_state.last_processed_file,
       adm_sync_state.latest_adm_path AS adm_sync_latest_path,
       adm_sync_state.last_sync_status AS adm_sync_status,
       adm_sync_state.last_sync_message AS adm_sync_message,
@@ -1205,7 +1210,7 @@ async function toSafePublicServer(
     player_slots: row.player_slots,
     max_players: row.max_players ?? row.player_slots,
     current_players: publicCurrentPlayers === null ? null : numberOrZero(publicCurrentPlayers),
-    platform: row.platform,
+    platform: publicServerPlatform(row.platform, latestAdmFile, row.last_processed_file),
     map_name: row.map_name,
     mission: row.mission,
     server_status: row.server_status,
@@ -1473,7 +1478,7 @@ async function toSafePublicServerPreview(
     player_slots: row.player_slots,
     max_players: row.max_players ?? row.player_slots,
     current_players: publicCurrentPlayers === null ? null : numberOrZero(publicCurrentPlayers),
-    platform: row.platform,
+    platform: publicServerPlatform(row.platform, latestAdmFile, row.last_processed_file),
     map_name: row.map_name,
     mission: row.mission,
     server_status: row.server_status,

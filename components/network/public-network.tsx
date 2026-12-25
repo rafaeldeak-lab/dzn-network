@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { explorationPreviewCells, formatPublicVisibilitySummary, publicListingPlanLabel, publicMapLabel, publicMapPresentation, publicVisibilityTierLabel, showcasePlanLabel } from "@/lib/showcase-labels";
+import { publicServerPlatform } from "@/lib/public-server-platform";
 import pf from "./server-profile.module.css";
 import {
   Activity,
@@ -782,7 +783,7 @@ function ServerBrowser({
   const saved = useContext(SavedServersContext);
   const player = useVisibleFilm();
   const [query, setQuery] = useState("");
-  const [platform, setPlatform] = useState("");
+  const [activePlatform, setPlatform] = useState("");
   const [order, setOrder] = useState("discovery");
   const [savedOnly, setSavedOnly] = useState(false);
   const isPreview = allServers.some((server) => server.is_locked);
@@ -790,8 +791,6 @@ function ServerBrowser({
   const realEmpty = loadState === "empty_real_data";
   const available = !initialError && !loading;
   const onlySaved = savedOnly && saved?.status === "ready" && !isPreview;
-  const platforms = [...new Set(allServers.map(directoryPlatform).filter(Boolean))].sort();
-  const activePlatform = platforms.includes(platform) ? platform : "";
   const terms = searchText(query).split(" ").filter(Boolean);
   const placements = useMemo(
     () => directoryPlacements(publicServerGroupsForFilter(groups, filter, allServers)),
@@ -799,10 +798,11 @@ function ServerBrowser({
   );
   const matches = allServers.filter((server) => {
     if (onlySaved && !saved.savedServerIds.has(server.linked_server_id)) return false;
-    if (activePlatform && directoryPlatform(server) !== activePlatform) return false;
+    const platform = directoryPlatform(server);
+    if (activePlatform && platform !== activePlatform) return false;
     if (!terms.length) return true;
     const description = searchText([
-      server.server_name, server.guild_name, server.public_region_label, directoryPlatform(server),
+      server.server_name, server.guild_name, server.public_region_label, platform, platform === "PlayStation" ? "PSN" : "",
       server.platform, server.map_name && publicMapLabel(server.map_name), modeInfo(server.server_type).label,
       ...parseTags(server.tags_json),
     ].join(" "));
@@ -852,7 +852,9 @@ function ServerBrowser({
             <Gamepad2 size={18} aria-hidden />
             <select aria-label="Platform" value={activePlatform} onChange={(event) => setPlatform(event.target.value)}>
               <option value="">All platforms</option>
-              {platforms.map((value) => <option key={value}>{value}</option>)}
+              <option value="PlayStation">PSN</option>
+              <option value="Xbox">Xbox</option>
+              <option value="PC" disabled>PC coming soon</option>
             </select>
             <ChevronDown size={16} aria-hidden />
           </label>
@@ -931,10 +933,7 @@ function ServerBrowser({
 }
 
 function directoryPlatform(server: PublicServer) {
-  const platform = server.platform?.trim() ?? "";
-  if (/^(ps(n|4|5)?|playstation)/i.test(platform)) return "PlayStation";
-  if (/^(xbox|xb1)/i.test(platform)) return "Xbox";
-  return platform;
+  return publicServerPlatform(server.platform);
 }
 
 function searchText(value: string) {
@@ -2207,7 +2206,7 @@ function GuestServerAvailability({ server }: { server: PublicServer }) {
   return (
     <section aria-label="Public server availability" className={pf.availability}>
       <div className="grid grid-cols-2 gap-3">
-        <HeroStat label="Platform" value={server.platform?.trim() || "Not confirmed"} icon={Gamepad2} />
+        <HeroStat label="Platform" value={directoryPlatform(server) || "Not confirmed"} icon={Gamepad2} />
         <HeroStat label="Map" value={publicMapLabel(server.map_name)} icon={Map} />
       </div>
       <HeroStat label="Server Type" value={serverModeLabel(server.server_type, "Not specified")} icon={Target} />
@@ -2232,7 +2231,7 @@ function GuestServerAvailability({ server }: { server: PublicServer }) {
 function GuestServerJoining({ server }: { server: PublicServer }) {
   const isLiveListing = server.status.trim().toLowerCase() === "live" && !server.lifecycle?.historical;
   const name = server.server_name?.trim();
-  const platform = server.platform?.trim();
+  const platform = directoryPlatform(server);
   const shortDescription = server.public_short_description?.trim();
   const description = server.public_description?.trim();
 
