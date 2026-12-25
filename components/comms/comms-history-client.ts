@@ -392,7 +392,7 @@ export async function editCommsMessage(id: string, body: string) {
   return text(result.body, 2000);
 }
 
-export function updateConversation(body: { action:"create"; name:string; recipients:string[] } | { action:"accept"|"decline"|"leave"; slug:string }) {
+export function updateConversation(body: { action:"create"; name:string; recipients:string[] } | { action:"accept"|"decline"|"leave"; slug:string } | { action:"rename"; slug:string; name:string } | {action:"invite"; slug:string; recipients:string[]} | {action:"remove"|"promote"|"demote"|"transfer"|"cancel"; slug:string; target:string}) {
   return postCommsMutation("/api/comms/conversations", body, "Conversation unavailable. Please retry.");
 }
 

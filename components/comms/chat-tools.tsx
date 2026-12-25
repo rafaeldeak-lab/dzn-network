@@ -3,11 +3,19 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { ArrowRight, Bell, Check, LockKeyhole, Search, X, Plus } from "lucide-react";
+import { ArrowRight, Bell, Check, Star, LockKeyhole, Search, X, Plus } from "lucide-react";
 import { sendCommsMessage, updateConversation, type CommsChannel, type CommsHistoryMessage } from "./comms-history-client";
+import { ReleasePing } from "./release-alerts";
 import ui from "./chat.module.css";
 
 export const privacy = "Only members can join. For support and safety, the DZN platform owner can search messages, including originals, deleted messages and reported versions, for 30 days from sending.";
+
+export function ChatPrivacy(){
+  return <details className={ui.privacy}>
+    <summary><LockKeyhole size={13}/> Chat privacy · 30 days &amp; owner access</summary>
+    <p>{privacy} Members can forward copies. New members can see retained group history.</p>
+  </details>;
+}
 
 export function Sheet({title,close,children}:{title:string;close:()=>void;children:ReactNode}) {
   const ref=useRef<HTMLDialogElement>(null);
@@ -24,6 +32,15 @@ export function Sheet({title,close,children}:{title:string;close:()=>void;childr
   </dialog>;
 }
 
+const stickers = {
+  camp:["⛺","Base camp"], coast:["🌊","Back to the coast"], loot:["🎒","Loot run"],
+  danger:["☣️","Hot zone"], squad:["🫡","On my way"], infected:["🧟","Infected!"],
+  beans:["🥫","Got beans?"], sniper:["🎯","Nice shot"], meds:["🩹","Need meds"]
+};
+function Sticker({id}:{id:string}){
+  const [icon,label]=stickers[id as keyof typeof stickers];
+  return <span className={ui.sticker} data-art={id}><span aria-hidden>{icon}</span>{label}</span>;
+}
 const gifs = {
   gg:"GG good game win", hype:"Let’s go hype excited", rip:"RIP back to the coast dead", lol:"LOL laugh funny",
   squad:"Squad up team", oops:"Oops sorry", clutch:"Clutch last alive", brb:"Be right back looting"
@@ -40,33 +57,65 @@ function Gif({id}:{id:string}) {
   return <span className={ui.gif}><Image unoptimized src={"/comms/"+id+".gif"} width={240} height={136} alt={label}/><span>{label}</span></span>;
 }
 export function MessageBody({body}:{body:string}) {
-  return <div className={ui.body}>{body.split(/(\[GIF:[a-z]+\])/g).map((part,i)=>{
-    const id=part.slice(5,-1);
+  return <div className={ui.body}>{body.split(/(\[(?:GIF|Sticker):[a-z]+\])/g).map((part,i)=>{
+    const id=part.slice(part.indexOf(":")+1,-1);
+    if(i%2 && part.startsWith("[Sticker:"))return Object.hasOwn(stickers,id) && i<8?<Sticker id={id} key={i}/>:part;
     return i%2 && Object.hasOwn(gifs,id) && i<8 ? <Gif key={i} id={id}/> : part;
   })}</div>;
 }
-export function Picker({mode,close,pick,allowed,chosen=[]}:{mode:"emoji"|"gif"|"react";close:()=>void;pick:(symbol:string)=>void;allowed?:string[];chosen?:string[]}) {
+export function Picker({mode:initialMode,close,pick,allowed,chosen=[]}:{mode:"emoji"|"gif"|"react";close:()=>void;pick:(symbol:string)=>void;allowed?:string[];chosen?:string[]}) {
+  const [mode,select]=useState<"emoji"|"gif"|"react"|"sticker">(initialMode);
   const [query,setQuery]=useState("");
+  const [recent]=useState<string[]>(()=>{
+    try {
+      const list=JSON.parse(localStorage.getItem("dzn.chat.recent")||"[]");
+      if(Array.isArray(list))return list.filter(item=>typeof item==="string").slice(0,12);
+    } catch {}
+    return [];
+  });
+  function choose(item:string){
+    try{localStorage.setItem("dzn.chat.recent",JSON.stringify([item,...recent.filter(x=>x!==item)].slice(0,12)));}catch{}
+    pick([...item][0]);
+  }
+  const [favourites,setFavourites]=useState<string[]>(()=>{
+    try {
+      const ids=JSON.parse(localStorage.getItem("dzn.chat.gif-stars")||"[]");
+      if(Array.isArray(ids))return ids.filter(id=>Object.hasOwn(gifs,id));
+    } catch {}
+    return [];
+  });
+  function star(id:string){
+    const next=favourites.includes(id)?favourites.filter(g=>g!==id):[id,...favourites];
+    setFavourites(next);
+    try{localStorage.setItem("dzn.chat.gif-stars",JSON.stringify(next));}catch{}
+  }
   const q=query.toLowerCase().trim();
-  const catalog=emojiSets.map(([title,list])=>({title,items:list.split(" ").filter(item=>(!allowed || allowed.includes([...item][0])) && (title.toLowerCase()+" "+item).includes(q))})).filter(group=>group.items.length);
-  const choices=Object.entries(gifs).filter(([id,label])=>(id+" "+label.toLowerCase()).includes(q));
-  return <Sheet title={mode==="gif"?"DZN GIFs":mode==="react"?"React to message":"Emoji"} close={close}>
-    <label className={ui.search}><Search size={18}/><input aria-label="Search picker" placeholder={mode==="gif"?"Search GIFs":"Search emoji"} value={query} onChange={e=>setQuery(e.target.value)}/></label>
+  const frequent=recent.filter(item=>emojiSets.some(([,items])=>items.split(" ").includes(item)));
+  const catalog=[...(frequent.length&&!q?[["Frequent",frequent.join(" ")]]:[]),...emojiSets].map(([title,list])=>({title,items:list.split(" ").filter(item=>(!allowed || allowed.includes([...item][0])) && (title.toLowerCase()+" "+item).includes(q))})).filter(group=>group.items.length);
+  const choices=Object.entries(gifs).sort(([a],[b])=>Number(favourites.includes(b))-Number(favourites.includes(a))).filter(([id,label])=>(id+" "+label.toLowerCase()).includes(q));
+  const art=Object.entries(stickers).filter(([id,[,label]])=>(id+" "+label.toLowerCase()).includes(q));
+  return <Sheet title={mode==="sticker"?"Stickers":mode==="gif"?"DZN GIFs":mode==="react"?"React to message":"Emoji"} close={close}>
+    {mode!=="react" && <div className={ui.tabs}>{(["emoji","gif","sticker"] as const).map((id,i)=>
+      <button key={id} aria-pressed={mode===id} onClick={()=>{select(id);setQuery("");}}>{["Emoji","GIFs","Stickers"][i]}</button>)}</div>}
+    <label className={ui.search}><Search size={18}/><input aria-label="Search picker" placeholder={mode==="gif"?"Search GIFs":mode==="sticker"?"Search stickers":"Search emoji"} value={query} onChange={e=>setQuery(e.target.value)}/></label>
     {mode==="react" && <p>Tap a highlighted emoji to remove your reaction.</p>}
     <div className={ui.options}>
-      {mode==="gif"? <div className={ui.gifs}>{choices.map(([id,label])=><button type="button" key={id} aria-label={label} onClick={()=>pick("[GIF:"+id+"]")}><Gif id={id}/></button>)}</div>
+      {mode==="sticker"?<div className={ui.art}>{art.map(([id])=><button key={id} onClick={()=>pick("[Sticker:"+id+"]")}><Sticker id={id}/></button>)}</div>:mode==="gif"? <div className={ui.gifs}>{choices.map(([id,label])=><div key={id}>
+          <button type="button" aria-label={label} onClick={()=>pick("[GIF:"+id+"]")}><Gif id={id}/></button>
+          <button className={ui.star} aria-label={"Favourite "+label} aria-pressed={favourites.includes(id)} onClick={()=>star(id)}><Star size={15}/></button>
+        </div>)}</div>
         :catalog.map(({title,items})=><section key={title}><h3>{title}</h3><div className={ui.emojis}>{items.map(item=>{
           const [symbol,...name]=[...item];
-          return <button type="button" key={item} aria-pressed={chosen.includes(symbol)} title={name.join("")} aria-label={symbol+" "+name.join("")} onClick={()=>pick(symbol)}>{symbol}</button>;
+          return <button type="button" key={item} aria-pressed={chosen.includes(symbol)} title={name.join("")} aria-label={symbol+" "+name.join("")} onClick={()=>choose(item)}>{symbol}</button>;
         })}</div></section>)}
-      {!(mode==="gif"?choices:catalog).length && <p>No matches. Try another search.</p>}
+      {!(mode==="gif"?choices:mode==="sticker"?art:catalog).length && <p>No matches. Try another search.</p>}
     </div>
   </Sheet>;
 }
 
 type Invite={slug:string;sender:string;name:string};
-type Room={slug:string;latest:string|null;created_at:string|null;mention:number;members:string;pending:number};
-type Inbox={rooms:Room[];requests:Invite[]};
+type Room={slug:string;name:string;activity:string|null;latest:string|null;created_at:string|null;mention:number;members:string;pending:number};
+type Inbox={release?:string;platformOwner?:boolean;rooms:Room[];requests:Invite[]};
 const empty:Inbox={rooms:[],requests:[]};
 const prefKey="dzn.chat.alerts";
 export function useInbox(enabled:boolean,current:string) {
@@ -74,6 +123,7 @@ export function useInbox(enabled:boolean,current:string) {
   const [notice,setNotice]=useState("");
   const [unread,setUnread]=useState<string[]>([]);
   const [mode,setMode]=useState("priority");
+  const [quiet,setQuiet]=useState<string[]>([]);
   const [revision,refresh]=useState(0);
   const before=useRef<Inbox|null>(null);
   const active=useRef(current);
@@ -98,12 +148,15 @@ export function useInbox(enabled:boolean,current:string) {
         let pref="priority";
         try {pref=localStorage.getItem(prefKey)||pref;} catch {}
         setMode(pref);
+        let muted:string[]=[];
+        try{const items=JSON.parse(localStorage.getItem("dzn.chat.quiet")||"[]");if(Array.isArray(items))muted=items;}catch{}
+        setQuiet(muted);
         const prev=before.current;
         const fresh=next.rooms.filter(r=>{
           const old=prev?.rooms.find(x=>x.slug===r.slug);
           return old && r.slug!==active.current && r.latest && r.latest!==old.latest && (!old.created_at || (r.created_at||"")>=old.created_at);
         });
-        const alert=fresh.find(r=>pref==="all" || r.mention || r.slug!=="global-chat");
+        const alert=fresh.find(r=>!muted.includes(r.slug) && (pref==="all" || r.mention || r.slug!=="global-chat"));
         if (pref!=="mute" && prev) {
           if(next.requests.some(r=>!prev.requests.some(i=>i.slug===r.slug))) setNotice("requests");
           else if(alert) setNotice(alert.slug);
@@ -124,7 +177,12 @@ export function useInbox(enabled:boolean,current:string) {
     setMode(value); setNotice("");
   }
   function seen(slug:string){setUnread(prev=>prev.filter(s=>s!==slug));setNotice("");}
-  return {data:enabled?data:empty,notice,unread,seen,mode,preference,refresh:()=>refresh(v=>v+1)};
+  function toggleQuiet(slug:string){
+    const next=quiet.includes(slug)?quiet.filter(s=>s!==slug):[slug,...quiet].slice(0,50);
+    setQuiet(next); setNotice("");
+    try{localStorage.setItem("dzn.chat.quiet",JSON.stringify(next));}catch{}
+  }
+  return {quiet,toggleQuiet,data:enabled?data:empty,notice,unread,seen,mode,preference,refresh:()=>refresh(v=>v+1)};
 }
 export function Notice({slug,close,open}:{slug:string;close:()=>void;open:(slug:string)=>void}) {
   if(!slug)return null;
@@ -136,10 +194,11 @@ export function Notice({slug,close,open}:{slug:string;close:()=>void;open:(slug:
 export function SiteAlerts(){
   const router=useRouter();
   const inbox=useInbox(true,"");
-  return <Notice slug={inbox.notice} close={()=>inbox.seen("")} open={slug=>{ router.push("/community#"+encodeURIComponent(slug)); }}/>;
+  return <><ReleasePing remote={inbox.data.release} muted={inbox.mode==="mute"} blocked={!!inbox.notice}/>
+    <Notice slug={inbox.notice} close={()=>inbox.seen("")} open={slug=>{ router.push("/community#"+encodeURIComponent(slug)); }}/></>;
 }
 
-export function Conversations({inbox,close,open,initial}:{inbox:ReturnType<typeof useInbox>;close:()=>void;open:(slug:string)=>void;initial?:{id:string;name:string}}) {
+export function Conversations({inbox,close,open,initial,group}:{group?:string;inbox:ReturnType<typeof useInbox>;close:()=>void;open:(slug:string)=>void;initial?:{id:string;name:string}}) {
   const [contacts,setContacts]=useState<{id:string;name:string}[]>([]);
   const [picked,setPicked]=useState<Record<string,string>>(initial?{[initial.id]:initial.name}:{});
   const [query,setQuery]=useState("");
@@ -158,6 +217,7 @@ export function Conversations({inbox,close,open,initial}:{inbox:ReturnType<typeo
   function toggle(key:string,label:string) {
     const next={...picked};
     if(Object.hasOwn(next,key)) delete next[key];
+    else if(group){setPicked({[key]:label});setQuery("");return;}
     else if(ids.length<9) next[key]=label;
     setPicked(next);setQuery("");setError("");
   }
@@ -172,10 +232,10 @@ export function Conversations({inbox,close,open,initial}:{inbox:ReturnType<typeo
     } catch(e){setError(e instanceof Error?e.message:"Please retry.");}
     finally{setBusy(false);}
   }
-  return <Sheet title="New conversation" close={close}>
-    {inbox.data.requests.length>0 && <div className={ui.requests}><h3>Invitations</h3>{inbox.data.requests.map(i=><div key={i.slug}><strong>{i.sender} · {i.name}</strong>
+  return <Sheet title={group?"Invite a player":"New conversation"} close={close}>
+    {!group && inbox.data.requests.length>0 && <div className={ui.requests}><h3>Invitations</h3>{inbox.data.requests.map(i=><div key={i.slug}><strong>{i.sender} · {i.name}</strong>
       <button disabled={busy} onClick={()=>submit({action:"accept",slug:i.slug})}>Accept</button><button disabled={busy} onClick={()=>submit({action:"decline",slug:i.slug})}>Decline</button></div>)}</div>}
-    <p>Select a player for a DM or up to nine for a group. Invitations expire in seven days.</p>
+    <p>{group?"New members can read retained messages in this group.":"Choose one player for a DM or up to nine for a group."} Invites last seven days.</p>
     <label className={ui.search}><Search size={17}/><input value={query} maxLength={60} onChange={e=>setQuery(e.target.value)} placeholder="Recent player or @public-handle" aria-label="Find a player"/></label>
     <div className={ui.chips}>{ids.map(id=><button key={id} onClick={()=>toggle(id,picked[id])}>{picked[id]} <X size={15}/></button>)}</div>
     <div className={ui.list}>
@@ -184,9 +244,9 @@ export function Conversations({inbox,close,open,initial}:{inbox:ReturnType<typeo
       {!contacts.length && !query && <p>Enter the handle from a public player profile.</p>}
     </div>
     {ids.length>1 && <input className={ui.input} aria-label="Group name" placeholder="Group name (optional)" maxLength={40} value={name} onChange={e=>setName(e.target.value)}/>}
-    <p><LockKeyhole size={14} className="inline"/> {privacy} Members can forward messages elsewhere.</p>
+    <ChatPrivacy/>
     {error && <p role="alert">{error}</p>}
-    <button className={ui.primary} disabled={busy||!ids.length} onClick={()=>submit({action:"create",name,recipients:ids})}>{busy?"Working…":ids.length>1?"Create group & invite":"Start direct message"}</button>
+    <button className={ui.primary} disabled={busy||!ids.length} onClick={()=>submit(group?{action:"invite",slug:group,recipients:ids}:{action:"create",name,recipients:ids})}>{busy?"Working…":group?"Send invitation":ids.length>1?"Create group & invite":"Start direct message"}</button>
   </Sheet>;
 }
 

@@ -36,6 +36,10 @@ for (const update of DZN_OFFICIAL_UPDATES) {
 }
 
 const ordered = officialDznUpdates();
+assert.equal(ordered[0].id,DZN_OFFICIAL_UPDATES[0].id,"Place the newest entry first so the release ping matches the feed.");
+for(const id of ["comms-mobile-and-group-tools","comms-private-invitations","competition-centre-server-wars","public-server-profile-refresh","player-rankings-by-mode"]){
+  assert.ok(ordered.some(item=>item.id===id),"Keep the launch note for "+id);
+}
 assert.deepEqual(ordered.map((update) => update.id), DZN_OFFICIAL_UPDATES
   .map((update, index) => ({ update, index }))
   .sort((left, right) => Date.parse(`${right.update.publishedAt}T12:00:00.000Z`) - Date.parse(`${left.update.publishedAt}T12:00:00.000Z`) || left.index - right.index)
