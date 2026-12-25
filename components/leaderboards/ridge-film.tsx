@@ -1,65 +1,41 @@
-import { Pause, Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
-const poster = "/leaderboards/ridgeline.webp";
-
-export function RidgeFilm() {
+export function ArenaFilm() {
   const ref = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [choice, setChoice] = useState<boolean | null>(null);
-
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-    let inView = false;
-    let current = true;
     const reconcile = () => {
-      const shouldPlay = choice ?? (!motion.matches && !connection?.saveData);
-      if (!shouldPlay || !inView || document.hidden) {
+      if (motion.matches || connection?.saveData || document.hidden) {
         video.pause();
         return;
       }
       if (!video.hasAttribute("src")) {
         video.src = window.matchMedia("(max-width: 760px)").matches
-          ? "/leaderboards/ridgeline-small.mp4"
-          : "/leaderboards/ridgeline.mp4";
+          ? "/leaderboards/arena-small.mp4"
+          : "/leaderboards/arena.mp4";
       }
-      video.play().catch(() => {
-        if (current && video.paused) setPlaying(false);
-      });
+      // Autoplay may be blocked on low power devices. The poster stays in place.
+      void video.play().catch(() => {});
     };
-    const observer = new IntersectionObserver(([entry]) => {
-      inView = entry.isIntersecting;
-      reconcile();
-    });
-    observer.observe(video);
+    reconcile();
     motion.addEventListener("change", reconcile);
     document.addEventListener("visibilitychange", reconcile);
     return () => {
-      current = false;
-      observer.disconnect();
       motion.removeEventListener("change", reconcile);
       document.removeEventListener("visibilitychange", reconcile);
       video.pause();
     };
-  }, [choice]);
+  }, []);
 
   return (
-    <>
+    <div className="summit-arena" aria-hidden="true">
       <video
-        ref={ref} aria-hidden="true" className="summit-film" muted loop playsInline
-        poster={poster} preload="none" disablePictureInPicture
-        onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)}
-        onError={() => setFailed(true)}
+        ref={ref} className="summit-film" muted loop playsInline tabIndex={-1}
+        poster="/leaderboards/arena.webp" preload="none" disablePictureInPicture
       />
-      {!failed && (
-        <button type="button" className="summit-motion" aria-label={playing ? "Pause background video" : "Play background video"} onClick={() => setChoice(!playing)}>
-          {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-        </button>
-      )}
-    </>
+    </div>
   );
 }
