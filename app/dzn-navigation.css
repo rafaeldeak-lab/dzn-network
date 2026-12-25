@@ -2750,3 +2750,129 @@ body:has(.dzn-header-shell) .dzn-app-content {
     display: none !important;
   }
 }
+
+/* DZN Comms is a chat workspace, so its message list and composer share the
+   available screen height instead of competing with the site's page tabs. */
+.dzn-comms-shell {
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.dzn-comms-page {
+  min-height: 0;
+}
+
+.dzn-comms-workspace {
+  display: flex;
+  height: min(58rem, calc(100dvh - 6rem));
+  min-height: 20rem;
+  flex-direction: column;
+}
+
+.dzn-comms-layout {
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+.dzn-comms-conversation,
+.dzn-comms-message-wrap {
+  min-height: 0;
+}
+
+.dzn-comms-message-log {
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  flex: 1 1 0%;
+}
+
+.dzn-comms-updates-panel {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.dzn-comms-drawer {
+  z-index: 110;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 900px) {
+  body:has(.dzn-comms-shell) .dzn-app-content {
+    padding-bottom: 0;
+  }
+
+  body:has(.dzn-comms-shell) .dzn-mobile-quick-nav {
+    display: none;
+  }
+
+  .dzn-comms-shell {
+    padding-top: 8px;
+  }
+
+  .dzn-comms-page {
+    gap: 12px;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+
+  .dzn-comms-workspace {
+    height: calc(100dvh - 9.75rem);
+    min-height: 16rem;
+  }
+
+  .dzn-comms-message-log {
+    border-radius: 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .dzn-comms-workspace {
+    border-radius: 14px;
+  }
+
+  .dzn-comms-channel-head {
+    padding: 10px;
+  }
+
+  .dzn-comms-channel-summary {
+    display: none;
+  }
+
+  .dzn-comms-channel-tools {
+    margin-top: 0;
+    gap: 8px;
+  }
+
+  .dzn-comms-message-wrap {
+    padding: 8px;
+  }
+
+  .dzn-comms-message-log {
+    border-radius: 10px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+
+  .dzn-comms-composer-wrap {
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dzn-comms-composer {
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .dzn-comms-composer button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .dzn-comms-composer textarea {
+    min-height: 44px;
+    max-height: 120px;
+    resize: none;
+  }
+}
+
