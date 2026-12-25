@@ -1,5 +1,6 @@
 "use client";
 
+import field from "./profile-station.module.css";
 import {
   CheckCircle2,
   Clipboard,
@@ -10,11 +11,10 @@ import {
   Loader2,
   Share2,
   ShieldCheck,
-  Trophy,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { publicGameplayPresentation } from "@/lib/public-profile-gameplay";
 import { publicMapLabel } from "@/lib/showcase-labels";
 
@@ -246,24 +246,14 @@ export function PublicProfileOwnerPreviewPanel({
   const gameplay = previewState.status === "ready" ? publicGameplayPresentation(previewState.data.sections.gameplay_summary) : null;
 
   return (
-    <section className="rounded-lg border border-cyan-300/25 bg-[radial-gradient(circle_at_18%_0%,rgba(34,211,238,0.14),transparent_34%),radial-gradient(circle_at_92%_18%,rgba(168,85,247,0.13),transparent_30%),rgba(2,6,23,0.84)] p-5 shadow-[0_0_42px_rgba(34,211,238,0.12)] backdrop-blur">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="flex min-w-0 items-start gap-3">
-          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-cyan-300/35 bg-cyan-300/10 text-cyan-100">
-            <Eye aria-hidden="true" className="h-5 w-5" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="text-lg font-black uppercase text-white">How My Public Profile Looks</h2>
-            <p className="mt-1 max-w-3xl text-sm font-semibold leading-6 text-slate-300">
-              This private owner preview mirrors the visitor-safe public profile response. Opening, copying, or sharing this link stores no share history and makes no server-side change.
-            </p>
-          </div>
-        </div>
+    <section id="profile-visitor-view" tabIndex={-1} className={field.preview}>
+      <div className={field.flex}>
+        <h2><Eye aria-hidden="true"/>How My Public Profile Looks</h2>
         <PreviewStatusBadge state={previewState} />
       </div>
 
-      <div className="mt-5 grid gap-4">
-        <div className="min-w-0 rounded-lg border border-white/10 bg-slate-950/70 p-4">
+      <div className={field.mirror}>
+        <div className={field.visitor}>
           <PreviewHero state={previewState} handle={validatedHandle} href={validatedHref} />
 
           {gameplay ? (
@@ -289,18 +279,16 @@ export function PublicProfileOwnerPreviewPanel({
             </Link>
           ) : null}
 
-          <div className="mt-4 grid gap-2">
+          <details className={field.fold}>
+            <summary>Section visibility</summary>
             {sectionRows.map((section) => (
               <PreviewSectionRow key={section.key} section={section} />
             ))}
-          </div>
+          </details>
         </div>
 
-        <aside className="min-w-0 rounded-lg border border-white/10 bg-slate-950/70 p-4">
-          <p className="text-sm font-black uppercase text-white">Owner Share Controls</p>
-          <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">
-            These controls only use this browser session. They do not save share history, update profile settings, or call tracking endpoints.
-          </p>
+        <aside className={field.share}>
+          <h3>Owner Share Controls</h3>
 
           {readyToShare ? (
             <div className="mt-4 rounded-md border border-cyan-300/20 bg-cyan-300/8 p-3">
@@ -327,7 +315,7 @@ export function PublicProfileOwnerPreviewPanel({
             </div>
           )}
 
-          <div className="mt-4 grid gap-2">
+          <div className={field.shareButtons}>
             {readyToShare && validatedHref ? (
               <Link
                 href={validatedHref}
@@ -392,18 +380,16 @@ export function PublicProfileOwnerPreviewPanel({
             >
               {activeShareState.message} {activeShareState.occurredAt ? <span className="block text-xs uppercase opacity-75">Last action: {formatTime(activeShareState.occurredAt)}</span> : null}
             </p>
-          ) : (
-            <p className="mt-4 rounded-md border border-white/10 bg-white/6 p-3 text-xs font-bold leading-5 text-slate-400" aria-live="polite">
-              No copy, open, or share action in this page session.
-            </p>
-          )}
+          ) : null}
+          <details className={field.fold}>
+            <summary>Sharing activity</summary>
+            {!activeShareState.message && <p>No copy, open, or share action in this page session.</p>}
+            <p>Copying or sharing a link makes no server-side change.</p>
+          </details>
         </aside>
       </div>
 
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <BoundaryTile icon={<ShieldCheck aria-hidden="true" className="h-4 w-4" />} text="Preview/share controls are client-side convenience only and cannot save privacy settings." />
-        <BoundaryTile icon={<Trophy aria-hidden="true" className="h-4 w-4" />} text="Profile sharing cannot affect billing, rankings, discovery, reviews, events, XP, calling cards, Server Wars, CTF, or competitive eligibility." />
-      </div>
+      <p className={field.finePrint}><ShieldCheck aria-hidden="true"/>Profile sharing cannot affect billing or rankings. DZN stores no share history.</p>
     </section>
   );
 }
@@ -566,15 +552,6 @@ function PreviewSectionRow({ section }: { section: PreviewSectionRowModel }) {
         {section.visible ? <Eye aria-hidden="true" className="h-3 w-3" /> : <EyeOff aria-hidden="true" className="h-3 w-3" />}
         {section.visible ? "Visible" : "Hidden"}
       </span>
-    </div>
-  );
-}
-
-function BoundaryTile({ icon, text }: { icon: ReactNode; text: string }) {
-  return (
-    <div className="flex items-start gap-2 rounded-md border border-amber-300/20 bg-amber-300/8 p-3 text-sm font-semibold leading-6 text-amber-50">
-      <span className="mt-1 shrink-0 text-amber-100">{icon}</span>
-      <span>{text}</span>
     </div>
   );
 }
