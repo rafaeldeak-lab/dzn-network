@@ -29,6 +29,13 @@ for (const [feature, artwork] of artworkPairs) {
 }
 assert.match(showcaseSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
+assert.match(artworkSource, /variant === "events"[\s\S]*?<ServerWarsPreview poster=\{src\}/, "The events card must use the bracket movie with its own poster.");
+const bracketMovie = readFileSync("public/media/feature-artwork/events-bracket.mp4");
+assert.equal(bracketMovie.toString("ascii", 4, 8), "ftyp");
+assert.ok(bracketMovie.length < 1_000_000, "Keep the card preview below 1 MB.");
+assert.ok(bracketMovie.indexOf("moov") > 0 && bracketMovie.indexOf("moov") < bracketMovie.indexOf("mdat"), "Put MP4 metadata first for quick playback.");
+assert.match(artworkSource, /if \(failed \|\| reducedMotion\)[\s\S]*?<Image src=\{poster\}/, "The bracket must remain visible without motion or playback.");
+assert.match(artworkSource, /!visible \|\| document.hidden[\s\S]*?video\.pause\(\)[\s\S]*?events-bracket\.mp4/, "Defer the video until the card is visible.");
 assert.match(artworkSource, /variant === "discovery"[\s\S]*?DznOperationalGlobe nodes=\{DISCOVERY_COUNTRY_NODES\} showcase/, "Server discovery must use the animated geographic globe.");
 assert.match(artworkSource, /"United States"[\s\S]*?"United Kingdom"[\s\S]*?"Brazil"[\s\S]*?"Japan"[\s\S]*?"Australia"[\s\S]*?"South Africa"/, "The discovery globe must show named country pins.");
 assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "The showcase globe must complete a continuous full 360 degree rotation.");
