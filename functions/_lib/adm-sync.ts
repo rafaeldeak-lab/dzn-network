@@ -2198,7 +2198,7 @@ export async function importReadableAdmLinesIntoDatabase(
     cursorStart: fileStartLine,
     cursorEnd: fileStartLine + pendingParsedEvents.length,
   });
-  const recentDeathLines = seedRecentDeathContext(input.lines, input.context.admFileName, fileStartLine);
+  const recentDeathLines = seedRecentDeathContext(parsedLines.slice(Math.max(0, fileStartLine - 5), fileStartLine), fileStartLine);
   const syncRunId = input.context.syncRunId ?? crypto.randomUUID();
   const context = { ...input.context, syncRunId };
   const startedAt = now;
@@ -4079,7 +4079,13 @@ async function writeAdmImportChunk(
   },
 ): Promise<AdmChunkWriteResult> {
   const chunkLines = input.chunkLines ?? input.allLines?.slice(input.startLine, input.endLine ?? input.startLine) ?? [];
-  const parsedLines = parseAdmLines(chunkLines, { admDate: extractAdmDateFromFile(input.context.admFileName) ?? undefined });
+  // Parse the overlap with the new lines so a midnight boundary advances the
+  // date before a death summary is matched. Only persist the new lines.
+  const overlap = input.previousLines?.slice(-5)
+    ?? input.allLines?.slice(Math.max(0, input.startLine - 5), input.startLine)
+    ?? [];
+  const windowEvents = parseAdmLines([...overlap, ...chunkLines], { admDate: extractAdmDateFromFile(input.context.admFileName) ?? undefined });
+  const parsedLines = windowEvents.slice(overlap.length);
   const reportCursorStart = input.chunkLines ? 0 : input.startLine;
   const reportCursorEnd = input.chunkLines ? chunkLines.length : input.endLine ?? input.startLine + chunkLines.length;
   const chunkReport = buildAdmImportDebugReport(chunkLines, {
@@ -4087,9 +4093,7 @@ async function writeAdmImportChunk(
     cursorStart: reportCursorStart,
     cursorEnd: reportCursorEnd,
   });
-  const recentDeathLines = input.previousLines
-    ? seedRecentDeathContextFromPreviousLines(input.previousLines, input.context.admFileName, input.startLine)
-    : seedRecentDeathContext(input.allLines ?? [], input.context.admFileName, input.startLine);
+  const recentDeathLines = seedRecentDeathContext(windowEvents.slice(0, overlap.length), input.startLine);
   const parserWarnings = buildParserWarnings(chunkReport);
   const includeHitLines = input.includeHitLines === true;
   let rawEventsStored = 0;
@@ -4154,23 +4158,9 @@ async function writeAdmImportChunk(
   };
 }
 
-function seedRecentDeathContext(lines: string[], filename: string | null, startLine: number) {
+function seedRecentDeathContext(previous: ParsedAdmEvent[], nextStartLine: number) {
   const recentDeathLines = new Map<string, RecentDeath>();
-  const overlapStart = Math.max(0, startLine - 5);
-  if (overlapStart >= startLine) return recentDeathLines;
-  const previous = parseAdmLines(lines.slice(overlapStart, startLine), { admDate: extractAdmDateFromFile(filename) ?? undefined });
-  for (let index = 0; index < previous.length; index += 1) {
-    const parsed = previous[index];
-    if (isDeathCountingEvent(parsed)) markDeathCounted(recentDeathLines, parsed, overlapStart + index + 1);
-  }
-  return recentDeathLines;
-}
-
-function seedRecentDeathContextFromPreviousLines(lines: string[], filename: string | null, nextStartLine: number) {
-  const recentDeathLines = new Map<string, RecentDeath>();
-  if (!lines.length) return recentDeathLines;
-  const startLine = Math.max(0, nextStartLine - lines.length);
-  const previous = parseAdmLines(lines, { admDate: extractAdmDateFromFile(filename) ?? undefined });
+  const startLine = Math.max(0, nextStartLine - previous.length);
   for (let index = 0; index < previous.length; index += 1) {
     const parsed = previous[index];
     if (isDeathCountingEvent(parsed)) markDeathCounted(recentDeathLines, parsed, startLine + index + 1);

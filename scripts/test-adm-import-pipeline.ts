@@ -1125,6 +1125,8 @@ async function main() {
         '20:03:00 | ' + victim + ' bled out',
         summary,
       ], deaths: 1, kills: 1 },
+      // Chunk size three ends immediately after the cause, before UTC midnight.
+      { lines: [infected.replace("20:03:00", "23:59:59"), summary.replace("20:03:00", "00:00:00")], deaths: 1, kills: 0 },
       { lines: [infected, summary], deaths: 1, kills: 0 },
       { lines: ['20:03:00 | ' + victim + ' committed suicide', summary], deaths: 1, kills: 0 },
       { lines: ['20:03:00 | ' + victim + ' killed by Player "Rival" (id=RIVAL_ID pos=<3, 2, 3>) with M4-A1 from 2 meters', summary], deaths: 1, kills: 1 },
