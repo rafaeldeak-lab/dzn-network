@@ -501,18 +501,18 @@ async function queryPvpServerBoards(env: Env, limit: number, accessByServer: Map
               (COUNT(kill_events.id) + (
                 SELECT COUNT(*) FROM player_events
                 WHERE player_events.linked_server_id = linked_servers.id
-                  AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats')
+                  AND player_events.event_type = 'player_suicide'
               )) AS supporting_b,
               CASE
                 WHEN (COUNT(kill_events.id) + (
                   SELECT COUNT(*) FROM player_events
                   WHERE player_events.linked_server_id = linked_servers.id
-                    AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats')
+                    AND player_events.event_type = 'player_suicide'
                 )) = 0 THEN COUNT(kill_events.id)
                 ELSE CAST(COUNT(kill_events.id) AS REAL) / (COUNT(kill_events.id) + (
                   SELECT COUNT(*) FROM player_events
                   WHERE player_events.linked_server_id = linked_servers.id
-                    AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats')
+                    AND player_events.event_type = 'player_suicide'
                 ))
               END AS value,
               MAX(COALESCE(kill_events.occurred_at, kill_events.created_at)) AS data_freshness
@@ -714,7 +714,14 @@ async function queryServerPvpPlayers(env: Env, linkedServerId: string, limit: nu
        deaths AS (
          SELECT COALESCE(victim_id, lower(victim_name)) AS player_key,
                 COUNT(*) AS deaths
-         FROM sampled_kill_events
+         FROM (
+           SELECT victim_id, victim_name FROM sampled_kill_events
+           UNION ALL
+           SELECT player_id, player_name FROM (
+             SELECT player_id, player_name, event_type FROM player_events
+             WHERE linked_server_id = ? ORDER BY rowid DESC LIMIT ?
+           ) WHERE event_type = 'player_suicide'
+         )
          WHERE victim_name IS NOT NULL
          GROUP BY player_key
        ),
@@ -745,7 +752,7 @@ async function queryServerPvpPlayers(env: Env, linkedServerId: string, limit: nu
        ORDER BY kills.kills DESC, kills.longest_kill DESC, kills.last_event_at DESC
        LIMIT ?`,
     )
-    .bind(linkedServerId, SERVER_ADVANCED_EVENT_SAMPLE_LIMIT, safeLimit(limit, 15, 50))
+    .bind(linkedServerId, SERVER_ADVANCED_EVENT_SAMPLE_LIMIT, linkedServerId, SERVER_ADVANCED_EVENT_SAMPLE_LIMIT, safeLimit(limit, 15, 50))
     .all<PlayerMetricRow>();
   return rows.results ?? [];
 }

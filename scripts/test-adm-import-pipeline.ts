@@ -1098,6 +1098,111 @@ async function main() {
     "A completed null-rank refresh without an ADM timestamp must not repeat on every scheduled heartbeat.",
   );
 
+  // A cause and its matching death summary may land in separate scheduled chunks.
+  // Keep the source lines, but never count two deaths for the same incident.
+  {
+    const victim = 'Player "Solo" (DEAD) (id=SOLO_ID pos=<1, 2, 3>)';
+    const stats = 'died. Stats> Water: 110 Energy: 114 Bleeding Sources: 2';
+    const header = 'AdminLog started on 2026-05-31 at 20:01:53';
+    const login = '20:01:54 | Player "Solo" (id=SOLO_ID) is connected';
+    const infected = '20:03:00 | ' + victim + ' killed by Infected';
+    const summary = '20:03:00 | ' + victim + ' ' + stats;
+    const cases = [
+      { lines: [summary], deaths: 1, kills: 0 },
+      // Xbox can emit the statistics before the cause, then reconnect on respawn.
+      // Repeated dead entries in player lists must not add deaths or kills.
+      { lines: [
+        summary.replace("Bleeding Sources: 2", "Bleed sources: 1"),
+        '20:03:00 | ' + victim + ' bled out',
+        login.replace("20:01:54", "20:03:20"),
+        summary.replace("20:03:00", "20:12:54").replace("Bleeding Sources: 2", "Bleed sources: 3"),
+        '20:12:54 | ' + victim + ' bled out',
+        '20:15:00 | ##### PlayerList log: 1 players',
+        '20:15:00 | ' + victim,
+        '20:15:00 | #####',
+      ], deaths: 2, kills: 0 },
+      { lines: ['20:03:00 | Player "Solo"(id=SOLO_ID, pos=<1, 2, 3>) bled out', summary], deaths: 1, kills: 0 },
+      { lines: ['20:03:00 | ' + victim + ' bled out', '20:03:22 | Player "Solo" (id=SOLO_ID) is choosing to respawn'], deaths: 1, kills: 0 },
+      { lines: [
+        '20:02:20 | Player "Solo" (id=SOLO_ID pos=<1, 2, 3>)[HP: 76] hit by Infected into Torso(1) for 24 damage (MeleeInfectedLong)',
+        '20:03:00 | ' + victim + ' bled out',
+        summary,
+      ], deaths: 1, kills: 0 },
+      { lines: [
+        '20:02:20 | Player "Solo" (id=SOLO_ID pos=<1, 2, 3>)[HP: 76] hit by Player "Rival" (id=RIVAL_ID pos=<3, 2, 3>) into Torso(1) for 24 damage (Bullet_556x45) with M4-A1 from 2 meters',
+        '20:03:00 | ' + victim + ' bled out',
+      ], deaths: 1, kills: 0 },
+      { lines: [
+        '20:03:00 | ' + victim + ' killed by Player "Rival" (id=RIVAL_ID pos=<3, 2, 3>) with M4-A1 from 2 meters',
+        '20:03:00 | ' + victim + ' bled out',
+        summary,
+      ], deaths: 1, kills: 1 },
+      // Chunk size three ends immediately after the cause, before UTC midnight.
+      { lines: [infected.replace("20:03:00", "23:59:59"), summary.replace("20:03:00", "00:00:00")], deaths: 1, kills: 0 },
+      { lines: [infected, summary], deaths: 1, kills: 0 },
+      { lines: ['20:03:00 | ' + victim + ' committed suicide', summary], deaths: 1, kills: 0 },
+      { lines: ['20:03:00 | ' + victim + ' killed by Player "Rival" (id=RIVAL_ID pos=<3, 2, 3>) with M4-A1 from 2 meters', summary], deaths: 1, kills: 1 },
+      { lines: [infected, summary.replace("20:03:00", "20:03:01")], deaths: 1, kills: 0 },
+      { lines: [infected, summary.replace("SOLO_ID", "OTHER_ID")], deaths: 2, kills: 0 },
+      { lines: [infected, summary.replace("20:03:00", "20:10:00")], deaths: 2, kills: 0 },
+    ];
+    for (const test of cases) {
+      const db = new MemoryD1();
+      const env = makeEnv(db);
+      const args = {
+        linkedServerId, filename: "DayZServer_X1_x64_2026-05-31_20-01-53.ADM",
+        admText: [header, login, ...test.lines].join("\n"), source: "scheduled_nitrado" as const, chunkSize: 3,
+      };
+      await createAdmImportJobForServer(env, args);
+      for (let tick = 0; tick < 4; tick++) {
+        if ((await processPendingAdmImportJobs(env, { maxJobs: 1, maxChunksPerJob: 1 })).completedJobs) break;
+      }
+      for (const replay of [false, true]) {
+        if (replay) await importAdmTextForServer(env, args);
+        // Hit details are optional in a scheduled import. All death evidence must survive.
+        for (const line of test.lines.filter(value => !value.includes(" hit by "))) {
+          assert.equal(db.admRawEvents.filter(row => row.raw_line === line).length, 1);
+        }
+        assert.equal(db.serverStats.get(linkedServerId)?.total_deaths, test.deaths, JSON.stringify({ lines: test.lines, replay, types: db.playerEvents.map(row => row.event_type) }));
+        assert.equal(db.serverStats.get(linkedServerId)?.total_kills, test.kills);
+        assert.equal(db.killEvents.length, test.kills);
+      }
+    }
+  }
+
+  // A scheduled append may be many lines past midnight. Five lines of
+  // overlap can identify a death, but may not include the date rollover.
+  {
+    const db = new MemoryD1();
+    const env = makeEnv(db);
+    const solo = 'Player "Solo" (DEAD) (id=X1 pos=<10, 10, 10>)';
+    const prefix = [
+      "AdminLog started on 2026-12-31 at 23:50:00",
+      '23:52:22 | Player "Solo" (id=X1) is connected',
+      ...Array.from({ length: 7 }, (_, i) => '00:0' + i + ':10 | #####'),
+    ];
+    const tail = [
+      '00:18:00 | ' + solo + ' died. Stats> Water: 11 Energy: 220 Bleed sources: 1',
+      '00:18:00 | ' + solo + ' bled out',
+      '00:18:20 | Player "Solo" (id=X1) is connected',
+      '23:59:59 | #####',
+      '00:12:12 | ' + solo + ' died. Stats> Water: 111 Energy: 120 Bleed sources: 3',
+      '00:12:12 | ' + solo + ' bled out',
+    ];
+    const args = { linkedServerId, filename: "DayZServer_X1_x64_2026-12-31_23-50-00.ADM",
+      admText: [...prefix, ...tail].join("\n"), source: "scheduled_nitrado" as const, chunkSize: 3 };
+    await createAdmImportJobForServer(env, args);
+    for (let tick = 0; tick < 8; tick++) {
+      if ((await processPendingAdmImportJobs(env, { maxJobs: 1, maxChunksPerJob: 1 })).completedJobs) break;
+    }
+    assert.deepEqual(db.playerEvents.map(row => row.occurred_at), [
+      "2026-12-31T23:52:22.000Z", "2027-01-01T00:18:00.000Z",
+      "2027-01-01T00:18:20.000Z", "2027-01-02T00:12:12.000Z",
+    ]);
+    assert.equal(db.serverStats.get(linkedServerId)?.total_deaths, 2);
+    assert.equal(db.killEvents.length, 0);
+  }
+
   // Isolated X1 replay. Keep solo environmental deaths separate from attributed PvP.
   {
     const filename = "DayZServer_X1_x64_2026-05-31_20-01-53.ADM";

@@ -1,3 +1,4 @@
+import { PLAYER_RANKED_DEATHS_JOIN, RANKED_DEATHS_SQL } from "../../_lib/ranked-deaths";
 import { getRankedBuildServers } from "../../_lib/build-events";
 import type { PublicBuildLeaderboardRow } from "../../_lib/build-events";
 import { requireDb } from "../../_lib/db";
@@ -70,6 +71,7 @@ type TopPlayerRow = {
   public_slug: string | null;
   kills: number | null;
   deaths: number | null;
+  ranked_deaths?: number | null;
   longest_kill_distance: number | null;
 };
 
@@ -112,6 +114,7 @@ type PreviewTopServerRow = {
   server_type: string | null;
   total_kills: number | null;
   total_deaths: number | null;
+  ranked_deaths?: number | null;
   unique_players: number | null;
   total_joins: number | null;
   longest_kill: number | null;
@@ -621,8 +624,8 @@ async function buildHomeStats(env: Env) {
       active_servers: syncActive,
       events: totalEventsTracked,
       top_server: topServers[0] ?? null,
-      best_kd: topServers[0]?.total_deaths
-        ? Number((numberOrZero(topServers[0]?.total_kills) / numberOrZero(topServers[0]?.total_deaths)).toFixed(2))
+      best_kd: topServers[0]?.ranked_deaths
+        ? Number((numberOrZero(topServers[0]?.total_kills) / numberOrZero(topServers[0]?.ranked_deaths)).toFixed(2))
         : topServers[0] && numberOrZero(topServers[0]?.total_kills) > 0
           ? null
           : null,
@@ -762,6 +765,7 @@ async function getPreviewTopServers(db: D1Database) {
         COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_mode, ''), linked_servers.server_type) AS server_type,
         COALESCE(server_stats.total_kills, 0) AS total_kills,
         COALESCE(server_stats.total_deaths, 0) AS total_deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
         COALESCE(server_stats.unique_players, 0) AS unique_players,
         COALESCE(server_stats.total_joins, 0) AS total_joins,
         0 AS longest_kill,
@@ -794,6 +798,7 @@ async function getPreviewTopServers(db: D1Database) {
     server_type: normalizeText(server.server_type, "UNKNOWN"),
     total_kills: numberOrZero(server.total_kills),
     total_deaths: numberOrZero(server.total_deaths),
+    ranked_deaths: numberOrZero(server.ranked_deaths),
     unique_players: numberOrZero(server.unique_players),
     total_joins: numberOrZero(server.total_joins),
     longest_kill: numberOrZero(server.longest_kill),
@@ -1212,6 +1217,7 @@ async function getTopServers(env: Env) {
     server_type: server.mode,
     total_kills: server.kills,
     total_deaths: server.deaths,
+    ranked_deaths: server.ranked_deaths ?? 0,
     unique_players: server.unique_players,
     total_joins: server.joins,
     longest_kill: server.longest_kill,
@@ -1232,8 +1238,10 @@ async function getTopPlayers(db: D1Database) {
         linked_servers.public_slug,
         player_profiles.kills,
         player_profiles.deaths,
+        COALESCE(ranked_deaths.deaths, 0) AS ranked_deaths,
         player_profiles.longest_kill_distance
        FROM player_profiles
+       ${PLAYER_RANKED_DEATHS_JOIN}
        INNER JOIN linked_servers ON linked_servers.id = player_profiles.linked_server_id
        WHERE lower(linked_servers.status) = 'live'
          AND ${PUBLIC_LINKED_SERVER_LIFECYCLE_SQL}
@@ -1250,6 +1258,7 @@ async function getTopPlayers(db: D1Database) {
     .map((row, index) => {
       const kills = numberOrZero(row.kills);
       const deaths = numberOrZero(row.deaths);
+      const rankedDeaths = numberOrZero(row.ranked_deaths);
       return {
         rank: index + 1,
         playerName: row.player_name,
@@ -1257,7 +1266,7 @@ async function getTopPlayers(db: D1Database) {
         publicSlug: row.public_slug,
         kills,
         deaths,
-        kd: deaths === 0 ? kills : Number((kills / deaths).toFixed(2)),
+        kd: rankedDeaths === 0 ? kills : Number((kills / rankedDeaths).toFixed(2)),
         longestKill: numberOrZero(row.longest_kill_distance),
       };
     });

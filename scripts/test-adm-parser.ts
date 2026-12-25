@@ -138,6 +138,21 @@ assert.equal(diedStats.eventType, "player_died_stats");
 assert.equal(diedStats.water, 582.795);
 assert.equal(diedStats.energy, 582.795);
 assert.equal(diedStats.bleedSources, 0);
+const bleedingStats = parseAdmLine(
+  '12:48:12 | Player "Solo" (DEAD) (id=SOLO_ID pos=<1, 2, 3>) died. Stats> Water: 120 Energy: 600 Bleeding Sources: 2',
+  context,
+);
+assert.equal(bleedingStats.bleedSources, 2);
+assert.equal(bleedingStats.isCreditedKill, false);
+assert.equal(bleedingStats.killerName, null);
+const bloodLoss = parseAdmLine('12:49:55 | Player "Solo"(id=SOLO_ID, pos=<1, 2, 3>) bled out', context);
+assert.equal(bloodLoss.eventType, "player_killed_environment");
+assert.equal(bloodLoss.cause, "Blood loss");
+assert.equal(bloodLoss.victimId, "SOLO_ID");
+assert.equal(bloodLoss.killerName, null);
+assert.equal(bloodLoss.isCreditedKill, false);
+assert.equal(parseAdmLine('12:49:55 | Chat("Solo"): I bled out', context).eventType, "unknown");
+assert.equal(parseAdmLine('12:49:56 | Player "Solo" (id=SOLO_ID) is choosing to respawn', context).eventType, "player_choosing_respawn");
 
 const emote = parseAdmLine(
   '20:21:51 | Player "ExamplePlayer" (id=PLAYER_ID pos=<4500.7, 10344.1, 339.3>) performed EmoteSuicide with FAL',

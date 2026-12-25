@@ -72,6 +72,7 @@ type HomeTopServer = {
   server_type: string | null;
   total_kills: number;
   total_deaths?: number;
+  ranked_deaths?: number;
   unique_players: number;
   total_joins?: number;
   longest_kill?: number;
@@ -1484,7 +1485,7 @@ function NetworkPulse({ homeStats, dataPending = false }: { homeStats: HomeStats
   const currentEvent = homeStats.network_pulse.current_event;
   const totalEventsTracked = Math.max(homeStats.totalEventsTracked, homeStats.totals.totalEventsTracked, homeStats.network_pulse.events, homeStats.totals.recentEventsCount);
   const topKills = numberOrZero(topServer?.total_kills);
-  const topDeaths = numberOrZero(topServer?.total_deaths);
+  const topDeaths = numberOrZero(topServer?.ranked_deaths);
   const topKd = topServer ? (topKills === 0 ? "Awaiting data" : topDeaths > 0 ? (topKills / topDeaths).toFixed(2) : "Flawless") : "Pending";
   const pulseCards = [
     {
@@ -1589,7 +1590,7 @@ function EventLeaderboardPanel({ homeStats }: { homeStats: HomeStats }) {
           </div>
           {homeStats.topServers.slice(0, 4).map((server, index) => {
             const kills = numberOrZero(server.total_kills);
-            const deaths = numberOrZero(server.total_deaths);
+            const deaths = numberOrZero(server.ranked_deaths);
             const kd = kills === 0 ? "Awaiting" : deaths > 0 ? (kills / deaths).toFixed(2) : "Flawless";
             return (
               <a key={`${server.public_slug ?? server.server_name}-${index}`} href={server.public_slug ? `/servers/profile?slug=${encodeURIComponent(server.public_slug)}` : "/servers"} className="dzn-event-row">
@@ -1984,6 +1985,7 @@ function normalizeHomeStats(payload: HomeStatsResponse): HomeStats {
           server_type: server.server_type ?? null,
           total_kills: numberOrZero(server.total_kills),
           total_deaths: numberOrZero(server.total_deaths),
+          ranked_deaths: numberOrZero(server.ranked_deaths),
           unique_players: numberOrZero(server.unique_players),
           total_joins: numberOrZero(server.total_joins),
           longest_kill: numberOrZero(server.longest_kill),
@@ -2166,6 +2168,7 @@ function normalizeTopServer(value: unknown): HomeTopServer | null {
     server_type: typeof server.server_type === "string" ? server.server_type : null,
     total_kills: numberOrZero(server.total_kills),
     total_deaths: numberOrZero(server.total_deaths),
+    ranked_deaths: numberOrZero(server.ranked_deaths),
     unique_players: numberOrZero(server.unique_players),
     total_joins: numberOrZero(server.total_joins),
     longest_kill: numberOrZero(server.longest_kill),
@@ -2235,7 +2238,7 @@ function normalizeBuildServerRow(value: unknown): PublicBuildServer {
 function buildTopServerRows(homeStats: HomeStats): TopServerPanelRow[] {
   const rows = homeStats.topServers.slice(0, 5).map((server, index) => {
     const kills = numberOrZero(server.total_kills);
-    const deaths = numberOrZero(server.total_deaths);
+    const deaths = numberOrZero(server.ranked_deaths);
     const kd = kills === 0 ? "Awaiting data" : deaths > 0 ? (kills / deaths).toFixed(2) : kills.toFixed(2);
     const scoreLabel = server.score_label ?? (numberOrZero(server.score) > 0 ? formatNumber(numberOrZero(server.score)) : "Pending");
 
@@ -2269,7 +2272,7 @@ function scoreBreakdownTitle(breakdown: ScoreBreakdown | null | undefined) {
     `Joins: ${breakdown.joins_points}`,
     `Longest kill: ${breakdown.longest_kill_points}`,
     `Sync bonus: ${breakdown.sync_bonus}`,
-    `Death penalty: -${breakdown.death_penalty}`,
+    `PvP and suicide penalty: -${breakdown.death_penalty}`,
     `Final score: ${breakdown.final_score}`,
   ].join("\n");
 }

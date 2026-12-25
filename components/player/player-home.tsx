@@ -1310,7 +1310,7 @@ function ProfileProgressionPanel({ state, showPrivateSupporterCards = false }: {
                 <CompactStat label="Suicides" value={hasStats && progression.gameplay_totals.suicides !== null ? String(progression.gameplay_totals.suicides) : "--"} />
                 <CompactStat label="Longest" value={hasStats && progression.gameplay_totals.longest_kill_distance !== null ? formatDistance(progression.gameplay_totals.longest_kill_distance) : "--"} />
               </dl>
-              {hasStats ? <p className="mt-2 text-[0.7rem] font-semibold leading-4 text-slate-400">Total deaths include recorded PvP, environment, and suicide deaths. Player leaderboard K/D uses PvP deaths only.</p> : null}
+              {hasStats ? <p className="mt-2 text-[0.7rem] font-semibold leading-4 text-slate-400">Total deaths include recorded PvP, environment, and suicide deaths. Ranked K/D counts PvP deaths and suicides. Natural deaths do not affect K/D.</p> : null}
               {progression.featured_server ? (
                 <Link
                   href={`/servers/profile?slug=${encodeURIComponent(progression.featured_server.public_slug)}`}

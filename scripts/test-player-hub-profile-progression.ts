@@ -45,7 +45,7 @@ assert.match(playerHome, /publicMapLabel\(server\.map_name\)/, "Followed server 
 assert.match(playerHome, /publicMapLabel\(progression\.featured_server\.map_name\)/, "Featured player server details must not expose raw DayZ mission identifiers.");
 assert.match(playerHome, /aria-label="Player statistics"/, "Player Hub stats must be labelled as the player's aggregate stats.");
 assert.match(playerHome, /CompactStat label="Total deaths"/, "Player Hub must distinguish total recorded deaths from leaderboard PvP deaths.");
-assert.match(playerHome, /Player leaderboard K\/D uses PvP deaths only/, "Player Hub must explain the leaderboard death scope.");
+assert.match(playerHome, /Ranked K\/D counts PvP deaths and suicides. Natural deaths do not affect K\/D/, "Player Hub must explain the leaderboard death scope.");
 assert.match(playerHome, /profile\.public_profile_status === "published" && profile\.public_profile_href/, "Public view actions require a confirmed published profile.");
 assert.match(playerHome, /hasStats && progression\.gameplay_totals\.kills !== null/, "Missing totals must not display as zero activity.");
 assert.match(playerHome, /onSaved=\{refreshProfileSummary\}/, "Saving privacy settings must refresh the hub summary.");

@@ -51,7 +51,7 @@ const scenarios = {
       "Games Hub",
       "My Player Stats",
       "Total deaths",
-      "Player leaderboard K/D uses PvP deaths only.",
+      "Ranked K/D counts PvP deaths and suicides. Natural deaths do not affect K/D.",
       "421m",
       "Not available yet",
       "Your public profile is switched off.",
