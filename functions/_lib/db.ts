@@ -262,6 +262,7 @@ export async function getLinkedServersForUserSummary(env: Env, userId: string) {
         linked_servers.map_name,
         linked_servers.mission,
         linked_servers.server_status,
+        (SELECT server_status_confirmed_at FROM dzn_server_status_evidence WHERE server_id = linked_servers.id) AS server_status_confirmed_at,
         linked_servers.is_online,
         linked_servers.server_mode,
         linked_servers.server_mode_source,
@@ -344,6 +345,7 @@ export async function getLinkedServersForUser(env: Env, userId: string, options:
     .prepare(
       `SELECT
         linked_servers.*,
+        (SELECT server_status_confirmed_at FROM dzn_server_status_evidence WHERE server_id = linked_servers.id) AS server_status_confirmed_at,
         discord_guilds.name AS guild_name,
         discord_guilds.icon_url AS guild_icon_url,
         server_log_config.adm_path AS adm_path,

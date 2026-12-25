@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { publicServerStatusPresentation } from "../lib/public-server-status";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -677,6 +678,56 @@ async function run() {
     assert.equal((await getDueAdmDiscoveryAutomationServers(env, 10)).some((row) => row.id === scope.linkedServerId), false);
     assert.equal((await getDueAdmAutomationServers(env, 10, 10 * 60 * 1000)).some((row) => row.id === scope.linkedServerId), false);
     assert.notEqual((await selectAdmWorkerServer(env, "revoked-showcase-scheduler-test"))?.id, scope.linkedServerId);
+  });
+  await test("scheduled Nitrado status survives missing players and stays scoped to its service", async ({ db, env }) => {
+    await grant(env);
+    await getDueStatusAutomationServers(env, 10);
+    db.sqlite.prepare("UPDATE linked_servers SET status = 'pending' WHERE id != ?").run(scope.linkedServerId);
+    const scheduled = { ...env, TOKEN_ENCRYPTION_KEY: "synthetic-only-test-key" };
+    await seedNitradoConnection(db, scheduled, scope.linkedServerId, "status-fixture");
+    const check = async (state: string, players: number | null, service: string = scope.nitradoServiceId) => {
+      db.sqlite.prepare("UPDATE server_sync_state SET next_status_check_due_at = NULL WHERE guild_id = ?").run(scope.guildId);
+      db.sqlite.prepare("UPDATE linked_servers SET player_count_last_checked_at = NULL WHERE id = ?").run(scope.linkedServerId);
+      const calls: string[] = [];
+      globalThis.fetch = async (input) => {
+        const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        calls.push(path);
+        if (path.endsWith("/games/players")) return players === null ? new Response(null, { status: 503 }) :
+          Response.json({ data: { players: Array.from({ length: players }, () => ({ online: true })) } });
+        if (state === "timeout") throw new Error("synthetic timeout");
+        return Response.json({ status: "success", data: { gameserver: {
+          service_id: service, status: state, online: false, slots: 20,
+        } } });
+      };
+      try {
+        await refreshLivePlayerCountsForActiveServers(scheduled, {
+          maxServers: 1, queueDiscordUpdates: false, patchHomeStats: false, skipAutomationMaintenance: true,
+        });
+      } finally { globalThis.fetch = originalFetch; }
+      assert.deepEqual(calls.sort(), ["", "/games/players"].map(suffix => "/services/" + scope.nitradoServiceId + "/gameservers" + suffix));
+      assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM dzn_server_status_evidence WHERE server_id != ?").get(scope.linkedServerId)?.n, 0);
+      return publicProfile(env);
+    };
+    const busy = await check("started", 3);
+    assert.equal(busy.current_players, 3);
+    assert.equal(publicServerStatusPresentation(busy).label, "Online");
+    assert.equal(publicServerStatusPresentation(await check("started", 0)).label, "Online");
+    assert.equal(publicServerStatusPresentation(await check("stopped", null)).label, "Offline");
+    assert.equal(db.sqlite.prepare("SELECT last_server_restart_at FROM server_sync_state WHERE guild_id = ?").get(scope.guildId)?.last_server_restart_at, null);
+    const reboot = await check("restarting", null);
+    assert.equal(reboot.is_online, false);
+    assert.equal(publicServerStatusPresentation(reboot).label, "Restarting");
+    assert.equal(publicServerStatusPresentation(await publicProfile(env, scope.linkedServerId, false)).label, "Restarting");
+    assert.ok(db.sqlite.prepare("SELECT last_server_restart_at FROM server_sync_state WHERE guild_id = ?").get(scope.guildId)?.last_server_restart_at);
+    const expired = new Date(Date.now() - 16 * 60_000).toISOString();
+    db.sqlite.prepare("UPDATE dzn_server_status_evidence SET server_status_confirmed_at = ?").run(expired);
+    for (const state of ["timeout", "unknown", "wrong-service"]) {
+      const unrelated = await check(state === "wrong-service" ? "started" : state, 4, state === "wrong-service" ? "99999999" : scope.nitradoServiceId);
+      assert.equal(unrelated.server_status_confirmed_at, expired);
+      assert.equal(unrelated.current_players, 4);
+      assert.equal(publicServerStatusPresentation(unrelated).label, "Status unavailable");
+    }
+    assert.equal(publicServerStatusPresentation(await check("started", 2)).label, "Online");
   });
   await test("metadata scheduler rechecks a selected grant before Nitrado work", async ({ db, env }) => {
     await getDueStatusAutomationServers(env, 10);
