@@ -50,6 +50,14 @@ export function StadiumFilm() {
   );
 }
 
+export function IdeasFilm() {
+  const player = useVisibleFilm();
+  return (
+    <video ref={player} src="/media/competition-centre/outpost.mp4" aria-hidden="true" loop muted playsInline
+      preload="none" disablePictureInPicture poster="/media/competition-centre/outpost.webp" />
+  );
+}
+
 export function BracketFilm() {
   const player = useVisibleFilm(0.55);
   return (
