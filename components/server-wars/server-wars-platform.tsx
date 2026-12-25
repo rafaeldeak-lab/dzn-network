@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { EventTabs } from "@/components/events/EventTabs";
+import { BracketFilm } from "@/components/events/CompetitionFilm";
+import styles from "@/components/events/competition.module.css";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CalendarDays, Crown, RefreshCw, Shield, Swords, Trophy } from "lucide-react";
@@ -99,30 +102,40 @@ export function ServerWarsPage() {
     return <ServerWarDetailPage eventId={selectedEventId} />;
   }
 
+  const empty = !liveEvents.length && !upcomingEvents.length && !completedEvents.length;
+
   return (
     <div className="dzn-server-wars-shell min-h-screen bg-[#02030a] text-white">
-      <main className="mx-auto flex w-full max-w-[1500px] flex-col gap-6 px-4 pb-12 pt-4 sm:px-6">
+      <main className={styles.wrap}>
+        <EventTabs active="Server Wars" />
         <ServerWarsHero />
-        {error ? <SoftNotice message={error} /> : null}
-        <section className="grid gap-4 lg:grid-cols-3">
-          <WarSummaryCard title="Live Server Wars" value={String(liveEvents.length)} icon={Swords} />
-          <WarSummaryCard title="Upcoming Challenges" value={String(upcomingEvents.length)} icon={CalendarDays} />
-          <WarSummaryCard title="Current Champions" value={String(payload.champions?.length ?? 0)} icon={Crown} />
-        </section>
-        <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="space-y-5">
-            <WarEventGroup title="Live Events" events={liveEvents} loading={loading} />
-            <WarEventGroup title="Scheduled Challenges" events={upcomingEvents} loading={loading} />
-            <WarEventGroup title="Recent Winners" events={completedEvents} loading={loading} />
-          </div>
-          <aside className="space-y-5">
-            <ChampionPanel champions={payload.champions ?? []} />
-            <RulesetPanel rulesets={payload.rulesets ?? []} />
-            <div className="rounded-xl border border-violet-300/18 bg-violet-500/10 p-4 text-sm font-bold leading-6 text-violet-50">
-              Plans affect hosting, presentation, visibility, and archive display only. They do not change competition scoring.
-            </div>
-          </aside>
-        </section>
+        {error && <SoftNotice message={error} />}
+        {loading ? <SkeletonPanel /> : (
+          <>
+            {empty && !error && (
+              <section className={styles.empty}>
+                <div><h2>No Server Wars scheduled yet</h2><p>Suggest a matchup or browse the tournament schedule.</p></div>
+                <div className={styles.schedule}>
+                  <Link href="/events/suggest">Suggest a war</Link>
+                  <Link href="/events/tournaments">Tournaments</Link>
+                </div>
+              </section>
+            )}
+            {!empty && (
+              <section className="grid gap-4 lg:grid-cols-3">
+                <WarSummaryCard title="Live Server Wars" value={String(liveEvents.length)} icon={Swords} />
+                <WarSummaryCard title="Upcoming Challenges" value={String(upcomingEvents.length)} icon={CalendarDays} />
+                <WarSummaryCard title="Current Champions" value={String(payload.champions?.length ?? 0)} icon={Crown} />
+              </section>
+            )}
+            {liveEvents.length > 0 && <WarEventGroup title="Live Events" events={liveEvents} loading={loading} />}
+            {upcomingEvents.length > 0 && <WarEventGroup title="Scheduled Challenges" events={upcomingEvents} loading={loading} />}
+            {completedEvents.length > 0 && <WarEventGroup title="Recent Winners" events={completedEvents} loading={loading} />}
+            {!!payload.champions?.length && <ChampionPanel champions={payload.champions} />}
+            {!!payload.rulesets?.length && <RulesetPanel rulesets={payload.rulesets} />}
+            <p className="text-sm leading-6 text-zinc-300">Plans affect hosting, presentation, visibility and archive display only. Every server follows the same scoring rules.</p>
+          </>
+        )}
       </main>
     </div>
   );
@@ -160,7 +173,8 @@ export function ServerWarDetailPage({ eventId }: { eventId: string }) {
 
   return (
     <div className="min-h-screen bg-[#02030a] text-white">
-      <main className="mx-auto flex w-full max-w-[1500px] flex-col gap-6 px-4 pb-12 pt-4 sm:px-6">
+      <main className={styles.wrap}>
+        <EventTabs active="Server Wars" />
         <Link href="/events/server-wars" className="w-fit rounded-lg border border-white/10 bg-white/[0.04] px-4 py-2 text-xs font-black uppercase text-zinc-200 hover:text-white">
           Server Wars
         </Link>
@@ -203,7 +217,7 @@ export function ServerWarDetailPage({ eventId }: { eventId: string }) {
   );
 }
 
-export function ServerWarsTeaser() {
+export function ServerWarsTeaser({ hideWhenEmpty = false }: { hideWhenEmpty?: boolean } = {}) {
   const [payload, setPayload] = useState<ServerWarsPayload>(emptyPayload);
   useEffect(() => {
     let active = true;
@@ -215,11 +229,12 @@ export function ServerWarsTeaser() {
     };
   }, []);
   const events = payload.events ?? [];
+  if (hideWhenEmpty && !events.length) return null;
   return (
     <section className="dzn-server-wars-teaser rounded-xl border border-violet-300/20 bg-violet-500/[0.08] p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="dzn-server-wars-teaser__copy">
-          <p className="text-[10px] font-black uppercase tracking-[0.22em] text-cyan-200">Server Wars MVP</p>
+          <p className="text-[10px] font-black uppercase tracking-[0.22em] text-cyan-200">Server Wars</p>
           <h2 className="mt-1 text-xl font-black uppercase text-white">Server VS Server standings</h2>
         </div>
         <Link href="/events/server-wars" className="rounded-lg border border-cyan-300/30 px-3 py-2 text-xs font-black uppercase text-cyan-50 hover:bg-cyan-300/10">
@@ -249,10 +264,12 @@ async function loadServerWars(limit = 12) {
 
 function ServerWarsHero() {
   const ambientMotionEnabled = useAmbientMotionEnabled();
+  const [paused, setPaused] = useState(false);
+  const [preview, setPreview] = useState(false);
 
   return (
     <section className="dzn-server-wars-hero overflow-hidden rounded-2xl border border-violet-300/20 bg-[radial-gradient(circle_at_20%_0%,rgba(168,85,247,0.24),transparent_34%),linear-gradient(135deg,rgba(5,8,20,0.96),rgba(2,6,23,0.9))] p-5 shadow-[0_24px_90px_rgba(0,0,0,0.42)] sm:p-7">
-      {ambientMotionEnabled ? (
+      {ambientMotionEnabled && !paused && !preview ? (
         <video
           aria-hidden="true"
           className="dzn-server-wars-hero__video"
@@ -271,12 +288,20 @@ function ServerWarsHero() {
         <p className="inline-flex rounded-full border border-cyan-300/25 bg-cyan-300/10 px-3 py-1 text-[10px] font-black uppercase tracking-[0.22em] text-cyan-100">
           DZN Server Wars
         </p>
-        <h1 className="mt-4 text-4xl font-black uppercase leading-none text-white sm:text-6xl lg:text-7xl">
+        <h1 className="mt-4 text-3xl font-black uppercase leading-none text-white sm:text-5xl lg:text-6xl">
           Servers are the competitors
         </h1>
         <p className="mt-4 max-w-2xl text-sm font-bold leading-6 text-zinc-300">
-          Event-window score snapshots rank servers by real ADM-derived combat, build, activity, travel, and exploration metrics. Players appear only as contributors.
+          Servers earn points from verified activity during the event. Open a war to see its scoring rules, participating servers and standings.
         </p>
+        <div className={styles.actions}>
+          <BracketFilm onOpenChange={setPreview} />
+          {ambientMotionEnabled && (
+            <button type="button" className={styles.secondary} onClick={() => setPaused(!paused)}>
+              {paused ? "Play background" : "Pause background"}
+            </button>
+          )}
+        </div>
       </div>
     </section>
   );
@@ -301,7 +326,8 @@ function getMotionPreferenceSnapshot() {
     return false;
   }
 
-  return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const dataSaver = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  return !dataSaver && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function getServerMotionPreferenceSnapshot() {
@@ -373,7 +399,7 @@ function StandingsList({ standings, awaiting, large = false }: { standings: WarS
   if (awaiting || !standings.length) {
     return (
       <div className="mt-4 rounded-lg border border-dashed border-white/15 bg-black/20 p-4 text-sm font-bold text-zinc-300">
-        Awaiting score snapshot. Core pages continue to render while scoring catches up.
+        Awaiting score snapshot. Standings appear once DZN verifies the first scores.
       </div>
     );
   }
@@ -411,7 +437,7 @@ function ChampionPanel({ champions }: { champions: NonNullable<ServerWarsPayload
 function RulesetPanel({ rulesets }: { rulesets: NonNullable<ServerWarsPayload["rulesets"]> }) {
   return (
     <section className="rounded-xl border border-white/10 bg-white/[0.035] p-4">
-      <h2 className="text-lg font-black uppercase text-white">MVP Categories</h2>
+      <h2 className="text-lg font-black uppercase text-white">Scoring categories</h2>
       <div className="mt-3 space-y-2">
         {rulesets.slice(0, 8).map((ruleset) => (
           <div key={ruleset.key} className="rounded-lg border border-white/10 bg-black/20 p-3">

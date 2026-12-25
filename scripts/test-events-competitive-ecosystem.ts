@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { bracketChampion, eventUrl } from "../components/events/competition-view";
+import type { EventMatch } from "../components/events/event-data";
 import { Miniflare } from "miniflare";
 
 import {
@@ -337,6 +339,22 @@ for (const component of [
   assert.equal(existsSync(`components/events/${component}.tsx`), true, `Expected reusable component ${component}.tsx`);
 }
 
+const final: EventMatch = {
+  id: "f", event_id: "cup", round_number: 3, match_status: "completed", category: "pvp", category_label: "PvP",
+  left_score: 3, right_score: 1, starts_at: null, ends_at: null, winner_server_id: "a", winner_name: "A",
+  left_server: { server_id: "a", server_name: "A", public_slug: null, guild_icon_url: null },
+  right_server: { server_id: "b", server_name: "B", public_slug: null, guild_icon_url: null },
+};
+assert.equal(bracketChampion([{ ...final, round_number: 1 }, { ...final, round_number: 2 }]), null);
+assert.equal(bracketChampion([{ ...final, match_status: "live" }]), null);
+assert.equal(bracketChampion([{ ...final, winner_server_id: "unrelated" }]), null);
+assert.equal(bracketChampion([final, final]), null);
+assert.equal(bracketChampion([{ ...final, round_number: 2 }, final]), "A");
+assert.equal(eventUrl("new-cup"), "/events/tournaments?event=new-cup");
+assert.equal(eventUrl("new-cup", true), "/events/tournaments?event=new-cup&view=bracket");
+assert.equal(eventUrl("cup&view=bracket"), "/events/tournaments?event=cup%26view%3Dbracket");
+const film = source("components/events/CompetitionFilm.tsx");
+includesAll(film, ["prefers-reduced-motion", "saveData", "IntersectionObserver", "visibilitychange", "Pause background", "events-bracket.mp4", "fictional servers", "showModal()"]);
 const detailUi = source("components/events/events-platform.tsx");
 includesAll(detailUi, [
   "SAME CATEGORY ONLY",
