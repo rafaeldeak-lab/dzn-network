@@ -354,8 +354,11 @@ assert.equal(eventUrl("new-cup"), "/events/tournaments?event=new-cup");
 assert.equal(eventUrl("new-cup", true), "/events/tournaments?event=new-cup&view=bracket");
 assert.equal(eventUrl("cup&view=bracket"), "/events/tournaments?event=cup%26view%3Dbracket");
 const film = source("components/events/CompetitionFilm.tsx");
-includesAll(film, ["prefers-reduced-motion", "saveData", "IntersectionObserver", "visibilitychange", "Pause background", "events-bracket.mp4", "fictional servers", "showModal()"]);
+includesAll(film, ["prefers-reduced-motion", "saveData", "IntersectionObserver", "visibilitychange", "events-bracket.mp4", "fictional servers", "<figure", "loop muted playsInline", "events.webp"]);
+assert.doesNotMatch(film, /<button|<dialog|showModal\(|\bcontrols\b|Pause background|Play background/);
+assert.doesNotMatch(source("components/events/EventHero.tsx"), /Bracket preview|<BracketFilm/);
 const detailUi = source("components/events/events-platform.tsx");
+assert.match(detailUi, /<BracketFilm \/>/);
 includesAll(detailUi, [
   "SAME CATEGORY ONLY",
   "Cross-server matching is a Pro platform feature.",
