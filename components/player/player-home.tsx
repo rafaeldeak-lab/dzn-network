@@ -3,6 +3,13 @@
 import {
   Activity,
   BookmarkCheck,
+  Box,
+  ChevronDown,
+  Compass,
+  Crosshair,
+  LayoutGrid,
+  Skull,
+  Target,
   CalendarDays,
   ChevronRight,
   CircleAlert,
@@ -26,11 +33,14 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
+import { DznCommsLauncher } from "@/components/comms/dzn-comms-launcher";
 import { PlayerGameIdentityLinks } from "@/components/player/player-game-identity-links";
 import { PrivateSupporterCards } from "@/components/player/private-supporter-cards";
 import { PlayerProfilePrivacySettings } from "@/components/player/profile-privacy-settings";
 import { SiteHeaderAuthState } from "@/components/site-header";
 import type { AuthResponse } from "@/components/onboarding/types";
+import { Nightfall } from "./nightfall";
+import hub from "./player-hub.module.css";
 import { publicMapLabel } from "@/lib/showcase-labels";
 
 type PlayerHomeMode = "home" | "profile";
@@ -239,6 +249,7 @@ type PlayerHubProgressionSummary = {
 };
 
 type PlayerActionCard = {
+  art?: string;
   href: string;
   title: string;
   description: string;
@@ -248,60 +259,36 @@ type PlayerActionCard = {
 
 const playerActionCards: PlayerActionCard[] = [
   {
-    href: "/player/compare",
-    title: "Survivor Cards",
-    description: "Compare DayZ stats, Games XP and earned items with a friend.",
-    icon: <Trophy aria-hidden="true" className="h-5 w-5" />,
-    tone: "cyan",
+    href: "/command-centre", title: "Command Centre", description: "Build your private settlement",
+    art: "/media/player-hub/command-centre.webp", icon: <Hammer aria-hidden="true" />, tone: "amber",
   },
   {
-    href: "/servers",
-    title: "Server Network",
-    description: "Browse public server profiles and save the ones you want to follow.",
-    icon: <Radio aria-hidden="true" className="h-5 w-5" />,
-    tone: "cyan",
+    href: "/survival-command", title: "Survival Command", description: "Deploy your field team",
+    art: "/media/player-hub/survival-command.webp", icon: <Activity aria-hidden="true" />, tone: "cyan",
   },
   {
-    href: "/events",
-    title: "Events",
-    description: "Jump into player-facing events and tournament surfaces from one account.",
-    icon: <CalendarDays aria-hidden="true" className="h-5 w-5" />,
-    tone: "violet",
+    href: "/player/compare", title: "Survivor Cards", description: "Compare your stats and collection with a friend",
+    icon: <Users aria-hidden="true" />, tone: "violet",
   },
   {
-    href: "/leaderboards",
-    title: "Leaderboards",
-    description: "View fair public rankings. Player access does not change scores or eligibility.",
-    icon: <Trophy aria-hidden="true" className="h-5 w-5" />,
-    tone: "amber",
+    href: "/player/cabinet#crates", title: "Crates", description: "Go straight to your reward crates",
+    icon: <Box aria-hidden="true" />, tone: "amber",
   },
   {
-    href: "/games",
-    title: "Games Hub",
-    description: "Play verified DZN challenges and review your website-only progression.",
-    icon: <Gamepad2 aria-hidden="true" className="h-5 w-5" />,
-    tone: "violet",
+    href: "/servers", title: "Server Network", description: "Discover servers to follow",
+    icon: <Radio aria-hidden="true" />, tone: "cyan",
   },
   {
-    href: "/command-centre",
-    title: "Command Centre",
-    description: "Build a private DZN settlement with verified Games Hub parts and server-timed construction.",
-    icon: <Hammer aria-hidden="true" className="h-5 w-5" />,
-    tone: "emerald",
+    href: "/leaderboards", title: "Leaderboards", description: "Browse the public rankings",
+    icon: <Trophy aria-hidden="true" />, tone: "amber",
   },
   {
-    href: "/survival-command",
-    title: "Survival Command",
-    description: "Deploy private field teams through a server-backed DZN sector operation.",
-    icon: <Activity aria-hidden="true" className="h-5 w-5" />,
-    tone: "cyan",
+    href: "/games", title: "Games Hub", description: "Maintenance status for games and website-only progression",
+    icon: <Gamepad2 aria-hidden="true" />, tone: "violet",
   },
   {
-    href: "/player/profile",
-    title: "Profile Entry",
-    description: "Open your personal profile, private stat summary, and earned progression entry points.",
-    icon: <UserRound aria-hidden="true" className="h-5 w-5" />,
-    tone: "emerald",
+    href: "/player/fair-play", title: "Fair Play", description: "Verify your account or check a report",
+    icon: <ShieldCheck aria-hidden="true" />, tone: "emerald",
   },
 ];
 
@@ -543,6 +530,7 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
         returnTo={returnTo}
       />
 
+      {mode === "profile" && <>
       <div
         className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-28"
         style={{ backgroundImage: "linear-gradient(180deg, rgba(2, 3, 10, 0.24), rgba(2, 3, 10, 0.98)), url('/media/dzn-cinematic-survivor.png')" }}
@@ -550,7 +538,8 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
       />
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_16%,rgba(34,211,238,0.22),transparent_24%),radial-gradient(circle_at_78%_18%,rgba(168,85,247,0.2),transparent_26%),linear-gradient(rgba(125,211,252,0.06)_1px,transparent_1px),linear-gradient(90deg,rgba(168,85,247,0.05)_1px,transparent_1px)] bg-[size:auto,auto,120px_120px,120px_120px]" aria-hidden="true" />
 
-      <section className="relative mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pb-28 pt-5 sm:px-6 lg:px-8">
+      </>}
+      <section className={mode === "home" ? hub.page : "relative mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pb-28 pt-5 sm:px-6 lg:px-8"}>
         {mode === "home" ? (
           <TacticalPlayerHub
             authState={authState}
@@ -560,6 +549,7 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
             profileHandlePreview={profileHandlePreview}
             linkedServerCount={authState.linkedServerCount}
             routes={visiblePlayerActionCards}
+            onRetry={refreshProfileSummary}
           />
         ) : (
           <>
@@ -652,7 +642,9 @@ function TacticalPlayerHub({
   profileHandlePreview,
   linkedServerCount,
   routes,
+  onRetry,
 }: {
+  onRetry: () => void;
   authState: PlayerAuthState;
   hubState: PlayerHubState;
   communityRefresh: CommunityRefreshState;
@@ -663,189 +655,133 @@ function TacticalPlayerHub({
 }) {
   const hubData = hubState.status === "ready" ? hubState.data : null;
   const isLoggedIn = authState.status === "logged_in";
-  const commandCentreAvailable = hubData?.command_centre?.available === true;
-  const survivalCommandAvailable = hubData?.survival_command?.available === true;
   const profileAvatarUrl = hubData?.account.avatar_url ?? null;
   const profileName = hubData?.account.display_name ?? profileHandlePreview;
+  const profile = hubData?.profile_summary;
+  const progression = hubData?.progression_summary;
+  const stats = progression?.status === "stats_available" ? progression.gameplay_totals : null;
+  const server = progression?.featured_server;
+  const [panel, setPanel] = useState<HubPanel>("communities");
+  const [showLinks, setShowLinks] = useState(false);
+
+  const sections = [
+    { id: "communities", label: "Communities", icon: Users, total: hubData?.matched_communities.length, source: hubData?.sources.matched_communities },
+    { id: "saved", label: "Saved", icon: BookmarkCheck, total: hubData?.saved_servers.length, source: hubData?.sources.saved_servers },
+    { id: "events", label: "Events", icon: CalendarDays, total: hubData?.suggested_events.length, source: hubData?.sources.suggested_events },
+  ] as const;
+
+  useEffect(() => {
+    const sync = () => {
+      const hash = window.location.hash.slice(1);
+      setPanel(hash === "saved" || hash === "events" ? hash : "communities");
+      setShowLinks(false);
+    };
+    const desktop = window.matchMedia("(min-width: 1200px)");
+    const closeLinks = () => setShowLinks(false);
+    desktop.addEventListener("change", closeLinks);
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("hashchange", sync);
+      desktop.removeEventListener("change", closeLinks);
+    };
+  }, []);
+
+  function openPanel(next: HubPanel) {
+    setShowLinks(false);
+    if (next === panel) return;
+    setPanel(next);
+    window.history.pushState(null, "", "#" + next);
+  }
 
   return (
-    <div className="space-y-4">
-      <section className="relative overflow-hidden border border-violet-300/30 bg-[#080b18] shadow-[0_18px_56px_rgba(3,7,18,0.56)]">
-        <div className="absolute inset-0 bg-cover bg-[center_56%] opacity-80" style={{ backgroundImage: "url('/media/dzn-cinematic-survivor.png')" }} aria-hidden="true" />
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(3,5,15,0.98)_0%,rgba(3,5,15,0.9)_42%,rgba(3,5,15,0.24)_100%),linear-gradient(0deg,rgba(3,5,15,0.86)_0%,transparent_56%)]" aria-hidden="true" />
-        <div className="relative grid min-h-[25rem] gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,0.85fr)_minmax(17rem,0.45fr)] lg:items-end lg:p-9">
-          <div className="max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2 text-[0.65rem] font-black uppercase text-cyan-100">
-              <span className="border border-cyan-300/35 bg-cyan-300/10 px-2 py-1">Player Hub</span>
-              <span className="border border-violet-300/30 bg-violet-300/10 px-2 py-1">Personal network brief</span>
-            </div>
-            <h1 className="mt-5 max-w-xl text-4xl font-black uppercase leading-[0.94] text-white sm:text-5xl lg:text-6xl">
-              Your next <span className="text-violet-300">chapter starts here.</span>
-            </h1>
-            <p className="mt-5 max-w-xl text-sm font-semibold leading-6 text-slate-200 sm:text-base">
-              Your personal view of DZN: connected identity, followed servers, matched communities, relevant events, and private progression with the existing access rules kept intact.
-            </p>
-            <div className="mt-6 flex flex-wrap gap-3">
-              {isLoggedIn ? (
-                <>
-                  <Link href="/player/profile" className="inline-flex min-h-11 items-center justify-center gap-2 border border-violet-200/70 bg-violet-300 px-4 text-sm font-black uppercase text-[#10091b] shadow-[0_0_24px_rgba(196,181,253,0.28)]">
-                    Open Profile <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                  </Link>
-                  <Link href="/servers" className="inline-flex min-h-11 items-center justify-center gap-2 border border-white/20 bg-slate-950/50 px-4 text-sm font-black uppercase text-white backdrop-blur hover:border-cyan-200/60">
-                    Browse Servers <ExternalLink aria-hidden="true" className="h-4 w-4" />
-                  </Link>
-                </>
-              ) : (
-                <Link href="/login?returnTo=%2Fplayer" className="inline-flex min-h-11 items-center justify-center gap-2 border border-violet-200/70 bg-violet-300 px-4 text-sm font-black uppercase text-[#10091b]">
-                  Login With Discord <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <aside className="self-end border border-cyan-300/25 bg-[#050914]/82 p-4 backdrop-blur-sm">
-            {isLoggedIn ? (
-              <div className="flex items-center gap-4">
+    <div className={hub.station}>
+      <Nightfall />
+      <div className={hub.comms}><DznCommsLauncher inSettingsHeader /></div>
+      <div className={hub.frame}>
+        <section className={hub.hero} aria-label="Player Hub summary" id="profile-summary">
+          <div className={hub.intro}>
+            <h1 className={hub.eyebrow}><Radio size={16} aria-hidden="true" /> Player Hub</h1>
+            {isLoggedIn ? <>
+              <div className={hub.identity}>
                 <DiscordIdentityAvatar displayName={profileName} avatarUrl={profileAvatarUrl} size="hero" />
-                <div className="min-w-0">
-                  <p className="truncate text-lg font-black text-white">{profileName}</p>
-                  <p className="mt-1 inline-flex items-center gap-2 text-xs font-black uppercase text-emerald-200"><span className="h-2 w-2 rounded-full bg-emerald-400" /> Discord verified</p>
-                  <p className="mt-3 text-xs font-semibold leading-5 text-slate-300">This private Hub displays the Discord identity from your current signed-in session only.</p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-start gap-3">
-                <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center border border-cyan-300/30 bg-cyan-300/10 text-cyan-100"><ShieldCheck aria-hidden="true" className="h-5 w-5" /></span>
                 <div>
-                  <p className="font-black uppercase text-white">Discord identity required</p>
-                  <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">Sign in before DZN loads a profile, saved servers, community matches, or private stats.</p>
+                  <strong title={profileName} dir="auto">{profileName}</strong>
+                  <span><ShieldCheck size={15} aria-hidden="true" /> Discord verified</span>
                 </div>
               </div>
-            )}
+              <nav className={hub.actions} aria-label="My profile actions">
+                <Link href="/player/cabinet"><Box size={17} aria-hidden="true" />Player Vault</Link>
+                <Link href="/player/profile"><UserRound size={16} aria-hidden="true" />My Profile</Link>
+                <a href="/player/profile#profile-settings" aria-label="Edit profile" title="Edit profile"><Pencil size={16} aria-hidden="true" /></a>
+                {profile?.public_profile_status === "published" && profile.public_profile_href ? (
+                  <Link href={profile.public_profile_href} aria-label="View public profile" title="View public profile"><ExternalLink size={16} aria-hidden="true" /></Link>
+                ) : null}
+              </nav>
+            </> : authState.status === "loading" ? (
+              <div className={hub.busy} role="status"><Loader2 size={20} className="animate-spin"/> Checking your account.</div>
+            ) : <>
+              <h2>Your next chapter starts here.</h2>
+              <p>Sign in to see your stats, communities and Player Vault.</p>
+              <Link className={hub.login} href="/login?returnTo=%2Fplayer">Login With Discord <ChevronRight size={16}/></Link>
+            </>}
+          </div>
+          {isLoggedIn && (
+            <div className={hub.stats} aria-label="My Player Stats" role="group">
+              <dl aria-label="Player statistics" title="Total deaths include natural deaths. Ranked K/D counts PvP deaths and suicides.">
+                <HubStat label="Kills" value={stats?.kills} icon={Crosshair} />
+                <HubStat label="Total deaths" value={stats?.deaths} icon={Skull} />
+                <HubStat label="Suicides" value={stats?.suicides} icon={Activity} />
+                <HubStat label="Longest kill" value={stats?.longest_kill_distance == null ? null : formatDistance(stats.longest_kill_distance)} icon={Target} />
+              </dl>
+              <div className={hub.source}>
+                {server ? <Link href={`/servers/profile?slug=${encodeURIComponent(server.public_slug)}`}>
+                  <Radio size={15} aria-hidden="true" /><span>Featured server<b>{server.server_name}</b></span><ChevronRight size={15}/>
+                </Link> : progression ? <span>{progression.message}</span> : null}
+                <a href="/player/profile#game-account"><Gamepad2 size={16} aria-hidden="true" />Game account</a>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {isLoggedIn && <div className={hub.workspace} data-links={showLinks}>
+          <div className={hub.switcher} role="group" aria-label="Player Hub sections">
+            {sections.map(({ id, label, icon: Icon, total, source }) => (
+              <button key={id} type="button" aria-controls="network-panel" aria-pressed={panel === id && !showLinks} onClick={() => openPanel(id)}>
+                <Icon size={17} aria-hidden="true"/><span>{label}</span>
+                {source !== "unavailable" && total != null && <b>{total}</b>}
+              </button>
+            ))}
+            <button type="button" className={hub.explore} aria-expanded={showLinks} aria-controls="destinations"
+              onClick={() => setShowLinks(!showLinks)}><LayoutGrid size={17} aria-hidden="true"/>Explore</button>
+          </div>
+          <div id="network-panel" className={hub.panel} key={panel} role="region" aria-label={sections.find(item => item.id === panel)?.label}>
+            <PlayerHubDataPanels panel={panel} state={hubState} refreshState={communityRefresh}
+              onRefreshCommunityMatches={onRefreshCommunityMatches} onRetry={onRetry} />
+          </div>
+          <aside id="destinations" className={hub.links}>
+            <h2><Compass size={18} aria-hidden="true"/>Quick access</h2>
+            <nav aria-label="Player Hub destinations">
+              {routes.map(route => (
+                <Link key={route.href} href={route.href} data-tone={route.tone} title={route.description}
+                  className={route.art ? hub.banner : undefined}>
+                  {route.art && <span className={hub.art} aria-hidden="true" style={{backgroundImage: `url('${route.art}')`}}/>}
+                  {route.icon}<span>{route.title}{route.href === "/games" && <small>Maintenance</small>}</span><ChevronRight size={15} aria-hidden="true"/>
+                </Link>
+              ))}
+            </nav>
+            <OwnerSetupBoundary linkedServerCount={linkedServerCount} ownerSetupHref={hubData?.owner_setup.href ?? ownerSetupFallbackHref} />
           </aside>
-        </div>
-      </section>
-
-      <section aria-label="Player Hub summary" className="grid grid-cols-2 border border-cyan-300/20 bg-[#07101c]/88 sm:grid-cols-4">
-        <TacticalMetric icon={<BookmarkCheck aria-hidden="true" className="h-4 w-4" />} label="Saved" value={hubMetric(hubData?.saved_servers.length, hubState)} />
-        <TacticalMetric icon={<Users aria-hidden="true" className="h-4 w-4" />} label="Communities" value={hubMetric(hubData?.matched_communities.length, hubState)} />
-        <TacticalMetric icon={<CalendarDays aria-hidden="true" className="h-4 w-4" />} label="Events" value={hubMetric(hubData?.suggested_events.length, hubState)} />
-        <TacticalMetric icon={<Radio aria-hidden="true" className="h-4 w-4" />} label="Owner Servers" value={isLoggedIn ? String(linkedServerCount) : "--"} />
-      </section>
-
-      <nav aria-label="Player Hub destinations" className="grid grid-cols-2 border border-white/10 bg-[#060a14]/90 sm:grid-cols-3 lg:grid-cols-5">
-        {routes.map((route) => (
-          <Link key={route.href} href={route.href} className="group flex min-h-16 items-center gap-3 border-b border-r border-white/10 px-3 py-3 text-left transition hover:bg-white/[0.05] lg:border-b-0">
-            <span className="text-cyan-100 transition group-hover:text-violet-200">{route.icon}</span>
-            <span className="min-w-0">
-              <span className="block truncate text-xs font-black uppercase text-white">{route.title}</span>
-              <span className="mt-1 block truncate text-[0.65rem] font-bold uppercase text-slate-500">{route.href === "/games" ? "Maintenance status" : "Open"}</span>
-            </span>
-          </Link>
-        ))}
-      </nav>
-
-      <section className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(19rem,0.85fr)]">
-        <TacticalFeatureCard
-          title="Command Centre"
-          eyebrow="Private operations"
-          description={commandCentreAvailable ? "Build your private DZN settlement and return to the commands that are available to your signed-in account." : "Command Centre is not enabled for this environment yet. Your player profile and saved data remain available."}
-          imageUrl="/media/player-hub/command-centre.webp"
-          href={commandCentreAvailable ? "/command-centre" : null}
-          action={commandCentreAvailable ? "Open Command Centre" : "Unavailable"}
-          icon={<Hammer aria-hidden="true" className="h-5 w-5" />}
-          tone="amber"
-          featured
-        />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
-          <TacticalFeatureCard
-            title="Survival Command"
-            eyebrow="Field operations"
-            description={survivalCommandAvailable ? "Deploy into private field-team work without changing any competitive results or server controls." : "Survival Command is not enabled for this environment yet."}
-            imageUrl="/media/player-hub/survival-command.webp"
-            href={survivalCommandAvailable ? "/survival-command" : null}
-            action={survivalCommandAvailable ? "Open Survival Command" : "Unavailable"}
-            icon={<Activity aria-hidden="true" className="h-5 w-5" />}
-            tone="cyan"
-          />
-          <TacticalFeatureCard
-            title="Network Records"
-            eyebrow="Events and rankings"
-            description="Browse public rankings and current event information from their source pages. Your Hub does not alter scoring or eligibility."
-            imageUrl="/media/player-hub/network-events.webp"
-            href="/leaderboards"
-            action="Open Leaderboards"
-            icon={<Trophy aria-hidden="true" className="h-5 w-5" />}
-            tone="violet"
-          />
-        </div>
-      </section>
-
-      {isLoggedIn ? (
-        <PlayerHubDataPanels state={hubState} refreshState={communityRefresh} onRefreshCommunityMatches={onRefreshCommunityMatches} />
-      ) : (
-        <LoggedOutHubPreview />
-      )}
-
-      <section className="grid gap-4 lg:grid-cols-[minmax(0,1.28fr)_minmax(20rem,0.72fr)]">
-        <ProfileProgressionPanel state={hubState} />
-        <OwnerSetupBoundary ownerSetupHref={hubData?.owner_setup.href ?? ownerSetupFallbackHref} />
-      </section>
-    </div>
-  );
-}
-
-function TacticalMetric({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
-  return (
-    <div className="flex min-h-20 items-center gap-3 border-b border-r border-white/10 px-4 py-3 last:border-r-0 sm:border-b-0">
-      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center border border-violet-300/28 bg-violet-300/10 text-violet-100">{icon}</span>
-      <span>
-        <span className="block text-xl font-black leading-none text-white">{value}</span>
-        <span className="mt-1 block text-[0.65rem] font-black uppercase text-slate-400">{label}</span>
-      </span>
-    </div>
-  );
-}
-
-function TacticalFeatureCard({
-  title,
-  eyebrow,
-  description,
-  imageUrl,
-  href,
-  action,
-  icon,
-  tone,
-  featured = false,
-}: {
-  title: string;
-  eyebrow: string;
-  description: string;
-  imageUrl: string;
-  href: string | null;
-  action: string;
-  icon: ReactNode;
-  tone: "amber" | "cyan" | "violet";
-  featured?: boolean;
-}) {
-  const accent = tone === "amber" ? "border-amber-300/35 text-amber-100" : tone === "violet" ? "border-violet-300/35 text-violet-100" : "border-cyan-300/35 text-cyan-100";
-  const content = (
-    <>
-      <div className="absolute inset-0 bg-cover bg-center transition duration-500 group-hover:scale-[1.03]" style={{ backgroundImage: `url('${imageUrl}')` }} aria-hidden="true" />
-      <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(4,7,17,0.97)_0%,rgba(4,7,17,0.84)_42%,rgba(4,7,17,0.23)_100%),linear-gradient(0deg,rgba(4,7,17,0.9)_0%,transparent_62%)]" aria-hidden="true" />
-      <div className={`relative flex h-full flex-col justify-end p-5 ${featured ? "min-h-[20rem] sm:p-7" : "min-h-[13rem]"}`}>
-        <span className={`mb-auto inline-flex w-fit items-center gap-2 border bg-[#050914]/70 px-2 py-1 text-[0.65rem] font-black uppercase ${accent}`}>{icon}{eyebrow}</span>
-        <h2 className={`max-w-md font-black uppercase text-white ${featured ? "text-3xl sm:text-4xl" : "text-xl"}`}>{title}</h2>
-        <p className="mt-3 max-w-xl text-sm font-semibold leading-6 text-slate-200">{description}</p>
-        <span className={`mt-5 inline-flex w-fit min-h-10 items-center gap-2 border bg-[#050914]/72 px-3 text-xs font-black uppercase ${href ? accent : "border-white/15 text-slate-400"}`}>
-          {action}<ChevronRight aria-hidden="true" className="h-4 w-4" />
-        </span>
+        </div>}
       </div>
-    </>
+    </div>
   );
+}
 
-  if (!href) return <section aria-label={`${title}: ${action}`} className="group relative overflow-hidden border border-white/12 bg-[#080b16]">{content}</section>;
-  return <Link href={href} className="group relative block overflow-hidden border border-white/12 bg-[#080b16] transition hover:border-white/30">{content}</Link>;
+type HubPanel = "communities" | "saved" | "events";
+
+function HubStat({ label, value, icon: Icon }: { label: string; value?: string | number | null; icon: typeof Crosshair }) {
+  return <div><dt><Icon size={19} aria-hidden="true" />{label}</dt><dd key={value}>{value ?? "--"}</dd></div>;
 }
 
 function DiscordIdentityAvatar({ displayName, avatarUrl, size }: { displayName: string; avatarUrl: string | null; size: "hero" | "profile" | "summary" }) {
@@ -945,30 +881,17 @@ function ProfilePageIntro({ displayName }: { displayName: string }) {
   );
 }
 
-function OwnerSetupBoundary({ ownerSetupHref }: { ownerSetupHref: string }) {
+function OwnerSetupBoundary({ ownerSetupHref, linkedServerCount }: { ownerSetupHref: string; linkedServerCount: number }) {
   return (
-    <section className="rounded-lg border border-amber-300/25 bg-slate-950/78 p-5 backdrop-blur">
-            <div className="flex items-center gap-3">
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-amber-300/35 bg-amber-300/10 text-amber-100">
-                <LockKeyhole aria-hidden="true" className="h-5 w-5" />
-              </span>
-              <div>
-                <h2 className="text-lg font-black uppercase text-white">Owner Setup Stays Gated</h2>
-                <p className="text-sm font-semibold text-slate-300">Player pages do not unlock Nitrado, billing, setup, Store, or owner tools.</p>
-              </div>
-            </div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <BoundaryTile title="Player flow" body="Login, open Player Hub, browse player-facing surfaces with no payment requirement." />
-              <BoundaryTile title="Owner flow" body="Server management stays behind pricing, checkout readiness, entitlement checks, and setup gates." />
-            </div>
-            <Link
-              href={ownerSetupHref}
-              className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-amber-300/45 bg-amber-300/12 px-4 text-sm font-black uppercase text-amber-50"
-            >
-              Owner Pricing
-              <Crown aria-hidden="true" className="h-4 w-4" />
-            </Link>
-    </section>
+    <details className={hub.owners}>
+      <summary><Crown size={15} aria-hidden="true"/>Server owners {linkedServerCount > 0 && <b>{linkedServerCount} linked</b>}<ChevronRight size={14}/></summary>
+      <div>
+        <h3>Owner Setup Stays Gated</h3>
+        <p><strong>Player flow</strong> · Your Hub and saved servers are free.</p>
+        <p><strong>Owner flow</strong> · Server management requires a plan and setup checks.</p>
+        <Link href={ownerSetupHref}>Owner Pricing <ChevronRight size={14}/></Link>
+      </div>
+    </details>
   );
 }
 
@@ -977,111 +900,72 @@ function profileSectionFromHash(hash: string): ProfileSectionId | null {
   return id === "profile-summary" || id === "game-account" || id === "profile-settings" ? id : null;
 }
 
-function PlayerHubDataPanels({
-  state,
-  refreshState,
-  onRefreshCommunityMatches,
-}: {
+function PlayerHubDataPanels({ panel, state, refreshState, onRefreshCommunityMatches, onRetry }: {
+  panel: HubPanel;
   state: PlayerHubState;
   refreshState: CommunityRefreshState;
   onRefreshCommunityMatches: () => void;
+  onRetry: () => void;
 }) {
   if (state.status === "loading" || state.status === "idle") {
-    return (
-      <div className="grid gap-4 xl:grid-cols-3">
-        <LoadingPanel title="Followed Servers" icon={<BookmarkCheck aria-hidden="true" className="h-5 w-5" />} />
-        <LoadingPanel title="Matched Communities" icon={<Users aria-hidden="true" className="h-5 w-5" />} />
-        <LoadingPanel title="Suggested Events" icon={<Sparkles aria-hidden="true" className="h-5 w-5" />} />
-      </div>
-    );
+    return <div className={hub.busy} role="status"><Loader2 size={20} className="animate-spin"/> Loading your {panel === "saved" ? "saved servers" : panel}.</div>;
   }
-
   if (state.status === "unauthorized" || state.status === "error") {
-    return (
-      <section className="rounded-lg border border-amber-300/25 bg-slate-950/78 p-5 backdrop-blur">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-amber-300/35 bg-amber-300/10 text-amber-100">
-            <CircleAlert aria-hidden="true" className="h-5 w-5" />
-          </span>
-          <div>
-            <h2 className="text-lg font-black uppercase text-white">Player Hub Data Unavailable</h2>
-            <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">{state.message}</p>
-          </div>
-        </div>
-      </section>
-    );
+    return <div className={hub.empty} role="alert">
+      <CircleAlert size={20} />
+      <h2>Player Hub Data Unavailable</h2>
+      <p>{state.message}</p>
+      {state.status === "unauthorized" ? <Link href="/login?returnTo=%2Fplayer">Reconnect Discord</Link>
+        : <button type="button" onClick={onRetry}>Try again</button>}
+    </div>;
   }
+  const data = state.data;
+  if (panel === "saved") return <FollowedServersPanel servers={data.saved_servers} source={data.sources.saved_servers} />;
+  if (panel === "events") return <SuggestedEventsPanel events={data.suggested_events} source={data.sources.suggested_events} />;
+  return <MatchedCommunitiesPanel communities={data.matched_communities} source={data.sources.matched_communities}
+    membershipStatus={data.discord_membership_status} refreshState={refreshState} onRefreshCommunityMatches={onRefreshCommunityMatches} />;
+}
 
-  return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(20rem,0.8fr)]">
-      <MatchedCommunitiesPanel
-        communities={state.data.matched_communities}
-        source={state.data.sources.matched_communities}
-        membershipStatus={state.data.discord_membership_status}
-        refreshState={refreshState}
-        onRefreshCommunityMatches={onRefreshCommunityMatches}
-      />
-      <div className="grid gap-4">
-        <FollowedServersPanel servers={state.data.saved_servers} source={state.data.sources.saved_servers} />
-        <SuggestedEventsPanel events={state.data.suggested_events} source={state.data.sources.suggested_events} />
-      </div>
-    </div>
-  );
+// Keep every entry reachable, including saved servers beyond the old four-row limit.
+function HubList({ children }: { children: ReactNode[] }) {
+  const [limit, setLimit] = useState(4);
+  return <>
+    <ul className={hub.rows}>{children.slice(0, limit)}</ul>
+    {children.length > limit && <button className={hub.more} type="button" onClick={() => setLimit(limit + 4)}>
+      Show more ({children.length - limit} left) <ChevronDown size={15} />
+    </button>}
+  </>;
 }
 
 function FollowedServersPanel({ servers, source }: { servers: PlayerHubSavedServer[]; source: PlayerHubPayload["sources"]["saved_servers"] }) {
   return (
-    <section className="rounded-lg border border-cyan-300/24 bg-slate-950/78 p-5 backdrop-blur">
-      <PanelHeader
-        title="Followed Servers"
-        body="Your private saved-server list, scoped to your login only."
-        icon={<BookmarkCheck aria-hidden="true" className="h-5 w-5" />}
-        tone="cyan"
-      />
+    <section aria-label="Followed Servers">
       {source === "unavailable" ? <InlineNotice text="Saved-server storage is not available in this environment yet." /> : null}
-      {servers.length ? (
-        <ul className="mt-4 divide-y divide-white/10">
-          {servers.slice(0, 4).map((server) => (
-            <li key={server.linked_server_id} className="py-3 first:pt-0 last:pb-0">
-              <Link href={`/servers/profile?slug=${encodeURIComponent(server.public_slug)}`} className="group block">
-                <span className="flex items-start justify-between gap-3">
-                  <span>
-                    <span className="block text-sm font-black text-white transition group-hover:text-cyan-100">{server.server_name}</span>
-                    <span className="mt-1 block text-xs font-semibold text-slate-400">{server.guild_name ?? "DZN server"} - {server.server_type}</span>
-                  </span>
-                  <ChevronRight aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-slate-500 transition group-hover:text-cyan-100" />
+      {servers.length ? <>
+        <div className={hub.toolbar}><h2>Followed Servers</h2><Link href="/servers">Browse servers <ChevronRight size={15}/></Link></div>
+        <HubList>
+          {servers.map(server => (
+            <li key={server.linked_server_id}>
+              <Link className={hub.row} href={`/servers/profile?slug=${encodeURIComponent(server.public_slug)}`}>
+                <span className={hub.badge}><Radio size={19}/></span>
+                <span className={hub.rowText}>
+                  <strong>{server.server_name}</strong>
+                  <small>{[server.platform, publicMapLabel(server.map_name), server.server_type].filter(Boolean).join(" · ")}</small>
+                  {server.public_short_description && <span className={hub.description}>{server.public_short_description}</span>}
                 </span>
-                <span className="mt-2 flex flex-wrap gap-2 text-xs font-bold uppercase text-slate-300">
-                  <span>{server.platform ?? "Platform TBA"}</span>
-                  <span>{publicMapLabel(server.map_name)}</span>
-                  <span>{formatPlayers(server.current_players, server.max_players, server.player_count_status)}</span>
-                </span>
-                {server.public_short_description ? (
-                  <span className="mt-2 line-clamp-2 block text-sm font-semibold leading-6 text-slate-300">{server.public_short_description}</span>
-                ) : null}
+                <span className={hub.players}>{formatPlayers(server.current_players, server.max_players, server.player_count_status)}</span>
+                <ChevronRight size={16} aria-hidden="true"/>
               </Link>
             </li>
           ))}
-        </ul>
-      ) : (
-        <EmptyList
-          title="No followed servers yet"
-          body="Save public servers from server cards or profiles and they will appear here."
-          href="/servers"
-          action="Browse Servers"
-        />
-      )}
+        </HubList>
+      </> : source !== "unavailable" ? <EmptyList title="No followed servers yet"
+        body="Save a server to keep its player count and map here." href="/servers" action="Browse Servers"/> : null}
     </section>
   );
 }
 
-function MatchedCommunitiesPanel({
-  communities,
-  source,
-  membershipStatus,
-  refreshState,
-  onRefreshCommunityMatches,
-}: {
+function MatchedCommunitiesPanel({ communities, source, membershipStatus, refreshState, onRefreshCommunityMatches }: {
   communities: PlayerHubCommunity[];
   source: PlayerHubPayload["sources"]["matched_communities"];
   membershipStatus: PlayerHubPayload["discord_membership_status"];
@@ -1089,146 +973,88 @@ function MatchedCommunitiesPanel({
   onRefreshCommunityMatches: () => void;
 }) {
   const summary = summarizeCommunityMatches(communities);
-
   return (
-    <section className="rounded-lg border border-violet-300/24 bg-slate-950/78 p-5 shadow-[0_0_36px_rgba(168,85,247,0.1)] backdrop-blur">
-      <PanelHeader
-        title="Matched Communities"
-        body="Private Discord membership matches connected to public DZN server profiles. Presentation only."
-        icon={<Users aria-hidden="true" className="h-5 w-5" />}
-        tone="violet"
-      />
-      <CommunityRefreshControl
-        membershipStatus={membershipStatus}
-        refreshState={refreshState}
-        onRefreshCommunityMatches={onRefreshCommunityMatches}
-      />
-      {source === "unavailable" ? <InlineNotice text="Discord community matching is not available in this environment yet." /> : null}
-      {communities.length ? (
-        <>
-          <div className="mt-4 grid gap-2 sm:grid-cols-3">
+    <section aria-label="Matched Communities">
+      <CommunityRefreshControl membershipStatus={membershipStatus} refreshState={refreshState} onRefreshCommunityMatches={onRefreshCommunityMatches} />
+      {communities.length ? <>
+        <HubList>
+          {communities.map(community => {
+            const iconUrl = safeDiscordIconUrl(community.icon_url);
+            const [first, ...others] = community.matched_servers;
+            return <li key={community.guild_id}>
+              <div className={hub.community}>
+                <span className={hub.badge} aria-hidden="true" style={iconUrl ? {backgroundImage: `url("${iconUrl}")`} : undefined}>
+                  {!iconUrl && initialsFromName(community.name)}
+                </span>
+                <div className={hub.rowText}>
+                  <strong title={community.name}>{community.name}</strong>
+                  <small data-role={community.relationship} title={communityRelationshipCopy(community.relationship)}>
+                    {communityRelationshipIcon(community.relationship)}{community.relationship_label}
+                  </small>
+                </div>
+                {first ? <CommunityServerLink server={first} /> : <small>No public server</small>}
+              </div>
+              {others.length > 0 && <details className={hub.servers}>
+                <summary>{others.length} more {others.length === 1 ? "server" : "servers"} <ChevronDown size={14}/></summary>
+                {others.map(server => <CommunityServerLink server={server} key={server.linked_server_id}/>)}
+              </details>}
+            </li>;
+          })}
+        </HubList>
+        <details className={hub.about}>
+          <summary><LockKeyhole size={13} aria-hidden="true"/>Private To You · How matches work <ChevronDown size={14}/></summary>
+          <p>Private Discord membership matches connected to public DZN server profiles. Presentation only.</p>
+          <strong>Presentation Only · Not Owner Access</strong>
+          <div className={hub.metrics}>
             <CommunityMetricTile label="Matched" value={String(summary.totalCommunities)} />
             <CommunityMetricTile label="Public Servers" value={String(summary.publicServers)} />
             <CommunityMetricTile label="Owner/Admin" value={String(summary.owners + summary.administrators)} />
           </div>
-          <div className="mt-3 grid gap-2 text-xs font-black uppercase text-slate-300 sm:grid-cols-3">
-            <span className="rounded-md border border-cyan-300/20 bg-cyan-300/8 px-3 py-2 text-cyan-100">Private To You</span>
-            <span className="rounded-md border border-violet-300/20 bg-violet-300/8 px-3 py-2 text-violet-100">Presentation Only</span>
-            <span className="rounded-md border border-amber-300/20 bg-amber-300/8 px-3 py-2 text-amber-100">Not Owner Access</span>
-          </div>
-          <ul className="mt-4 space-y-3">
-            {communities.map((community) => {
-              const iconUrl = safeDiscordIconUrl(community.icon_url);
-              return (
-                <li key={community.guild_id} className={`rounded-md border p-3 ${communityToneClasses(community.relationship)}`}>
-                  <span className="flex items-start justify-between gap-3">
-                    <span className="flex min-w-0 items-start gap-3">
-                      <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border border-white/15 bg-white/8 text-sm font-black uppercase text-white">
-                        {iconUrl ? (
-                          <span className="h-full w-full bg-cover bg-center" style={{ backgroundImage: `url(${iconUrl})` }} aria-hidden="true" />
-                        ) : (
-                          initialsFromName(community.name)
-                        )}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-black text-white">{community.name}</span>
-                        <span className="mt-1 flex flex-wrap items-center gap-2 text-xs font-black uppercase">
-                          <span className="inline-flex items-center gap-1.5 rounded-md border border-white/15 bg-white/8 px-2 py-1 text-white">
-                            {communityRelationshipIcon(community.relationship)}
-                            {community.relationship_label}
-                          </span>
-                          <span className="rounded-md border border-violet-200/20 bg-violet-300/10 px-2 py-1 text-violet-100">Private Match</span>
-                        </span>
-                        <span className="mt-2 block text-sm font-semibold leading-6 text-slate-300">{communityRelationshipCopy(community.relationship)}</span>
-                      </span>
-                    </span>
-                    <span className="shrink-0 rounded-md border border-violet-300/30 bg-violet-300/10 px-2 py-1 text-center text-xs font-black uppercase text-violet-100">
-                      {community.public_server_count}
-                      <span className="block text-[10px] text-slate-400">public</span>
-                    </span>
-                  </span>
-                  {community.matched_servers.length ? (
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {community.matched_servers.map((server) => (
-                        <Link
-                          key={server.linked_server_id}
-                          href={`/servers/profile?slug=${encodeURIComponent(server.public_slug)}`}
-                          className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-white/6 px-2.5 py-1.5 text-xs font-bold text-slate-200 transition hover:border-violet-200/45 hover:text-white"
-                        >
-                          <span className="max-w-[13rem] truncate">{server.server_name}</span>
-                          <span className="text-slate-500">{server.platform ?? "DZN"}</span>
-                          <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
-                        </Link>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-3 text-sm font-semibold leading-6 text-slate-400">No public DZN server profile is visible for this private match.</p>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      ) : (
-        <CommunityMatchEmptyState source={source} />
-      )}
+        </details>
+      </> : <CommunityMatchEmptyState source={source} />}
     </section>
   );
 }
 
+function CommunityServerLink({ server }: { server: PlayerHubCommunityServer }) {
+  return <Link className={hub.server} href={`/servers/profile?slug=${encodeURIComponent(server.public_slug)}`}>
+    <span title={server.server_name}>{server.server_name}</span>{server.platform && <small>{server.platform}</small>}<ChevronRight size={15} aria-hidden="true"/>
+  </Link>;
+}
+
 function SuggestedEventsPanel({ events, source }: { events: PlayerHubEvent[]; source: PlayerHubPayload["sources"]["suggested_events"] }) {
   return (
-    <section className="rounded-lg border border-amber-300/24 bg-slate-950/78 p-5 backdrop-blur">
-      <PanelHeader
-        title="Suggested Events"
-        body="Private suggestions prioritise followed servers and matched communities without changing scores or eligibility."
-        icon={<Sparkles aria-hidden="true" className="h-5 w-5" />}
-        tone="amber"
-      />
+    <section className={hub.events} aria-label="Suggested Events" style={{ backgroundImage: "url(/media/player-hub/network-events.webp)" }}>
       {source === "unavailable" ? <InlineNotice text="Event storage is not available in this environment yet." /> : null}
-      {source !== "unavailable" ? <InlineNotice text="These suggestions are private to your Player Hub and stay presentation-only." /> : null}
-      {events.length ? (
-        <ul className="mt-4 divide-y divide-white/10">
-          {events.map((event) => (
-            <li key={event.id} className="py-3 first:pt-0 last:pb-0">
-              <Link href={event.href} className="group block">
-                <span className="flex items-start justify-between gap-3">
-                  <span>
-                    <span className="block text-sm font-black text-white transition group-hover:text-amber-100">{event.name}</span>
-                    <span className="mt-2 flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold uppercase text-amber-100">{event.status_label}</span>
-                      <span className={`inline-flex items-center rounded-md border px-2 py-1 text-[0.68rem] font-black uppercase tracking-normal ${eventRelevanceClasses(event.relevance.level)}`}>
-                        {event.relevance.label}
-                      </span>
-                    </span>
-                  </span>
-                  <ChevronRight aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-slate-500 transition group-hover:text-amber-100" />
+      {events.length ? <>
+        <div className={hub.toolbar}><h2>Suggested Events</h2><Link href="/events">All events <ChevronRight size={15}/></Link></div>
+        <HubList>
+          {events.map(event => (
+            <li key={event.id}>
+              <Link href={event.href} className={hub.row}>
+                <span className={hub.badge}><CalendarDays size={19}/></span>
+                <span className={hub.rowText}>
+                  <strong>{event.name}</strong>
+                  <small>{formatEventTime(event.starts_at)} · {event.status_label}</small>
+                  <small>{event.event_type_label} · {event.category_label} · {event.registered_servers}{event.server_limit ? `/${event.server_limit}` : ""} servers</small>
                 </span>
-                <span className="mt-2 flex flex-wrap gap-2 text-xs font-bold uppercase text-slate-300">
-                  <span>{event.event_type_label}</span>
-                  <span>{event.category_label}</span>
-                  <span>{event.server_limit ? `${event.registered_servers}/${event.server_limit} servers` : `${event.registered_servers} servers`}</span>
-                </span>
-                <span className="mt-2 block text-sm font-semibold text-slate-400">{formatEventTime(event.starts_at)}</span>
-                <span className="mt-2 grid gap-1">
-                  {event.relevance.reasons.map((reason) => (
-                    <span key={reason} className="block text-xs font-semibold leading-5 text-slate-300">
-                      {reason}
-                    </span>
-                  ))}
-                </span>
+                <span className={`${hub.reason} ${eventRelevanceClasses(event.relevance.level)}`}>{event.relevance.label}</span>
+                <ChevronRight size={16} aria-hidden="true"/>
               </Link>
+              {event.relevance.reasons.length > 0 && <details className={hub.servers}>
+                <summary>Why this event? <ChevronDown size={14}/></summary>
+                {event.relevance.reasons.map(reason => <p key={reason}>{reason}</p>)}
+              </details>}
             </li>
           ))}
-        </ul>
-      ) : (
-        <EmptyList
-          title="No suggested events yet"
-          body="Upcoming public events and tournaments will appear here as DZN publishes them."
-          href="/events"
-          action="Open Events"
-        />
-      )}
+        </HubList>
+        <details className={hub.about}>
+          <summary>How suggestions work <ChevronDown size={14}/></summary>
+          <p>Private suggestions prioritise followed servers and matched communities without changing scores or eligibility.</p>
+          <p>These suggestions are private to your Player Hub and stay presentation-only.</p>
+        </details>
+      </> : source !== "unavailable" ? <EmptyList title="No suggested events yet"
+        body="Upcoming tournaments and community events will appear here." href="/events" action="Open Events"/> : null}
     </section>
   );
 }
@@ -1377,37 +1203,6 @@ function LoggedOutHubPreview() {
   );
 }
 
-function PanelHeader({ title, body, icon, tone }: { title: string; body: string; icon: ReactNode; tone: "cyan" | "violet" | "amber" }) {
-  const toneClass = tone === "violet"
-    ? "border-violet-300/35 bg-violet-300/10 text-violet-100"
-    : tone === "amber"
-      ? "border-amber-300/35 bg-amber-300/10 text-amber-100"
-      : "border-cyan-300/35 bg-cyan-300/10 text-cyan-100";
-  return (
-    <div className="flex items-start gap-3">
-      <span className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border ${toneClass}`}>
-        {icon}
-      </span>
-      <div>
-        <h2 className="text-lg font-black uppercase text-white">{title}</h2>
-        <p className="mt-1 text-sm font-semibold leading-6 text-slate-300">{body}</p>
-      </div>
-    </div>
-  );
-}
-
-function LoadingPanel({ title, icon }: { title: string; icon: ReactNode }) {
-  return (
-    <section className="rounded-lg border border-white/10 bg-slate-950/78 p-5 backdrop-blur">
-      <PanelHeader title={title} body="Loading private Player Hub data." icon={icon} tone="cyan" />
-      <div className="mt-5 flex items-center gap-2 text-sm font-semibold text-slate-300">
-        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-        Loading
-      </div>
-    </section>
-  );
-}
-
 function InlineNotice({ text }: { text: string }) {
   return (
     <p className="mt-4 rounded-md border border-amber-300/25 bg-amber-300/10 p-3 text-sm font-semibold leading-6 text-amber-50">
@@ -1427,54 +1222,37 @@ function CommunityRefreshControl({
 }) {
   const isRefreshing = refreshState.status === "refreshing";
   const checkedAt = refreshState.refreshedAt ?? membershipStatus.last_checked_at;
-  const statusMessage = refreshState.status === "idle" ? membershipStatus.message : refreshState.message;
+  const reconnect = refreshState.status === "error" ? refreshState.requiresRelogin
+    : refreshState.status === "idle" && membershipStatus.requires_relogin;
 
   return (
-    <div className="mt-4 rounded-md border border-violet-300/20 bg-violet-300/8 p-3">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <p className="text-xs font-black uppercase text-violet-100">Discord Membership Status</p>
-          <p className="mt-1 text-sm font-semibold leading-6 text-slate-200">{formatCommunityCheckedAt(checkedAt)}</p>
-          <p className="mt-1 text-xs font-bold leading-5 text-slate-400">{statusMessage}</p>
+    <>
+      <div className={hub.toolbar}>
+        <div>
+          <h2>Matched Communities</h2>
+          <span aria-label="Discord Membership Status">{formatCommunityCheckedAt(checkedAt)}</span>
         </div>
-        <button
-          type="button"
-          onClick={onRefreshCommunityMatches}
-          disabled={isRefreshing}
-          className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-violet-200/35 bg-violet-300/12 px-3 text-xs font-black uppercase text-violet-50 transition hover:border-violet-100/60 hover:bg-violet-300/18 disabled:cursor-not-allowed disabled:opacity-60"
-          aria-label="Refresh private Discord community matches"
-        >
-          <RefreshCw aria-hidden="true" className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+        <button type="button" onClick={onRefreshCommunityMatches} disabled={isRefreshing} aria-label="Refresh private Discord community matches">
+          <RefreshCw size={15} aria-hidden="true" className={isRefreshing ? "animate-spin" : ""} />
           {isRefreshing ? "Checking" : "Refresh Matches"}
         </button>
       </div>
-      {refreshState.status === "error" ? (
-        <div className="mt-3 rounded-md border border-amber-300/25 bg-amber-300/10 p-3 text-sm font-semibold leading-6 text-amber-50">
-          {refreshState.requiresRelogin ? (
-            <>
-              <span>Discord permissions need refreshing before DZN can refresh private matches.</span>
-              <Link href="/login?returnTo=%2Fplayer" className="ml-2 inline-flex font-black uppercase text-white underline decoration-amber-200/50 underline-offset-4">
-                Reconnect Discord
-              </Link>
-            </>
-          ) : (
-            <span>{refreshState.message}</span>
-          )}
-        </div>
-      ) : null}
-    </div>
+      <div role="status" className={hub.status}>
+        {reconnect ? <>Refresh your permissions. <Link href="/login?returnTo=%2Fplayer">Reconnect Discord</Link></>
+          : refreshState.status !== "idle" ? refreshState.message
+          : membershipStatus.source === "cached_discord_manageable_guilds" ? membershipStatus.message : null}
+      </div>
+    </>
   );
 }
 
 function EmptyList({ title, body, href, action }: { title: string; body: string; href: string; action: string }) {
   return (
-    <div className="mt-5 rounded-md border border-white/10 bg-white/6 p-4">
-      <p className="font-black uppercase text-white">{title}</p>
-      <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">{body}</p>
-      <Link href={href} className="mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-white/15 bg-white/8 px-3 text-xs font-black uppercase text-white">
-        {action}
-        <ChevronRight aria-hidden="true" className="h-4 w-4" />
-      </Link>
+    <div className={hub.empty}>
+      <Compass size={22} aria-hidden="true" />
+      <h3>{title}</h3>
+      <p>{body}</p>
+      <Link href={href}>{action} <ChevronRight size={15} aria-hidden="true"/></Link>
     </div>
   );
 }
@@ -1484,7 +1262,7 @@ function CommunityMatchEmptyState({ source }: { source: PlayerHubPayload["source
     return (
       <EmptyList
         title="Community matching offline"
-        body="The Player Hub keeps this panel private and read-only when matching data is unavailable. No owner, billing, profile, or competitive data is changed."
+        body="Try refreshing your Discord matches or browse public servers."
         href="/servers"
         action="View Server Network"
       />
@@ -1505,7 +1283,7 @@ function CommunityMatchEmptyState({ source }: { source: PlayerHubPayload["source
   return (
     <EmptyList
       title="No public DZN matches yet"
-      body="DZN only shows private Discord memberships here after they match public DZN server profiles. Hidden, unmatched, and other-user communities stay private."
+      body="Join a listed server’s Discord, then refresh. Hidden, unmatched, and other-user communities stay private."
       href="/servers"
       action="View Server Network"
     />
@@ -1539,15 +1317,6 @@ function CompactStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function BoundaryTile({ title, body }: { title: string; body: string }) {
-  return (
-    <div className="rounded-md border border-white/10 bg-white/6 p-4">
-      <p className="font-black uppercase text-white">{title}</p>
-      <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">{body}</p>
-    </div>
-  );
-}
-
 function summarizeCommunityMatches(communities: PlayerHubCommunity[]) {
   return communities.reduce(
     (summary, community) => {
@@ -1560,13 +1329,6 @@ function summarizeCommunityMatches(communities: PlayerHubCommunity[]) {
     },
     { totalCommunities: 0, publicServers: 0, members: 0, administrators: 0, owners: 0 },
   );
-}
-
-function communityToneClasses(relationship: PlayerHubCommunityRelationship) {
-  if (relationship === "owner") return "border-amber-300/30 bg-amber-300/8 shadow-[inset_0_0_24px_rgba(251,191,36,0.05)]";
-  if (relationship === "administrator") return "border-cyan-300/30 bg-cyan-300/8 shadow-[inset_0_0_24px_rgba(34,211,238,0.05)]";
-  if (relationship === "member") return "border-violet-300/30 bg-violet-300/8 shadow-[inset_0_0_24px_rgba(168,85,247,0.05)]";
-  return "border-white/12 bg-white/6";
 }
 
 function communityRelationshipIcon(relationship: PlayerHubCommunityRelationship) {
@@ -1616,12 +1378,6 @@ function safeDiscordIconUrl(value: string | null) {
   } catch {
     return null;
   }
-}
-
-function hubMetric(value: number | undefined, state: PlayerHubState) {
-  if (typeof value === "number") return String(value);
-  if (state.status === "loading" || state.status === "idle") return "...";
-  return "0";
 }
 
 function formatPlayers(current: number | null, max: number | null, status?: string) {
