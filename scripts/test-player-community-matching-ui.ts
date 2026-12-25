@@ -16,7 +16,7 @@ assert.ok(matchedPanelStart > -1 && matchedPanelEnd > matchedPanelStart, "Matche
 const matchedPanelSource = playerHomeSource.slice(matchedPanelStart, matchedPanelEnd);
 
 const helperStart = playerHomeSource.indexOf("function CommunityMatchEmptyState");
-const helperEnd = playerHomeSource.indexOf("function hubMetric", helperStart);
+const helperEnd = playerHomeSource.indexOf("function formatPlayers", helperStart);
 assert.ok(helperStart > -1 && helperEnd > helperStart, "Community matching UI helper block must remain findable.");
 const helperSource = playerHomeSource.slice(helperStart, helperEnd);
 

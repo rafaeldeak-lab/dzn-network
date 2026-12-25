@@ -34,7 +34,8 @@ export function DznCommsLauncher({ inSettingsHeader = false }: { inSettingsHeade
   }, [pathname]);
 
   if (pathname.startsWith("/community")) return null;
-  if (!inSettingsHeader && pathname.replace(/\/$/, "") === "/dashboard/server-settings") return null;
+  const route = pathname.replace(/\/$/, "");
+  if (!inSettingsHeader && (route === "/dashboard/server-settings" || route === "/player")) return null;
 
   return (
     <details

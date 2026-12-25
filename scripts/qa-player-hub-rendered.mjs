@@ -1,25 +1,16 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
+import { chromium } from "playwright";
 import path from "node:path";
 
 const ROOT = process.cwd();
 const NEXT_PORT = Number(process.env.DZN_PLAYER_HUB_QA_PORT ?? 3093);
-const CHROME_PORT = Number(process.env.DZN_PLAYER_HUB_QA_CHROME_PORT ?? 9229);
 const BASE_URL = `http://127.0.0.1:${NEXT_PORT}`;
 const REUSE_SERVER = process.env.DZN_PLAYER_HUB_QA_REUSE_SERVER === "1";
 const OUT_DIR = path.resolve(process.env.DZN_PLAYER_HUB_QA_OUTPUT ?? path.join(ROOT, "docs", "qa", "player-hub-rendered-qa-20260901"));
 const SCREENSHOT_DIR = path.join(OUT_DIR, "screenshots");
-const CHROME_USER_DATA = path.join(tmpdir(), `dzn-player-hub-rendered-qa-${Date.now()}`);
-
 const chromePath = process.env.CHROME_PATH ?? findChromePath();
-if (!chromePath) {
-  throw new Error("Chrome or Edge was not found. Set CHROME_PATH to run rendered Player Hub QA.");
-}
-if (typeof WebSocket === "undefined") {
-  throw new Error("Rendered Player Hub QA requires a Node.js runtime with built-in WebSocket support.");
-}
 
 const scenarios = {
   rich: {
@@ -28,13 +19,13 @@ const scenarios = {
     mustContain: [
       "Player Hub",
       "Rafael DZN",
-      "Your next",
-      "chapter starts here.",
+      "Player Vault",
+      "Crates",
       "Discord verified",
       "Server Network",
       "Command Centre",
       "Survival Command",
-      "Network Records",
+      "Leaderboards",
       "Pandora Squad",
       "Followed Servers",
       "Matched Communities",
@@ -49,13 +40,9 @@ const scenarios = {
       "These suggestions are private to your Player Hub and stay presentation-only.",
       "My Profile",
       "Games Hub",
-      "My Player Stats",
+      "Featured server",
       "Total deaths",
-      "Ranked K/D counts PvP deaths and suicides. Natural deaths do not affect K/D.",
       "421m",
-      "Not available yet",
-      "Your public profile is switched off.",
-      "Edit profile",
       "Game account",
     ],
     mustNotContain: [
@@ -65,6 +52,13 @@ const scenarios = {
       "STRIPE",
       "checkout.session",
     ],
+  },
+  profileStats: {
+    auth: authPayload(),
+    hub: richHubPayload(),
+    mustContain: ["My Player Stats", "421m", "Ranked K/D counts PvP deaths and suicides. Natural deaths do not affect K/D.",
+      "Not available yet", "Your public profile is switched off.", "Edit profile", "Game account"],
+    mustNotContain: ["View public profile", "owner_user_id", "STRIPE", "checkout.session"],
   },
   profilePrivacy: {
     auth: authPayload("Rafael DZN"),
@@ -100,7 +94,7 @@ const scenarios = {
       "No public DZN matches yet",
       "No suggested events yet",
       "No linked server stats yet. Check your game account link.",
-      "Presentation Only",
+      "Browse Servers",
       "Owner Setup Stays Gated",
     ],
     mustNotContain: [
@@ -132,12 +126,10 @@ const scenarios = {
     hub: storageFallbackHubPayload(),
     mustContain: [
       "Saved-server storage is not available in this environment yet.",
-      "Discord community matching is not available in this environment yet.",
+      "View Server Network",
       "Event storage is not available in this environment yet.",
       "Your server stats are temporarily unavailable. Please try again later.",
-      "No followed servers yet",
       "Community matching offline",
-      "No suggested events yet",
     ],
     mustNotContain: [
       "STRIPE",
@@ -150,6 +142,7 @@ const scenarios = {
 const captures = [
   { scenario: "rich", viewport: "desktop", width: 1440, height: 1180 },
   { scenario: "rich", viewport: "mobile", width: 390, height: 1280, mobile: true },
+  { scenario: "profileStats", viewport: "desktop", width: 1440, height: 1024, path: "/player/profile" },
   { scenario: "profilePrivacy", viewport: "desktop", width: 1440, height: 1380, path: "/player/profile#profile-settings" },
   { scenario: "empty", viewport: "desktop", width: 1440, height: 1050 },
   { scenario: "unavailable", viewport: "desktop", width: 1440, height: 900 },
@@ -158,18 +151,18 @@ const captures = [
 
 async function main() {
   const next = REUSE_SERVER ? null : await startNext();
-  let chrome;
+  let browser;
 
   try {
     if (REUSE_SERVER) await waitForHttp(`${BASE_URL}/player`, 10_000);
-    chrome = await startChrome();
+    browser = await chromium.launch({ executablePath: chromePath, headless: true });
     await mkdir(SCREENSHOT_DIR, { recursive: true });
-    const browser = await connectToChrome();
     const results = [];
 
     for (const capture of captures) {
       const scenario = scenarios[capture.scenario];
-      const page = await openPage(browser, capture);
+      const tab = await browser.newPage();
+      const page = await tab.context().newCDPSession(tab);
       const consoleMessages = [];
       const failedRequests = [];
 
@@ -193,6 +186,7 @@ async function main() {
       await page.send("Network.enable");
       await page.send("Fetch.enable", {
         patterns: [
+          { urlPattern: `${BASE_URL}/api/player/vault*`, requestStage: "Request" },
           { urlPattern: `${BASE_URL}/api/auth/me*`, requestStage: "Request" },
           { urlPattern: `${BASE_URL}/api/dzn-pulse/config*`, requestStage: "Request" },
           { urlPattern: `${BASE_URL}/api/player/hub*`, requestStage: "Request" },
@@ -212,10 +206,16 @@ async function main() {
       captureUrl.searchParams.set("qa", capture.scenario + "-" + capture.viewport);
       captureUrl.hash = captureHash ?? "";
       await page.send("Page.navigate", { url: captureUrl.toString() });
-      await waitForText(page, scenario.mustContain[0]);
-      await waitForText(page, scenario.mustContain.at(-1));
-
-      const text = await pageText(page);
+      let text;
+      if (capturePath === "/player") {
+        const ready = scenario.hubStatus ? "Player Hub Data Unavailable" : "Matched Communities";
+        await waitForText(page, ready);
+        text = await inspectHubPanels(page, capture, ready);
+      } else {
+        await waitForText(page, scenario.mustContain[0]);
+        await waitForText(page, scenario.mustContain.at(-1));
+        text = await pageText(page);
+      }
       const normalizedText = text.toLowerCase();
       const missing = scenario.mustContain.filter((needle) => !normalizedText.includes(needle.toLowerCase()));
       const leaked = scenario.mustNotContain.filter((needle) => normalizedText.includes(needle.toLowerCase()));
@@ -223,12 +223,12 @@ async function main() {
         throw new Error(`${capture.scenario}/${capture.viewport} text assertion failed. Missing: ${missing.join(", ")}. Leaked: ${leaked.join(", ")}. Text: ${text.slice(0, 1600)}`);
       }
 
-      if (scenario.hub.profile_summary) {
+      if (scenario.hub.profile_summary && capture.scenario !== "profilePrivacy") {
         const profileCheck = await page.send("Runtime.evaluate", {
           expression: `(() => {
             const panel = document.getElementById('profile-summary');
             return {
-              publicLink: [...panel.querySelectorAll('a')].some(a => a.textContent.includes('View public profile')),
+              publicLink: [...panel.querySelectorAll('a')].some(a => a.textContent.includes('View public profile') || a.getAttribute('aria-label') === 'View public profile'),
               missingTotals: (panel.querySelector('[aria-label="Player statistics"]')?.textContent.match(/--/g) ?? []).length
             };
           })()`,
@@ -264,20 +264,14 @@ async function main() {
         textChecks: scenario.mustContain,
       });
 
-      await page.close();
+      await tab.close();
     }
 
-    await browser.close();
     await writeReport(results);
     console.log(`Player Hub rendered QA passed. Report: ${path.relative(ROOT, path.join(OUT_DIR, "README.md"))}`);
   } finally {
     await killProcessTree(next);
-    await killProcessTree(chrome);
-    const profileDir = path.resolve(CHROME_USER_DATA);
-    if (path.dirname(profileDir) !== path.resolve(tmpdir()) || !path.basename(profileDir).startsWith("dzn-player-hub-rendered-qa-")) {
-      throw new Error("Refusing to remove a browser profile outside the QA temp directory");
-    }
-    await rm(CHROME_USER_DATA, { recursive: true, force: true }).catch(() => undefined);
+    await browser?.close();
   }
 }
 
@@ -302,52 +296,12 @@ async function startNext() {
   return child;
 }
 
-async function startChrome() {
-  const child = spawn(chromePath, [
-    "--headless=new",
-    `--remote-debugging-port=${CHROME_PORT}`,
-    `--user-data-dir=${CHROME_USER_DATA}`,
-    "--disable-gpu",
-    "--disable-dev-shm-usage",
-    "--disable-background-networking",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "about:blank",
-  ], {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  await waitForHttp(`http://127.0.0.1:${CHROME_PORT}/json/version`, 30_000);
-  return child;
-}
-
-async function connectToChrome() {
-  const targets = await fetchJson(`http://127.0.0.1:${CHROME_PORT}/json/list`);
-  const target = targets.find((item) => item.type === "page") ?? targets[0];
-  if (!target?.webSocketDebuggerUrl) {
-    throw new Error("Chrome did not expose a debuggable page target.");
-  }
-  const client = await CdpClient.connect(target.webSocketDebuggerUrl);
-  return {
-    async newPage() {
-      const response = await fetch(`http://127.0.0.1:${CHROME_PORT}/json/new?about:blank`, { method: "PUT" });
-      if (!response.ok) throw new Error(`Unable to create Chrome page: ${response.status}`);
-      const pageTarget = await response.json();
-      return CdpClient.connect(pageTarget.webSocketDebuggerUrl);
-    },
-    async close() {
-      await client.close();
-    },
-  };
-}
-
-async function openPage(browser, capture) {
-  const page = await browser.newPage();
-  page.capture = capture;
-  return page;
-}
-
 async function fulfillOrContinue(page, event, scenario) {
   const url = event.request.url;
+  if (url.startsWith(`${BASE_URL}/api/player/vault`)) {
+    await page.send("Fetch.fulfillRequest", jsonResponse(event.requestId, 200, { ok: true }));
+    return;
+  }
   if (url.startsWith(`${BASE_URL}/api/auth/me`)) {
     await page.send("Fetch.fulfillRequest", jsonResponse(event.requestId, 200, scenario.auth));
     return;
@@ -824,6 +778,8 @@ function baseHubPayload({
         description: "Link your game account or check an existing request.",
       },
     ],
+    command_centre: { available: true },
+    survival_command: { available: true },
     profile_summary: profile_summary ?? defaultProfileSummary(accountName),
     progression_summary: progression_summary ?? defaultProgressionSummary(),
     owner_setup: {
@@ -924,6 +880,53 @@ async function waitForHttp(url, timeoutMs, child = null) {
   throw new Error(`Timed out waiting for ${url}: ${lastError?.message ?? "unknown error"}`);
 }
 
+// Walk the actual controls. Read each visible view independently so hidden
+// duplicates cannot satisfy these checks or mask a broken mobile switcher.
+async function inspectHubPanels(page, capture, ready) {
+  const states = [];
+  const visit = async (label, expected) => {
+    const pressed = await page.send("Runtime.evaluate", {
+      expression: `(() => {
+        const button = [...document.querySelectorAll('[aria-label="Player Hub sections"] button')]
+          .find(item => item.textContent.includes(${JSON.stringify(label)}));
+        if (!button?.offsetWidth) return false;
+        button.click();
+        return true;
+      })()`, returnByValue: true,
+    });
+    if (!pressed.result.value) throw new Error("Missing Hub control " + label);
+    await waitForText(page, expected);
+    const result = await page.send("Runtime.evaluate", {
+      expression: `(() => {
+        const hub = document.getElementById('profile-summary');
+        const pane = document.getElementById('network-panel');
+        const links = document.getElementById('destinations');
+        const movie = document.querySelector("main video");
+        const explore = ${label === "Explore"};
+        if (!hub?.querySelector('a[aria-label="Edit profile"]') || !movie?.muted || !movie.loop ||
+            document.documentElement.scrollWidth > innerWidth || !!pane.offsetWidth === explore ||
+            !!links.offsetWidth !== (explore || innerWidth >= 1200)) return false;
+        for (const item of document.querySelectorAll('#network-panel details, #destinations details')) item.open = true;
+        return true;
+      })()`, returnByValue: true,
+    });
+    if (!result.result.value) throw new Error("Hub layout, navigation or movie mismatch for " + label);
+    states.push(await pageText(page));
+    await page.send("Runtime.evaluate", {
+      expression: "document.querySelectorAll('#network-panel details, #destinations details').forEach(item => item.open = false)",
+    });
+  };
+  if (capture.scenario !== "unavailable") {
+    await visit("Saved", capture.scenario === "rich" ? "Followed Servers" :
+      capture.scenario === "empty" ? "No followed servers yet" : "Saved-server storage");
+    await visit("Events", capture.scenario === "rich" ? "Suggested Events" :
+      capture.scenario === "empty" ? "No suggested events yet" : "Event storage");
+  }
+  if (capture.width < 1200) await visit("Explore", "Survivor Cards");
+  await visit("Communities", ready);
+  return states.join("\\n");
+}
+
 async function waitForText(page, text, timeoutMs = 20_000) {
   const started = Date.now();
   const expected = text.toLowerCase();
@@ -997,9 +1000,9 @@ async function visibleOverlaps(page) {
 
 async function writeReport(results) {
   const report = [
-    "# Player Hub Rendered QA - 2026-09-01",
+    "# Player Hub rendered QA",
     "",
-    "This local artifact proves the rendered `/player` and `/player/profile` Player Hub states for the profile/privacy preferences slice. It uses a headless browser against the local Next app and intercepts only `/api/auth/me`, `/api/dzn-pulse/config`, `/api/player/hub`, `/api/player/profile/privacy`, and `/api/player/community-memberships/refresh` with sanitized representative JSON.",
+    "This local artifact proves the rendered `/player` and `/player/profile` Player Hub states for the profile/privacy preferences slice. It uses a headless browser against the local Next app and intercepts `/api/player/vault`, `/api/auth/me`, `/api/dzn-pulse/config`, `/api/player/hub`, `/api/player/profile/privacy`, and `/api/player/community-memberships/refresh` with sanitized representative JSON.",
     "",
     "No production D1, Stripe, Cloudflare secret/config, Nitrado, Discord runtime, Store/payment, live checkout, retained export, analytics, scoring, ranking, discovery, review, progression, or competitive-system mutation is used by this QA harness.",
     "",
@@ -1046,12 +1049,6 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchJson(url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`HTTP ${response.status} from ${url}`);
-  return response.json();
-}
-
 function findChromePath() {
   const candidates = process.platform === "win32"
     ? [
@@ -1068,68 +1065,6 @@ function findChromePath() {
         "/usr/bin/microsoft-edge",
       ];
   return candidates.find((candidate) => existsSync(candidate));
-}
-
-class CdpClient {
-  static connect(url) {
-    return new Promise((resolve, reject) => {
-      const ws = new WebSocket(url);
-      const client = new CdpClient(ws);
-      ws.addEventListener("open", () => resolve(client), { once: true });
-      ws.addEventListener("error", reject, { once: true });
-    });
-  }
-
-  constructor(ws) {
-    this.ws = ws;
-    this.nextId = 1;
-    this.pending = new Map();
-    this.listeners = new Map();
-    this.ws.addEventListener("message", (message) => this.handleMessage(message));
-  }
-
-  send(method, params = {}) {
-    const id = this.nextId++;
-    const payload = JSON.stringify({ id, method, params });
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(payload);
-    });
-  }
-
-  on(method, callback) {
-    const callbacks = this.listeners.get(method) ?? [];
-    callbacks.push(callback);
-    this.listeners.set(method, callbacks);
-  }
-
-  async close() {
-    if (this.ws.readyState === WebSocket.OPEN) {
-      this.ws.close();
-    }
-  }
-
-  handleMessage(message) {
-    const payload = JSON.parse(String(message.data));
-    if (payload.id) {
-      const pending = this.pending.get(payload.id);
-      if (!pending) return;
-      this.pending.delete(payload.id);
-      if (payload.error) {
-        pending.reject(new Error(payload.error.message ?? JSON.stringify(payload.error)));
-      } else {
-        pending.resolve(payload.result ?? {});
-      }
-      return;
-    }
-    if (payload.method) {
-      for (const callback of this.listeners.get(payload.method) ?? []) {
-        Promise.resolve(callback(payload.params ?? {})).catch((error) => {
-          console.error(`CDP event handler failed for ${payload.method}:`, error);
-        });
-      }
-    }
-  }
 }
 
 await main();
