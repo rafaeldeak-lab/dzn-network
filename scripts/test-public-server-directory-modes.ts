@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
+import { publicServerPlatform } from "../lib/public-server-platform";
 import {
   countPublicServerDirectoryModes,
   matchesPublicServerDirectoryMode,
   normalizePublicServerDirectoryMode,
 } from "../lib/public-server-directory-modes";
+
+for (const alias of ["PSN", "PS4", "PS5", "PlayStation 5", "dayzps"]) {
+  assert.equal(publicServerPlatform(alias), "PlayStation");
+}
+for (const alias of ["X1", "Xbox One", "Xbox Series X", "XB1", "dayzxb"]) {
+  assert.equal(publicServerPlatform(alias), "Xbox");
+}
+assert.equal(publicServerPlatform("Steam"), "PC");
+assert.equal(publicServerPlatform(null, "/PS4/unknown.ADM"), null);
+assert.equal(publicServerPlatform("", "MyXbox_DayZServer_PS4_x64_2026-09-01_11-22-33.ADM"), null);
+assert.equal(publicServerPlatform("PC", "DayZServer_PS4_x64_2026-09-01_11-22-33.ADM"), "PC");
 
 for (const value of ["deathmatch", " DEATHMATCH ", "Deathmatch"]) {
   assert.equal(normalizePublicServerDirectoryMode(value), "DEATHMATCH");

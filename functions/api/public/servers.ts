@@ -23,7 +23,7 @@ import {
   PUBLIC_PLAYER_COUNT_STATUS_SQL,
 } from "../../_lib/player-counts";
 import { getPublicBadgeAwardMap, type ServerBadgeAwardRow } from "../../_lib/badge-awards";
-import { getPublicServerLeaderboardById, getRankedPublicServers, type PublicLeaderboardPlayer, type PublicLeaderboardServer } from "../../_lib/public-leaderboards";
+import { getPublicServerLeaderboardById, getServerSurvivalLeaderboard, getRankedPublicServers, type PublicLeaderboardPlayer, type PublicLeaderboardServer } from "../../_lib/public-leaderboards";
 import { buildAchievementShowcase, buildServerReputationSummary, type AchievementShowcase, type ReputationSummary } from "../../_lib/reputation";
 import { resolvePublicServerVisualLoadout, type PublicServerVisualLoadout } from "../../_lib/server-visual-loadouts";
 import { NUKETOWN_SHOWCASE_SCOPE, readServerShowcaseAccess } from "../../_lib/server-showcase-access";
@@ -34,6 +34,8 @@ import { getPlanVisualTreatment, getServerVisualShowcase, type PlanVisualTreatme
 import { buildServerBadgeCollection, type PublicLockedBadge, type ServerBadgeCollection } from "../../../lib/badges/rules";
 import { normalizeListingPlanKey } from "../../../lib/billing/plans";
 import { formatPublicServerName } from "../../../lib/public-display-text";
+import { listingMode } from "../../../lib/server-modes";
+import { publicServerPlatform } from "../../../lib/public-server-platform";
 import { countPublicServerDirectoryModes } from "../../../lib/public-server-directory-modes";
 import {
   SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES,
@@ -77,6 +79,7 @@ type PublicServerRow = {
   adm_logs_found: number | null;
   adm_last_checked_at: string | null;
   adm_sync_latest_file: string | null;
+  last_processed_file: string | null;
   adm_sync_latest_path: string | null;
   adm_sync_status: string | null;
   adm_sync_message: string | null;
@@ -258,6 +261,7 @@ type SafePublicServer = {
   recent_events: PublicRecentEvent[];
   top_players?: PublicLeaderboardPlayer[];
   pvp_leaderboard?: PublicLeaderboardPlayer[];
+  survival_leaderboard?: PublicLeaderboardPlayer[];
   tags?: string[];
   stats?: {
     total_kills: number;
@@ -531,6 +535,7 @@ async function querySinglePublicServer(env: Env, whereClause: string, value: str
         onboarding_checks.adm_logs_found AS adm_logs_found,
         onboarding_checks.last_tested_at AS adm_last_checked_at,
         adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+        adm_sync_state.last_processed_file,
         adm_sync_state.latest_adm_path AS adm_sync_latest_path,
         adm_sync_state.last_sync_status AS adm_sync_status,
         adm_sync_state.last_sync_message AS adm_sync_message,
@@ -694,6 +699,7 @@ async function queryPublicServersPreview(env: Env) {
         CASE WHEN COALESCE(adm_sync_state.latest_adm_file, '') <> '' OR COALESCE(adm_sync_state.last_processed_file, '') <> '' THEN 1 ELSE 0 END AS adm_logs_found,
         adm_sync_state.last_sync_at AS adm_last_checked_at,
         adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+        adm_sync_state.last_processed_file,
         adm_sync_state.latest_adm_path AS adm_sync_latest_path,
         adm_sync_state.last_sync_status AS adm_sync_status,
         adm_sync_state.last_sync_message AS adm_sync_message,
@@ -787,9 +793,15 @@ async function getPublicServerProfileBySlug(env: Env, row: PublicServerRow | nul
   if (viewerLoggedIn) {
     // Public profile pages are server-scoped. Global leaderboards are only used by
     // global pages; child profile data must always query by this resolved server id.
-    const leaderboard = await getPublicServerLeaderboardById(env, row.id, 10).catch(() => [] as PublicLeaderboardPlayer[]);
-    server.top_players = leaderboard.slice(0, 5);
-    server.pvp_leaderboard = leaderboard;
+    const [combat, survival] = await Promise.all([
+      getPublicServerLeaderboardById(env, row.id, 10).catch(() => [] as PublicLeaderboardPlayer[]),
+      listingMode(server.server_type)?.value === "survival"
+        ? getServerSurvivalLeaderboard(env, row.id).catch(() => [] as PublicLeaderboardPlayer[])
+        : undefined,
+    ]);
+    server.top_players = (survival ?? combat).slice(0, 5);
+    server.pvp_leaderboard = combat;
+    if (survival) server.survival_leaderboard = survival;
   }
   if (server.plan_key === "pro") {
     server.gallery_images = await getPublicServerGalleryImages(env, row.id).catch(() => [] as PublicGalleryImage[]);
@@ -842,6 +854,7 @@ async function queryPublicServers(env: Env) {
       onboarding_checks.adm_logs_found AS adm_logs_found,
       onboarding_checks.last_tested_at AS adm_last_checked_at,
       adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+      adm_sync_state.last_processed_file,
       adm_sync_state.latest_adm_path AS adm_sync_latest_path,
       adm_sync_state.last_sync_status AS adm_sync_status,
       adm_sync_state.last_sync_message AS adm_sync_message,
@@ -1205,7 +1218,7 @@ async function toSafePublicServer(
     player_slots: row.player_slots,
     max_players: row.max_players ?? row.player_slots,
     current_players: publicCurrentPlayers === null ? null : numberOrZero(publicCurrentPlayers),
-    platform: row.platform,
+    platform: publicServerPlatform(row.platform, latestAdmFile, row.last_processed_file),
     map_name: row.map_name,
     mission: row.mission,
     server_status: row.server_status,
@@ -1473,7 +1486,7 @@ async function toSafePublicServerPreview(
     player_slots: row.player_slots,
     max_players: row.max_players ?? row.player_slots,
     current_players: publicCurrentPlayers === null ? null : numberOrZero(publicCurrentPlayers),
-    platform: row.platform,
+    platform: publicServerPlatform(row.platform, latestAdmFile, row.last_processed_file),
     map_name: row.map_name,
     mission: row.mission,
     server_status: row.server_status,
@@ -1838,6 +1851,7 @@ export function applyPublicServerAccess(server: SafePublicServer, viewerLoggedIn
     recent_events: [],
     top_players: [],
     pvp_leaderboard: [],
+    survival_leaderboard: [],
     stats: previewStats,
     network_status: {
       adm_status: server.adm_status,

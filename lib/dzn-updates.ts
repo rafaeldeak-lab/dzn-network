@@ -39,8 +39,17 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     audience: "Everyone",
     category: "Servers",
     title: "Explore the new server profiles",
-    summary: "Check server activity and find community links on redesigned profiles, with layouts for both desktop and mobile.",
+    summary: "Filter the server directory by PSN or Xbox. Open a profile for community links, player activity and the latest confirmed server status on desktop or mobile.",
     href: "/servers",
+  },
+  {
+    id: "player-rankings-by-mode",
+    publishedAt: "2026-12-25",
+    audience: "Players",
+    category: "Website",
+    title: "Compare players by game mode",
+    summary: "Choose a mode on Leaderboards to compare players in the same type of game. Official Survival ranks players by completed time alive, even if they haven’t had a kill. Server rankings stay global.",
+    href: "/leaderboards",
   },
   {
     id: "competition-centre-server-wars",
