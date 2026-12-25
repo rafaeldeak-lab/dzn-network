@@ -1,4 +1,5 @@
 import { getSessionUser, requireDb } from "../../_lib/db";
+import { isPrivateRental } from "../../_lib/private-xbox";
 import { json, methodNotAllowed } from "../../_lib/http";
 import { isMockAuth } from "../../_lib/mock";
 import { getOnboardingServiceProof, saveOnboardingServiceChecks } from "../../_lib/onboarding-service-proof";
@@ -19,6 +20,9 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   const target = await resolveOnboardingTarget(env, user.id, request);
   if (target.response) return target.response;
   const linkedServer = target.server;
+  if (await isPrivateRental(linkedServer.nitrado_service_id)) {
+    return json({ error: "Private Xbox tests cannot be published." }, { status: 403 });
+  }
 
   const db = requireDb(env);
   const checks = await db

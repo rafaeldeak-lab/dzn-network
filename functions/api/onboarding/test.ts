@@ -2,12 +2,13 @@ import { getSessionUser, saveServerAdmPath } from "../../_lib/db";
 import { DiscordChannelFetchError, fetchDiscordPostingChannels } from "../../_lib/discord-posting";
 import { json, methodNotAllowed } from "../../_lib/http";
 import { isMockAuth, isMockNitrado } from "../../_lib/mock";
-import { detectNitradoAdmLogs, getAdmLogStoragePath, mockAdmLogDetection, testExactNitradoAdmPath } from "../../_lib/nitrado";
+import { detectNitradoAdmLogs, fetchReadableNitradoAdmFiles, getAdmLogStoragePath, mockAdmLogDetection, testExactNitradoAdmPath } from "../../_lib/nitrado";
 import { getOnboardingServiceProof, onboardingProofStillCurrent, saveOnboardingServiceChecks } from "../../_lib/onboarding-service-proof";
 import { planAdmBackfillJobsForServer, type AdmImportJobProgressResult } from "../../_lib/adm-sync";
 import { refreshNitradoServerMetadata } from "../../_lib/server-metadata";
 import { canAccessOwnerOnboarding, OWNER_ONBOARDING_PLAN_REQUIRED } from "../../_lib/owner-onboarding-access";
 import { resolveOnboardingTarget } from "../../_lib/onboarding-target";
+import { isPrivateRental, privateXboxOwner, xboxSessionSummary } from "../../_lib/private-xbox";
 import type { Env, PagesFunction } from "../../_lib/types";
 
 export const onRequest: PagesFunction = async ({ request, env }) => {
@@ -27,12 +28,34 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     return json({ error: "No Nitrado service selected" }, { status: 400 });
   }
 
-  const proof = await getOnboardingServiceProof(env, user.id, linkedServer.id, linkedServer.nitrado_service_id);
+  const pilot = await isPrivateRental(linkedServer.nitrado_service_id);
+  if (pilot && (isMockNitrado(env.MOCK_NITRADO) ||
+      !await privateXboxOwner(env, user.id, linkedServer.guild_id, linkedServer.nitrado_service_id))) {
+    return json({ error: "Private test access denied." }, { status: 403 });
+  }
+  const proof = await getOnboardingServiceProof(env, user.id, linkedServer.id, linkedServer.nitrado_service_id, pilot);
   const { tokenValid, serviceAccess, dayzServiceDetected, errorCode: tokenErrorCode, errorMessage: tokenErrorMessage } = proof.checks;
   const serviceVerified = tokenValid && serviceAccess && dayzServiceDetected;
   const nitradoToken = proof.token;
   if (!await onboardingProofStillCurrent(env, proof)) {
     return json({ error: "Your server connection changed during the check. Run setup checks again." }, { status: 409 });
+  }
+
+  // Keep the test pending. No publication proof, backfill jobs, public stats or Discord posts.
+  if (pilot) {
+    if (!serviceVerified) return json({ error: tokenErrorMessage || "Xbox verification failed." }, { status: 400 });
+    const batch = await fetchReadableNitradoAdmFiles(nitradoToken, linkedServer.nitrado_service_id, {
+      mode: "full", maxFiles: 1, lookbackFiles: 1, maxListDirs: 4, maxListSearches: 2,
+      maxReadAttemptsPerFile: 4, maxPathVariants: 4, maxChunkedReadChunks: 2,
+      timeoutMs: 8000, broadLogFallback: false, recordSuccessDiagnostics: false,
+    }).catch(() => null);
+    if (!await onboardingProofStillCurrent(env, proof) ||
+        !await privateXboxOwner(env, user.id, linkedServer.guild_id, linkedServer.nitrado_service_id)) {
+      return json({ error: "The private link changed. Check again." }, { status: 409 });
+    }
+    const file = batch?.files.find(entry => entry.name === batch.newestAdmFileName);
+    const summary = file ? xboxSessionSummary(file.lines) : null;
+    return json({ ok: true, privateXbox: { summary, checkedAt: new Date().toISOString() } });
   }
 
   const metadataResult = serviceVerified

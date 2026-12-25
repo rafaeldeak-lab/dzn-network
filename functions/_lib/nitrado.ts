@@ -4212,7 +4212,7 @@ function buildAdmReadPathVariants(details: GameSpecificLogDetails, manualPath?: 
     const visiblePath = normalizeRemotePath(manualPath || normalized || `dayzps/config/${fileName}`);
 
     variants.push({ label: "original", path: visiblePath });
-    if (/dayzxb\/|dayzserver_(?:xb|xbox)/i.test(visiblePath)) {
+    if (/dayzxb\/|dayzserver_(?:xb|xbox|x1)/i.test(visiblePath)) {
       variants.push({label:"dayzxb-config",path:"dayzxb/config/" + fileName});
       variants.push({label:"slash-dayzxb-config",path:"/dayzxb/config/" + fileName});
     }

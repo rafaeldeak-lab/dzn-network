@@ -5,6 +5,9 @@ import { createSession, ensureLinkedServerMetadataColumns } from "../functions/_
 import { encryptToken } from "../functions/_lib/crypto";
 import { onRequest as goLive } from "../functions/api/onboarding/go-live";
 import { onRequest as testSetup } from "../functions/api/onboarding/test";
+import { onRequest as validate } from "../functions/api/nitrado/validate-token";
+import { isDayZXbox, xboxSessionSummary } from "../functions/_lib/private-xbox";
+import { trackingBlock } from "../functions/_lib/tracking-platform";
 import { verifyNitradoSetupService, getOnboardingServiceProof, saveOnboardingServiceChecks } from "../functions/_lib/onboarding-service-proof";
 import { storePendingNitradoToken } from "../functions/_lib/onboarding";
 import type { Env, PagesFunction } from "../functions/_lib/types";
@@ -111,6 +114,40 @@ async function main() {
   const originalFetch = globalThis.fetch;
   let scenarios = 0;
   try {
+    {
+      const xbox = { game: "dayzxb", platform: "Xbox" };
+      assert.ok(isDayZXbox(xbox));
+      assert.ok(!isDayZXbox({ game: "dayzps", platform: "Xbox" }));
+      assert.ok(!isDayZXbox({ game: "dayzxb", platform: "PC" }));
+      assert.match(trackingBlock(xbox) ?? "", /paused/);
+      assert.equal(trackingBlock({ game: "dayzps" }), null);
+      const { db, env, cookie } = await fixture();
+      checkedFetch(() => provider("dayzps"));
+      assert.equal((await verifyNitradoSetupService("synthetic-private-token", "12345", true)).dayzServiceDetected, false);
+      checkedFetch(() => provider("dayzxb"));
+      assert.equal((await verifyNitradoSetupService("synthetic-private-token", "12345", true)).dayzServiceDetected, true);
+      globalThis.fetch = async () => provider("dayzxb");
+      const denied = await invoke(validate, env, cookie, "POST", {
+        serviceId: "12345", token: "synthetic-private-token", discordGuildId: "123456", serverType: "PVE",
+      });
+      assert.equal(denied.status, 400);
+      assert.match(await denied.text(), /New links are paused/);
+      assert.equal(db.writes.length, 0);
+      db.sqlite.close();
+      scenarios++;
+    }
+    {
+      const header = "AdminLog started on 2026-01-01 at 23:50:00";
+      const join = '23:59:00 | Player "Alice" (id=ID1 pos=<1, 2, 3>) is connected';
+      const leave = '00:05:00 | Player "Alice" (id=ID1 pos=<1, 2, 3>) has been disconnected';
+      assert.equal(xboxSessionSummary([join, leave]), null);
+      assert.equal(xboxSessionSummary([header, join, leave.replace("ID1", "ID2")])?.sessions, 0);
+      assert.equal(xboxSessionSummary([header, join, header, leave])?.sessions, 0);
+      assert.deepEqual(xboxSessionSummary([header, join, join, "00:01:00 | ##### PlayerList log: 1 players", leave]), {
+        joins: 1, leaves: 1, snapshots: 1, sessions: 1, lastSessionSeconds: 360,
+      });
+      scenarios++;
+    }
     {
       const { db, env } = await fixture();
       assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM onboarding_checks").get()?.n, 1);
