@@ -114,16 +114,27 @@ if (process.argv.includes("--serve")) {
         await page.getByRole("table", { name: "Top Servers", exact: true }).waitFor();
         const film = page.locator(".summit-film");
         assert.equal(await film.count(), 1);
+        assert.equal(await page.getByRole("button", { name: /^(play|pause) background/i }).count(), 0);
+        assert.equal(await film.getAttribute("poster"), "/leaderboards/arena.webp");
+        assert.ok(await film.evaluate(v => v.muted && v.loop && v.playsInline && !v.controls));
+        await page.locator(".summit-crest img").evaluate(img => img.decode());
         if (reducedMotion === "reduce") {
           assert.equal(await film.getAttribute("src"), null, "Reduced motion skips the video download.");
         } else {
           await page.waitForFunction(() => document.querySelector(".summit-film").currentTime > 0);
-          assert.equal(await film.getAttribute("src"), width <= 760 ? "/leaderboards/ridgeline-small.mp4" : "/leaderboards/ridgeline.mp4");
-          await page.getByRole("button", { name: "Pause background video" }).click();
-          await page.getByRole("button", { name: "Play background video" }).waitFor();
-          assert.ok(await film.evaluate(v => v.paused));
-          await page.getByRole("button", { name: "Play background video" }).click();
-          await page.getByRole("button", { name: "Pause background video" }).waitFor();
+          assert.equal(await film.getAttribute("src"), width <= 760 ? "/leaderboards/arena-small.mp4" : "/leaderboards/arena.mp4");
+          const start = await film.evaluate(v => v.currentTime);
+          await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+          await page.waitForFunction(t => document.querySelector(".summit-film").currentTime !== t, start);
+          assert.ok(await film.evaluate(v => {
+            const box = v.getBoundingClientRect();
+            return !v.paused && box.top <= 0 && box.bottom >= innerHeight && box.right >= document.documentElement.clientWidth && box.left <= document.querySelector(".summit").getBoundingClientRect().left;
+          }), "Arena keeps playing across the viewport when the heading scrolls away.");
+          await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+          await page.emulateMedia({ reducedMotion: "reduce" });
+          await page.waitForFunction(() => document.querySelector(".summit-film").paused);
+          await page.emulateMedia({ reducedMotion: "no-preference" });
+          await page.waitForFunction(() => !document.querySelector(".summit-film").paused);
         }
         await page.getByRole("button", { name: "How ranks work", exact: true }).click();
         await page.getByRole("dialog", { name: "How ranks work" }).waitFor();

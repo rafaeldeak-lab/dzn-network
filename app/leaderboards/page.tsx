@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, CircleHelp, ChevronRight, ArrowRight, ChevronDown, Compass, Crosshair, Gamepad2, Hammer, LayoutGrid, Lock, Map, RadioTower, Route, Search, Shield, Skull, Swords, Trees, Trophy, UserRound, Users, X } from "lucide-react";
-import { RidgeFilm } from "@/components/leaderboards/ridge-film";
+import { ArenaFilm } from "@/components/leaderboards/ridge-film";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -479,12 +479,17 @@ export default function LeaderboardsPage() {
 
   return (
     <main className="summit leaderboard-ref-page leaderboard-reference-page dzn-leaderboard-page relative min-h-screen overflow-hidden text-white">
+      <ArenaFilm />
       <div className="summit-shell">
         <section className="summit-hero dzn-leaderboard-hero" aria-label="Global Leaderboards">
-          <div className="leaderboard-ref-hero-art summit-art"><RidgeFilm /></div>
+          <div className="leaderboard-ref-hero-art summit-art" aria-hidden="true">
+            <div className="summit-crest">
+              <Image src="/leaderboards/champion.webp" width={952} height={476} alt="" unoptimized loading="eager" />
+            </div>
+          </div>
           <div className="summit-title">
             <p><span /> DZN Network <b>/</b> {initialError ? "Offline" : loading ? "Syncing" : "Standings"}</p>
-            <h1 aria-label="Global Leaderboards">Global <span>Leaderboards</span></h1>
+            <h1 aria-label="Global Leaderboards"><span>Global</span> <span>Leaderboards</span></h1>
             <div className="summit-info">
               <button type="button" onClick={() => explain()}><CircleHelp aria-hidden="true" /> How ranks work</button>
               {payload.updated_at && !initialError ? <span>Updated {formatDateTime(payload.updated_at)}</span> : null}
@@ -763,7 +768,7 @@ function LeaderboardPodium({ title, items }: { title: string; items: Leaderboard
               <strong>{item.label}</strong>
               <span>{item.detail}</span>
             </span>
-            <span className="summit-result"><small>{item.primaryLabel}</small><b>{item.primaryValue}</b></span>
+            <span className="summit-result"><small>{item.primaryLabel}</small><b key={item.primaryValue}>{item.primaryValue}</b></span>
             {item.href && <ChevronRight aria-hidden="true" />}
           </>
         );
