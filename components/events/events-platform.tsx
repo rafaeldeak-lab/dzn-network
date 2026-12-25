@@ -39,6 +39,7 @@ import { cn, eventImageStyle, formatDate, formatNumber } from "./event-format";
 import { BracketView } from "./BracketView";
 import { ClientTimeUntil } from "./ClientTimeUntil";
 import { EventFilterPanel } from "./EventFilterPanel";
+import { BracketFilm } from "./CompetitionFilm";
 import { EventHero } from "./EventHero";
 import { EventStatusBadge } from "./EventStatusBadge";
 import { EventTabs, ScheduleLinks } from "./EventTabs";
@@ -364,6 +365,7 @@ export function EventsHubPage() {
           <NetworkEventStats summary={data.summary} />
         </>
       )}
+      <BracketFilm />
       <CompetitionDestinations />
       <ServerWarsTeaser hideWhenEmpty />
       {liveActivity.length > 0 && <LiveActivityFeed activity={liveActivity} />}
@@ -566,6 +568,7 @@ function TournamentSchedule() {
           ) : <CompetitionDestinations />}
         </>
       )}
+      <BracketFilm />
     </EventsShell>
   );
 }
@@ -673,6 +676,7 @@ export function EventsChallengesPage() {
           <TournamentTable events={filterEventsForView(races, { category })} />
         </>
       ) : <ChallengeLaunchPreview />}
+      <BracketFilm />
       <PremiumLockedCard title="CROSS-SERVER MATCHING" message="Cross-server matching is a Pro platform feature." />
     </EventsShell>
   );

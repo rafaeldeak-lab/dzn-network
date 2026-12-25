@@ -23,6 +23,29 @@ async function checkWidth(page, width, view) {
   assert.ok(measured <= width, `${view} overflows at ${width}px (content width ${measured}px)`);
 }
 
+async function checkInlineFilm(page, reducedMotion) {
+  const figure = page.getByRole("figure", { name: "Server Wars example bracket" });
+  await figure.waitFor();
+  assert.equal(await page.getByRole("button", { name: /^(Bracket preview|Close preview|Pause background|Play background)$/i }).count(), 0);
+  assert.equal(await page.locator("dialog video, main video[controls]").count(), 0);
+  const video = figure.locator("video");
+  assert.match(await video.getAttribute("src"), /events-bracket.mp4/);
+  assert.match(await video.getAttribute("poster"), /events.webp/);
+  assert.ok(await video.evaluate((el) => el.loop && el.muted && el.playsInline && !el.controls));
+  await video.scrollIntoViewIfNeeded();
+  const box = await video.boundingBox();
+  assert.ok(box && box.width > 250 && Math.abs(box.width / box.height - 800 / 506) < 0.02);
+  if (reducedMotion === "reduce") {
+    assert.ok(await video.evaluate((el) => el.paused));
+  } else {
+    await page.waitForFunction((el) => !el.paused && el.currentTime > 0, await video.elementHandle());
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForFunction((el) => el.paused, await video.elementHandle());
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.waitForFunction((el) => !el.paused, await video.elementHandle());
+  }
+}
+
 try {
   for (const width of [1440, 390, 320, 768, 1024]) {
     for (const reducedMotion of ["reduce", "no-preference"]) {
@@ -68,12 +91,7 @@ try {
       if (reducedMotion === "reduce") assert.ok(await background.evaluate((video) => video.paused));
       assert.equal(await page.getByText("Hidden placeholder").count(), 0);
       await shot("events");
-      const play = page.getByRole("button", { name: "Bracket preview" });
-      await play.click();
-      await page.getByRole("dialog", { name: "Server Wars bracket preview" }).waitFor();
-      assert.ok(await background.evaluate((video) => video.paused));
-      await page.keyboard.press("Escape");
-      assert.ok(await play.evaluate((button) => document.activeElement === button));
+      await checkInlineFilm(page, reducedMotion);
       populated = true;
       await open("/events");
       await page.locator("[data-event-stats]").waitFor();
@@ -86,6 +104,10 @@ try {
       if (width >= 1440) assert.ok(Math.abs(live.y - stage.y) <= 2);
       await checkWidth(page, width, "Published schedule");
       await shot("published");
+      await checkInlineFilm(page, reducedMotion);
+      await hero.scrollIntoViewIfNeeded();
+      const offscreen = page.getByRole("figure", { name: "Server Wars example bracket" }).locator("video");
+      await page.waitForFunction((el) => el.paused && el.getBoundingClientRect().top >= window.innerHeight, await offscreen.elementHandle());
       await open("/events/tournaments?status=active");
       const search = page.getByRole("searchbox", { name: "Search tournaments" });
       await page.getByText("Open cup", { exact: true }).waitFor();
@@ -97,6 +119,7 @@ try {
       assert.equal(await search.inputValue(), "");
       await checkWidth(page, width, "Tournaments");
       await shot("tournaments");
+      await checkInlineFilm(page, reducedMotion);
       await page.getByRole("combobox", { name: "Category", exact: true }).selectOption("pvp");
       await page.getByText("Open cup", { exact: true }).waitFor();
       assert.equal(await page.getByText("Next cup", { exact: true }).count(), 0);
@@ -110,6 +133,7 @@ try {
       await page.getByRole("button", { name: "PvE", exact: true }).click();
       assert.equal(await page.getByText("Open cup", { exact: true }).count(), 0);
       await checkWidth(page, width, "Challenges");
+      await checkInlineFilm(page, reducedMotion);
       await open("/events/suggest");
       await page.getByRole("heading", { name: /community ideas/i }).waitFor();
       await checkWidth(page, width, "Ideas");
@@ -118,6 +142,7 @@ try {
       await page.getByText("No Server Wars scheduled yet").waitFor();
       await checkWidth(page, width, "Server Wars");
       await shot("wars");
+      await checkInlineFilm(page, reducedMotion);
       assert.deepEqual(pageErrors, []);
       assert.deepEqual(writes, []);
       results.push({ width, reducedMotion, hero: box });

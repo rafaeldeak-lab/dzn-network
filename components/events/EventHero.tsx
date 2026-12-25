@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Brackets, Lightbulb, ShieldCheck, Trophy } from 
 
 import type { CompetitiveEvent } from "./event-data";
 import { eventImageStyle, formatNumber } from "./event-format";
-import { BracketFilm, StadiumFilm } from "./CompetitionFilm";
+import { StadiumFilm } from "./CompetitionFilm";
 import styles from "./competition.module.css";
 import { CountdownTimer } from "./CountdownTimer";
 import { EventStatusBadge } from "./EventStatusBadge";
@@ -38,7 +38,6 @@ export function EventHero({ event, detail = false, page = "overview" }: {
               ) : (
                 <Link href="/events/suggest" className={styles.primary}><Lightbulb size={17} />Suggest {page === "challenges" ? "a challenge" : "an event"}</Link>
               )}
-              <BracketFilm />
             </div>
           )}
         </div>
