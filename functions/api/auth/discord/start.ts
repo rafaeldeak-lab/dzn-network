@@ -1,4 +1,5 @@
-import { createSession, ensureMockUser, SESSION_COOKIE } from "../../../_lib/db";
+import { createSession, ensureMockUser, getSessionUser, SESSION_COOKIE } from "../../../_lib/db";
+import { xboxRental, xboxReturn } from "../../../_lib/fair-xbox";
 import { consoleReturn } from "../../../_lib/fair-binding";
 import { buildDiscordAuthorizeUrl } from "../../../_lib/discord";
 import { methodNotAllowed, redirect, setCookie } from "../../../_lib/http";
@@ -22,11 +23,15 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     });
   }
 
+  if (returnTo === xboxReturn) {
+    const current = await getSessionUser(env,request);
+    if (!current || !await xboxRental(env,current).catch(()=>null)) return redirect("/player/fair-play?result=pilot");
+  }
   const state = createOAuthState();
   let destination: URL;
 
   try {
-    destination = new URL(buildDiscordAuthorizeUrl(env, state, returnTo === consoleReturn));
+    destination = new URL(buildDiscordAuthorizeUrl(env, state, returnTo === consoleReturn || returnTo === xboxReturn));
   } catch {
     return redirect("/login?error=discord_authorize");
   }
