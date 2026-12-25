@@ -2,6 +2,7 @@
 
 import { geoEquirectangular, geoPath } from "d3-geo";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { GlobeServerList } from "./globe-server-list";
 import { useRouter } from "next/navigation";
 import type { MutableRefObject } from "react";
 import { feature } from "topojson-client";
@@ -15,6 +16,7 @@ export type DznOperationalGlobeNode = {
   display_name?: string | null;
   slug: string | null;
   mode: string | null;
+  platform?: string | null;
   server_type?: string | null;
   status: string;
   sync_status: "active" | "pending" | string;
@@ -29,6 +31,7 @@ export type DznOperationalGlobeNode = {
 
 type GlobePoint = {
   node: DznOperationalGlobeNode;
+  members: DznOperationalGlobeNode[];
   lat: number;
   lng: number;
   region: string;
@@ -175,10 +178,12 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  const globePoints = useMemo(() => buildGlobePoints(nodes), [nodes]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const globePoints = useMemo(() => buildGlobePoints(nodes, showcase), [nodes, showcase]);
+  const selectedGroup = globePoints.find((point) => point.members.length > 1 && point.members.some((member) => member.id === selectedId)) ?? null;
   const featuredNode = useMemo(
-    () => globePoints.find((point) => point.active) ?? globePoints[0] ?? null,
-    [globePoints],
+    () => selectedGroup ?? globePoints.find((point) => point.active) ?? globePoints[0] ?? null,
+    [globePoints, selectedGroup],
   );
 
   useEffect(() => {
@@ -233,6 +238,7 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
           hasUserAdjustedViewRef,
           lastPointerRef,
           onTooltip: setTooltip,
+          onGroup: setSelectedId,
           onNavigate: (slug) => router.push(`/servers/profile?slug=${encodeURIComponent(slug)}`),
           onReady: () => {
             setReady(true);
@@ -321,6 +327,7 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
             aria-label="Reset globe zoom"
             onClick={() => {
               hasUserAdjustedViewRef.current = true;
+              setSelectedId(null);
               globeControlsRef.current?.resetZoom();
             }}
           >
@@ -332,11 +339,15 @@ function DznOperationalGlobeComponent({ nodes, showcase = false }: DznOperationa
         <div className="dzn-operational-globe-node-status" aria-live="polite" hidden={showcase}>
           <span>
             <i aria-hidden="true" />
-            {featuredNode.active ? "Live node" : "Public node"}
+            {featuredNode.members.length > 1 ? "Map group" : featuredNode.active ? "Live node" : "Public node"}
           </span>
-          <strong>{featuredNode.node.display_name || featuredNode.node.name}</strong>
+          <strong>{pointTitle(featuredNode)}</strong>
           <em>{featuredNode.region}</em>
         </div>
+      ) : null}
+      {!showcase && nodes.length > 0 ? (
+        <GlobeServerList key={selectedGroup?.node.id ?? "all"} nodes={nodes}
+          group={selectedGroup} onClear={() => setSelectedId(null)} />
       ) : null}
     </div>
   );
@@ -406,6 +417,7 @@ function createThreeGlobe({
   lastPointerRef,
   onTooltip,
   onNavigate,
+  onGroup,
   onReady,
 }: {
   THREE: typeof import("three");
@@ -421,6 +433,7 @@ function createThreeGlobe({
   lastPointerRef: MutableRefObject<PointerState>;
   onTooltip: (tooltip: TooltipState) => void;
   onNavigate: (slug: string) => void;
+  onGroup: (id: string) => void;
   onReady: () => void;
 }) {
   const scene = new THREE.Scene();
@@ -633,7 +646,11 @@ function createThreeGlobe({
     stage.classList.remove("is-dragging");
     stage.releasePointerCapture?.(event.pointerId);
     const picked = pickNode(event);
-    if (wasDragClick && picked?.node.slug) {
+    if (!wasDragClick || !picked || showcase) return;
+    if (picked.members.length > 1) {
+      onTooltip(null);
+      onGroup(picked.node.id);
+    } else if (picked.node.slug) {
       onNavigate(picked.node.slug);
     }
   }
@@ -686,7 +703,8 @@ function createThreeGlobe({
     raycaster.setFromCamera(pointer, camera);
 
     const hit = raycaster.intersectObjects(targetMeshes, false)[0];
-    if (!hit) {
+    const earthHit = hit && raycaster.intersectObject(earth, false)[0];
+    if (!hit || (earthHit && earthHit.distance < hit.distance)) {
       stage.classList.remove("has-node-hover");
       onTooltip(null);
       return null;
@@ -698,9 +716,9 @@ function createThreeGlobe({
     onTooltip({
       x: Math.min(Math.max(event.clientX - rect.left + 12, 10), rect.width - 170),
       y: Math.min(Math.max(event.clientY - rect.top + 12, 10), rect.height - 82),
-      name: point.node.display_name || point.node.name,
+      name: pointTitle(point),
       region: point.region,
-      status: point.active ? "Active" : "Pending",
+      status: point.members.length > 1 ? "Show servers" : point.active ? "Active" : "Pending",
       tone: point.active ? "active" : "pending",
     });
     return point;
@@ -784,6 +802,32 @@ function validLonLat(value: unknown): value is [number, number] {
     typeof value[1] === "number" &&
     Number.isFinite(value[0]) &&
     Number.isFinite(value[1]);
+}
+
+function addGroupCount(THREE: typeof import("three"), group: import("three").Group, point: GlobePoint) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 96;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.beginPath();
+  ctx.arc(48, 48, 43, 0, Math.PI * 2);
+  ctx.fillStyle = "#08172e";
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = point.active ? "#67e8f9" : "#fbbf24";
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 50px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(point.members.length), 48, 50, 72);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }));
+  badge.position.z = 0.09;
+  badge.scale.setScalar(0.14);
+  badge.renderOrder = 10;
+  group.add(badge);
 }
 
 function addServerNodes(THREE: typeof import("three"), group: import("three").Group, points: GlobePoint[], showcase = false) {
@@ -875,7 +919,7 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     pulseMeshes.push({ mesh: pulseMesh, material: pulseMaterial, delay: index * 0.55, active: point.active });
 
     const hitMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(point.active ? 0.065 : 0.052, 12, 12),
+      new THREE.SphereGeometry(point.members.length > 1 ? 0.1 : point.active ? 0.065 : 0.052, 12, 12),
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -888,6 +932,7 @@ function addServerNodes(THREE: typeof import("three"), group: import("three").Gr
     markerGroup.add(hitMesh);
     targetMeshes.push(hitMesh);
 
+    if (point.members.length > 1) addGroupCount(THREE, markerGroup, point);
     markerGroups.push(markerGroup);
     group.add(markerGroup);
   });
@@ -1482,25 +1527,39 @@ function globeInitialFocusKey(points: readonly GlobePoint[]) {
   ].join(":");
 }
 
-function buildGlobePoints(nodes: DznOperationalGlobeNode[]) {
-  const coordinateCounts = new Map<string, number>();
-  return nodes
-    .map((node) => {
-      const location = nodeLocation(node);
-      if (!location) return null;
-      const key = `${Math.round(location.lat)}:${Math.round(location.lng)}`;
-      const count = coordinateCounts.get(key) ?? 0;
-      coordinateCounts.set(key, count + 1);
-      const offset = duplicateOffset(count);
-      return {
-        node,
-        lat: clamp(location.lat + offset.lat, -76, 76),
-        lng: clamp(location.lng + offset.lng, -178, 178),
-        region: node.location_label || node.region || node.country || "Location awaiting metadata",
-        active: Boolean(node.active) || node.sync_status === "active" || node.status === "active",
-      };
-    })
-    .filter((point): point is GlobePoint => Boolean(point));
+export function buildGlobePoints(nodes: DznOperationalGlobeNode[], showcase = false) {
+  const points: GlobePoint[] = [];
+  for (const node of nodes) {
+    const location = nodeLocation(node);
+    if (!location) continue;
+    const region = node.location_label || node.region || node.country || "Location awaiting metadata";
+    const active = Boolean(node.active) || node.sync_status === "active" || node.status === "active";
+    // Home stats slightly offsets repeated country centres. Combine pins whose
+    // touch targets overlap without moving servers to a different region.
+    const nearby = !showcase && points.find((point) =>
+      point.region === region && Math.hypot(
+        point.lat - location.lat,
+        (point.lng - location.lng) * Math.cos(location.lat * Math.PI / 180),
+      ) < 6,
+    );
+    if (nearby) {
+      nearby.members.push(node);
+      nearby.active ||= active;
+      continue;
+    }
+    points.push({
+      node, members: [node], region, active,
+      lat: clamp(location.lat, -76, 76),
+      lng: clamp(location.lng, -178, 178),
+    });
+  }
+  return points;
+}
+
+function pointTitle(point: GlobePoint) {
+  return point.members.length > 1
+    ? `${point.members.length} servers`
+    : point.node.display_name || point.node.name;
 }
 
 function globeNodeIdentityKey(nodes: DznOperationalGlobeNode[]) {
@@ -1509,6 +1568,7 @@ function globeNodeIdentityKey(nodes: DznOperationalGlobeNode[]) {
       node.id,
       node.slug,
       node.display_name ?? node.name,
+      node.platform ?? "",
       node.sync_status,
       node.status,
       node.active ? "1" : "0",
@@ -1536,17 +1596,6 @@ function nodeLocation(node: DznOperationalGlobeNode) {
   }
 
   return null;
-}
-
-function duplicateOffset(index: number) {
-  const offsets = [
-    { lat: 0, lng: 0 },
-    { lat: 2, lng: 2.6 },
-    { lat: -2.1, lng: -2.4 },
-    { lat: 1.4, lng: -3.2 },
-    { lat: -1.5, lng: 3.4 },
-  ];
-  return offsets[index % offsets.length];
 }
 
 function wrapRadians(value: number) {

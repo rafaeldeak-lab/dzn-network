@@ -103,6 +103,15 @@ async function main() {
   assert.equal(node.location_label, "United Kingdom");
   assert.equal(node.region, "United Kingdom");
   assert.equal(node.country, "United Kingdom");
+  assert.equal(node.platform, "PlayStation");
+  const missingCountry = buildPublicMapNodeFromRow({
+    ...baseRow, region: "192.0.2.120", geo_region: "192.0.2.120", platform: "Xbox",
+    geo_country: null, geo_latitude: null, geo_longitude: null,
+  });
+  assert.equal(missingCountry.platform, "Xbox");
+  assert.equal(missingCountry.location_label, "Location awaiting metadata");
+  assert.ok(!JSON.stringify(missingCountry).includes("192.0.2.120"));
+  assert.equal(buildPublicMapNodeFromRow({ ...baseRow, platform: "192.0.2.120" }).platform, null);
   assert.equal(node.approximate, true);
   assert.equal(node.active, true);
   assert.equal(JSON.stringify(node).includes("8.8.8.8"), false);
@@ -284,6 +293,10 @@ async function main() {
       {
         id: "safe-current",
         name: "Safe current node",
+        platform: "Xbox One",
+        country: "192.0.2.120",
+        region: "192.0.2.120",
+        location_label: "192.0.2.120",
         x: 40,
         y: 60,
         latitude: 51.5074,
@@ -306,6 +319,7 @@ async function main() {
   assert.deepEqual(sanitizedSnapshot.map_nodes[0], {
     id: "safe-current",
     name: "Safe current node",
+    platform: "Xbox",
     display_name: "Safe current node",
     slug: null,
     mode: "UNKNOWN",
