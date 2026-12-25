@@ -16,6 +16,42 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "comms-mobile-and-group-tools",
+    publishedAt: "2026-12-25",
+    audience: "Everyone",
+    category: "Community",
+    title: "More room for chat on mobile",
+    summary: "Hold a message for quick reactions and more actions. Search or pin conversations, open group details to manage members and find DZN Assist in the rooms menu. Follow DZN Updates for release alerts.",
+    href: "/community#global-chat",
+  },
+  {
+    id: "comms-private-invitations",
+    publishedAt: "2026-12-25",
+    audience: "Everyone",
+    category: "Community",
+    title: "Invite players to a DM or squad chat",
+    summary: "Open New conversation to invite up to nine other players. Reply, forward, edit or delete your messages, send GIFs and choose which conversations trigger alerts.",
+    href: "/community#global-chat",
+  },
+  {
+    id: "public-server-profile-refresh",
+    publishedAt: "2026-12-25",
+    audience: "Everyone",
+    category: "Servers",
+    title: "Explore the new server profiles",
+    summary: "Check server activity and find community links on redesigned profiles, with layouts for both desktop and mobile.",
+    href: "/servers",
+  },
+  {
+    id: "competition-centre-server-wars",
+    publishedAt: "2026-12-25",
+    audience: "Players",
+    category: "Community",
+    title: "See how Server Wars brackets work",
+    summary: "Watch the example tournament play through each round in the Competition Centre. Search tournaments and check for verified events.",
+    href: "/events",
+  },
+  {
     id: "global-chat-english-only-safety",
     publishedAt: "2026-10-23",
     audience: "Everyone",

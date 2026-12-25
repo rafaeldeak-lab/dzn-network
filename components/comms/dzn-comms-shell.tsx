@@ -4,7 +4,7 @@ import { EquippedBanner } from "@/components/store/equipped-banner";
 import Image from "next/image";
 import Link from "next/link";
 import {
-  AtSign,
+  AtSign, Bookmark, Copy, Mail, UserRound,
   ArrowDown,
   Bot,
   ChevronRight,
@@ -27,6 +27,8 @@ import {
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { Picker, Sheet, MessageBody, Conversations, useInbox, Notice, Forward, privacy } from "./chat-tools";
+import { FollowUpdates, ReleasePing, useReleaseBadge } from "./release-alerts";
+import { RoomDetails, RoomList } from "./conversation-panel";
 import ui from "./chat.module.css";
 import { DznAssist } from "./dzn-assist";
 import { DznLogo } from "@/components/dzn/dzn-logo";
@@ -181,7 +183,29 @@ export function DznCommsShell() {
   const [deletedMessageIds, setDeletedMessageIds] = useState<ReadonlySet<string>>(() => new Set());
   const composerRef=useRef<HTMLTextAreaElement>(null);
   const [searchOpen,setSearchOpen]=useState(false);
-  const [tool,setTool]=useState<"emoji"|"gif"|"alerts"|"new"|"members"|"safety"|null>(null);
+  const [tool,setTool]=useState<"emoji"|"gif"|"alerts"|"new"|"members"|"safety"|"assist"|"invite"|null>(null);
+  const [thread,setThread]=useState<{slug:string;id:string}>();
+  const [away,setAway]=useState(false);
+  const [saved,setSaved]=useState<string[]>([]);
+  const [marks,setMarks]=useState<Record<string,string>>({});
+  const surface=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const v=window.visualViewport;
+    function fit(){
+      if(!surface.current || !v || v.scale!==1)return;
+      const keypad=window.innerHeight-v.height>105;
+      surface.current.style.setProperty("--visible-chat",v.height+"px");
+      surface.current.style.setProperty("--chat-inset",(keypad?v.offsetTop:48)+"px");
+      surface.current.toggleAttribute("data-keyboard",keypad);
+      if(followLatestMessagesRef.current && messageLogRef.current)messageLogRef.current.scrollTop=messageLogRef.current.scrollHeight;
+    }
+    fit(); v?.addEventListener("resize",fit);v?.addEventListener("scroll",fit);
+    return ()=>{v?.removeEventListener("resize",fit);v?.removeEventListener("scroll",fit);};
+  },[]);
+  function bookmark(id:string) {
+    const next=saved.includes(id)?saved.filter(s=>s!==id):[id,...saved].slice(0,100);
+    setSaved(next);
+  }
   const [initial,setInitial]=useState<{id:string;name:string}>();
   const [replyId,setReplyId]=useState("");
   const [forwardId,setForwardId]=useState("");
@@ -191,7 +215,7 @@ export function DznCommsShell() {
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
   const [messageSearch, setMessageSearch] = useState("");
-  const [messageFilter, setMessageFilter] = useState<"all" | "mentions">("all");
+  const [messageFilter, setMessageFilter] = useState<"all" | "mentions" | "saved">("all");
   const [sending, setSending] = useState(false);
   const [composerMessage, setComposerMessage] = useState("");
   const [loadingEarlierMessages, setLoadingEarlierMessages] = useState(false);
@@ -296,6 +320,8 @@ export function DznCommsShell() {
   useEffect(() => {
     const selectChannelFromHash = () => {
       const fragment=window.location.hash.slice(1);
+      setThread(undefined);
+      if(fragment==="dzn-assist"){setTool("assist");return;}
       if(fragment==="requests")setTool("new");
       else {setTool(null);setInitial(undefined);}
       const nextChannel = /^(dm|group)-[a-f0-9-]{36}$/.test(fragment) ? fragment : window.location.hash === "#dzn-updates" ? "dzn-updates" : "global-chat";
@@ -325,10 +351,7 @@ export function DznCommsShell() {
     return () => window.removeEventListener("hashchange", selectChannelFromHash);
   }, []);
 
-  useEffect(() => {
-    if (!isUpdatesChannel || window.location.hash !== "#dzn-updates") return;
-    document.getElementById("dzn-updates")?.scrollIntoView({ block: "start" });
-  }, [isUpdatesChannel]);
+  useEffect(()=>{if(isUpdatesChannel)window.scrollTo(0,0);},[isUpdatesChannel]);
 
   useEffect(() => () => {
     for (const timeout of deletionNoticeTimeoutsRef.current.values()) window.clearTimeout(timeout);
@@ -340,20 +363,23 @@ export function DznCommsShell() {
     () => mergeDeletionNotices(payload.messages, deletionNotices, deletedMessageIds, payload.channel.slug),
     [deletedMessageIds, deletionNotices, payload.channel.slug, payload.messages],
   );
+  const root=thread?.slug===selectedChannel && !isUpdatesChannel ? visibleMessages.find(m=>m.id===thread.id && m.visibility_state==="visible"):undefined;
   const displayedMessages = useMemo(() => {
     const query = messageSearch.trim().toLocaleLowerCase();
     return visibleMessages.filter((message) => {
+      if(messageFilter==="saved" && (!saved.includes(message.id)||message.visibility_state!=="visible"))return false;
       if (messageFilter === "mentions" && !message.body.includes("@")) return false;
       if (!query) return true;
       return [message.author_display_name, message.author_role_label, message.body]
         .some((value) => value.toLocaleLowerCase().includes(query));
     });
-  }, [messageFilter, messageSearch, visibleMessages]);
+  }, [messageFilter, messageSearch, visibleMessages, saved]);
   const historyReady = history.status === "ready";
   const recentSpeakers = useMemo(() => historyReady ? recentVisibleSpeakers(visibleMessages) : [], [historyReady, visibleMessages]);
   const sendingEnabled = historyReady && payload.feature_flags.sending_enabled;
-  const privateUiActive = (privateGroupsUiEnabled || productionRuntimeProbeEnabled) && payload.feature_flags.private_groups_enabled;
+  const privateUiActive = (privateGroupsUiEnabled || productionRuntimeProbeEnabled) && (payload.feature_flags.private_groups_enabled || isUpdatesChannel);
   const inbox=useInbox(privateUiActive, selectedChannel);
+  const hasRelease=useReleaseBadge(inbox.data.release);
   const canChatPrivately=privateUiActive && (inbox.data.rooms.length>0 || payload.available_channels.some(c=>c.kind==="private_group"));
   const room=inbox.data.rooms.find(r=>r.slug===selectedChannel);
   const reply=visibleMessages.find(m=>m.id===replyId && m.visibility_state==="visible");
@@ -448,6 +474,7 @@ export function DznCommsShell() {
     }
 
     if (channelChanged || followLatestMessagesRef.current) {
+      setAway(false);
       window.requestAnimationFrame(() => {
         const currentLog = messageLogRef.current;
         if (currentLog) currentLog.scrollTo({ top: currentLog.scrollHeight, behavior: "auto" });
@@ -477,6 +504,7 @@ export function DznCommsShell() {
   }
 
   function selectCommsChannel(nextChannel: string) {
+    setThread(undefined);
     if (selectedChannelRef.current === nextChannel) {
       setLeftDrawerOpen(false);
       setRightDrawerOpen(false);
@@ -516,7 +544,10 @@ export function DznCommsShell() {
     setDraft(bounded);
   }
 
-  function closeTools(){setTool(null);setInitial(undefined);setForwardId("");}
+  function closeTools(){
+    setThread(undefined);
+    if(window.location.hash==="#dzn-assist")window.history.replaceState(null,"","#"+selectedChannel);
+    setTool(null);setInitial(undefined);setForwardId("");}
   function openRoom(slug:string){closeTools();selectCommsChannel(slug);}
   async function leave(){
     if(!window.confirm("Leave this conversation? You will lose access to its messages."))return;
@@ -699,6 +730,7 @@ export function DznCommsShell() {
   }
 
   function scrollMessageRailToLatest() {
+    setAway(false);
     followLatestMessagesRef.current = true;
     setUnseenMessageCount(0);
     window.requestAnimationFrame(() => {
@@ -711,6 +743,7 @@ export function DznCommsShell() {
     const log = messageLogRef.current;
     if (!log) return;
     const atBottom = isDznCommsMessageRailAtBottom(log);
+    setAway(!atBottom);
     followLatestMessagesRef.current = atBottom;
     messageRailByChannelRef.current[payload.channel.slug] = { scrollTop: log.scrollTop, followLatest: atBottom };
     if (atBottom) setUnseenMessageCount(0);
@@ -768,11 +801,11 @@ export function DznCommsShell() {
   }
 
   return (
-    <main className="min-h-screen overflow-hidden bg-[#03050d] pb-24 pt-4 text-zinc-100 sm:pt-6">
+    <main data-dzn-chat="" className="min-h-screen overflow-hidden bg-[#03050d] pb-24 pt-4 text-zinc-100 sm:pt-6">
       <section className="mx-auto flex w-full max-w-[100rem] flex-col gap-4 px-3 sm:px-5 lg:px-7">
-        <div id="global-chat" className="max-[901px]:scroll-mt-[78px] relative overflow-hidden rounded-2xl border border-violet-300/20 bg-[radial-gradient(circle_at_45%_-18%,rgba(139,92,246,0.18),transparent_34%),linear-gradient(180deg,#070b17,#03050d)] shadow-[0_28px_94px_rgba(0,0,0,0.48)]">
+        <div ref={surface} id="global-chat" className={`${ui.surface} max-[901px]:scroll-mt-[78px] relative overflow-hidden rounded-2xl border border-violet-300/20 bg-[radial-gradient(circle_at_45%_-18%,rgba(139,92,246,0.18),transparent_34%),linear-gradient(180deg,#070b17,#03050d)] shadow-[0_28px_94px_rgba(0,0,0,0.48)]`}>
           <header className={ui.bar}>
-            <button type="button" onClick={() => setLeftDrawerOpen(true)} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.035] text-violet-100 xl:hidden" aria-label="Open chat rooms"><Menu className="h-5 w-5" aria-hidden="true" /></button>
+            <button type="button" onClick={() => setLeftDrawerOpen(true)} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.035] text-violet-100 xl:hidden" aria-label="Open chat rooms"><Menu className="h-5 w-5" aria-hidden="true" />{(inbox.unread.length>0 || !!inbox.data.requests.length || hasRelease) && <i/>}</button>
             <div className={ui.brand}><span className={ui.wave}><MessagesSquare size={21}/></span>DZN <strong>Comms</strong></div>
             <div className={ui.title}>
               {isUpdatesChannel?<Megaphone size={21}/>:payload.channel.kind==="private_group"?<LockKeyhole size={20}/>:<Hash size={22}/>}
@@ -782,7 +815,7 @@ export function DznCommsShell() {
             </div>
             <div className={ui.presence}>{!isUpdatesChannel ? <DznLivePresenceCounter /> : null}</div>
             {!isUpdatesChannel && <button aria-label="Search messages" aria-pressed={searchOpen} onClick={()=>{setSearchOpen(!searchOpen);setMessageSearch("");setMessageFilter("all");}}><Search size={18}/></button>}
-            <button aria-label="Notification settings" onClick={()=>setTool("alerts")}><Bell size={18}/>{inbox.unread.length+inbox.data.requests.length>0 && <i/>}</button>
+            <button aria-label="Notification settings" onClick={()=>setTool("alerts")}><Bell size={18}/>{(inbox.unread.length+inbox.data.requests.length>0 || hasRelease) && <i/>}</button>
             <button onClick={()=>setRightDrawerOpen(true)} title="Events and servers" aria-label="Open event and server panel"><PanelRightOpen size={19}/></button>
           </header>
 
@@ -795,7 +828,7 @@ export function DznCommsShell() {
                 <div className="flex items-center justify-between px-2 py-2"><PanelTitle icon={Hash} label="Chat rooms" /><span className="h-2 w-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(110,231,183,0.8)]" aria-label="Chat connection status" /></div>
                 <div className="mt-2 space-y-1">
                   {payload.available_channels.filter((channel) => channel.kind === "public").map((channel) => <ChannelButton key={channel.slug} active={!isUpdatesChannel && channel.slug === payload.channel.slug} icon={Hash} label={channel.name} meta={sendingEnabled ? "Live" : "Read only"} onSelect={() => selectCommsChannel(channel.slug)} />)}
-                  <ChannelButton active={isUpdatesChannel} icon={Megaphone} label="DZN Updates" meta="Official" onSelect={selectUpdatesChannel} />
+                  <ChannelButton active={isUpdatesChannel} icon={Megaphone} label="DZN Updates" meta={hasRelease?"New":"Official"} onSelect={selectUpdatesChannel} />
                 </div>
               </div>
 
@@ -803,27 +836,30 @@ export function DznCommsShell() {
                 <div className="px-2 py-2"><PanelTitle icon={LockKeyhole} label="Private messages" /></div>
                 <button className={ui.primary} onClick={()=>{setInitial(undefined);setTool("new");}}><Plus size={17}/>New conversation</button>
                 {inbox.data.requests.length>0 && <button className={ui.invites} onClick={()=>setTool("new")}>{inbox.data.requests.length} pending invitations</button>}
-                <div className="mt-3 space-y-1">{payload.available_channels.filter(c=>c.kind==="private_group").map(c=><ChannelButton key={c.slug} active={!isUpdatesChannel && c.slug===payload.channel.slug} icon={c.slug.startsWith("dm-")?MessageCircle:Users} label={c.name}
-                  meta={inbox.unread.includes(c.slug)?"New":c.slug.startsWith("dm-")?"DM":"Group"} onSelect={()=>selectCommsChannel(c.slug)}/>)}</div>
+                <RoomList inbox={inbox} channels={payload.available_channels} current={selectedChannel} open={openRoom}/>
               </div>}
               {!isUpdatesChannel && recentSpeakers.length>0 && <div className={ui.recent}><PanelTitle icon={Users} label="Recently active"/><p>{recentSpeakers.map(m=>m.author_display_name).join(" · ")}</p></div>}
 
               <div className="mt-auto border-t border-white/8 p-3">
-                <Link href="#dzn-assist" onClick={() => setLeftDrawerOpen(false)} className="flex min-h-12 items-center gap-3 rounded-xl border border-violet-300/20 bg-violet-500/10 px-3 text-xs font-black uppercase tracking-[0.11em] text-violet-100 transition hover:border-violet-200/55 hover:bg-violet-500/18"><Bot className="h-4 w-4" aria-hidden="true" /> DZN Assist <ChevronRight className="ml-auto h-4 w-4" aria-hidden="true" /></Link>
+                <button onClick={()=>{setLeftDrawerOpen(false);setTool("assist");}} className={ui.support}><Bot size={17}/> DZN Assist <ChevronRight size={16}/></button>
+                <button className={ui.support} onClick={()=>{setLeftDrawerOpen(false);setTool("safety");}}><ShieldCheck size={16}/> Chat privacy &amp; safety</button>
+                {inbox.data.platformOwner && <Link className={ui.support} href="/owner/comms"><Flag size={16}/> Owner moderation</Link>}
                 {ownerDiscordAccessUiEnabled ? <Link href="/login?returnTo=%2Fdiscord-owner-access" onClick={() => setLeftDrawerOpen(false)} className="mt-2 flex min-h-11 items-center gap-2 rounded-lg border border-amber-300/20 bg-amber-300/8 px-3 text-[10px] font-black uppercase tracking-[0.1em] text-amber-100"><ShieldCheck className="h-4 w-4" aria-hidden="true" /> Owner access</Link> : null}
               </div>
             </aside>
 
             <section className={ui.room}>
-              {isUpdatesChannel ? <div className="overflow-y-auto p-3 sm:p-5"><div className="mb-4 flex items-start gap-3 rounded-xl border border-violet-300/20 bg-violet-500/8 p-3"><Megaphone className="mt-0.5 h-5 w-5 shrink-0 text-violet-200" aria-hidden="true" /><div><p className="text-sm font-black text-white">Official DZN Updates</p><p className="mt-1 text-xs leading-5 text-zinc-400">Verified DZN product and community release notes for players and server owners.</p></div></div><DznUpdatesFeed /></div> : <>
+              {isUpdatesChannel ? <div className="overflow-y-auto p-3 sm:p-5"><DznUpdatesFeed /></div> : <>
                 <EquippedBanner type={payload.channel.kind === "private_group" ? "group_branding_pack" : "chat_cosmetic_pack"} label={payload.channel.name} />
                 {searchOpen && <div className={ui.searchRow}>
                     <div className="flex shrink-0 rounded-lg border border-white/10 bg-black/25 p-1" role="tablist" aria-label="Message view">
                       <button type="button" onClick={() => setMessageFilter("all")} role="tab" aria-selected={messageFilter === "all"} className={`min-h-8 rounded-md px-3 text-xs font-black ${messageFilter === "all" ? "bg-violet-500/26 text-white" : "text-zinc-500 hover:text-zinc-200"}`}>Everyone</button>
                       <button type="button" onClick={() => setMessageFilter("mentions")} role="tab" aria-selected={messageFilter === "mentions"} className={`flex min-h-8 items-center gap-1 rounded-md px-3 text-xs font-black ${messageFilter === "mentions" ? "bg-violet-500/26 text-white" : "text-zinc-500 hover:text-zinc-200"}`}><AtSign className="h-3.5 w-3.5" aria-hidden="true" /> Mentions</button>
+                      <button type="button" role="tab" aria-selected={messageFilter==="saved"} className={ui.saved} onClick={()=>setMessageFilter("saved")}><Bookmark size={14}/> Saved</button>
                     </div>
                     <label className="flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg border border-white/10 bg-black/22 px-3 text-zinc-500 focus-within:border-violet-300/60"><Search className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="sr-only">Search messages</span><input value={messageSearch} onChange={(event) => setMessageSearch([...event.target.value].slice(0, 80).join(""))} placeholder="Search messages" className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-zinc-100 outline-none placeholder:text-zinc-600" />{messageSearch ? <button type="button" onClick={() => setMessageSearch("")} className="text-[10px] font-black uppercase text-violet-200 hover:text-white">Clear</button> : null}</label>
                 </div>}
+                {messageFilter==="saved" && <small className={ui.status}>Bookmarks in this session for loaded messages. Load earlier messages for older bookmarks.</small>}
                 {payload.channel.kind==="private_group" && <div className={ui.meta}>
                   <button onClick={()=>setTool("members")}><Users size={16}/> {room?.members || "Members"} {room?.pending?" · "+room.pending+" invited":""}</button>
                   <button onClick={()=>setTool("members")}>Details</button>
@@ -832,24 +868,29 @@ export function DznCommsShell() {
 
                 <div className="relative flex min-h-0 flex-1">
                   <div ref={messageLogRef} role="log" aria-live="polite" aria-relevant="additions text" onScroll={handleMessageLogScroll} className={ui.log}>
-                    {historyReady && !payload.page.has_more && !searchOpen && <div className={ui.start}>
+                    {historyReady && !displayedMessages.length && !payload.page.has_more && !searchOpen && <div className={ui.start}>
                       <span>{payload.channel.kind==="private_group"?<LockKeyhole size={26}/>:<Hash size={29}/>}</span>
                       <h2>{payload.channel.kind==="private_group"?"Your private conversation":"Welcome, survivors"}</h2>
-                      <p>{payload.channel.kind==="private_group"?privacy:"Find a squad, share a story or say hello. Keep it respectful and chat in English."}</p>
+                      <p>{payload.channel.kind==="private_group"?"Only invited members can join. See Details for chat privacy.":"Find a squad, share a story or say hello. Keep it respectful and chat in English."}</p>
                     </div>}
                     {historyReady && (payload.page.has_more || historyPageMode === "earlier") ? <div className="flex items-center justify-center gap-2 border-b border-white/8 py-3">{historyPageMode === "earlier" ? <button type="button" onClick={returnToLatestMessages} className="min-h-8 rounded-md border border-white/12 bg-white/[0.035] px-3 text-xs font-bold text-zinc-300 transition hover:border-violet-300/35 hover:bg-violet-300/10 hover:text-white">Latest messages</button> : null}{payload.page.has_more ? <button type="button" onClick={() => void loadEarlierMessages()} disabled={loadingEarlierMessages} className="min-h-8 rounded-md border border-violet-300/25 bg-violet-300/8 px-3 text-xs font-bold text-violet-100 transition hover:border-violet-200 hover:bg-violet-300/15 disabled:cursor-wait disabled:opacity-60">{loadingEarlierMessages ? "Loading history..." : "Load earlier messages"}</button> : null}</div> : null}
-                    {displayedMessages.length > 0 ? displayedMessages.map((message) => <MessageRow key={message.id} message={message} reportEnabled={reportActionsEnabled} deleteEnabled={selfDeleteUiEnabled} reactionsEnabled={reactionsEnabled} reactionsWriteEnabled={reactionsWriteEnabled} customEmojiReactionsEnabled={customEmojiReactionsEnabled} customEmojiReactionsWriteEnabled={customEmojiReactionsWriteEnabled} onReactionChanged={(mutation) => applyReactionMutation(message.id, mutation)} onMessageDeleted={(messageId) => handleMessageDeleted(messageId, payload.channel.slug)} onReply={()=>replyToMessage(message)}
+                    {displayedMessages.length > 0 ? displayedMessages.map((message) => <MessageRow key={message.id} message={message} saved={saved.includes(message.id)} onSave={()=>bookmark(message.id)}
+                      onThread={()=>setThread({slug:selectedChannel,id:message.id})}
+                      marked={marks[selectedChannel]===message.id} mark={()=>setMarks(old=>({...old,[selectedChannel]:old[selectedChannel]===message.id?"":message.id}))}
+                      onMention={()=>appendEmoji("@"+message.author_display_name+" ")}
+                      reportEnabled={reportActionsEnabled} deleteEnabled={selfDeleteUiEnabled} reactionsEnabled={reactionsEnabled} reactionsWriteEnabled={reactionsWriteEnabled} customEmojiReactionsEnabled={customEmojiReactionsEnabled} customEmojiReactionsWriteEnabled={customEmojiReactionsWriteEnabled} onReactionChanged={(mutation) => applyReactionMutation(message.id, mutation)} onMessageDeleted={(messageId) => handleMessageDeleted(messageId, payload.channel.slug)} onReply={()=>replyToMessage(message)}
                       parent={visibleMessages.find(m=>m.id===message.reply_to && m.visibility_state==="visible")}
                       onEdit={applyEdit} onForward={()=>setForwardId(message.id)}
                       onDirect={canChatPrivately && payload.channel.kind==="public" && !message.can_delete ? ()=>{setInitial({id:message.id,name:message.author_display_name});setTool("new");}:undefined} />) : <div className="grid min-h-44 place-items-center px-4 py-7 text-center"><div><p className="text-sm font-black text-zinc-100">{visibleMessages.length > 0 ? "No messages match this view" : payload.channel.kind==="public"?"No public messages yet":"No messages yet"}</p><p className="mt-1 text-xs font-semibold leading-5 text-zinc-400">{visibleMessages.length > 0 ? "Try another search or switch back to everyone." : history.status === "ready" ? "Send the first message below." : history.status === "static" ? "No placeholder conversation is displayed." : "DZN will reconnect automatically when message history returns."}</p></div></div>}
                   </div>
+                  {away && !unseenMessageCount && !searchOpen && <button onClick={scrollMessageRailToLatest} aria-label="Jump to latest" className={ui.jump}><ArrowDown size={18}/></button>}
                   {unseenMessageCount > 0 ? <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center px-3" aria-live="polite"><button type="button" onClick={scrollMessageRailToLatest} className="pointer-events-auto inline-flex min-h-9 items-center gap-2 rounded-full border border-violet-200/55 bg-[#14112b]/95 px-3 text-xs font-black text-violet-50 shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition hover:border-violet-100 hover:bg-violet-500/24" aria-label={`Jump to the latest message. ${unseenMessageCount} unread ${unseenMessageCount === 1 ? "message" : "messages"}.`}><ArrowDown className="h-4 w-4" aria-hidden="true" />{unseenMessageCount === 1 ? "1 new message" : `${unseenMessageCount} new messages`}</button></div> : null}
                 </div>
 
                 <div className={ui.footer}>
                   {replyId && !reply && <button className={ui.reply} onClick={()=>setReplyId("")}>Original unavailable · Cancel reply <X size={15}/></button>}
                   {reply && <div className={ui.reply}><Reply size={15}/><span>Replying to <strong>{reply.author_display_name}</strong> · {reply.body}</span><button aria-label="Cancel reply" onClick={()=>setReplyId("")}><X size={18}/></button></div>}
-                  {typingReadEnabled && typingNames.length > 0 ? <p role="status" aria-live="polite" className="mb-2 min-h-5 px-1 text-xs font-semibold text-violet-200">{typingCopy(typingNames)}</p> : <div className="min-h-5" aria-hidden="true" />}
+                  {typingReadEnabled && typingNames.length > 0 ? <p role="status" aria-live="polite" className="mb-2 min-h-5 px-1 text-xs font-semibold text-violet-200">{typingCopy(typingNames)}</p> : null}
                   <form onSubmit={handleSend} className={ui.composer} aria-label="DZN Comms message composer">
                     <button type="button" disabled={!sendingEnabled||sending} title="Emoji" aria-label="Choose emoji" onClick={()=>setTool("emoji")}><Smile size={22}/></button>
                     <button type="button" disabled={!sendingEnabled||sending} aria-label="Choose GIF" onClick={()=>setTool("gif")}><b>GIF</b></button>
@@ -869,23 +910,31 @@ export function DznCommsShell() {
             </aside>
           </div>
         </div>
-        {tool==="new" && canChatPrivately && <Conversations inbox={inbox} initial={initial} close={closeTools} open={openRoom}/>}
-        {tool==="members" && <Sheet title={payload.channel.name} close={closeTools}>
-          <h3>Current members</h3><p>{room?.members||"Loading members…"}</p>
-          <p>{room?.pending||0} invitations pending</p><p>{privacy} Members can forward copies.</p>
-          <button className={ui.primary} onClick={leave}>Leave conversation</button>
+        {root && <Sheet title="Replies" close={closeTools}>
+          <blockquote><strong>{root.author_display_name}</strong><MessageBody body={root.body}/></blockquote>
+          <p>Replies in the messages loaded for this chat</p>
+          <div className={ui.thread}>{visibleMessages.filter(m=>m.reply_to===root.id && m.visibility_state==="visible").map(m=>
+            <div key={m.id}><strong>{m.author_display_name}</strong> <CommsMessageTime value={m.created_at}/><MessageBody body={m.body}/></div>
+          )}</div>
+          <button className={ui.primary} onClick={()=>{closeTools();requestAnimationFrame(()=>replyToMessage(root));}}><Reply size={17}/>Reply in this chat</button>
         </Sheet>}
+        {tool==="new" && canChatPrivately && <Conversations inbox={inbox} initial={initial} close={closeTools} open={openRoom}/>}
+        {tool==="invite" && canChatPrivately && <Conversations group={selectedChannel} inbox={inbox} close={closeTools} open={openRoom}/>}
+        {tool==="members" && payload.channel.kind==="private_group" && <RoomDetails key={selectedChannel} slug={selectedChannel} title={payload.channel.name} inbox={inbox} close={closeTools} invite={()=>setTool("invite")} leave={leave}/>}
+        {tool==="assist" && <Sheet title="DZN Assist" close={closeTools}><DznAssist /></Sheet>}
         {tool==="safety" && <Sheet title="Chat safety" close={closeTools}><p>Chat in English. Report abuse using the flag on a message. Keep personal information and passwords out of chat.</p><p>Global Chat is public. {privacy} Members can forward copies.</p></Sheet>}
         {tool==="alerts" && <Sheet title="Notifications" close={closeTools}>
+          <FollowUpdates/>
+          {hasRelease && <button className={ui.support} onClick={()=>openRoom("dzn-updates")}><Megaphone size={18}/> What’s new in DZN</button>}
           <p>Show pop-ups on this device while you’re browsing DZN. Message text stays private.</p>
-          <div className={ui.list}>{[["all","All new messages"],["priority","Mentions, replies & private chats"],["mute","Mute pop-ups"]].map(([key,label])=><button key={key} aria-pressed={inbox.mode===key} onClick={()=>inbox.preference(key)}>{label}{inbox.mode===key && <Check size={18}/>}</button>)}</div>
+          <div className={ui.list}>{[["all","All new messages"],["priority","Mentions, replies & private chats"],["mute","Mute all pop-ups"]].map(([key,label])=><button key={key} aria-pressed={inbox.mode===key} onClick={()=>inbox.preference(key)}>{label}{inbox.mode===key && <Check size={18}/>}</button>)}</div>
           {inbox.data.requests.length>0 && <button className={ui.primary} onClick={()=>setTool("new")}>View invitations ({inbox.data.requests.length})</button>}
           <div className={ui.list}>{payload.available_channels.filter(c=>inbox.unread.includes(c.slug)).map(c=><button key={c.slug} onClick={()=>openRoom(c.slug)}>New · {c.name}</button>)}</div>
         </Sheet>}
         {(tool==="emoji"||tool==="gif") && <Picker mode={tool} close={closeTools} pick={appendEmoji}/>}
         {forward && <Forward key={forward.id} message={forward} source={payload.channel.slug} channels={payload.available_channels} close={closeTools} done={openRoom}/>}
         <Notice slug={inbox.notice} close={()=>inbox.seen("")} open={slug=>slug==="requests"?setTool("new"):openRoom(slug)}/>
-        <DznAssist />
+        <ReleasePing remote={inbox.data.release} reading={isUpdatesChannel} muted={inbox.mode==="mute"} blocked={!!inbox.notice || !!tool}/>
       </section>
     </main>
   );
@@ -908,8 +957,14 @@ export function recentVisibleSpeakers(messages: readonly CommsHistoryMessage[]) 
   return newestDistinct.reverse();
 }
 
-function MessageRow({ message, reportEnabled, deleteEnabled, reactionsEnabled, reactionsWriteEnabled, customEmojiReactionsEnabled, customEmojiReactionsWriteEnabled, onReactionChanged, onMessageDeleted, onReply, onForward, onDirect, onEdit, parent }: {
+function MessageRow({ message, onThread, saved, onSave, marked, mark, onMention, reportEnabled, deleteEnabled, reactionsEnabled, reactionsWriteEnabled, customEmojiReactionsEnabled, customEmojiReactionsWriteEnabled, onReactionChanged, onMessageDeleted, onReply, onForward, onDirect, onEdit, parent }: {
   message: CommsHistoryMessage;
+  onThread:()=>void;
+  saved:boolean;
+  onSave:()=>void;
+  marked:boolean;
+  mark:()=>void;
+  onMention:()=>void;
   reportEnabled: boolean;
   deleteEnabled: boolean;
   reactionsEnabled: boolean;
@@ -934,7 +989,14 @@ function MessageRow({ message, reportEnabled, deleteEnabled, reactionsEnabled, r
   const [editError,setEditError]=useState("");
   const [saving,setSaving]=useState(false);
   const [more,setMore]=useState(false);
+  const [profile,setProfile]=useState(false);
+  const [copyStatus,setCopyStatus]=useState("");
+  async function copy(){
+    try{await navigator.clipboard.writeText(message.body);setCopyStatus("Copied");}
+    catch{setCopyStatus("Select the message above to copy it.");}
+  }
   const hold=useRef<number|undefined>(undefined);
+  const lastTap=useRef(0);
   useEffect(()=>()=>window.clearTimeout(hold.current),[]);
   async function save(){
     if(!edit.trim()||saving)return;
@@ -990,14 +1052,26 @@ function MessageRow({ message, reportEnabled, deleteEnabled, reactionsEnabled, r
   function startEdit(){setMore(false);setEdit(message.body);setEditError("");setEditing(true);}
   const canReact=reactionsEnabled && reactionsWriteEnabled;
   const canEdit=canDelete && !message.forwarded;
+  const quick=["😂","🔥","💜","👍","🫡"].filter(symbol=>customEmojiReactionsEnabled && customEmojiReactionsWriteEnabled || message.reactions?.available_reactions.some(r=>r.emoji===symbol));
   return (
     <article id={"chat-"+message.id} tabIndex={-1} className={ui.message}
-      onTouchStart={()=>{if(!muted)hold.current=window.setTimeout(()=>setMore(true),500);}}
-      onTouchMove={()=>window.clearTimeout(hold.current)} onTouchEnd={()=>window.clearTimeout(hold.current)} onTouchCancel={()=>window.clearTimeout(hold.current)}>
+      onContextMenu={e=>{if(!muted && !editing && !(e.target as HTMLElement).closest("a,input,textarea,button")){e.preventDefault();setMore(true);}}}
+      onTouchStart={e=>{if(!muted && !editing && !(e.target as HTMLElement).closest("a,input,textarea,button"))hold.current=window.setTimeout(()=>setMore(true),500);}}
+      onTouchMove={()=>{window.clearTimeout(hold.current);hold.current=undefined;}}
+      onTouchEnd={()=>{
+        if(hold.current && canReact && quick.length && !more) {
+          const now=Date.now();
+          if(now-lastTap.current<300){react(quick.includes("🔥")?"🔥":quick[0]);lastTap.current=0;}
+          else lastTap.current=now;
+        }
+        window.clearTimeout(hold.current);hold.current=undefined;
+      }}
+      onTouchCancel={()=>{window.clearTimeout(hold.current);hold.current=undefined;}}>
+      {marked && <button className={ui.marker} onClick={mark}>Unread from here · Clear</button>}
       {message.reply_to && <button className={ui.quote} disabled={!parent} onClick={()=>{const el=document.getElementById("chat-"+parent?.id);el?.focus();el?.scrollIntoView({block:"nearest"});}}><Reply size={14}/><span>{parent?<><strong>{parent.author_display_name}</strong> {parent.body}</>:"Original message unavailable in this view"}</span></button>}
       {message.forwarded && <span className={ui.quote}><ForwardIcon size={14}/>Forwarded</span>}
       <div className="flex items-start gap-2.5">
-        <MessageAvatar message={message} muted={muted} />
+        <button className={ui.avatar} aria-label={"Player details for "+message.author_display_name} disabled={muted} onClick={()=>setProfile(true)}><MessageAvatar message={message} muted={muted} /></button>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {message.author_public_profile_url ? <Link href={message.author_public_profile_url} className="text-sm font-black leading-5 text-white [overflow-wrap:anywhere] hover:text-violet-200 hover:underline" aria-label={`View public profile for ${message.author_display_name}`}>{message.author_display_name}</Link> : <h3 className="text-sm font-black leading-5 text-white [overflow-wrap:anywhere]">{message.author_display_name}</h3>}
@@ -1005,6 +1079,7 @@ function MessageRow({ message, reportEnabled, deleteEnabled, reactionsEnabled, r
               {message.author_role_label}
             </span>
             <CommsMessageTime value={message.created_at} />
+            {saved && <Bookmark aria-label="Saved" size={12}/>}
             {message.edited_at && !muted && <span className="text-xs text-zinc-400">(edited)</span>}
           </div>
           {editing && !muted?<div className={ui.edit}>
@@ -1022,12 +1097,28 @@ function MessageRow({ message, reportEnabled, deleteEnabled, reactionsEnabled, r
             {canDelete && <button className={ui.wide} disabled={deleteState==="deleting"} aria-label="Delete your message" title="Delete your message" onClick={deleteMessage}><Trash2 size={16}/></button>}
             <button aria-label="More message actions" title="More actions" onClick={()=>setMore(true)}><Ellipsis size={19}/></button>
           </div>}
+          {profile && !muted && <Sheet title={message.author_display_name} close={()=>setProfile(false)}>
+            <div className={ui.identity}><MessageAvatar message={message} muted={false}/><strong>{message.author_role_label}</strong></div>
+            {message.author_public_profile_url && <Link className={ui.support} href={message.author_public_profile_url}><UserRound size={16}/>View public profile</Link>}
+            <div className={ui.list}>
+              {onDirect && <button onClick={()=>{setProfile(false);onDirect();}}>Send a direct message<MessageCircle size={16}/></button>}
+              <button onClick={()=>{setProfile(false);onMention();}}>Mention<AtSign size={16}/></button>
+              <button onClick={()=>{setProfile(false);setMore(true);}}>Message actions<Ellipsis size={16}/></button>
+            </div>
+          </Sheet>}
           {more && !muted && <Sheet title="Message actions" close={()=>setMore(false)}>
+            {canReact && quick.length>0 && <div className={ui.quick}>{quick.map(symbol=><button key={symbol} aria-label={"React with "+symbol} aria-pressed={!!message.reactions?.counts.some(c=>c.emoji===symbol && c.current_user_reacted)} onClick={()=>{setMore(false);react(symbol);}}>{symbol}</button>)}</div>}
+            {canReact && quick.length>0 && <p className={ui.tapHint}>Double-tap a message to toggle {quick.includes("🔥")?"🔥":quick[0]}</p>}
             <blockquote>{message.body}</blockquote>
+            {copyStatus && <p role="status">{copyStatus}</p>}
             <div className={ui.list}>
               {canReact && <button onClick={()=>{setMore(false);setReactionInputOpen(true);}}><Smile size={18}/>React</button>}
               <button onClick={()=>{setMore(false);onReply();}}><Reply size={18}/>Reply</button>
               <button onClick={()=>{setMore(false);onForward();}}><ForwardIcon size={18}/>Forward</button>
+              <button onClick={()=>{setMore(false);onThread();}}><MessagesSquare size={17}/>View replies</button>
+              <button onClick={copy}><Copy size={17}/>Copy text</button>
+              <button onClick={()=>{setMore(false);onSave();}}><Bookmark size={17}/>{saved?"Remove bookmark":"Bookmark for this session"}</button>
+              <button onClick={()=>{setMore(false);mark();}}><Mail size={17}/>{marked?"Clear unread marker":"Mark unread from here"}</button>
               {onDirect && <button onClick={()=>{setMore(false);onDirect();}}><MessageCircle size={18}/>Message {message.author_display_name}</button>}
               {canEdit && <button onClick={startEdit}><Pencil size={16}/>Edit your message</button>}
               {canDelete && <button onClick={()=>{setMore(false);void deleteMessage();}}><Trash2 size={16}/>Delete your message</button>}

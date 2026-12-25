@@ -1,6 +1,7 @@
 "use client";
 
-import { BellRing, ChevronRight, Gamepad2, MessageCircle, MonitorUp, Server, ShieldCheck } from "lucide-react";
+import { FollowUpdates } from "./release-alerts";
+import { BellRing, ChevronRight, Gamepad2, MessageCircle, MonitorUp, Server } from "lucide-react";
 import Link from "next/link";
 
 import { formatDznUpdateDate, officialDznUpdates, type DznUpdateCategory } from "@/lib/dzn-updates";
@@ -29,12 +30,10 @@ export function DznUpdatesFeed({ standalone = false }: { standalone?: boolean })
               <Heading id="dzn-updates-title" className="mt-1 text-xl font-black uppercase text-white">DZN Updates</Heading>
             </div>
           </div>
-          <span className="inline-flex min-h-9 items-center gap-2 border border-violet-300/20 bg-violet-300/8 px-3 text-[10px] font-black uppercase tracking-[0.15em] text-violet-100">
-            <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Verified releases
-          </span>
+          <FollowUpdates reading />
         </div>
         <p className="mt-3 max-w-3xl text-sm font-semibold leading-6 text-zinc-300">
-          Material player and server-owner changes are recorded with their matching DZN website release. This is an official, read-only feed, not activity generated to make Global Chat look busy.
+          Follow to get a pop-up on this device when a release goes live. You can turn alerts off here at any time.
         </p>
       </header>
 
@@ -43,8 +42,8 @@ export function DznUpdatesFeed({ standalone = false }: { standalone?: boolean })
           const Icon = categoryIcons[update.category];
           return (
             <li key={update.id}>
-              <Link href={update.href} className="group grid gap-3 py-5 transition hover:bg-white/[0.025] sm:grid-cols-[2.8rem_minmax(0,1fr)_auto] sm:items-start sm:px-2">
-                <span className="grid h-10 w-10 place-items-center rounded-md border border-white/10 bg-white/[0.04] text-violet-200">
+              <Link href={update.href} className="group grid gap-2 py-4 transition hover:bg-white/[0.025] sm:grid-cols-[2.8rem_minmax(0,1fr)_auto] sm:items-start sm:px-2">
+                <span className="hidden sm:grid h-10 w-10 place-items-center rounded-md border border-white/10 bg-white/[0.04] text-violet-200">
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <span className="min-w-0">
