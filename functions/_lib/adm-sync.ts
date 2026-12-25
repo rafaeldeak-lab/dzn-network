@@ -1,4 +1,4 @@
-import { parseAdmLine, parseAdmLines, type ParsedAdmEvent } from "./adm-parser";
+import { admClockBefore, parseAdmLine, parseAdmLines, type ParsedAdmEvent } from "./adm-parser";
 import {
   classifyParsedBuildEvent,
   ensureBuildEventSchema,
@@ -4084,7 +4084,11 @@ async function writeAdmImportChunk(
   const overlap = input.previousLines?.slice(-5)
     ?? input.allLines?.slice(Math.max(0, input.startLine - 5), input.startLine)
     ?? [];
-  const windowEvents = parseAdmLines([...overlap, ...chunkLines], { admDate: extractAdmDateFromFile(input.context.admFileName) ?? undefined });
+  const admDate = extractAdmDateFromFile(input.context.admFileName) ?? undefined;
+  const clock = input.allLines
+    ? admClockBefore(input.allLines, input.startLine - overlap.length, admDate)
+    : { admDate };
+  const windowEvents = parseAdmLines([...overlap, ...chunkLines], clock);
   const parsedLines = windowEvents.slice(overlap.length);
   const reportCursorStart = input.chunkLines ? 0 : input.startLine;
   const reportCursorEnd = input.chunkLines ? chunkLines.length : input.endLine ?? input.startLine + chunkLines.length;

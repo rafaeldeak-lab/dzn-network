@@ -135,9 +135,33 @@ export function parseAdmLine(rawLine: string, context: AdmParseContext = {}): Pa
   }
 }
 
-export function parseAdmLines(lines: string[], options: { admDate?: string } = {}): ParsedAdmEvent[] {
-  let admDate = options.admDate;
+// Recover the file clock for a resumed scheduled import. Read only clock
+// prefixes before the overlap. No player parsing, event writes or D1 reads.
+export function admClockBefore(lines: string[], endExclusive: number, initialDate?: string) {
+  let admDate = initialDate;
   let previousTime: string | undefined;
+  const stop = Math.min(lines.length, endExclusive);
+  for (let i = 0; i < stop; i++) {
+    const line = lines[i].trimStart();
+    const stamp = /^((?:\d{1,2}:)?\d{2}:\d{2})\s*\|/.exec(line);
+    if (stamp) {
+      const time = stamp[1].length === 8 ? stamp[1] : normaliseAdmTime(stamp[1]);
+      admDate = resolveTimestampDate(admDate, time, previousTime) ?? undefined;
+      previousTime = time;
+    } else if (/^AdminLog started\b/i.test(line)) {
+      const header = parseTimestamp(line);
+      if (header.admDate && header.time) {
+        admDate = header.admDate;
+        previousTime = header.time;
+      }
+    }
+  }
+  return { admDate, previousTime };
+}
+
+export function parseAdmLines(lines: string[], options: { admDate?: string; previousTime?: string } = {}): ParsedAdmEvent[] {
+  let admDate = options.admDate;
+  let previousTime = options.previousTime;
   let inPlayerList = false;
 
   return lines.map((line) => {

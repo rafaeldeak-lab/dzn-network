@@ -1170,6 +1170,39 @@ async function main() {
     }
   }
 
+  // A scheduled append may be many lines past midnight. Five lines of
+  // overlap can identify a death, but may not include the date rollover.
+  {
+    const db = new MemoryD1();
+    const env = makeEnv(db);
+    const solo = 'Player "Solo" (DEAD) (id=X1 pos=<10, 10, 10>)';
+    const prefix = [
+      "AdminLog started on 2026-12-31 at 23:50:00",
+      '23:52:22 | Player "Solo" (id=X1) is connected',
+      ...Array.from({ length: 7 }, (_, i) => '00:0' + i + ':10 | #####'),
+    ];
+    const tail = [
+      '00:18:00 | ' + solo + ' died. Stats> Water: 11 Energy: 220 Bleed sources: 1',
+      '00:18:00 | ' + solo + ' bled out',
+      '00:18:20 | Player "Solo" (id=X1) is connected',
+      '23:59:59 | #####',
+      '00:12:12 | ' + solo + ' died. Stats> Water: 111 Energy: 120 Bleed sources: 3',
+      '00:12:12 | ' + solo + ' bled out',
+    ];
+    const args = { linkedServerId, filename: "DayZServer_X1_x64_2026-12-31_23-50-00.ADM",
+      admText: [...prefix, ...tail].join("\n"), source: "scheduled_nitrado" as const, chunkSize: 3 };
+    await createAdmImportJobForServer(env, args);
+    for (let tick = 0; tick < 8; tick++) {
+      if ((await processPendingAdmImportJobs(env, { maxJobs: 1, maxChunksPerJob: 1 })).completedJobs) break;
+    }
+    assert.deepEqual(db.playerEvents.map(row => row.occurred_at), [
+      "2026-12-31T23:52:22.000Z", "2027-01-01T00:18:00.000Z",
+      "2027-01-01T00:18:20.000Z", "2027-01-02T00:12:12.000Z",
+    ]);
+    assert.equal(db.serverStats.get(linkedServerId)?.total_deaths, 2);
+    assert.equal(db.killEvents.length, 0);
+  }
+
   // Isolated X1 replay. Keep solo environmental deaths separate from attributed PvP.
   {
     const filename = "DayZServer_X1_x64_2026-05-31_20-01-53.ADM";
