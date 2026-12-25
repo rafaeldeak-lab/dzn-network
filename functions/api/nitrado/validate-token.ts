@@ -1,4 +1,5 @@
 import { trackingBlock } from "../../_lib/tracking-platform";
+import { isDayZXbox, isPrivateRental, privateXboxOwner } from "../../_lib/private-xbox";
 import { getSessionUser } from "../../_lib/db";
 import { json, methodNotAllowed, readJson } from "../../_lib/http";
 import { isMockAuth, isMockNitrado } from "../../_lib/mock";
@@ -69,7 +70,13 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     }
 
     const blocked = service && !isMockNitrado(env.MOCK_NITRADO) && trackingBlock(service);
-    if (blocked) return json({error:blocked}, {status:400});
+    const pilot = service && await isPrivateRental(service.id);
+    if (pilot) {
+      if (isMockNitrado(env.MOCK_NITRADO) || !isDayZXbox(service) ||
+          !await privateXboxOwner(env, user.id, body.discordGuildId, service.id)) {
+        return json({ error: blocked || "This rental is reserved for private testing." }, { status: 400 });
+      }
+    } else if (blocked) return json({error:blocked}, {status:400});
     const valid = service ? true : isMockNitrado(env.MOCK_NITRADO) ? true : await validateNitradoToken(token);
     if (!valid) return json({ error: "Invalid token", tokenValid: false }, { status: 400 });
 
@@ -77,6 +84,9 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
       const existingService = await findActiveLinkedServerByNitradoService(env, service.id);
       if (existingService) {
         if (existingService.user_id !== user.id) throw new LinkedServerOwnershipConflictError();
+        if (pilot && (existingService.guild_id !== body.discordGuildId || existingService.status !== "pending")) {
+          return json({ error: "Private test link changed. Check its owner and status." }, { status: 409 });
+        }
         await storePendingNitradoToken(env, user.id, existingService.id, token);
         return json({ tokenValid: true, linkedServerId: existingService.id, service });
       }

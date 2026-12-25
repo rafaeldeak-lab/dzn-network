@@ -242,10 +242,16 @@ export async function getServerBadgeStatus(linkedServerId: string) {
   return request<ServerBadgeStatusResponse>(`/api/servers/${encodeURIComponent(linkedServerId)}/badges/status`, { cache: "no-store" });
 }
 
+export type XboxCheck = {
+  checkedAt: string;
+  summary: { joins: number; leaves: number; snapshots: number; sessions: number; lastSessionSeconds: number | null } | null;
+};
+
 export async function testOnboarding(linkedServerId: string) {
   return request<{
     ok: boolean;
     checks: OnboardingChecks;
+    privateXbox?: XboxCheck;
   }>("/api/onboarding/test", { method: "POST", body: JSON.stringify({ linked_server_id: linkedServerId }) });
 }
 

@@ -1,4 +1,5 @@
 import { trackingBlock } from "../../_lib/tracking-platform";
+import { isPrivateRental } from "../../_lib/private-xbox";
 import { ensureLinkedServerMetadataColumns, getSessionUser, requireDb } from "../../_lib/db";
 import { geolocateServerIp, normalizeIp } from "../../_lib/geoip";
 import { json, methodNotAllowed, readJson } from "../../_lib/http";
@@ -100,6 +101,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
   if (!service) return json({ error: "DayZ Nitrado service not found" }, { status: 400 });
   const blocked = !isMockNitrado(env.MOCK_NITRADO) && trackingBlock(service);
   if (blocked) return json({error:blocked}, {status:400});
+  if (await isPrivateRental(service.id)) return json({ error: "Private Xbox tests use direct setup only." }, { status: 403 });
 
   const tags = normalizeTags(body.tags);
   const publicListing = validatePublicListingInput(body);

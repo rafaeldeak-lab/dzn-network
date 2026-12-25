@@ -1,6 +1,8 @@
 import { decryptToken } from "./crypto";
 import { requireDb } from "./db";
 import { isMockNitrado } from "./mock";
+import { normalizeGameserverDetails } from "./nitrado";
+import { isDayZXbox } from "./private-xbox";
 import { getLatestNitradoConnectionForLinkedServer } from "./onboarding";
 import type { Env } from "./types";
 
@@ -25,7 +27,7 @@ function record(value: unknown): Record<string, unknown> | null {
 // Only provider game codes count. A customer-controlled hostname containing DayZ is not proof.
 const dayzGameCodes = new Set(["dayz", "dayzps", "dayzxb", "dayzstandalone"]);
 
-export async function verifyNitradoSetupService(token: string, serviceId: string): Promise<ServiceChecks> {
+export async function verifyNitradoSetupService(token: string, serviceId: string, xboxOnly = false): Promise<ServiceChecks> {
   if (!/^\d+$/.test(serviceId)) return { ...unavailable, errorCode: "invalid_service_id", errorMessage: "Choose your Nitrado server again before checking setup." };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
@@ -57,7 +59,8 @@ export async function verifyNitradoSetupService(token: string, serviceId: string
     // The endpoint is service-scoped. If Nitrado also echoes a service ID, it must agree.
     if (server.service_id != null && String(server.service_id) !== serviceId) return { ...unavailable };
     if (typeof server.game !== "string" || !server.game.trim()) return { ...unavailable };
-    if (!dayzGameCodes.has(server.game.trim().toLowerCase())) {
+    const game = server.game.trim().toLowerCase();
+    if (!dayzGameCodes.has(game) || (xboxOnly && !isDayZXbox(normalizeGameserverDetails({ gameserver: server }, serviceId)))) {
       return { tokenValid: true, serviceAccess: true, dayzServiceDetected: false, errorCode: "not_dayz", errorMessage: "The selected Nitrado server is not a supported DayZ service. Choose your DayZ server." };
     }
     return { tokenValid: true, serviceAccess: true, dayzServiceDetected: true, errorCode: null, errorMessage: null };
@@ -70,7 +73,7 @@ export async function verifyNitradoSetupService(token: string, serviceId: string
   }
 }
 
-export async function getOnboardingServiceProof(env: Env, userId: string, linkedServerId: string, serviceId: string) {
+export async function getOnboardingServiceProof(env: Env, userId: string, linkedServerId: string, serviceId: string, xboxOnly = false) {
   const connection = await getLatestNitradoConnectionForLinkedServer(env, userId, linkedServerId);
   const snapshot = connection ? [connection.id, connection.encrypted_token, connection.token_iv, connection.token_auth_tag ?? ""].join(":") : "";
   // Bind final writes to the same owner, service and latest encrypted connection that was checked.
@@ -99,7 +102,7 @@ export async function getOnboardingServiceProof(env: Env, userId: string, linked
       checks = { ...unavailable, errorCode: "token_decrypt_failed", errorMessage: "Your saved Nitrado token cannot be decrypted. Re-save your Nitrado long-life token." };
       return { checks, token, guard, linkedServerId };
     }
-    checks = token ? await verifyNitradoSetupService(token, serviceId) : { ...unavailable, errorCode: "missing_nitrado_token" };
+    checks = token ? await verifyNitradoSetupService(token, serviceId, xboxOnly) : { ...unavailable, errorCode: "missing_nitrado_token" };
   }
   return { checks, token, guard, linkedServerId };
 }
