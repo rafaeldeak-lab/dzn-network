@@ -26,6 +26,7 @@ for (const id of ["feed", "map", "events", "features"]) {
 assert.match(homeSource, /role="tablist"[\s\S]*?aria-selected=\{selected === id\}[\s\S]*?role="tabpanel"/);
 assert.match(homeSource, /hashchange[\s\S]*?popstate/);
 assert.match(homeSource, /ArrowRight[\s\S]*?ArrowLeft[\s\S]*?Home[\s\S]*?End/);
+assert.match(homeCss, /\.dzn-guide-scene \{[^}]*width: 100%/, "Short screens must keep the preview inside its card even at its minimum height.");
 assert.match(homeCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation: none/);
 assert.doesNotMatch(artworkSource, /Pause guided|<Play |<Pause |\scontrols[\s=>]/);
 assert.match(showcaseSource, /aria-pressed=\{feature.id === item.id\}/);

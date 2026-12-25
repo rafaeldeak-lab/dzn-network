@@ -153,7 +153,7 @@
 .dzn-guide-list svg:nth-of-type(2) { width: .8rem; margin-left: auto; }
 .dzn-guide-preview { width: min(100%, 52rem); justify-self: center; }
 .dzn-guide-stage { border: 1px solid #b3a7fc47; border-radius: 1rem; overflow: hidden; background: #0e1426; }
-.dzn-guide-scene { position: relative; isolation: isolate; aspect-ratio: 16 / 9; animation: dzn-hub-in .32s ease-out; }
+.dzn-guide-scene { position: relative; isolation: isolate; width: 100%; min-width: 0; aspect-ratio: 16 / 9; animation: dzn-hub-in .32s ease-out; }
 .dzn-guide-details, .dzn-hub-pricing { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.25rem; }
 .dzn-guide-details h2, .dzn-hub-pricing h2 { color: white; font-size: 1.3rem; font-weight: 850; line-height: 1.25; margin: .3rem 0; }
 .dzn-guide-details h2 + p, .dzn-hub-pricing p { font-size: .89rem; line-height: 1.55; color: #c0cae1; }
