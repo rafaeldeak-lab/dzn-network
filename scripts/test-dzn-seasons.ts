@@ -24,6 +24,7 @@ assert.equal(normalizeSeasonCategory("DM"), "deathmatch");
 assert.equal(normalizeSeasonCategory("PvP"), "pvp");
 assert.equal(normalizeSeasonCategory("PvE"), "pve");
 assert.equal(normalizeSeasonCategory("Survival"), "survival");
+assert.equal(normalizeSeasonCategory("Official Survival"), "survival");
 assert.equal(normalizeSeasonCategory("PvP / PvE"), null, "Hybrid servers should not enter single-category seasons by default.");
 
 const deathmatchScore = calculateSeasonScoreFromStats({
@@ -221,7 +222,7 @@ includesAll(publicSeasonsUi, [
   "Deathmatch servers compete against Deathmatch servers only.",
   "PvP servers compete against PvP servers only.",
   "PvE servers compete against PvE servers only.",
-  "Survival servers compete against Survival servers only.",
+  "Official Survival servers compete against Official Survival servers only.",
   "/api/seasons",
   "/leaderboard",
   "No servers have joined yet.",
@@ -273,7 +274,7 @@ includesAll(serverSettingsPage, [
   "/seasons/status",
   "/seasons/${encodeURIComponent(seasonId)}/join",
   "Servers only compete against the same category.",
-  "Deathmatch -> Deathmatch only. PvP -> PvP only. PvE -> PvE only. Survival -> Survival only.",
+  "Deathmatch -> Deathmatch only. PvP -> PvP only. PvE -> PvE only. Official Survival -> Official Survival only.",
   "Join Season",
   "This server has not joined a DZN season yet.",
   "Season awards",

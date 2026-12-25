@@ -1,5 +1,6 @@
 "use client";
 
+import { serverModeLabel } from "@/lib/server-modes";
 import field from "./profile-station.module.css";
 import {
   CheckCircle2,
@@ -274,7 +275,7 @@ export function PublicProfileOwnerPreviewPanel({
                 {previewState.data.sections.featured_server.server.server_name}
               </span>
               <span className="mt-2 block text-sm font-semibold leading-6 text-slate-300">
-                {previewState.data.sections.featured_server.server.server_type} - {previewState.data.sections.featured_server.server.platform ?? "Platform TBA"} - {publicMapLabel(previewState.data.sections.featured_server.server.map_name)}
+                {serverModeLabel(previewState.data.sections.featured_server.server.server_type)} - {previewState.data.sections.featured_server.server.platform ?? "Platform TBA"} - {publicMapLabel(previewState.data.sections.featured_server.server.map_name)}
               </span>
             </Link>
           ) : null}

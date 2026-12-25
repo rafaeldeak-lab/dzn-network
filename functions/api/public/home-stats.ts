@@ -1,3 +1,4 @@
+import { listingMode } from "../../../lib/server-modes";
 import { PLAYER_RANKED_DEATHS_JOIN, RANKED_DEATHS_SQL } from "../../_lib/ranked-deaths";
 import { getRankedBuildServers } from "../../_lib/build-events";
 import type { PublicBuildLeaderboardRow } from "../../_lib/build-events";
@@ -475,7 +476,7 @@ async function buildPreviewHomeStats(env: Env) {
   const [totals, topServers, gameModes, mapNodes, lastSuccessfulAdmImportAt, admSummary] = await Promise.all([
     getPreviewTotals(db),
     getPreviewTopServers(db),
-    getGameModes(db).catch(() => ({ pvp: 0, pve: 0, deathmatch: 0, pvpPve: 0 })),
+    getGameModes(db).catch(() => ({ pvp: 0, pve: 0, deathmatch: 0, pvpPve: 0, survival: 0 })),
     getPreviewMapNodes(db),
     getLastSuccessfulAdmImportAt(db),
     getPublicAdmStatsSummary(db),
@@ -1201,19 +1202,10 @@ async function getGameModes(db: D1Database) {
     )
     .all<GameModeRow>();
 
-  const counts = {
-    pvp: 0,
-    pve: 0,
-    deathmatch: 0,
-    pvpPve: 0,
-  };
-
+  const counts = { pvp: 0, pve: 0, deathmatch: 0, pvpPve: 0, survival: 0 };
   for (const row of result.results ?? []) {
-    const type = (row.server_type ?? "").toUpperCase();
-    if (type === "PVP") counts.pvp = numberOrZero(row.count);
-    if (type === "PVE") counts.pve = numberOrZero(row.count);
-    if (type === "DEATHMATCH") counts.deathmatch = numberOrZero(row.count);
-    if (type === "PVP / PVE" || type === "PVP_PVE") counts.pvpPve = numberOrZero(row.count);
+    const category = listingMode(row.server_type)?.value;
+    if (category) counts[category === "pvp_pve" ? "pvpPve" : category] += numberOrZero(row.count);
   }
 
   return counts;
@@ -1713,6 +1705,7 @@ function emptyHomeStats() {
       pve: 0,
       deathmatch: 0,
       pvpPve: 0,
+      survival: 0,
     },
     syncHealth: {
       active: 0,

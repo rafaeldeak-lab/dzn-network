@@ -116,7 +116,7 @@ const SEASON_CATEGORIES = [
   ["deathmatch", "Deathmatch"],
   ["pvp", "PvP"],
   ["pve", "PvE"],
-  ["survival", "Survival"],
+  ["survival", "Official Survival"],
 ];
 const SEASON_STATUSES = [
   ["upcoming", "Upcoming"],
@@ -528,7 +528,7 @@ function SeasonEditorPanel({
             <option value="deathmatch">Deathmatch preset</option>
             <option value="pvp">PvP preset</option>
             <option value="pve">PvE preset</option>
-            <option value="survival">Survival preset</option>
+            <option value="survival">Official Survival preset</option>
             <option value="custom">Custom JSON</option>
           </select>
         </label>
@@ -1050,7 +1050,7 @@ function categoryLabel(category: string) {
   if (normalized === "deathmatch") return "Deathmatch";
   if (normalized === "pvp") return "PvP";
   if (normalized === "pve") return "PvE";
-  if (normalized === "survival") return "Survival";
+  if (normalized === "survival") return "Official Survival";
   return category || "Unknown";
 }
 

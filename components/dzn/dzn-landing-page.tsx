@@ -19,6 +19,7 @@ import {
   Skull,
   Sparkles,
   Swords,
+  Trees,
   Trophy,
   Users,
   Wifi,
@@ -32,7 +33,6 @@ import { PAYMENT_COPY } from "@/lib/billing/payment-copy";
 import {
   MotionConfig,
   motion,
-  useReducedMotion,
 } from "framer-motion";
 import type { Variants } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -140,6 +140,7 @@ type HomeStats = {
     pve: number;
     deathmatch: number;
     pvpPve: number;
+    survival: number;
   };
   syncHealth: {
     active: number;
@@ -310,6 +311,7 @@ const emptyHomeStats: HomeStats = {
     pve: 0,
     deathmatch: 0,
     pvpPve: 0,
+    survival: 0,
   },
   syncHealth: {
     active: 0,
@@ -407,7 +409,7 @@ const featureCards = [
   {
     key: "categories",
     title: "SERVER CATEGORIES",
-    description: "PvP, PvE, Deathmatch, faction worlds, hardcore shards, roleplay, economy, and more.",
+    description: "Find PvP, PvE, PvP / PvE, Deathmatch and Official Survival servers.",
     icon: Server,
     accent: "cyan",
   },
@@ -695,7 +697,6 @@ function useHomepageAuth(): HomepageAuthState {
 }
 
 export function DznLandingPage() {
-  const reduceMotion = useReducedMotion();
   const authState = useHomepageAuth();
   const liveStats = useHomeStats();
   const isAuthLoading = authState.status === "loading";
@@ -755,7 +756,7 @@ export function DznLandingPage() {
         className="dzn-home-page relative isolate min-h-screen overflow-hidden bg-[#02030a] text-zinc-100"
         style={{ "--dzn-home-bg": `url("${CINEMATIC_BG}")` } as CSSProperties}
       >
-        <HomeAliveBackground reducedMotion={Boolean(reduceMotion)} />
+        <HomeAliveBackground />
         <SiteHeaderAuthState
           authenticated={authState.status === "logged_in"}
           checkingAccount={authState.status === "loading"}
@@ -800,31 +801,27 @@ export function DznLandingPage() {
   );
 }
 
-function HomeAliveBackground({ reducedMotion }: { reducedMotion: boolean }) {
+function HomeAliveBackground() {
   return (
     <div aria-hidden="true" className="dzn-home-background pointer-events-none fixed inset-0 z-0 overflow-hidden">
       <div className="dzn-home-bg-image" />
       <div className="dzn-home-haze" />
       <div className="dzn-home-grid" />
       <div className="dzn-home-horizon-glow" />
-      {reducedMotion ? null : (
-        <>
-          <div className="dzn-home-smoke dzn-home-smoke-one" />
-          <div className="dzn-home-smoke dzn-home-smoke-two" />
-          {Array.from({ length: 48 }).map((_, index) => (
-            <span
-              key={index}
-              className="dzn-home-particle"
-              style={{
-                left: `${(index * 29) % 100}%`,
-                top: `${(index * 43) % 100}%`,
-                animationDelay: `${(index % 16) * 0.32}s`,
-                animationDuration: `${12 + (index % 9)}s`,
-              }}
-            />
-          ))}
-        </>
-      )}
+      <div className="dzn-home-smoke dzn-home-smoke-one" />
+      <div className="dzn-home-smoke dzn-home-smoke-two" />
+      {Array.from({ length: 48 }).map((_, index) => (
+        <span
+          key={index}
+          className="dzn-home-particle"
+          style={{
+            left: `${(index * 29) % 100}%`,
+            top: `${(index * 43) % 100}%`,
+            animationDelay: `${(index % 16) * 0.32}s`,
+            animationDuration: `${12 + (index % 9)}s`,
+          }}
+        />
+      ))}
     </div>
   );
 }
@@ -1370,6 +1367,13 @@ function GameModeGrid({ counts, dataPending }: { counts: HomeStats["gameModes"];
       icon: Swords,
       theme: "hybrid",
     },
+    {
+      title: "Official Survival",
+      count: counts.survival,
+      description: "Scavenge for supplies, build shelter and survive other players under official-style rules.",
+      icon: Trees,
+      theme: "survival",
+    },
   ];
 
   return (
@@ -1383,14 +1387,14 @@ function GameModeGrid({ counts, dataPending }: { counts: HomeStats["gameModes"];
           View servers <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 sm:[&>a:last-child]:col-span-2 xl:grid-cols-5 xl:[&>a:last-child]:col-span-1">
         {modes.map((mode) => {
           const Icon = mode.icon;
           const count = numberOrZero(mode.count);
           return (
             <Link
               key={mode.title}
-              href="/servers"
+              href={"/servers?mode=" + (mode.theme === "hybrid" ? "pvp_pve" : mode.theme)}
               className={`dzn-game-mode-card dzn-game-mode-card--${mode.theme} group`}
             >
               <div className="relative z-10 flex h-full flex-col">
@@ -2040,6 +2044,7 @@ function normalizeHomeStats(payload: HomeStatsResponse): HomeStats {
       pve: numberOrZero(payload.gameModes?.pve),
       deathmatch: numberOrZero(payload.gameModes?.deathmatch),
       pvpPve: numberOrZero(payload.gameModes?.pvpPve),
+      survival: numberOrZero(payload.gameModes?.survival),
     },
     syncHealth: {
       active: numberOrZero(payload.syncHealth?.active),

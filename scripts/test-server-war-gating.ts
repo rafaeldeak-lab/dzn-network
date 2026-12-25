@@ -13,6 +13,9 @@ assert.equal(getServerWarRuleset("deathmatch_war").eligibleCategories.includes("
 assert.equal(getServerWarRuleset("pve_builder_cup").eligibleCategories.includes("pve"), true);
 assert.equal(getServerWarRuleset("pve_builder_cup").eligibleCategories.includes("pvp_pve"), true);
 assert.equal(getServerWarRuleset("longest_kill_cup").eligibleCategories.includes("deathmatch"), true);
+assert.equal(assertSameCategoryChallenge("survival", "Official Survival", "most_active_community"), "survival");
+assert.equal(assertSameCategoryChallenge("survival", "SURVIVAL", "exploration_race"), "survival");
+assert.throws(() => assertSameCategoryChallenge("survival", "pve", "exploration_race"), /same category/i);
 assert.deepEqual(getServerWarRuleset("hybrid_war").eligibleCategories, ["pvp_pve"]);
 assert.throws(() => assertServerWarCategoryEligible({ server_category: null }, "deathmatch_war"), /Set a server category/);
 assert.throws(() => assertServerWarCategoryEligible({ server_category: "pve" }, "deathmatch_war"), /not eligible/);

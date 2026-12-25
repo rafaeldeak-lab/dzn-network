@@ -1,5 +1,6 @@
 "use client";
 
+import { serverModeLabel } from "@/lib/server-modes";
 import { AlertTriangle, CheckCircle2, Gamepad2, KeyRound, Loader2, Search, ShieldCheck } from "lucide-react";
 import { useActiveProof } from "./use-active-proof";
 import field from "./profile-station.module.css";
@@ -495,7 +496,7 @@ function toServerChoices(rows: PublicServerOption[]) {
 
     const name = formatPublicServerName(safeText(row.server_name ?? row.name));
     const details = [
-      safeText(row.server_type)?.replaceAll("_", " "),
+      serverModeLabel(safeText(row.server_type), ""),
       row.map_name ? publicMapLabel(row.map_name) : null,
       safeText(row.platform),
       formatPlayerCount(row.current_players, row.max_players),

@@ -290,7 +290,7 @@ function crownMatchesCategory(crownKey: CrownKey, category: string, rank: number
   if (crownKey === "king_of_deathmatch") return category.includes("deathmatch");
   if (crownKey === "king_of_pve") return category === "pve";
   if (crownKey === "king_of_pvp") return category === "pvp" || category === "pvp_pve";
-  if (crownKey === "king_of_survival") return category === "pve" || category === "pvp_pve";
+  if (crownKey === "king_of_survival") return category === "survival" || category === "pve" || category === "pvp_pve";
   return false;
 }
 

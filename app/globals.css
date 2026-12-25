@@ -5531,6 +5531,12 @@ button.dzn-header-action {
   opacity: 0.54;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .dzn-home-background :is(.dzn-home-smoke, .dzn-home-particle) {
+    display: none;
+  }
+}
+
 .dzn-home-smoke {
   position: absolute;
   width: 70vw;
@@ -7504,6 +7510,14 @@ button.dzn-header-action {
   --mode-accent-soft: rgba(52, 211, 153, 0.15);
   --mode-border: rgba(52, 211, 153, 0.3);
   --mode-shadow: rgba(52, 211, 153, 0.18);
+}
+
+.dzn-game-mode-card--survival {
+  --mode-accent: #bef264;
+  --mode-accent-2: #22c55e;
+  --mode-accent-soft: rgba(163, 230, 53, 0.16);
+  --mode-border: rgba(163, 230, 53, 0.34);
+  --mode-shadow: rgba(163, 230, 53, 0.2);
 }
 
 .dzn-game-mode-card--hybrid {

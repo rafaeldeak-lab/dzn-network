@@ -1,3 +1,8 @@
+import { validateServerType } from "../functions/_lib/onboarding";
+import { onboardingCategory } from "../functions/_lib/server-categories";
+import { SERVER_CATEGORY_OPTIONS } from "../components/onboarding/server-category-options";
+import { serverModeLabel } from "../lib/server-modes";
+import "./test-public-server-directory-modes";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { listingPatch, sections, sectionUrl, selectedSection } from "../components/onboarding/settings-sections";
@@ -22,7 +27,18 @@ function includesAll(file: string, snippets: string[]) {
   }
 }
 
-assert.deepEqual(OWNER_SERVER_CATEGORIES.map((category) => category.value), ["pvp", "deathmatch", "pve", "pvp_pve"]);
+assert.deepEqual(OWNER_SERVER_CATEGORIES.map((category) => category.value), ["pvp", "deathmatch", "pve", "pvp_pve", "survival"]);
+for (const mode of SERVER_CATEGORY_OPTIONS) {
+  assert.equal(validateServerType(mode.type), true);
+  assert.equal(normalizeOwnerServerCategory(mode.label), mode.value);
+  assert.deepEqual(onboardingCategory(mode.type, mode.value), { valid: true, category: mode.value });
+}
+assert.equal(serverModeLabel("SURVIVAL"), "Official Survival");
+assert.equal(serverModeLabel("pvp_pve"), "PvP / PvE");
+assert.equal(validateServerType("FAKE"), false);
+assert.deepEqual(onboardingCategory("SURVIVAL", null), { valid: true, category: "survival" });
+assert.equal(onboardingCategory("SURVIVAL", "pve").valid, false);
+assert.equal(onboardingCategory("PVP", "survival").valid, false);
 assert.equal(normalizeOwnerServerCategory("PvP Only"), "pvp");
 assert.equal(normalizeOwnerServerCategory("Death Match"), "deathmatch");
 assert.equal(normalizeOwnerServerCategory("PvE"), "pve");

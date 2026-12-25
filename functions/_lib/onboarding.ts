@@ -1,3 +1,4 @@
+import { SERVER_MODES } from "../../lib/server-modes";
 import { decryptToken, encryptToken } from "./crypto";
 import { ensureLinkedServerMetadataColumns, requireDb } from "./db";
 import { getOwnerEntitlements } from "./plans";
@@ -101,7 +102,7 @@ type NitradoConnectionTokenRow = {
   token_auth_tag: string;
 };
 
-export const serverTypes: ServerType[] = ["PVP", "DEATHMATCH", "PVE", "PVP / PVE"];
+export const serverTypes: ServerType[] = SERVER_MODES.map((mode) => mode.type);
 export const allowedTags = [
   "Raid Focused",
   "Factions",
@@ -538,8 +539,8 @@ export async function saveLinkedServerNitradoService(
           nitrado_service_id = ?,
           nitrado_service_name = ?,
           server_name = ?,
-          server_type = ?,
-          server_category = COALESCE(?, server_category),
+          server_type = CASE WHEN lower(status) = 'live' THEN server_type ELSE ? END,
+          server_category = CASE WHEN lower(status) = 'live' THEN server_category ELSE COALESCE(?, server_category) END,
           tags_json = ?,
           region = ?,
           game = ?,

@@ -185,6 +185,14 @@ async function main() {
   });
   assert.equal(crossOwner.status, 403);
 
+  const survival = await invoke(env, cookieA, "PUT", { currentStep: 3, serverType: "SURVIVAL" });
+  assert.equal(survival.status, 200);
+  const conflict = await invoke(env, cookieA, "PUT", { currentStep: 3, serverType: "SURVIVAL", server_category: "pve" });
+  assert.equal(conflict.status, 400);
+  const resumed = await (await invoke(env, cookieA, "GET")).json() as { draft: { serverType: string; serverCategory: string } };
+  assert.equal(resumed.draft.serverType, "SURVIVAL");
+  assert.equal(resumed.draft.serverCategory, "survival");
+
   const cleared = await invoke(env, cookieA, "DELETE");
   assert.equal(cleared.status, 200);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM onboarding_drafts").get()?.n, 0);

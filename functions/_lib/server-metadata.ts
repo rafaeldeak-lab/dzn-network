@@ -1281,7 +1281,8 @@ export async function getDueMetadataRefreshServersFast(
 
 export function detectServerModeFromText(values: Array<string | null | undefined>) {
   const text = values.filter(Boolean).join(" ").toLowerCase();
-  const hasPve = /\b(pve|no\s*kos|roleplay|\brp\b|survival)\b/.test(text);
+  if (/\bofficial[\s/-]+survival\b|\bsurvival[\s/-]+official\b/.test(text)) return "SURVIVAL";
+  const hasPve = /\b(pve|no\s*kos|roleplay|\brp\b)\b/.test(text);
   const pvpText = text.replace(/\bno\s*kos\b/g, "");
   const hasPvp = /\b(pvp|kos|raid|raids|faction wars?)\b/.test(pvpText);
   if (hasPvp && hasPve) return "PVP / PVE";
@@ -1627,7 +1628,9 @@ async function normalizeMetadataValues(values: {
   const manualMode = existingSource === "manual";
   const serverMode = manualMode
     ? firstString(values.linkedServer.server_mode, values.linkedServer.server_type) ?? "PVP"
-    : detectServerModeFromText([values.hostname, values.description, tags, values.mapName, values.mission]);
+    : values.linkedServer.server_type === "SURVIVAL"
+      ? "SURVIVAL"
+      : detectServerModeFromText([values.hostname, values.description, tags, values.mapName, values.mission]);
   const rawMetadata = safeRawMetadata(values.rawMetadata);
   const playerCounts = resolveLivePlayerCounts({
     currentPlayers: values.currentPlayers,
