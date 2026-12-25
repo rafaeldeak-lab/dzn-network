@@ -44,6 +44,8 @@ type ArchiveItem = {
   author_display_name: string;
   author_role_label: string;
   original_body: string;
+  channel_name: string;
+  edited_body?: string;
   sent_at: string | null;
   deleted_at: string | null;
   deletion_kind: string | null;
@@ -114,6 +116,12 @@ export function DznCommsModerationPage() {
     }
   }, []);
 
+  const [searched, setSearched] = useState(false);
+  const resetSearch = useCallback(() => {
+    archiveAbortController.current?.abort();
+    archiveAbortController.current = null;
+    setArchive([]); setArchiveNextCursor(null); setArchiveError(null); setSearched(false);
+  }, []);
   const load = useCallback(async (clearNotice = true) => {
     setState("loading");
     if (clearNotice) setNotice(null);
@@ -128,22 +136,18 @@ export function DznCommsModerationPage() {
       setArchiveAvailable(payload.archive_available === true);
       setRetentionDays(payload.retention?.message_days ?? 30);
       setSelectedId((current) => (payload.reports ?? []).some((item) => item.message_id === current) ? current : payload.reports?.[0]?.message_id ?? null);
-      await loadArchive("all", "");
+      resetSearch();
       setState("ready");
     } catch {
       setState("error");
     }
-  }, [loadArchive]);
+  }, [resetSearch]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
-  useEffect(() => {
-    if (state !== "ready") return;
-    const timer = window.setTimeout(() => void loadArchive(archiveFilter, archiveQuery), 250);
-    return () => window.clearTimeout(timer);
-  }, [archiveFilter, archiveQuery, loadArchive, state]);
+  useEffect(() => () => archiveAbortController.current?.abort(), []);
   const selected = useMemo(() => reports.find((item) => item.message_id === selectedId) ?? null, [reports, selectedId]);
 
   async function moderate(action: Action) {
@@ -179,7 +183,7 @@ export function DznCommsModerationPage() {
             <button type="button" onClick={() => void load()} className="ml-auto inline-flex items-center gap-2 rounded-md border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-xs font-black text-cyan-100"><RefreshCw size={14} />Refresh</button>
           </nav>
           <div className="mt-5 flex flex-col justify-between gap-4 md:flex-row md:items-end">
-            <div><p className="text-[11px] font-black uppercase tracking-[0.22em] text-cyan-200">Private platform-owner workspace</p><h1 className="mt-2 text-3xl font-black sm:text-4xl">Global Chat moderation</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-400">Review reported messages, record a reason for every decision, and keep destructive actions auditable.</p></div>
+            <div><p className="text-[11px] font-black uppercase tracking-[0.22em] text-cyan-200">Private platform-owner workspace</p><h1 className="mt-2 text-3xl font-black sm:text-4xl">Chat moderation</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-400">Review reported messages, record a reason for every decision, and keep destructive actions auditable.</p></div>
             <div className="grid min-w-64 grid-cols-2 gap-2"><Metric label="Open reports" value={reports.reduce((sum, item) => sum + Number(item.report_count), 0)} /><Metric label="Retention" value={`${retentionDays} days`} /></div>
           </div>
         </header>
@@ -201,9 +205,9 @@ export function DznCommsModerationPage() {
           </div>
           {archiveAvailable ? <section className="mt-4 min-w-0 rounded-lg border border-violet-300/20 bg-black/35 p-4">
             <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center"><div><p className="text-[10px] font-black uppercase tracking-[0.18em] text-violet-200">Private platform-owner record</p><h2 className="mt-1 text-xl font-black">30-day message archive</h2><p className="mt-1 text-xs text-zinc-400">Original message text and deletion details are retained for safety review, then removed automatically.</p></div><span className="rounded-md border border-violet-300/25 bg-violet-300/10 px-3 py-2 text-xs font-black text-violet-100">{archive.length} matching</span></div>
-            <div className="mt-4 grid gap-2 md:grid-cols-[minmax(0,1fr)_180px]"><input value={archiveQuery} onChange={(event) => setArchiveQuery(event.target.value)} maxLength={80} placeholder="Search author or message text" aria-label="Search message archive" className="w-full rounded-md border border-white/15 bg-[#070b13] px-3 py-3 text-sm text-white outline-none focus:border-violet-300/60" /><select value={archiveFilter} onChange={(event) => setArchiveFilter(event.target.value as "all" | "visible" | "hidden" | "deleted")} aria-label="Archive filter" className="rounded-md border border-white/15 bg-[#070b13] px-3 py-3 text-sm text-white outline-none focus:border-violet-300/60"><option value="all">All message states</option><option value="visible">Visible</option><option value="hidden">Hidden</option><option value="deleted">Deleted</option></select></div>
+            <form onSubmit={(e) => {e.preventDefault(); if (archiveQuery.trim()) { setSearched(true); void loadArchive(archiveFilter, archiveQuery); }}} className="mt-4 grid gap-2 md:grid-cols-[minmax(0,1fr)_180px_auto]"><input value={archiveQuery} onChange={(event) => {resetSearch(); setArchiveQuery(event.target.value);}} maxLength={80} placeholder="Search person, room or message" aria-label="Search message archive" className="w-full rounded-md border border-white/15 bg-[#070b13] px-3 py-3 text-sm text-white outline-none focus:border-violet-300/60" /><select value={archiveFilter} onChange={(event) => {resetSearch(); setArchiveFilter(event.target.value as "all" | "visible" | "hidden" | "deleted");}} aria-label="Archive filter" className="rounded-md border border-white/15 bg-[#070b13] px-3 py-3 text-sm text-white outline-none focus:border-violet-300/60"><option value="all">All message states</option><option value="visible">Visible</option><option value="hidden">Hidden</option><option value="deleted">Deleted</option></select><button disabled={!archiveQuery.trim()} className="rounded-lg bg-violet-600 p-3 font-bold disabled:opacity-50">Search archive</button></form>
             {archiveError ? <p role="alert" className="mt-3 rounded-md border border-amber-300/25 bg-amber-300/[0.06] p-3 text-xs font-bold text-amber-100">{archiveError}</p> : null}
-            <div className="mt-3 grid max-h-[42vh] gap-2 overflow-auto pr-1">{archive.length === 0 ? (archiveError ? null : <p className="rounded-md border border-dashed border-white/10 p-4 text-sm text-zinc-500">No archived messages match this search.</p>) : archive.map((item) => <article key={item.message_id} className="rounded-md border border-white/10 bg-white/[0.03] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><strong className="text-sm text-white">{item.author_display_name}</strong><span className="ml-2 text-[10px] font-black uppercase text-cyan-200">{item.author_role_label}</span></div><ArchiveVisibilityBadge state={item.current_visibility_state} /></div><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">{item.original_body}</p><p className="mt-2 text-[10px] text-zinc-500">#{item.channel_slug} · Sent {formatDate(item.sent_at)}{item.deleted_at ? ` · ${item.deletion_kind?.replaceAll("_", " ") ?? "deleted"} ${formatDate(item.deleted_at)}${item.deleted_by_name ? ` by ${item.deleted_by_name}` : ""}` : ""}</p></article>)}</div>{archiveNextCursor ? <button type="button" disabled={archiveLoadingMore} onClick={() => { setArchiveLoadingMore(true); void loadArchive(archiveFilter, archiveQuery, archiveNextCursor, true).finally(() => setArchiveLoadingMore(false)); }} className="mt-3 min-h-10 rounded-md border border-violet-300/25 bg-violet-300/10 px-3 text-xs font-black text-violet-100 disabled:opacity-50">{archiveLoadingMore ? "Loading older messages" : "Load older messages"}</button> : null}
+            <div className="mt-3 grid max-h-[42vh] gap-2 overflow-auto pr-1">{archive.length === 0 ? (archiveError ? null : <p className="rounded-md border border-dashed border-white/10 p-4 text-sm text-zinc-500">{searched ? "No messages found yet." : "Search public chat, direct messages and groups for a support or safety issue."}</p>) : archive.map((item) => <article key={item.message_id} className="rounded-md border border-white/10 bg-white/[0.03] p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><strong className="text-sm text-white">{item.author_display_name}</strong><span className="ml-2 text-[10px] font-black uppercase text-cyan-200">{item.author_role_label}</span></div><ArchiveVisibilityBadge state={item.current_visibility_state} /></div><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">{item.original_body}</p>{item.edited_body && <p className="whitespace-pre-wrap break-words text-sm text-violet-200">Edited · {item.edited_body}</p>}<button className="text-sm text-cyan-200" onClick={() => {setArchiveQuery(item.channel_slug); setArchiveFilter("all"); void loadArchive("all",item.channel_slug);}}>View conversation · {item.channel_name}</button><p className="mt-2 text-[10px] text-zinc-500">#{item.channel_slug} · Sent {formatDate(item.sent_at)}{item.deleted_at ? ` · ${item.deletion_kind?.replaceAll("_", " ") ?? "deleted"} ${formatDate(item.deleted_at)}${item.deleted_by_name ? ` by ${item.deleted_by_name}` : ""}` : ""}</p></article>)}</div>{archiveNextCursor ? <button type="button" disabled={archiveLoadingMore} onClick={() => { setArchiveLoadingMore(true); void loadArchive(archiveFilter, archiveQuery, archiveNextCursor, true).finally(() => setArchiveLoadingMore(false)); }} className="mt-3 min-h-10 rounded-md border border-violet-300/25 bg-violet-300/10 px-3 text-xs font-black text-violet-100 disabled:opacity-50">{archiveLoadingMore ? "Loading older messages" : "Load older messages"}</button> : null}
           </section> : null}
         </>)}
       </div>

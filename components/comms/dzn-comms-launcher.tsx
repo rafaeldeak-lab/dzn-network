@@ -1,5 +1,6 @@
 "use client";
 
+import { SiteAlerts } from "./chat-tools";
 import { BellRing, Bot, ChevronRight, MessageCircle, MessagesSquare, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -33,6 +34,8 @@ export function DznCommsLauncher({ inSettingsHeader = false }: { inSettingsHeade
   if (!inSettingsHeader && (route === "/dashboard/server-settings" || route === "/player")) return null;
 
   return (
+    <>
+    <SiteAlerts />
     <details
       ref={disclosureRef}
       onKeyDown={(event) => {
@@ -144,5 +147,6 @@ export function DznCommsLauncher({ inSettingsHeader = false }: { inSettingsHeade
         </section>
       </div>
     </details>
+    </>
   );
 }
