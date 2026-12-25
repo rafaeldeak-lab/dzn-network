@@ -6,7 +6,7 @@ import { encryptToken } from "../functions/_lib/crypto";
 import { onRequest as goLive } from "../functions/api/onboarding/go-live";
 import { onRequest as testSetup } from "../functions/api/onboarding/test";
 import { onRequest as validate } from "../functions/api/nitrado/validate-token";
-import { isDayZXbox, xboxSessionSummary } from "../functions/_lib/private-xbox";
+import { canRefreshXboxLink, isDayZXbox, xboxSessionSummary } from "../functions/_lib/private-xbox";
 import { trackingBlock } from "../functions/_lib/tracking-platform";
 import { verifyNitradoSetupService, getOnboardingServiceProof, saveOnboardingServiceChecks } from "../functions/_lib/onboarding-service-proof";
 import { storePendingNitradoToken } from "../functions/_lib/onboarding";
@@ -117,6 +117,11 @@ async function main() {
     {
       const xbox = { game: "dayzxb", platform: "Xbox" };
       assert.ok(isDayZXbox(xbox));
+      for (const status of ["pending", "live", "deleted", "merged", "archived", null]) {
+        const existing = { guild_id: "123456", status };
+        assert.equal(canRefreshXboxLink(existing, "123456"), status === "pending" || status === "live");
+        assert.equal(canRefreshXboxLink(existing, "other"), false);
+      }
       assert.ok(!isDayZXbox({ game: "dayzps", platform: "Xbox" }));
       assert.ok(!isDayZXbox({ game: "dayzxb", platform: "PC" }));
       assert.match(trackingBlock(xbox) ?? "", /paused/);
@@ -236,7 +241,20 @@ async function main() {
       }
     }
 
-    for (const game of ["dayz", "dayzps", "dayzxb", "dayzstandalone"]) {
+    // A saved proof for a different platform must not turn into another Xbox activation.
+    for (const game of ["dayzxb", "dayz"]) {
+      const { db, env, cookie } = await fixture();
+      checkedFetch(() => provider(game, { platform: "Xbox One" }));
+      const result = await invoke(goLive, env, cookie, "POST", { linked_server_id: "server", publishReview: true, pilot: true });
+      assert.equal(result.status, 400);
+      assert.equal((await result.json() as { code: string }).code, "xbox_paused");
+      assert.equal(db.sqlite.prepare("SELECT status FROM linked_servers").get()?.status, "pending");
+      assert.equal(db.sqlite.prepare("SELECT dayz_service_detected FROM onboarding_checks").get()?.dayz_service_detected, 0);
+      db.sqlite.close();
+      scenarios++;
+    }
+
+    for (const game of ["dayz", "dayzps", "dayzstandalone"]) {
       const { db, env, cookie } = await fixture();
       const calls: string[] = [];
       checkedFetch(() => provider(game, { id: 999 }), calls);

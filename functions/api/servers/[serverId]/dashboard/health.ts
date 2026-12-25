@@ -899,7 +899,7 @@ function sanitize(error: unknown) {
 
 function normalizeAdmFilename(value: unknown) {
   const text = String(value ?? "").trim();
-  const match = text.match(/DayZServer_(?:PS4|Xbox|XB|XB1|XboxOne)_x64_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.ADM/i);
+  const match = text.match(/DayZServer_(?:PS4|X1|Xbox|XB|XB1|XboxOne)_x64_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.ADM/i);
   return (match?.[0] ?? text.split(/[\\/]/).pop() ?? text).toLowerCase();
 }
 

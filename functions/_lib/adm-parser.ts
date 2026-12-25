@@ -264,6 +264,8 @@ export function normaliseWeaponName(value: string | null | undefined): string | 
   return trimmed || null;
 }
 
+const packedTent = /\bpacked\s+((?:(?:medium|large|car|party|canopy)\s+)?tent)(?:<[^<>]+>)?\s+with\s+([^<>]+?)(?:\s*<[^<>]+>)?\s*$/i;
+
 export function classifyAdmEvent(rawLine: string, context: AdmParseContext = {}): AdmEventType {
   const line = rawLine.trim();
   const body = parseTimestamp(line, context).body;
@@ -292,7 +294,7 @@ export function classifyAdmEvent(rawLine: string, context: AdmParseContext = {})
   if (/\bMounted\s+.+?\s+on\s+/i.test(body)) return "player_mounted_object";
   if (/\bUnmounted\s+.+?\s+from\s+/i.test(body)) return "player_unmounted_object";
   if (/\bdestroyed\s+.+?\s+with\s+/i.test(body)) return "player_destroyed_object";
-  if (/\bfolded\s+.+$/i.test(body)) return "player_folded_structure";
+  if (/\bfolded\s+.+$/i.test(body) || packedTent.test(body)) return "player_folded_structure";
   if (/\bis choosing to respawn\b/i.test(body)) return "player_choosing_respawn";
   if (/\bplaced\b/i.test(body)) return "player_placed_object";
   if (context.inPlayerList && /^Player\s+"/i.test(body)) return "playerlist_entry";
@@ -571,10 +573,12 @@ function parseSinglePlayerEvent(
 
   if (eventType === "player_folded_structure") {
     const folded = /\bfolded\s+(.+?)$/i.exec(timestamp.body);
-    const foldedObject = folded?.[1]?.trim() ?? null;
+    const packed = packedTent.exec(timestamp.body);
+    const foldedObject = folded?.[1]?.trim() ?? packed?.[1]?.trim() ?? null;
     return {
       ...base,
       action: "folded",
+      tool: packed?.[2]?.trim() ?? null,
       buildPart: foldedObject,
       targetObject: foldedObject,
       objectType: foldedObject,

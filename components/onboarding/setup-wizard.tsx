@@ -582,7 +582,7 @@ export function SetupWizard() {
       }));
       if (!validatedLinkedServerId) throw new Error("Save the selected server before running checks.");
       setOperation("logs");
-      const result = await testOnboarding(validatedLinkedServerId);
+      const result = await testOnboarding(validatedLinkedServerId, true);
       const mergedChecks = mergeChecksWithBotStatus(result.checks, latestBotStatus, selectedGuild);
       setChecks(mergedChecks);
       setVerificationProgress({
@@ -872,7 +872,8 @@ export function SetupWizard() {
                 {step === 5 && validatedLinkedServerId && selectedServiceData &&
                   /dayzxb|xbox|^xb|^x1\b/i.test([selectedServiceData.platform, selectedServiceData.game].join(" ")) ? (
                   <PrivateXboxReview key={validatedLinkedServerId} id={validatedLinkedServerId} name={selectedServiceData.name} />
-                ) : step === 5 ? (
+                ) : null}
+                {step === 5 ? (
                   <ReviewStep
                     guild={selectedGuildData}
                     service={selectedServiceData}
@@ -909,7 +910,7 @@ export function SetupWizard() {
               <div ref={alertRef} role="alert" className="mt-5 scroll-m-6 rounded-lg border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-sm font-bold text-amber-100">
                 {message.startsWith("Xbox tracking is in testing") ? (
                   <><p>Xbox tracking is in testing. New links are paused.</p>
-                    <p className="mt-2 font-normal">DZN recognised an Xbox rental. Only the approved private test can connect while we verify session tracking. A replacement token or a different plan won’t change this.</p></>
+                    <p className="mt-2 font-normal">DZN recognised an Xbox rental. Only the approved pilot server can connect while we verify Xbox tracking. A replacement token or a different plan won’t change this.</p></>
                 ) : message}
                 {/current plan allows/i.test(message) ? (
                   <Link
@@ -976,10 +977,10 @@ function PrivateXboxReview({ id, name }: { id: string; name: string }) {
 
   const stats = result?.summary;
   return (
-    <section aria-label="Private Xbox test" className="space-y-5">
-      <p className="text-xs font-bold uppercase tracking-widest text-cyan-300">Private Xbox test · Owner only</p>
+    <section aria-label="Xbox session check" className="mb-6 space-y-3 rounded-xl border border-cyan-300/25 bg-cyan-950/20 p-5">
+      <p className="text-xs font-bold uppercase tracking-widest text-cyan-300">Xbox pilot · Session check</p>
       <h2 className="break-words text-2xl font-black">{name}</h2>
-      <p className="text-sm text-slate-300">DZN checks the latest admin log here. This test stays out of public listings and rankings.</p>
+      <p className="text-sm text-slate-300">This checks sessions in the latest admin log. Use Run test below to verify the server, then Go live to publish its profile and stats. The game password stays private.</p>
       <div className="rounded-xl border border-cyan-300/25 bg-cyan-500/5 p-4" role="status">
         {checking && <p className="mb-2 flex items-center gap-2 text-sm text-cyan-200"><Loader2 className="h-4 w-4 motion-safe:animate-spin" />Checking Xbox access and matching joins with logouts in the latest admin log…</p>}
         <p className="font-bold">{failure || (!result ? "" : !stats ? "Waiting for a readable admin log" :
@@ -1549,7 +1550,7 @@ function TokenStep({
     >
       <div className="mb-5 rounded-lg border border-amber-300/25 bg-amber-300/[0.06] p-4 text-sm text-amber-100">
         <p className="font-bold">Xbox tracking is in testing. New links are paused.</p>
-        <p className="mt-1">This applies to Xbox only. Unless you’re in the private test, wait for Xbox support before creating a token. Approved testers can use Method A.</p>
+        <p className="mt-1">This applies to Xbox only. Unless you’re in the Xbox pilot, wait for Xbox support before creating a token. Approved testers can use Method A.</p>
       </div>
       <div className="grid gap-5 xl:grid-cols-[1fr_330px]">
         <div className="space-y-5">
@@ -1935,7 +1936,8 @@ function ReviewStep({
 }) {
   const [manualAdmPath, setManualAdmPath] = useState("");
   const setupReview = getSetupReviewState({ guild, service, checks, botStatus, verificationProgress });
-  const canGoLive = setupReview.requiredPassed;
+  const xboxPilot = /dayzxb|xbox|^xb|^x1\b/i.test([service?.platform, service?.game].join(" "));
+  const canGoLive = setupReview.requiredPassed && (!xboxPilot || Boolean(checks?.admLogsFound));
   const categoryLabel = getServerCategoryOption(serverCategory)?.label ?? "Not set";
   return (
     <Step title="Review & Test" icon={ShieldCheck} description="Confirm details and run the owner verification checks before publishing.">
@@ -1981,7 +1983,7 @@ function ReviewStep({
       </div>
       {!canGoLive ? (
         <p className="mt-4 rounded-lg border border-white/10 bg-black/24 px-4 py-3 text-sm font-bold leading-6 text-zinc-300">
-          Run the test and pass the required Discord server, DZN bot, Nitrado, DayZ service, and metadata checks before publishing. ADM read pending is a warning, not a hard block.
+          Run the test and pass the required Discord server, DZN bot, Nitrado, DayZ service, and metadata checks before publishing. {xboxPilot ? "The Xbox pilot also needs a readable admin log." : "You can publish while the admin log check is pending."}
         </p>
       ) : null}
       <AdvancedDiagnostics

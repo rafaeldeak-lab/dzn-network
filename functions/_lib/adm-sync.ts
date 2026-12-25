@@ -8,6 +8,7 @@ import {
 import { getCurrentLinkedServer, requireDb, saveServerAdmPath } from "./db";
 import { isMockNitrado } from "./mock";
 import {
+  admConfigPath,
   detectNitradoAdmLogs,
   fetchReadableNitradoAdmFiles,
   fetchReadableNitradoAdmLines,
@@ -7137,12 +7138,12 @@ export async function runAdmWorkerSyncTick(
             selected.latest_adm_path,
             selected.target_adm_path,
             selected.adm_path,
-            directFileName ? `dayzps/config/${directFileName}` : null,
+            directFileName ? admConfigPath(directFileName) : null,
           ]
         : [
             selected.target_adm_path,
             ...latestPathCandidates,
-            directFileName ? `dayzps/config/${directFileName}` : null,
+            directFileName ? admConfigPath(directFileName) : null,
           ]),
     );
 
@@ -7172,7 +7173,7 @@ export async function runAdmWorkerSyncTick(
         selectedLinkedServerId: selected.id,
         selectedServiceId: selected.nitrado_service_id,
         selectedAdmFile: directFileName,
-        selectedAdmPath: directPath ?? `dayzps/config/${directFileName}`,
+        selectedAdmPath: directPath ?? admConfigPath(directFileName),
         pendingJobs,
         failed: 1,
         message: "No Nitrado token is available for ADM Worker file read.",
@@ -7186,7 +7187,7 @@ export async function runAdmWorkerSyncTick(
         selectedLinkedServerId: selected.id,
         selectedServiceId: selected.nitrado_service_id,
         selectedAdmFile: directFileName,
-        selectedAdmPath: directPath ?? `dayzps/config/${directFileName}`,
+        selectedAdmPath: directPath ?? admConfigPath(directFileName),
         pendingJobs,
         skippedNotDue: 1,
         message: "ADM Worker paused before direct ADM file read to stay within the scheduled invocation budget. Work will continue next tick.",
@@ -7210,7 +7211,7 @@ export async function runAdmWorkerSyncTick(
         selectedLinkedServerId: selected.id,
         selectedServiceId: selected.nitrado_service_id,
         selectedAdmFile: directFileName,
-        selectedAdmPath: directPath ?? `dayzps/config/${directFileName}`,
+        selectedAdmPath: directPath ?? admConfigPath(directFileName),
         pendingJobs,
         unavailable: 1,
         skippedNotDue: 1,
@@ -7224,7 +7225,7 @@ export async function runAdmWorkerSyncTick(
         selectedLinkedServerId: selected.id,
         selectedServiceId: selected.nitrado_service_id,
         selectedAdmFile: directFileName,
-        selectedAdmPath: directPath ?? `dayzps/config/${directFileName}`,
+        selectedAdmPath: directPath ?? admConfigPath(directFileName),
         pendingJobs,
         skippedNotDue: 1,
         message: "ADM Worker paused after token preparation to stay within the scheduled invocation budget. Work will continue next tick.",
@@ -7240,7 +7241,7 @@ export async function runAdmWorkerSyncTick(
         selectedLinkedServerId: selected.id,
         selectedServiceId: selected.nitrado_service_id,
         selectedAdmFile: directFileName,
-        selectedAdmPath: directPath ?? `dayzps/config/${directFileName}`,
+        selectedAdmPath: directPath ?? admConfigPath(directFileName),
         pendingJobs,
         skippedNotDue: 1,
         message: error.message,
@@ -7250,7 +7251,7 @@ export async function runAdmWorkerSyncTick(
       token,
       serviceId: selected.nitrado_service_id,
       fileName: directFileName,
-      originalPath: directPath ?? `dayzps/config/${directFileName}`,
+      originalPath: directPath ?? admConfigPath(directFileName),
       options: {
         mode: "full",
         fullDownloadFallback: explicitTargetFileName ? true : false,
@@ -7272,7 +7273,7 @@ export async function runAdmWorkerSyncTick(
     const scope = verifyAdmServerScope(selected, crypto.randomUUID());
     const discoveredFile: DiscoveredAdmFileForSync = {
       name: directFileName,
-      path: read.selectedPath ?? directPath ?? `dayzps/config/${directFileName}`,
+      path: read.selectedPath ?? directPath ?? admConfigPath(directFileName),
       timestamp: extractAdmTimestampScore(directFileName),
     };
     const lines = splitAdmText(read.text ?? "");
@@ -8294,7 +8295,7 @@ function sanitizeWorkerTargetAdmFilename(value: string | null | undefined) {
 }
 
 function sanitizeWorkerTargetAdmPath(value: string | null | undefined, filename: string) {
-  const expected = /^dayzserver_(?:xb|xbox)/i.test(filename) ? `dayzxb/config/${filename}` : `dayzps/config/${filename}`;
+  const expected = admConfigPath(filename);
   if (typeof value !== "string") return expected;
   const normalized = value.trim().replace(/\\/g, "/");
   if (!normalized || normalized.length > 320 || normalized.includes("..") || /[\u0000-\u001f]/.test(normalized)) return expected;
@@ -9553,7 +9554,7 @@ async function refreshAdmBuildReparsePublicCache(env: Env, linkedServerId: strin
 }
 
 function getAdmDateFromFilename(filename: string | null | undefined) {
-  const match = String(filename ?? "").match(/DayZServer_(?:PS4|Xbox|XB|XB1|XboxOne)_x64_(\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}\.ADM/i);
+  const match = String(filename ?? "").match(/DayZServer_(?:PS4|X1|Xbox|XB|XB1|XboxOne)_x64_(\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}\.ADM/i);
   return match?.[1] ?? null;
 }
 

@@ -4121,7 +4121,7 @@ function ServerDashboard({
                     className="min-h-10 w-full rounded-lg border border-white/10 bg-black/35 px-3 py-2 text-xs font-bold text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-emerald-300/55"
                   />
                   <span className="text-[11px] font-semibold leading-5 text-zinc-500">
-                    Enter a filename or dayzps/config path. DZN will never use this as an external URL.
+                    Enter an ADM filename or a path under dayzps/config or dayzxb/config.
                   </span>
                 </label>
               </div>
@@ -4960,16 +4960,16 @@ function buildAdmAutoSyncTargetPayload(value: string): {
   if (!raw) return {};
   const normalized = raw.replace(/\\/g, "/");
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(normalized) || normalized.includes("..") || /[\u0000-\u001f]/.test(normalized)) {
-    return { error: "Enter a filename or dayzps/config path, not a URL or traversal path." };
+    return { error: "Enter a filename or a local DayZ config path." };
   }
   const parts = normalized.replace(/^\/+/, "").split("/");
   if (parts.some((part) => !part)) return { error: "ADM file path contains an empty path segment." };
   const fileName = parts.at(-1) ?? "";
   if (!/^DayZServer_[A-Za-z0-9_-]+\.ADM$/i.test(fileName)) return { error: "Enter a valid DayZServer .ADM filename." };
-  const expectedPath = /^dayzserver_(?:xb|xbox)/i.test(fileName) ? `dayzxb/config/${fileName}` : `dayzps/config/${fileName}`;
+  const expectedPath = /^dayzserver_(?:xb|xbox|x1_)/i.test(fileName) ? `dayzxb/config/${fileName}` : `dayzps/config/${fileName}`;
   const path = parts.length === 1 ? expectedPath : parts.join("/");
   if (path.toLowerCase() !== expectedPath.toLowerCase()) {
-    return { error: "ADM file path must be the filename or dayzps/config/<filename>." };
+    return { error: expectedPath.startsWith("dayzxb/") ? "ADM file path must be the filename or dayzxb/config/<filename>." : "ADM file path must be the filename or dayzps/config/<filename>." };
   }
   return {
     payload: {

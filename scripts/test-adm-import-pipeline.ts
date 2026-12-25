@@ -23,6 +23,7 @@ import {
   type AdmSyncContext,
   buildAdmBackfillPlan,
 } from "../functions/_lib/adm-sync";
+import { admConfigPath } from "../functions/_lib/nitrado";
 import { parseAdmLines } from "../functions/_lib/adm-parser";
 import { classifyParsedBuildEvent, rebuildServerBuildStats } from "../functions/_lib/build-events";
 import type { Env } from "../functions/_lib/types";
@@ -1096,6 +1097,58 @@ async function main() {
     false,
     "A completed null-rank refresh without an ADM timestamp must not repeat on every scheduled heartbeat.",
   );
+
+  // Isolated X1 replay. Keep solo environmental deaths separate from attributed PvP.
+  {
+    const filename = "DayZServer_X1_x64_2026-05-31_20-01-53.ADM";
+    assert.equal(admConfigPath(filename), "dayzxb/config/" + filename);
+    assert.equal(admConfigPath(fixtureName), "dayzps/config/" + fixtureName);
+    const tentActions = parseAdmLines([
+      '20:01:55 | Player "Builder" (id=BUILD_ID pos=<1, 2, 3>) placed Medium Tent<MediumTent>',
+      '20:01:58 | Player "Builder" (id=BUILD_ID pos=<1, 2, 3>) packed Medium Tent with Hands ',
+    ]).map(classifyParsedBuildEvent);
+    assert.equal(tentActions[0]?.category, "storage");
+    assert.equal(tentActions[1]?.eventType, "folded");
+    assert.equal(tentActions[1]?.targetObject, "Medium Tent");
+    assert.equal(tentActions[1]?.score, 0);
+    const solo = [
+      'AdminLog started on 2026-05-31 at 20:01:53',
+      '20:01:54 | Player "Builder" (id=BUILD_ID) is connected',
+      '20:02:00 | Player "Builder" (id=BUILD_ID pos=<8200.8, 7003.2, 353.2>) placed Fireplace',
+      '20:02:03 | Player "Builder" (id=BUILD_ID pos=<8200.8, 7003.2, 353.2>) placed Fence Kit<FenceKit>',
+      '20:02:05 | Player "Builder" (id=BUILD_ID pos=<8200.8, 7003.2, 353.2>)Built base on Fence with Shovel',
+      '20:02:08 | Player "Builder" (id=BUILD_ID pos=<8200.8, 7003.2, 353.2>)Dismantled Upper Wooden Wall from Fence with Hatchet',
+      '20:03:01 | Player "Builder" (DEAD) (id=BUILD_ID pos=<8250.8, 7003.2, 353.2>) killed by Infected',
+      '20:04:51 | Player "Builder" (id=BUILD_ID) has been disconnected',
+    ];
+    const pvp = [
+      '20:04:53 | Player "Builder" (id=BUILD_ID) is connected',
+      '20:04:54 | Player "Rival" (id=RIVAL_ID) is connected',
+      '20:05:01 | Player "Rival" (DEAD) (id=RIVAL_ID pos=<6427.9, 8104.8, 333.0>) killed by Player "Builder" (id=BUILD_ID pos=<6410.2, 8089.4, 339.5>) with M4-A1 from 24.38 meters',
+    ];
+    for (const opponents of [false, true]) {
+      const db = new MemoryD1();
+      const env = makeEnv(db);
+      const args = { linkedServerId, filename, admText: (opponents ? [...solo, ...pvp] : solo).join("\n"), source: "scheduled_nitrado" as const, chunkSize: 4 };
+      await createAdmImportJobForServer(env, args);
+      let completed = 0;
+      for (let i = 0; !completed && i < 10; i++) {
+        completed = (await processPendingAdmImportJobs(env, { maxJobs: 1, maxChunksPerJob: 1 })).completedJobs;
+      }
+      assert.equal(completed, 1);
+      for (const replay of [false, true]) {
+        if (replay) await importAdmTextForServer(env, args);
+        assert.deepEqual(db.buildEvents.map(e => e.event_type), ["placed", "built", "dismantled"]);
+        assert.equal(db.serverStats.get(linkedServerId)?.total_kills, opponents ? 1 : 0);
+        assert.equal(db.serverStats.get(linkedServerId)?.total_deaths, opponents ? 2 : 1);
+        assert.equal(db.killEvents.length, opponents ? 1 : 0);
+        if (opponents) {
+          assert.equal(db.killEvents[0]?.weapon, "M4-A1");
+          assert.equal(db.killEvents[0]?.distance, 24.38);
+        }
+      }
+    }
+  }
 
   const buildFixtureName = "DayZServer_PS4_x64_2026-05-31_20-01-53.ADM";
   const buildFixtureLines = [
