@@ -1,0 +1,121 @@
+// Run after the static export. All routes, including checkout and identity, are isolated from the network.
+import assert from "node:assert/strict";
+import { mkdir, stat } from "node:fs/promises";
+import path from "node:path";
+import { chromium } from "playwright";
+
+const root = path.resolve("out");
+const screenshots = process.env.DZN_PRICING_QA_OUTPUT;
+if (screenshots) await mkdir(screenshots, { recursive:true });
+const origin = "https://pricing.test";
+const browser = await chromium.launch({ headless:true });
+try {
+  for (const [width, mode] of [[1440,"ready"], [900,"login"], [390,"ready"], [320,"paused"], [1024,"confirmation_pending"], [375,"cancelled"]]) {
+    const reduced = width === 320;
+    const page = await browser.newPage({ viewport:{ width, height:940 }, reducedMotion:reduced ? "reduce" : "no-preference", serviceWorkers:"block" });
+    const errors = [];
+    const shot = async name => { if (screenshots) await page.screenshot({ animations:"disabled", path:path.join(screenshots, name + "-" + width + ".png") }); };
+    const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "Overflow at " + width);
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/*", async route => {
+      const request = route.request(), url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      const key = url.pathname;
+      if (key === "/api/player/vault" && request.method() === "POST" && request.postDataJSON()?.action === "check_in") return route.fulfill({ json:{ ok:true } });
+      if (!["GET","HEAD"].includes(request.method()) || key.includes("checkout")) {
+        errors.push(request.method() + " " + key);
+        return route.abort();
+      }
+      if (key.startsWith("/api/")) {
+        if (key === "/api/billing/plans") return route.fulfill({ json:{ plans:["starter","pro"].map(plan_key => ({ plan_key, configured:true, checkout_enabled:mode !== "paused" })) } });
+        if (key === "/api/auth/me") return route.fulfill({ json:mode === "login" ? { authenticated:false } : { authenticated:true, user:{ id:"fixture", username:"Test owner" }, linkedServers:[], linkedServer:null } });
+        if (key === "/api/display-currency" && width === 320) return route.fulfill({ json:{ currency:"IDR", rate:21175, asOf:"2026-10-12" } });
+        return route.fulfill({ json:{ ok:true } });
+      }
+      const file = path.resolve(root, key.slice(1));
+      if (file.startsWith(root + path.sep)) {
+        for (const candidate of [file, file + ".html", path.join(file, "index.html")]) {
+          if ((await stat(candidate).catch(() => null))?.isFile()) return route.fulfill({ path:candidate });
+        }
+      }
+      return route.fulfill({ status:404 });
+    });
+    try {
+      await page.goto(origin + "/pricing?intent=owner_setup&returnTo=%2Fsetup&billing=" + mode, { waitUntil:"networkidle" });
+      const plans = page.locator("#choose-plan");
+      const button = name => page.getByRole("button", { name, exact:true });
+      const jump = async name => {
+        const item = page.getByRole("navigation", { name:"Owner plans" }).getByRole("link", { name, exact:true });
+        await item.click();
+        await page.waitForFunction(hash => {
+          const rect = document.getElementById(hash.slice(1)).getBoundingClientRect();
+          const nav = document.querySelector('nav[aria-label="Owner plans"]');
+          return nav?.querySelector('[aria-current]')?.hash === hash && rect.top >= nav.getBoundingClientRect().bottom - 1 && rect.top < innerHeight / 2;
+        }, await item.getAttribute("href"));
+      };
+      page.setDefaultTimeout(4000);
+      await fits();
+      await shot("plans");
+      if (mode === "confirmation_pending") {
+        assert.equal(await plans.getByRole("button").count(), 0);
+        await page.getByText(/hasn’t confirmed your subscription yet/).waitFor();
+      } else if (mode === "login") {
+        assert.equal(await plans.getByRole("link", { name:/Sign in to choose/ }).count(), 2);
+      } else {
+        for (const plan of ["Starter","Pro"]) assert.equal(await button("Choose " + plan).isDisabled(), mode === "paused");
+        if (mode === "cancelled") await page.getByText(/Checkout cancelled/).waitFor();
+        if (mode === "paused") {
+          assert.match(await plans.innerText(), /Billed.*GBP/);
+          assert.equal(await plans.getByText(/Checkout is currently unavailable/).count(), 2);
+        }
+      }
+      const pause = button("Pause outpost animation");
+      assert.equal(await pause.isVisible(), !reduced);
+      if (!reduced) {
+        await pause.click();
+        assert.equal(await page.locator("header [data-paused=true]").count(), 1);
+        await button("Play outpost animation").click();
+      }
+      if (width <= 790) {
+        for (const plan of ["pro", "starter"]) {
+          await plans.locator('a[href="#' + plan + '-plan"]').click();
+          await page.waitForFunction(id => Math.abs(document.getElementById(id).getBoundingClientRect().top - parseFloat(getComputedStyle(document.getElementById(id)).scrollMarginTop)) < 2, plan + "-plan");
+        }
+      }
+      await jump("Compare");
+      const rows = page.getByRole("row");
+      for (const [label, count] of [["Servers",4], ["Profiles",8], ["Stats & events",7], ["Promotion & Discord",7]]) {
+        await button(label).click();
+        assert.equal(await rows.count(), count + (width >= 640 ? 1 : 0));
+        await fits();
+      }
+      await button("Differences only").click();
+      await button("Stats & events").click();
+      assert.equal(await page.getByText("Network rankings", { exact:true }).isVisible(), false);
+      await button("Differences only").click();
+      await page.getByText("Network rankings", { exact:true }).waitFor();
+      await shot("comparison");
+      await jump("Pro tools");
+      for (const name of ["Analytics","Discord","Server profile","Server Wars","Server sync","Discovery"]) {
+        await button(name).click();
+        await page.getByRole("heading", { name, exact:true }).waitFor();
+        await fits();
+      }
+      await shot("tools");
+      await jump("FAQs");
+      for (const item of await page.locator("#questions details").all()) {
+        await item.locator("summary").click();
+        await item.locator("p").waitFor();
+        await fits();
+      }
+      await jump("Plans");
+      await shot("prices");
+      assert.deepEqual(errors, []);
+      console.log("Passed", width, mode);
+    } catch (error) {
+      await shot("failure");
+      console.error(width, errors.slice(0, 2));
+      throw error;
+    } finally { await page.close(); }
+  }
+} finally { await browser.close(); }
