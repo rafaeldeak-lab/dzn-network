@@ -4,7 +4,7 @@ import Image from "next/image";
 import dynamic from "next/dynamic";
 import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
 import { ArrowLeft, ArrowUpRight, Pause, Play, UserRound } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 const DznOperationalGlobe = dynamic(
@@ -93,13 +93,7 @@ const motionArt: Record<DznFeatureArtworkVariant, ReactNode> = {
       <path className="dzn-art__trace dzn-art__trace--fine" d="M527 432 H905" />
     </>
   ),
-  events: (
-    <>
-      <path className="dzn-art__trace dzn-art__trace--orange" d="M96 142 H295 V275 H418 M904 142 H705 V275 H582" />
-      <path className="dzn-art__trace" d="M96 422 H295 V289 H418 M904 422 H705 V289 H582" />
-      <circle className="dzn-art__pulse dzn-art__pulse--orange" cx="500" cy="282" r="46" />
-    </>
-  ),
+  events: null,
   "owner-tools": (
     <>
       <path className="dzn-art__trace dzn-art__trace--fine" d="M321 160 H884 M321 216 H884 M321 272 H884" />
@@ -231,6 +225,58 @@ function subscribeToReducedMotion(onChange: () => void) {
 
 function getReducedMotionPreference() {
   return window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY).matches;
+}
+
+function ServerWarsPreview({ poster, sizes }: { poster: string; sizes: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+  const reducedMotion = useSyncExternalStore(subscribeToReducedMotion, getReducedMotionPreference, () => true);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || failed || reducedMotion || typeof IntersectionObserver === "undefined") return;
+
+    let visible = false;
+    function updatePlayback() {
+      if (!video) return;
+      if (!visible || document.hidden) {
+        video.pause();
+        return;
+      }
+      if (!video.hasAttribute("src")) video.src = "/media/feature-artwork/events-bracket.mp4";
+      video.play().catch((error) => {
+        if (error.name !== "AbortError" && video === videoRef.current) setFailed(true);
+      });
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.25;
+      updatePlayback();
+    }, { threshold: 0.25 });
+    observer.observe(video);
+    document.addEventListener("visibilitychange", updatePlayback);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", updatePlayback);
+      video.pause();
+    };
+  }, [failed, reducedMotion]);
+
+  if (failed || reducedMotion) {
+    return <Image src={poster} alt="" sizes={sizes} fill style={{ objectFit: "contain" }} />;
+  }
+
+  return (
+    <video
+      ref={videoRef}
+      muted
+      loop
+      playsInline
+      preload="none"
+      poster={poster}
+      onError={() => setFailed(true)}
+      style={{ width: "100%", height: "100%", display: "block", objectFit: "contain" }}
+    />
+  );
 }
 
 function PlayerHubFeaturePreview() {
@@ -423,6 +469,8 @@ export function DznFeatureArtwork({
         <LeaderboardFeaturePreview />
       ) : variant === "player-hub" ? (
         <PlayerHubFeaturePreview />
+      ) : variant === "events" ? (
+        <ServerWarsPreview poster={src} sizes={sizes} />
       ) : (
         <>
           <Image
