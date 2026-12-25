@@ -3,18 +3,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import Link from "next/link";
 import { ArrowRight, Bell, Check, Star, LockKeyhole, Search, X, Plus } from "lucide-react";
 import { sendCommsMessage, updateConversation, type CommsChannel, type CommsHistoryMessage } from "./comms-history-client";
 import { ReleasePing } from "./release-alerts";
 import ui from "./chat.module.css";
 
-export const privacy = "Only members can join. For support and safety, the DZN platform owner can search messages, including originals, deleted messages and reported versions, for 30 days from sending.";
-
 export function ChatPrivacy(){
-  return <details className={ui.privacy}>
-    <summary><LockKeyhole size={13}/> Chat privacy · 30 days &amp; owner access</summary>
-    <p>{privacy} Members can forward copies. New members can see retained group history.</p>
-  </details>;
+  return <Link className={ui.privacy} href="/terms#chat" target="_blank" rel="noopener noreferrer">
+    <LockKeyhole size={13} aria-hidden="true"/> Chat terms &amp; privacy
+    <span className="sr-only"> (opens in a new tab)</span>
+  </Link>;
 }
 
 export function Sheet({title,close,children}:{title:string;close:()=>void;children:ReactNode}) {
@@ -235,7 +234,7 @@ export function Conversations({inbox,close,open,initial,group}:{group?:string;in
   return <Sheet title={group?"Invite a player":"New conversation"} close={close}>
     {!group && inbox.data.requests.length>0 && <div className={ui.requests}><h3>Invitations</h3>{inbox.data.requests.map(i=><div key={i.slug}><strong>{i.sender} · {i.name}</strong>
       <button disabled={busy} onClick={()=>submit({action:"accept",slug:i.slug})}>Accept</button><button disabled={busy} onClick={()=>submit({action:"decline",slug:i.slug})}>Decline</button></div>)}</div>}
-    <p>{group?"New members can read retained messages in this group.":"Choose one player for a DM or up to nine for a group."} Invites last seven days.</p>
+    <p>{group?"Choose a player to invite to this group.":"Choose one player for a DM or up to nine for a group."} Invites last seven days.</p>
     <label className={ui.search}><Search size={17}/><input value={query} maxLength={60} onChange={e=>setQuery(e.target.value)} placeholder="Recent player or @public-handle" aria-label="Find a player"/></label>
     <div className={ui.chips}>{ids.map(id=><button key={id} onClick={()=>toggle(id,picked[id])}>{picked[id]} <X size={15}/></button>)}</div>
     <div className={ui.list}>

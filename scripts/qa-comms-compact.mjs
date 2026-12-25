@@ -50,7 +50,7 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
     if(pathname==="/api/dzn-pulse/config")return route.fulfill({json:{ok:true,dznPulseEnabled:true}});
     if(pathname.startsWith("/api/dzn-pulse/"))return route.fulfill({json:{ok:true,unreadCount:0,notifications:[],campaigns:[],items:[],popups:[]}});
     if(pathname.startsWith("/api/"))return route.fulfill({json:{ok:false},status:401});
-    const file=resolve(root,"."+(pathname==="/community"?"/community.html":pathname));
+    const file=resolve(root,"."+(["/community","/terms","/privacy"].includes(pathname)?pathname+".html":pathname));
     if(!file.startsWith(root+sep))return route.abort();
     try{return route.fulfill({body:readFileSync(file),contentType:({"html":"text/html","js":"text/javascript","css":"text/css","woff2":"font/woff2","webp":"image/webp","gif":"image/gif"})[file.split(".").at(-1)]||"application/octet-stream"});}
     catch{return route.fulfill({status:404,body:""});}
@@ -92,11 +92,21 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
     await tap("Stickers");await tap("Base camp");
     assert.equal(await page.getByLabel("Message",{exact:true}).inputValue(),"[Sticker:camp]");
     await button("Player details for Bluejay").last().click();await button("Mention").waitFor();await tap("Close");
-    await rooms();await tap("DZN Assist");
+    const policyLink=page.getByRole("dialog").getByRole("link",{name:/Chat terms & privacy/});
+    async function checkChatTerms(){
+      await policyLink.waitFor();
+      assert.equal(await policyLink.getAttribute("href"),"/terms#chat");
+      assert.equal(await policyLink.getAttribute("target"),"_blank");
+      assert.doesNotMatch(await page.getByRole("dialog").innerText(),/platform owner can search|retained group history|30 days & owner access/i);
+    }
+    await rooms();await tap("Chat privacy & safety");await checkChatTerms();await tap("Close");
+    await rooms();await tap("New conversation");await checkChatTerms();await tap("Close");
+    // Closing New conversation returns to the open list of rooms.
+    await tap("DZN Assist");
     await page.locator("#dzn-assist").waitFor();await tap("Close");
     await rooms();await tap("Pin Night patrol");
     await page.getByRole("button",{name:/Night patrol Group/}).click();
-    await tap("Details");await tap("Mute conversation");await tap("Unmute conversation");await page.getByText("Manage",{exact:true}).click();
+    await tap("Details");await checkChatTerms();await tap("Mute conversation");await tap("Unmute conversation");await page.getByText("Manage",{exact:true}).click();
     await button("Transfer ownership").waitFor();await tap("Close");
     await rooms();await page.getByRole("button",{name:/DZN Updates (New|Official)/i}).click();
     await tap("Follow DZN Updates");
@@ -138,6 +148,19 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
       await page.locator("#dzn-updates-title").waitFor();
       await page.locator('#dzn-updates a[href="/community#global-chat"]').first().click();
       await button("Choose GIF").waitFor();
+    }
+    if(width===390 || width===1440){
+      await page.goto("http://localhost/terms#chat");
+      const terms=page.locator("#chat");
+      await terms.waitFor();
+      assert.match(await terms.innerText(),/only investigates a chat after someone makes a report/i);
+      assert.match(await terms.innerText(),/automatic checks run even without a report/i);
+      assert.equal(await terms.getByRole("link").getAttribute("href"),"/privacy#chat");
+      await page.goto("http://localhost/privacy#chat");
+      await terms.waitFor();
+      assert.match(await terms.innerText(),/up to 30 days/i);
+      assert.match(await terms.innerText(),/only to investigate a report/i);
+      assert.equal(await terms.getByRole("link").getAttribute("href"),"/terms#chat");
     }
     assert.deepEqual(errors,[]);
   } catch(error) {
