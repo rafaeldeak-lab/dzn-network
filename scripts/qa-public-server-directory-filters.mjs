@@ -20,6 +20,8 @@ const pvp = listing("pvp-listing", "PvP Listing", "pvP");
 const pve = listing("pve-listing", "PvE Listing", " pve ");
 const mixed = listing("mixed-survival", "Mixed Survival", "PvP/PvE");
 
+const survival = listing("wild", "Living off the land", "survival");
+
 const scenarios = [
   {
     name: "production-shape with stale case-sensitive totals",
@@ -36,22 +38,23 @@ const scenarios = [
   },
   {
     name: "mixed catalogue without API counts",
-    servers: [nuketown, arena, pvp, pve, mixed],
+    servers: [nuketown, arena, pvp, pve, mixed, survival],
     spotlightServers: [nuketown],
     recommendedServers: [arena, pvp, pve, mixed],
     checks: [
-      ["All", [nuketown, arena, pvp, pve, mixed]],
+      ["All", [nuketown, arena, pvp, pve, mixed, survival]],
       ["DEATHMATCH", [nuketown, arena]],
       ["PVP", [pvp]],
       ["PVE", [pve]],
       ["PVP / PVE", [mixed]],
-      ["All", [nuketown, arena, pvp, pve, mixed]],
+      ["Official Survival", [survival]],
+      ["All", [nuketown, arena, pvp, pve, mixed, survival]],
     ],
-    modeCounts: [["Deathmatch", 2], ["PvP Servers", 1], ["PvE Servers", 1]],
+    modeCounts: [["Deathmatch", 2], ["PvP Servers", 1], ["PvE Servers", 1], ["PvP / PvE", 1], ["Official Survival", 1]],
   },
 ];
 
-const mime = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2" };
+const mime = { ".mp4": "video/mp4", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".woff2": "font/woff2" };
 const fixture = createServer(async (request, response) => {
   try {
     if (request.method !== "GET" && request.method !== "HEAD") { response.writeHead(405).end(); return; }
@@ -110,29 +113,30 @@ try {
 
     await page.goto(`${origin}/servers`);
     const directory = page.getByRole("region", { name: "Standard server directory" });
-    const spotlight = page.getByRole("region", { name: "Featured Pro Listings" });
-    const recommended = page.getByRole("region", { name: "Recommended Servers" });
-    const count = (visible) => `${visible} visible of ${scenario.servers.length} verified`;
+    const spotlight = directory.locator('article[data-placement="spotlight"]');
+    const recommended = directory.locator('article[data-placement="recommended"]');
+    const count = (visible) => `${visible} of ${scenario.servers.length}`;
     await page.getByText(count(scenario.servers.length), { exact: true }).waitFor();
 
     for (const [mode, matching] of scenario.checks) {
-      const filterButton = page.getByRole("button", { name: mode, exact: true });
+      const filterButton = page.getByRole("button", { name: new RegExp(`^${mode}$`, "i") });
       await filterButton.click();
       const expected = new Set(matching.map((server) => server.server_name));
       const actual = new Set(await directory.locator("article h2").allTextContents());
+      assert.equal(await page.locator("main article").count(), matching.length, "A community can only appear once across all groups.");
       assert.deepEqual(actual, expected, `${scenario.name}: ${mode} standard directory`);
       assert.equal(await page.getByText(count(expected.size), { exact: true }).count(), 1, `${scenario.name}: ${mode} visible count`);
       assert.equal(await spotlight.getByRole("heading", { name: nuketown.server_name, exact: true }).count(), expected.has(nuketown.server_name) ? 1 : 0, `${scenario.name}: ${mode} spotlight`);
       if (scenario.recommendedServers) {
         const recommendedExpected = new Set(scenario.recommendedServers.map((server) => server.server_name).filter((name) => expected.has(name)));
-        assert.deepEqual(new Set(await recommended.locator("article h3").allTextContents()), recommendedExpected, `${scenario.name}: ${mode} recommended cards`);
+        assert.deepEqual(new Set(await recommended.locator("h2").allTextContents()), recommendedExpected, `${scenario.name}: ${mode} recommended cards`);
       }
     }
 
     assert.equal(await page.getByRole("button", { name: "All", exact: true }).getAttribute("aria-pressed"), "true", `${scenario.name}: All selected after returning from a mode filter`);
-    assert.equal(await page.getByRole("button", { name: "DEATHMATCH", exact: true }).getAttribute("aria-pressed"), "false", `${scenario.name}: Deathmatch deselected`);
+    assert.equal(await page.getByRole("button", { name: "Deathmatch", exact: true }).getAttribute("aria-pressed"), "false", `${scenario.name}: Deathmatch deselected`);
     for (const [label, expected] of scenario.modeCounts) {
-      const total = page.getByText(label, { exact: true }).and(page.locator("p")).locator("..").locator("p").first();
+      const total = page.getByRole("button", { name: label.replace(" Servers", ""), exact: true }).locator("span");
       assert.equal(await total.innerText(), String(expected), `${scenario.name}: ${label} total`);
     }
     assert.deepEqual(errors, [], `${scenario.name}: browser errors`);

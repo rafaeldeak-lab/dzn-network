@@ -14,11 +14,14 @@ const noop = () => {};
 const servers = renderToStaticMarkup(createElement(AppRouterContext.Provider, {
   value: { bfcacheId: "test", back: noop, forward: noop, refresh: noop, push: noop, replace: noop, prefetch: noop },
 }, createElement(PublicNetwork)));
-const metricLabels = ["Total Servers", "PvP Servers", "PvE Servers", "Deathmatch", "Stats Sync"];
-for (const label of metricLabels) {
-  assert.match(servers, new RegExp(`>Syncing</p><p[^>]*>${label}</p>`));
+// The directory now shows the total once in its hero and one count on each mode filter.
+assert.match(servers, />\s*Syncing<\/span>/);
+assert.doesNotMatch(servers, /0 Active|0 Pending|0 active|0 pending|0 verified/i);
+for (const mode of ["All", "PvP", "Deathmatch", "PvE", "PvP / PvE", "Official Survival"]) {
+  const button = servers.split('<button').find((part) => part.startsWith(` type="button" aria-label="${mode}"`));
+  assert.ok(button, `Missing ${mode} count`);
+  assert.match(button.split("</button>")[0], /<span aria-hidden="true">–<\/span>/);
 }
-assert.doesNotMatch(servers, /0 Active, 0 Pending/);
 
 const leaderboards = renderToStaticMarkup(createElement(LeaderboardsPage));
 for (const label of ["Servers Ranked", "Kills Tracked", "Longest Kill"]) {

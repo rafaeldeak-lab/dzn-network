@@ -5,6 +5,10 @@ import { explorationPreviewCells, formatPublicVisibilitySummary, publicListingPl
 import { motion } from "framer-motion";
 import {
   Activity,
+  ArrowDownWideNarrow,
+  ChevronDown,
+  Trees,
+  X,
   ArrowLeft,
   ArrowRight,
   BarChart3,
@@ -42,12 +46,14 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { publicServerStatusEvidence, publicServerStatusPresentation } from "@/lib/public-server-status";
+import { listingMode, serverModeLabel } from "@/lib/server-modes";
 import { PUBLIC_SERVER_DIRECTORY_MODES, countPublicServerDirectoryModes, matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
 import { PublicVaultShowcase } from "@/components/vault/public-vault-showcase";
 
 import { AnimatedBackground } from "@/components/dzn/animated-background";
 import { BadgeShowcase, ServerCardBadges, ServerProfileFrame, ServerThemeBanner } from "@/components/badges/server-visuals";
-import { LiveServerRail } from "@/components/servers/live-server-rail";
+import { useVisibleFilm } from "@/components/events/CompetitionFilm";
+import dir from "./server-directory.module.css";
 import { fetchJsonWithRetry } from "@/lib/client-fetch";
 import type { PlanVisualTreatment, ProfileFrameVisual, ServerThemeBannerVisual, VisualBadge } from "@/lib/badges/visuals";
 import type { PublicLockedBadge } from "@/lib/badges/rules";
@@ -362,6 +368,8 @@ type PublicStats = {
   pvpServers: number;
   pveServers: number;
   deathmatchServers: number;
+  pvpPveServers: number;
+  survivalServers: number;
   statsSyncActive: number;
   statsSyncPending: number;
 };
@@ -478,21 +486,21 @@ const SavedServersContext = createContext<SavedServersContextValue | null>(null)
 export function PublicNetwork() {
   const router = useRouter();
   const slug = useSyncExternalStore(subscribeToPath, getCurrentSlug, getServerSlugSnapshot);
-  const initialCache = loadPublicNetworkCache(slug);
-  const [servers, setServers] = useState<PublicServer[]>(() => slug ? [] : initialCache?.servers ?? []);
-  const [server, setServer] = useState<PublicServer | null>(() => slug ? initialCache?.server ?? null : null);
-  const [stats, setStats] = useState<PublicStats | null>(() => slug ? null : initialCache?.stats ?? null);
-  const [serverGroups, setServerGroups] = useState<PublicServerGroups>(() => slug ? emptyPublicServerGroups() : publicServerGroupsFromPayload(initialCache, initialCache?.servers ?? []));
-  const [filter, setFilter] = useState<PublicServerDirectoryFilter>("All");
-  const [loading, setLoading] = useState(() => !initialCache);
-  const [loadState, setLoadState] = useState<PublicLoadState>(() => initialCache ? "loaded" : "loading_initial");
+  // Restore only redacted snapshots in the load effect, after the exported HTML hydrates.
+  const [servers, setServers] = useState<PublicServer[]>([]);
+  const [server, setServer] = useState<PublicServer | null>(null);
+  const [stats, setStats] = useState<PublicStats | null>(null);
+  const [serverGroups, setServerGroups] = useState<PublicServerGroups>(emptyPublicServerGroups);
+  const filter = useSyncExternalStore<PublicServerDirectoryFilter>(subscribeToPath, currentDirectoryFilter, () => "All");
+  const [loading, setLoading] = useState(true);
+  const [loadState, setLoadState] = useState<PublicLoadState>("loading_initial");
   const [error, setError] = useState("");
   const [reloadNonce, setReloadNonce] = useState(0);
   const [savedServerIds, setSavedServerIds] = useState<Set<string>>(() => new Set());
   const [savingServerIds, setSavingServerIds] = useState<Set<string>>(() => new Set());
   const [savedServersStatus, setSavedServersStatus] = useState<SavedServersStatus>("loading");
   const [savedServersError, setSavedServersError] = useState("");
-  const visibleDataRef = useRef(Boolean(initialCache));
+  const visibleDataRef = useRef(false);
 
   useEffect(() => {
     if (!hasLoggedBoostedServerDisplayPolished) {
@@ -537,7 +545,7 @@ export function PublicNetwork() {
       setLoading(!cached && !hasVisibleData);
       setLoadState(!cached && !hasVisibleData ? "loading_initial" : "refreshing");
       setError("");
-      if (cached) {
+      if (cached && !visibleDataRef.current) {
         setServer(requestedSlug ? cached.server ?? null : null);
         setServers(requestedSlug ? [] : cached.servers ?? []);
         setStats(requestedSlug ? null : cached.stats ?? null);
@@ -565,7 +573,7 @@ export function PublicNetwork() {
           setLoadState(matchedServer ? "loaded" : "empty_real_data");
           if (matchedServer) console.log("DZN SERVER PROFILE SCOPED DATA LOADED");
         } else {
-          const nextServers = Array.isArray(payload.servers) ? payload.servers : [];
+          const nextServers = Array.isArray(payload.servers) ? uniquePublicServers(payload.servers) : [];
           const nextStats = payload.stats ?? null;
           const nextGroups = publicServerGroupsFromPayload(payload, nextServers);
           setServers(nextServers);
@@ -581,7 +589,7 @@ export function PublicNetwork() {
       } catch (loadError) {
         if (controller.signal.aborted) return;
         const fallback = loadPublicNetworkCache(requestedSlug);
-        if (fallback) {
+        if (fallback && !visibleDataRef.current) {
           setServer(requestedSlug ? fallback.server ?? null : null);
           setServers(requestedSlug ? [] : fallback.servers ?? []);
           setStats(requestedSlug ? null : fallback.stats ?? null);
@@ -606,10 +614,6 @@ export function PublicNetwork() {
   }, [reloadNonce, slug]);
 
   const sortedServers = useMemo(() => [...servers].sort((a, b) => serverSortRank(a) - serverSortRank(b)), [servers]);
-  const filteredServers = useMemo(
-    () => filterPublicServerGroup(sortedServers, filter),
-    [filter, sortedServers],
-  );
   const calculatedStats = useMemo(() => {
     if (!stats) return buildStats(servers);
     // Responses and snapshots from an older deployment can still have case-sensitive mode counts.
@@ -735,14 +739,14 @@ export function PublicNetwork() {
 
   return (
     <SavedServersContext.Provider value={savedServersContext}>
-      <main className="dzn-public-server-page relative min-h-screen overflow-hidden bg-[#02030a] text-white">
-        <AnimatedBackground compactOnMobile />
+      <main className={`dzn-public-server-page relative min-h-screen overflow-hidden bg-[#02030a] text-white ${slug ? "" : dir.root}`}>
+        {slug ? <AnimatedBackground compactOnMobile /> : <div className={dir.sky} aria-hidden />}
         <div className="relative z-10 flex min-h-screen flex-col">
-          <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-5 py-6 sm:px-6 lg:px-8">
+          <div className={`mx-auto flex w-full max-w-7xl flex-1 flex-col ${slug ? "px-5 py-6" : "px-3 py-3"} sm:px-6 lg:px-8`}>
             {slug ? (
               <ServerProfileShell server={server} loading={loading} error={error} loadState={loadState} onRetry={() => setReloadNonce((value) => value + 1)} />
             ) : (
-              <ServerBrowser servers={filteredServers} allServers={servers} groups={serverGroups} stats={calculatedStats} filter={filter} setFilter={setFilter} loading={loading} loadState={loadState} error={error} onRetry={() => setReloadNonce((value) => value + 1)} />
+              <ServerBrowser allServers={sortedServers} groups={serverGroups} stats={calculatedStats} filter={filter} setFilter={setDirectoryFilter} loading={loading} loadState={loadState} error={error} onRetry={() => setReloadNonce((value) => value + 1)} />
             )}
           </div>
         </div>
@@ -752,7 +756,6 @@ export function PublicNetwork() {
 }
 
 function ServerBrowser({
-  servers,
   allServers,
   groups,
   stats,
@@ -763,7 +766,6 @@ function ServerBrowser({
   error,
   onRetry,
 }: {
-  servers: PublicServer[];
   allServers: PublicServer[];
   groups: PublicServerGroups;
   stats: PublicStats;
@@ -774,95 +776,207 @@ function ServerBrowser({
   error: string;
   onRetry: () => void;
 }) {
+  const saved = useContext(SavedServersContext);
+  const player = useVisibleFilm();
+  const [query, setQuery] = useState("");
+  const [platform, setPlatform] = useState("");
+  const [order, setOrder] = useState("discovery");
+  const [savedOnly, setSavedOnly] = useState(false);
   const isPreview = allServers.some((server) => server.is_locked);
   const initialError = loadState === "error_initial";
   const realEmpty = loadState === "empty_real_data";
-  const visibleGroups = useMemo(() => publicServerGroupsForFilter(groups, filter, allServers), [allServers, filter, groups]);
+  const available = !initialError && !loading;
+  const onlySaved = savedOnly && saved?.status === "ready" && !isPreview;
+  const platforms = [...new Set(allServers.map(directoryPlatform).filter(Boolean))].sort();
+  const activePlatform = platforms.includes(platform) ? platform : "";
+  const terms = searchText(query).split(" ").filter(Boolean);
+  const placements = useMemo(
+    () => directoryPlacements(publicServerGroupsForFilter(groups, filter, allServers)),
+    [allServers, filter, groups],
+  );
+  const matches = allServers.filter((server) => {
+    if (onlySaved && !saved.savedServerIds.has(server.linked_server_id)) return false;
+    if (activePlatform && directoryPlatform(server) !== activePlatform) return false;
+    if (!terms.length) return true;
+    const description = searchText([
+      server.server_name, server.guild_name, server.public_region_label, directoryPlatform(server),
+      server.platform, server.map_name && publicMapLabel(server.map_name), modeInfo(server.server_type).label,
+      ...parseTags(server.tags_json),
+    ].join(" "));
+    return terms.every((word) => description.includes(word));
+  });
+  const listings = filterPublicServerGroup(matches, filter);
+  listings.sort((a, b) => {
+    if (order === "players") return (b.current_players ?? -1) - (a.current_players ?? -1);
+    if (order === "rating") return (b.average_rating ?? -1) - (a.average_rating ?? -1) || b.review_count - a.review_count;
+    if (order === "rank") return (a.rank || Number.MAX_SAFE_INTEGER) - (b.rank || Number.MAX_SAFE_INTEGER);
+    // Keep promoted order and the supplied spotlight rotation ahead of organic listings.
+    if (advertisingRank(a) || advertisingRank(b)) return advertisingRank(b) - advertisingRank(a);
+    return (placements.get(a.linked_server_id)?.index ?? Number.MAX_SAFE_INTEGER) - (placements.get(b.linked_server_id)?.index ?? Number.MAX_SAFE_INTEGER);
+  });
+  function reset() {
+    setQuery("");
+    setFilter("All");
+    setPlatform("");
+    setSavedOnly(false);
+  }
+
   return (
-    <div className="pb-16 pt-3 sm:pt-16">
-      <motion.header
-        initial={{ opacity: 0, y: 18 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45 }}
-        className="max-w-4xl"
-      >
-        <h1 className="text-4xl font-black uppercase tracking-normal text-white sm:text-6xl">DZN Network Servers</h1>
-        <p className="mt-4 max-w-2xl text-lg leading-8 text-zinc-300">
-          Browse verified DayZ communities connected to DZN Network.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link
-            href="/seasons"
-            className="inline-flex items-center gap-2 rounded-lg border border-purple-400/35 bg-purple-500/12 px-4 py-2 text-xs font-black uppercase tracking-[0.14em] text-purple-100 shadow-[0_0_18px_rgba(168,85,247,0.16)] transition hover:border-purple-300/70 hover:bg-purple-500/20"
-          >
-            <Trophy className="h-4 w-4" aria-hidden="true" />
-            Seasons
-          </Link>
+    <div className={dir.directory}>
+      <header className={dir.hero}>
+        <video ref={player} src="/media/server-directory/relay.mp4" poster="/media/server-directory/relay.webp"
+          preload="none" muted loop playsInline disablePictureInPicture aria-hidden="true" tabIndex={-1} />
+        <div className={dir.copy}>
+          <span className={dir.kicker}><RadioTower size={16} aria-hidden /> DZN Network <b>/</b> Servers</span>
+          <h1>Find your <em>server</em></h1>
+          <div className={dir.summary}>
+            <span><Globe2 size={16} aria-hidden /> {available ? <><strong>{stats.totalServers}</strong> verified {stats.totalServers === 1 ? "server" : "servers"}</> : initialError ? "Server list unavailable" : "Syncing"}</span>
+            {available && <span><Activity size={16} aria-hidden />Stats sync <strong>{stats.statsSyncActive} active</strong>{stats.statsSyncPending ? ` · ${stats.statsSyncPending} pending` : ""}</span>}
+          </div>
         </div>
-      </motion.header>
+        <Link href="/seasons" className={dir.seasons}><Trophy size={16} aria-hidden /> Seasons <ArrowRight size={15} aria-hidden /></Link>
+      </header>
 
-      {!initialError ? <StatsRow stats={loading ? null : stats} /> : null}
-      {isPreview ? (
-        <LoginToUnlockBanner
-          className="mt-6"
-          returnTo="/servers"
-          title="Discord login required for full server stats"
-          text="Log in with Discord to view detailed stats, reviews, recent activity, player rankings, and server Discord invites."
-        />
-      ) : null}
-
-      <LiveServerRail className="mt-7" />
-
-      <section className="mt-8">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-2">
-            {filters.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setFilter(item)}
-                aria-pressed={filter === item}
-                className={`rounded-lg border px-4 py-2 text-xs font-black uppercase transition ${
-                  filter === item
-                    ? "border-violet-300/45 bg-violet-500/20 text-white shadow-[0_0_24px_rgba(139,92,246,0.25)]"
-                    : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-violet-300/30 hover:text-white"
-                }`}
-              >
-                {item}
+      <section aria-label="Find a server" className={dir.finder}>
+        <div className={dir.toolbar}>
+          <div className={dir.search}>
+            <Search size={19} aria-hidden />
+            <input type="search" aria-label="Search servers" placeholder="Search servers, maps or tags" maxLength={120}
+              autoComplete="off" value={query} onChange={(event) => setQuery(event.target.value)} />
+            {query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={17} /></button>}
+          </div>
+          <label className={dir.select}>
+            <Gamepad2 size={18} aria-hidden />
+            <select aria-label="Platform" value={activePlatform} onChange={(event) => setPlatform(event.target.value)}>
+              <option value="">All platforms</option>
+              {platforms.map((value) => <option key={value}>{value}</option>)}
+            </select>
+            <ChevronDown size={16} aria-hidden />
+          </label>
+          <label className={dir.select}>
+            <ArrowDownWideNarrow size={18} aria-hidden />
+            <select aria-label="Sort servers" value={order} onChange={(event) => setOrder(event.target.value)}>
+              <option value="discovery">Discover</option>
+              <option value="players">Most players</option>
+              <option value="rating">Top rated</option>
+              <option value="rank">Best rank</option>
+            </select>
+            <ChevronDown size={16} aria-hidden />
+          </label>
+        </div>
+        <div className={dir.modes} role="group" aria-label="Game mode">
+          {filters.map((item) => {
+            const { label, icon: Icon } = modeInfo(item);
+            const count = filterPublicServerGroup(matches, item).length;
+            const countId = `mode-count-${item.replace(/[^a-z0-9]/gi, "")}`;
+            return (
+              <button type="button" key={item} aria-label={label} aria-describedby={available ? countId : undefined} aria-pressed={filter === item} onClick={() => setFilter(item)}>
+                <Icon size={16} aria-hidden />{label}<span aria-hidden>{available ? count : "–"}</span>
+                {available && <small id={countId} hidden>{count} matching {count === 1 ? "server" : "servers"}</small>}
               </button>
-            ))}
-          </div>
-          <div className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-black/28 px-4 py-3 text-sm font-bold text-zinc-300">
-            <Search className="h-4 w-4 text-violet-200" />
-            {initialError ? "Server list unavailable" : loading ? "Scanning network..." : `${servers.length} visible of ${allServers.length} verified`}
-          </div>
+            );
+          })}
         </div>
+      </section>
 
-        {error ? <MessagePanel message={error} onRetry={onRetry} /> : null}
-        {loading ? <ServerSkeletonGrid /> : null}
-        {!loading && !error && realEmpty && servers.length === 0 ? <EmptyPublicState /> : null}
-        {!loading && !error && !realEmpty ? <VisibilityDiscoverySections groups={visibleGroups} /> : null}
-        {!loading && servers.length > 0 ? (
-          <section className="mt-8" aria-label="Standard server directory">
-            <VisibilitySectionHeader
-              icon={RadioTower}
-              eyebrow="Standard Servers"
-              title="All Public Servers"
-              copy="Free and Pro listings remain visible here. Featured placements do not change competitive rank, score, K/D, or reviews."
-              meta={`${servers.length} visible listings`}
-            />
-            <div className="mt-4 grid gap-4 lg:grid-cols-2">
-              {servers.map((item, index) => (
-                <ServerCard key={item.public_slug} server={item} index={index} />
+      {isPreview && (
+        <Link href="/login?returnTo=%2Fservers" className={dir.unlock}>
+          <Lock size={15} aria-hidden /> Log in with Discord for full stats, invites and saved servers <ArrowRight size={16} aria-hidden />
+        </Link>
+      )}
+      {error ? <MessagePanel message={error} onRetry={onRetry} /> : null}
+      {loading ? <ServerSkeletonGrid /> : null}
+      {available && realEmpty ? <EmptyPublicState /> : null}
+      {available && !realEmpty && (
+        <section aria-label="Standard server directory">
+          <div className={dir.results}>
+            <h2 aria-live="polite" aria-atomic="true">{onlySaved ? "Saved servers" : "All Public Servers"} <span>{listings.length} of {allServers.length}</span></h2>
+            {saved?.status === "ready" && !isPreview && (
+              <button className={dir.saved} type="button" aria-label="Saved servers only" aria-pressed={onlySaved} onClick={() => setSavedOnly(!onlySaved)}>
+                <Star size={16} fill={onlySaved ? "currentColor" : "none"} aria-hidden />Saved
+              </button>
+            )}
+            {filter !== "All" || query || activePlatform || onlySaved ? (
+              <button type="button" onClick={reset}>Reset filters <X size={14} aria-hidden /></button>
+            ) : null}
+          </div>
+          {listings.length ? (
+            <div className={dir.grid}>
+              {listings.map((item) => (
+                <ServerCard key={item.linked_server_id || item.public_slug} server={item} placement={placements.get(item.linked_server_id)?.placement} />
               ))}
             </div>
-          </section>
-        ) : null}
-      </section>
+          ) : (
+            <div className={dir.empty}>
+              <Search size={26} aria-hidden />
+              <h3>{onlySaved && !saved.savedServerIds.size ? "No saved servers yet" : "No matching servers"}</h3>
+              <p>{onlySaved && !saved.savedServerIds.size ? "Use the star on a server to keep it here." : "Try another name or change the filters."}</p>
+              <button type="button" onClick={reset}>Show all servers <ArrowRight size={16} aria-hidden /></button>
+            </div>
+          )}
+          <details className={dir.guide}>
+            <summary><Compass size={16} aria-hidden /> How discovery works <ChevronDown size={15} aria-hidden /></summary>
+            <p>Free and Pro listings remain visible here. Featured placements do not change competitive rank, score, K/D or reviews.</p>
+            <p>Pro servers can rotate through the spotlight.</p>
+            <p>Recommended by activity, reputation, profile quality and visibility settings.</p>
+          </details>
+        </section>
+      )}
       <HistoricalServerArchive />
     </div>
   );
 }
+
+function directoryPlatform(server: PublicServer) {
+  const platform = server.platform?.trim() ?? "";
+  if (/^(ps(n|4|5)?|playstation)/i.test(platform)) return "PlayStation";
+  if (/^(xbox|xb1)/i.test(platform)) return "Xbox";
+  return platform;
+}
+
+function searchText(value: string) {
+  return value.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function modeInfo(value: string) {
+  if (value === "All") return { label: value, icon: Globe2, art: "mixed" };
+  const label = serverModeLabel(value, "Community");
+  switch (listingMode(value)?.value) {
+    case "pvp": return { label, icon: Crosshair, art: "pvp" };
+    case "pve": return { label, icon: ShieldCheck, art: "pve" };
+    case "deathmatch": return { label, icon: Skull, art: "deathmatch" };
+    case "pvp_pve": return { label, icon: Swords, art: "mixed" };
+    case "survival": return { label, icon: Trees, art: "survival" };
+    default: return { label, icon: Compass, art: "mixed" };
+  }
+}
+
+const placementInfo = {
+  spotlight: { title: "Featured Pro Listings", label: "Pro spotlight", icon: Crown },
+  featured: { title: "Featured Servers", label: "Featured", icon: Sparkles },
+  recommended: { title: "Recommended Servers", label: "Recommended", icon: Compass },
+} as const;
+type DirectoryPlacement = keyof typeof placementInfo;
+
+// One canonical listing per community. Use group IDs only, never a different copy of its public fields.
+function directoryPlacements(groups: PublicServerGroups) {
+  const result = new globalThis.Map<string, { placement: DirectoryPlacement; index: number }>();
+  const { spotlightServers, featuredServers, recommendedServers } = groups;
+  if (!spotlightServers.length && !featuredServers.length && !recommendedServers.length) return result;
+  function add(group: PublicServer[], placement: DirectoryPlacement, limit: number) {
+    let count = 0;
+    for (const server of group) {
+      if (result.has(server.linked_server_id)) continue;
+      result.set(server.linked_server_id, { placement, index: result.size });
+      if (++count === limit) break;
+    }
+  }
+  add(spotlightServers, "spotlight", 3);
+  add(featuredServers, "featured", 4);
+  add(recommendedServers, "recommended", 6);
+  return result;
+}
+
 
 function HistoricalServerArchive() {
   const [servers, setServers] = useState<Array<{ slug: string; name: string }>>([]);
@@ -878,190 +992,15 @@ function HistoricalServerArchive() {
   }, []);
   if (!servers.length) return null;
   return (
-    <section className="mt-12 rounded-xl border border-white/10 bg-white/[0.03] p-5 sm:p-6" aria-label="Historical servers">
-      <h2 className="text-xl font-black text-white">Historical servers</h2>
-      <p className="mt-2 text-sm text-zinc-400">These servers are no longer live. Their profiles and past records remain part of the network.</p>
-      <ul className="mt-4 grid gap-2 sm:grid-cols-2">
-        {servers.map((server) => <li key={server.slug}><Link href={publicServerProfileHref(server.slug)} className="block rounded-lg border border-white/10 px-4 py-3 text-sm font-bold text-violet-100 hover:border-violet-300/50 hover:text-white">{server.name} <span className="font-normal text-zinc-400">· Legacy / Offline</span></Link></li>)}
+    <details className={dir.archive}>
+      <summary><Clock3 size={17} aria-hidden /> Historical servers <span>{servers.length}</span><ChevronDown size={16} aria-hidden /></summary>
+      <p>These servers are offline. Their profiles and records are preserved.</p>
+      <ul>
+        {servers.map((server) => <li key={server.slug}>
+          <Link href={publicServerProfileHref(server.slug)}>{server.name} <span>Legacy / Offline</span><ArrowRight size={16} aria-hidden /></Link>
+        </li>)}
       </ul>
-    </section>
-  );
-}
-
-function VisibilityDiscoverySections({ groups }: { groups: PublicServerGroups }) {
-  const spotlightServers = groups.spotlightServers.slice(0, 3);
-  const spotlightIds = new Set(spotlightServers.map((server) => server.linked_server_id));
-  const featuredServers = groups.featuredServers.filter((server) => !spotlightIds.has(server.linked_server_id)).slice(0, 4);
-  const featuredIds = new Set([...spotlightIds, ...featuredServers.map((server) => server.linked_server_id)]);
-  const recommendedServers = groups.recommendedServers.filter((server) => !featuredIds.has(server.linked_server_id)).slice(0, 6);
-
-  if (!spotlightServers.length && !featuredServers.length && !recommendedServers.length) return null;
-
-  return (
-    <div className="mt-7 grid gap-7">
-      {spotlightServers.length ? (
-        <section aria-label="Featured Pro Listings">
-          <VisibilitySectionHeader
-            icon={Crown}
-            eyebrow="Pro Spotlight"
-            title="Featured Pro Listings"
-            copy="Pro listings eligible for featured rotation with enhanced presentation treatment. Placement never changes ratings, competitive stats, or leaderboard rank."
-            meta="1-3 spotlight listings"
-            tone="premium"
-          />
-          <div className="mt-4 grid gap-4 xl:grid-cols-3">
-            {spotlightServers.map((server, index) => (
-              <DiscoveryServerCard key={`spotlight-${server.linked_server_id}`} server={server} index={index} variant="spotlight" />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {featuredServers.length ? (
-        <section aria-label="Featured Servers">
-          <VisibilitySectionHeader
-            icon={Sparkles}
-            eyebrow="Featured"
-            title="Featured Servers"
-            copy="Pro listings eligible for enhanced discovery rotation."
-            meta={`${featuredServers.length} featured`}
-          />
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            {featuredServers.map((server, index) => (
-              <DiscoveryServerCard key={`featured-${server.linked_server_id}`} server={server} index={index} variant="featured" />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {recommendedServers.length ? (
-        <section aria-label="Recommended Servers">
-          <VisibilitySectionHeader
-            icon={Target}
-            eyebrow="Recommended"
-            title="Recommended Servers"
-            copy="Recommended by activity, reputation, profile quality and visibility settings."
-            meta={`${recommendedServers.length} recommendations`}
-          />
-          <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {recommendedServers.map((server, index) => (
-              <DiscoveryServerCard key={`recommended-${server.linked_server_id}`} server={server} index={index} variant="recommended" />
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </div>
-  );
-}
-
-function VisibilitySectionHeader({
-  icon: Icon,
-  eyebrow,
-  title,
-  copy,
-  meta,
-  tone = "default",
-}: {
-  icon: typeof Activity;
-  eyebrow: string;
-  title: string;
-  copy: string;
-  meta?: string;
-  tone?: "default" | "premium";
-}) {
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
-        <p className={`flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] ${tone === "premium" ? "text-amber-100" : "text-violet-100"}`}>
-          <Icon className="h-4 w-4" />
-          {eyebrow}
-        </p>
-        <h2 className="mt-2 text-2xl font-black uppercase text-white sm:text-3xl">{title}</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-400" title="Visibility affects discovery placement only, not competitive leaderboard rank.">
-          {copy}
-        </p>
-      </div>
-      {meta ? (
-        <span className="inline-flex w-fit rounded-lg border border-white/10 bg-black/28 px-3 py-2 text-[10px] font-black uppercase tracking-[0.14em] text-zinc-300">
-          {meta}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
-function DiscoveryServerCard({ server, index, variant }: { server: PublicServer; index: number; variant: "spotlight" | "featured" | "recommended" }) {
-  const visualCardStyle = server.cardStyle ?? server.visualLoadout?.cardStyle ?? server.planVisualTreatment?.cardTreatment ?? "standard";
-  const visualAccent = server.accentColour ?? server.visualLoadout?.accentColour ?? server.profileFrame?.glowColour ?? null;
-  const cardAccentStyle: VisualAccentStyle | undefined = visualAccent ? { "--dzn-card-accent": visualAccent } : undefined;
-  const tags = parseTags(server.tags_json).slice(0, variant === "spotlight" ? 4 : 3);
-  const isSpotlight = variant === "spotlight";
-  const trackingSource = `discovery_${variant}`;
-  const activePromotionId = server.activePromotions?.[0]?.id ?? null;
-
-  useEffect(() => {
-    trackPromotionEvent(server.linked_server_id, activePromotionId, "impression", trackingSource);
-  }, [activePromotionId, server.linked_server_id, trackingSource]);
-
-  return (
-    <motion.article
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.32, delay: index * 0.04 }}
-      className={`dzn-server-listing-card relative overflow-hidden rounded-xl border border-white/10 bg-[#060817]/82 p-4 shadow-[0_18px_70px_rgba(0,0,0,0.34)] backdrop-blur-xl ${isSpotlight ? "shadow-[0_24px_90px_rgba(250,204,21,0.12)]" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
-      style={cardAccentStyle}
-    >
-      {isSpotlight ? <ServerThemeBanner theme={server.themeBanner} overlay /> : null}
-      <div className="relative z-10 flex h-full flex-col gap-4">
-        <div className="flex min-w-0 flex-col gap-3">
-          <div className="flex min-w-0 items-start gap-3">
-            <ServerProfileFrame frame={server.profileFrame} compact>
-              <GuildIcon server={server} size="md" />
-            </ServerProfileFrame>
-            <div className="min-w-0">
-              <p className="truncate text-[10px] font-black uppercase tracking-[0.14em] text-violet-100/70">{server.guild_name ?? "DZN Network"}</p>
-              <p className="mt-1 truncate text-xs font-bold text-zinc-400">{server.server_type}</p>
-            </div>
-          </div>
-          <h3 className="break-words text-xl font-black uppercase text-white">{server.server_name}</h3>
-          <ServerRatingChip server={server} />
-          <VisibilityLabels server={server} />
-        </div>
-
-        <ServerCardBadges badges={server.showcaseBadges ?? server.badges} max={isSpotlight ? 8 : 6} />
-
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(100px,1fr))] gap-2">
-          <MiniMetric label="Kills" value={formatNumber(server.total_kills)} />
-          <MiniMetric label="Players" value={formatPlayers(server)} />
-          <MiniMetric label="Reputation" value={server.reputation?.tier ?? "Bronze"} />
-        </div>
-
-        {tags.length ? (
-          <div className="flex flex-wrap gap-1.5">
-            {tags.map((tag) => (
-              <span key={`${server.linked_server_id}-${tag}`} className="rounded-md border border-cyan-300/15 bg-cyan-300/10 px-2.5 py-1 text-[10px] font-bold text-cyan-100">
-                {tag}
-              </span>
-            ))}
-          </div>
-        ) : null}
-
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
-          <p className="min-w-0 break-words text-[10px] font-bold uppercase text-zinc-500">{formatPublicVisibilitySummary(server.visibilityExplanation?.summary, server.server_access?.source) ?? "Discovery placement"}</p>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <SavedServerButton server={server} variant="compact" />
-            <Link
-              href={publicServerProfileHref(server.public_slug)}
-              onClick={() => trackPromotionEvent(server.linked_server_id, activePromotionId, "click", trackingSource)}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-violet-500 px-3 py-2 text-[10px] font-black uppercase text-white transition hover:bg-violet-400"
-            >
-              View
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
-          </div>
-        </div>
-      </div>
-    </motion.article>
+    </details>
   );
 }
 
@@ -1082,49 +1021,6 @@ function VisibilityLabels({ server }: { server: PublicServer }) {
           Spotlight Eligible
         </span>
       ) : null}
-    </div>
-  );
-}
-
-function StatsRow({ stats }: { stats: PublicStats | null }) {
-  const rows = [
-    { label: "Total Servers", value: stats?.totalServers, icon: RadioTower, tone: "violet" },
-    { label: "PvP Servers", value: stats?.pvpServers, icon: Crosshair, tone: "red" },
-    { label: "PvE Servers", value: stats?.pveServers, icon: ShieldCheck, tone: "cyan" },
-    { label: "Deathmatch", value: stats?.deathmatchServers, icon: Skull, tone: "orange" },
-    { label: "Stats Sync", value: null, icon: Activity, tone: "emerald", syncSummary: true },
-  ];
-
-  return (
-    <div className="dzn-server-directory-metrics mt-6 grid grid-cols-2 gap-3 sm:mt-9 lg:grid-cols-5">
-      {rows.map((row, index) => (
-        <motion.div
-          key={row.label}
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, delay: index * 0.04 }}
-          className={`glass-surface animated-border rounded-lg p-4 ${row.syncSummary ? "max-sm:col-span-2" : ""}`}
-        >
-          <div className="relative z-10">
-            <row.icon className={`h-6 w-6 ${toneClass(row.tone)}`} />
-            {!stats ? (
-              <p className="mt-4 text-2xl font-black text-white">Syncing</p>
-            ) : row.syncSummary ? (
-              <div aria-label={`${stats.statsSyncActive} Active, ${stats.statsSyncPending} Pending`} className="mt-4 flex flex-wrap items-center gap-1.5">
-                <span className="whitespace-nowrap rounded-md border border-emerald-300/25 bg-emerald-400/10 px-2.5 py-1 text-sm font-black text-emerald-100">
-                  {stats.statsSyncActive} Active
-                </span>
-                <span className="whitespace-nowrap rounded-md border border-orange-300/25 bg-orange-400/10 px-2.5 py-1 text-sm font-black text-orange-100">
-                  {stats.statsSyncPending} Pending
-                </span>
-              </div>
-            ) : (
-              <p className="mt-4 text-2xl font-black text-white">{row.value}</p>
-            )}
-            <p className="mt-1 text-xs font-black uppercase text-zinc-500">{row.label}</p>
-          </div>
-        </motion.div>
-      ))}
     </div>
   );
 }
@@ -1219,138 +1115,118 @@ function SavedServerButton({ server, variant = "card" }: { server: PublicServer;
   );
 }
 
-function ServerCard({ server, index }: { server: PublicServer; index: number }) {
+function ServerCard({ server, placement }: { server: PublicServer; placement?: DirectoryPlacement }) {
   const tags = parseTags(server.tags_json);
-  const scoreTitle = scoreBreakdownTitle(server.score_breakdown);
-  const isLocked = Boolean(server.is_locked);
+  const status = publicServerStatusPresentation(server);
+  const mode = modeInfo(server.server_type);
+  const platform = directoryPlatform(server);
   const isAdvertised = Boolean(server.advertising?.is_featured || server.advertising?.is_boosted);
-  const playerCountLabel = formatPlayers(server);
   const visualCardStyle = server.cardStyle ?? server.visualLoadout?.cardStyle ?? server.planVisualTreatment?.cardTreatment ?? "standard";
   const visualAccent = server.accentColour ?? server.visualLoadout?.accentColour ?? server.profileFrame?.glowColour ?? null;
   const cardAccentStyle: VisualAccentStyle | undefined = visualAccent ? { "--dzn-card-accent": visualAccent } : undefined;
+  const feature = placement && placementInfo[placement];
+  const trackingSource = placement ? `discovery_${placement}` : null;
+  const activePromotionId = server.activePromotions?.[0]?.id ?? null;
+  const playerLimit = server.max_players ?? server.player_slots;
+  const occupancy = typeof server.current_players === "number" && playerLimit && playerLimit > 0
+    ? Math.max(0, Math.min(100, server.current_players * 100 / playerLimit)) : null;
+  const impression = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const card = impression.current;
+    if (!card || !trackingSource || !("IntersectionObserver" in window)) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        observer.disconnect();
+        trackPromotionEvent(server.linked_server_id, activePromotionId, "impression", trackingSource);
+      }
+    });
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [activePromotionId, server.linked_server_id, trackingSource]);
+
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 18 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.36, delay: index * 0.05 }}
-      whileHover={{ y: -5 }}
-      className={`dzn-server-listing-card glass-surface animated-border rounded-lg p-5 ${isAdvertised ? "dzn-server-card--boosted" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
-      style={cardAccentStyle}
-    >
-      <div className="relative z-10">
-        {isAdvertised ? <span className="dzn-boosted-card-line" aria-hidden="true" /> : null}
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex min-w-0 items-center gap-4">
-            <ServerProfileFrame frame={server.profileFrame} compact>
-              <GuildIcon server={server} size="md" />
-            </ServerProfileFrame>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-black uppercase text-violet-200/70">{server.guild_name ?? "Discord community"}</p>
-              <h2 className="mt-1 truncate text-2xl font-black text-white">{server.server_name}</h2>
-              <p className="mt-1 truncate text-sm font-bold text-zinc-400">{server.nitrado_service_name ?? server.server_name}</p>
-              <ServerRatingChip server={server} />
-              <ServerCardBadges badges={server.showcaseBadges ?? server.badges} className="mt-3" />
-              <ServerReputationBadges server={server} compact />
-            </div>
-          </div>
-          <div className="flex shrink-0 flex-col items-start gap-2 sm:items-end">
-            {server.advertising?.badge_label ? <BoostedBadge server={server} /> : null}
-            <StatusPill {...publicServerStatusPresentation(server)} />
-          </div>
+    <article ref={impression} data-placement={placement}
+      className={`${dir.card} dzn-server-listing-card ${isAdvertised ? "dzn-server-card--boosted" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
+      style={cardAccentStyle}>
+      <div className={dir.cover} style={{ backgroundImage: `url("/media/server-directory/${mode.art}.webp")` }}>
+        {placement === "spotlight" && <ServerThemeBanner theme={server.themeBanner} overlay className={dir.theme} />}
+        <div className={dir.labels}>
+          {feature && <span title={feature.title}><feature.icon size={14} aria-hidden />{feature.label}</span>}
+          {server.advertising?.badge_label && <BoostedBadge server={server} />}
         </div>
-        {isAdvertised ? (
-          <p className="dzn-boosted-note mt-4" title="Paid visibility only. Organic rank and score are unchanged.">
-            Paid visibility - organic rank unchanged
-          </p>
-        ) : null}
-
-        <div className="mt-5 flex flex-wrap gap-2">
-          <StatusPill label="Public Listing" tone="cyan" />
-          <StatusPill label={server.server_type} tone="violet" />
-          <StatusPill label={server.rank ? `Rank #${server.rank}` : "Rank Pending"} tone={server.rank ? "emerald" : "zinc"} />
-          {server.reputation ? <StatusPill label={`${server.reputation.tier} Reputation`} tone="cyan" /> : null}
-          {server.plan_key === "pro" ? <StatusPill label={publicListingPlanLabel(server.server_access?.source)} tone="violet" /> : null}
-          <span title={scoreTitle} className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300/25 bg-emerald-400/10 px-3 py-1.5 text-xs font-black uppercase text-emerald-100">
-            Score {server.score_label}
-          </span>
-          {playerCountLabel !== "Awaiting data" ? <StatusPill label={`${playerCountLabel} players`} tone="zinc" /> : null}
-          {isLocked ? (
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-violet-300/25 bg-violet-400/10 px-3 py-1.5 text-xs font-black uppercase text-violet-100">
-              <Lock className="h-3.5 w-3.5" />
-              Login to view full stats
-            </span>
-          ) : (
-            <>
-              <StatusPill label={server.adm_status === "Discovered" ? "ADM Logs Discovered" : `ADM ${server.adm_status}`} tone={server.adm_status === "Historical" ? "zinc" : server.adm_status === "Connected" ? "emerald" : server.adm_status === "Discovered" ? "cyan" : "orange"} />
-              <StatusPill label={`Stats Sync ${server.stats_sync}`} tone={server.stats_sync === "Active" ? "emerald" : server.stats_sync === "Pending" ? "orange" : "zinc"} />
-            </>
-          )}
-        </div>
-
-        <div className="mt-5 flex flex-wrap gap-2">
-          {tags.length ? tags.map((tag) => <span key={tag} className="rounded-md border border-cyan-300/20 bg-cyan-300/10 px-3 py-1.5 text-xs font-bold text-cyan-100">{tag}</span>) : <span className="text-sm text-zinc-500">No tags listed</span>}
-        </div>
-
-        <div className="mt-6 flex flex-col gap-3 border-t border-white/10 pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs font-bold uppercase text-zinc-500">{publicCardFooter(server)}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <SavedServerButton server={server} />
-            <Link href={publicServerProfileHref(server.public_slug)} className="inline-flex items-center gap-2 rounded-lg bg-violet-500 px-4 py-2 text-xs font-black uppercase text-white shadow-[0_0_24px_rgba(139,92,246,0.3)] transition hover:bg-violet-400">
-              View Server
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+        <div className={dir.identity}>
+          <ServerProfileFrame frame={server.profileFrame} compact>
+            <GuildIcon server={server} size="md" />
+          </ServerProfileFrame>
+          <div>
+            <p>{server.guild_name && server.guild_name !== server.server_name ? server.guild_name : "DZN Network"}</p>
+            <h2>{server.server_name}</h2>
           </div>
         </div>
       </div>
-    </motion.article>
+      <div className={dir.body}>
+        <div className={dir.meta}>
+          <span><mode.icon size={16} aria-hidden />{mode.label}</span>
+          {platform && <span><Gamepad2 size={16} aria-hidden />{platform}</span>}
+          {server.map_name && <span><MapPin size={16} aria-hidden />{publicMapLabel(server.map_name)}</span>}
+          <span data-tone={status.tone}><i />{status.label}</span>
+        </div>
+        <dl className={dir.metrics}>
+          <div>
+            <dt>Players</dt><dd>{server.current_players == null ? "—" : formatPlayers(server)}</dd>
+            {occupancy !== null && <span className={dir.bar} aria-hidden><i style={{ width: `${occupancy}%` }} /></span>}
+          </div>
+          <div><dt>Rank</dt><dd>{server.rank ? `#${server.rank}` : "—"}</dd></div>
+          <div><dt>Rating</dt><dd><ServerRatingChip server={server} /></dd></div>
+        </dl>
+        <ServerCardBadges badges={server.showcaseBadges ?? server.badges} max={placement === "spotlight" ? 8 : 6} className={dir.badges} />
+        {tags.length > 0 && <div className={dir.tags}>{tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
+        {isAdvertised && <p className={dir.disclosure}>Paid visibility · organic rank unchanged</p>}
+        <details className={dir.details}>
+          <summary>Server details <ChevronDown size={16} aria-hidden /></summary>
+          {server.public_short_description && <p>{server.public_short_description}</p>}
+          <div className="flex flex-wrap gap-2">
+            {server.public_region_label && <StatusPill label={server.public_region_label} tone="cyan" />}
+            <StatusPill label={`${formatNumber(server.total_kills)} kills`} tone="zinc" />
+            <span title={scoreBreakdownTitle(server.score_breakdown)}><StatusPill label={`Score ${server.score_label}`} tone="emerald" /></span>
+            {server.reputation && <StatusPill label={`${server.reputation.tier} reputation`} tone="cyan" />}
+            {server.is_locked ? <StatusPill label="Login to view full stats" tone="violet" /> : (
+              <>
+                <StatusPill label={`ADM ${server.adm_status}`} tone="zinc" />
+                <StatusPill label={`Stats sync ${server.stats_sync}`} tone={server.stats_sync === "Active" ? "emerald" : "zinc"} />
+              </>
+            )}
+            <VisibilityLabels server={server} />
+          </div>
+          {server.nitrado_service_name && server.nitrado_service_name !== server.server_name && <p>In-game name · {server.nitrado_service_name}</p>}
+          {server.visibilityExplanation?.summary && <p>{formatPublicVisibilitySummary(server.visibilityExplanation?.summary, server.server_access?.source)}</p>}
+        </details>
+        <div className={dir.actions}>
+          <SavedServerButton server={server} />
+          <Link href={publicServerProfileHref(server.public_slug)} className={dir.open}
+            onClick={() => { if (trackingSource) trackPromotionEvent(server.linked_server_id, activePromotionId, "click", trackingSource); }}>
+            View Server <ArrowRight size={17} aria-hidden />
+          </Link>
+        </div>
+      </div>
+    </article>
   );
 }
+
 
 function ServerRatingChip({ server }: { server: PublicServer }) {
   const reviewCount = Math.max(0, Number(server.review_count) || 0);
   const averageRating = typeof server.average_rating === "number" && Number.isFinite(server.average_rating) ? server.average_rating : null;
   const hasReviews = reviewCount > 0 && averageRating !== null;
 
+  if (!hasReviews) return <small>No reviews yet</small>;
   return (
-    <div
-      className={`dzn-server-rating-chip mt-3 ${hasReviews ? "" : "dzn-server-rating-chip--empty"}`}
-      aria-label={hasReviews ? `${averageRating.toFixed(1)} out of 5 based on ${reviewCount} ${reviewCount === 1 ? "review" : "reviews"}` : "No reviews yet. Be the first to review."}
-      title={hasReviews ? `${averageRating.toFixed(1)} out of 5 based on ${reviewCount} ${reviewCount === 1 ? "review" : "reviews"}` : "No reviews yet. Be the first to review!"}
-    >
-      <div className="dzn-server-rating-main">
-        <RatingStars rating={hasReviews ? averageRating : 0} />
-        {hasReviews ? <span className="dzn-server-rating-value">{averageRating.toFixed(1)}</span> : null}
-      </div>
-      <div className="dzn-server-rating-copy">
-        {hasReviews ? (
-          <span className="dzn-server-rating-count">Based on {reviewCount} {reviewCount === 1 ? "review" : "reviews"}</span>
-        ) : (
-          <>
-            <span className="dzn-server-rating-empty">No reviews yet</span>
-            <span className="dzn-server-rating-count">Be the first to review!</span>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function RatingStars({ rating }: { rating: number }) {
-  const filledStars = Math.max(0, Math.min(5, Math.round(Number.isFinite(rating) ? rating : 0)));
-
-  return (
-    <span className="dzn-server-rating-stars" aria-hidden="true">
-      {Array.from({ length: 5 }, (_, index) => {
-        const filled = index < filledStars;
-        return (
-          <Star
-            key={index}
-            className={`dzn-server-rating-star ${filled ? "dzn-server-rating-star--filled" : "dzn-server-rating-star--empty"}`}
-            fill={filled ? "currentColor" : "none"}
-          />
-        );
-      })}
-    </span>
+    <>
+      <Star size={16} fill="currentColor" aria-hidden />
+      {averageRating.toFixed(1)}
+      <small aria-label={`${reviewCount} reviews`}>({reviewCount})</small>
+    </>
   );
 }
 
@@ -1637,7 +1513,7 @@ export function ServerProfile({ server }: { server: PublicServer }) {
                 <>
                   <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold uppercase text-zinc-400">
                     <MetaChip icon={Gamepad2} label={server.platform ?? "Platform awaiting data"} />
-                    <MetaChip icon={Target} label={server.server_type} />
+                    <MetaChip icon={Target} label={serverModeLabel(server.server_type)} />
                     <MetaChip icon={Map} label={publicMapLabel(server.map_name ?? server.mission)} />
                     <MetaChip icon={MapPin} label={publicServerStatusPresentation(server).label} />
                   </div>
@@ -2161,6 +2037,18 @@ function ensureHistoryNavigationEvents() {
   };
 }
 
+function currentDirectoryFilter(): PublicServerDirectoryFilter {
+  return listingMode(new URLSearchParams(window.location.search).get("mode"))?.type ?? "All";
+}
+
+function setDirectoryFilter(filter: PublicServerDirectoryFilter) {
+  const url = new URL(window.location.href);
+  const mode = listingMode(filter);
+  if (mode) url.searchParams.set("mode", mode.value);
+  else url.searchParams.delete("mode");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 function getCurrentSlug() {
   const querySlug = new URLSearchParams(window.location.search).get("slug");
   if (querySlug) return sanitizePublicSlug(querySlug);
@@ -2311,7 +2199,7 @@ function GuestServerAvailability({ server }: { server: PublicServer }) {
         <HeroStat label="Platform" value={server.platform?.trim() || "Not confirmed"} icon={Gamepad2} />
         <HeroStat label="Map" value={publicMapLabel(server.map_name)} icon={Map} />
       </div>
-      <HeroStat label="Server Type" value={server.server_type || "Not specified"} icon={Target} />
+      <HeroStat label="Server Type" value={serverModeLabel(server.server_type, "Not specified")} icon={Target} />
       <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[10px] font-black uppercase tracking-wide text-zinc-400">Server status</p>
@@ -3043,15 +2931,6 @@ function FeaturePreviewPanel({ title, text, icon: Icon, variant }: { title: stri
   );
 }
 
-function MiniMetric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-lg border border-white/10 bg-black/24 p-3">
-      <p className="text-[10px] font-black uppercase text-zinc-500">{label}</p>
-      <p className="mt-1 max-w-full break-words text-sm font-bold text-white [overflow-wrap:anywhere]">{value}</p>
-    </div>
-  );
-}
-
 function GuildIcon({ server, size }: { server: PublicServer; size: "md" | "lg" }) {
   const className = size === "lg" ? "h-20 w-20 text-3xl" : "h-14 w-14 text-xl";
   if (server.guild_icon_url) {
@@ -3106,14 +2985,6 @@ function boostedBadgeSubtext(advertising: PublicServer["advertising"]) {
   if (advertising.is_featured) return "Featured visibility active";
   if (advertising.is_boosted) return advertising.boosted_time_left_label ? `Visibility active - ${advertising.boosted_time_left_label}` : "Recently bumped";
   return "Paid visibility active";
-}
-
-function toneClass(tone: string) {
-  if (tone === "emerald") return "text-emerald-200";
-  if (tone === "cyan") return "text-cyan-200";
-  if (tone === "orange") return "text-orange-200";
-  if (tone === "red") return "text-red-200";
-  return "text-violet-200";
 }
 
 function parseTags(value: string) {
@@ -3340,13 +3211,6 @@ function sanitizePublicSlug(value: string) {
   return slug || null;
 }
 
-function publicCardFooter(server: PublicServer) {
-  if (server.stats_sync === "Active") return "Sync active";
-  if (server.adm_status === "Connected") return "ADM connected";
-  if (server.adm_status === "Discovered") return "ADM discovered";
-  return "Awaiting sync data";
-}
-
 function formatNumber(value: number) {
   const number = Number(value ?? 0);
   if (!Number.isFinite(number)) return "0";
@@ -3482,6 +3346,8 @@ function hasMeaningfulPublicStats(stats: PublicStats | null) {
     || stats.pvpServers > 0
     || stats.pveServers > 0
     || stats.deathmatchServers > 0
+    || stats.pvpPveServers > 0
+    || stats.survivalServers > 0
     || stats.statsSyncActive > 0
     || stats.statsSyncPending > 0;
 }
