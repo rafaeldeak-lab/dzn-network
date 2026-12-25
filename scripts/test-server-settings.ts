@@ -132,6 +132,22 @@ includesAll(dashboard, [
 assert.equal(/Server Settings[\s\S]{0,120}href="\/setup"/.test(dashboard), false, "Dashboard Server Settings buttons must not route to setup.");
 
 const settingsUi = source("components/onboarding/server-settings-page.tsx");
+const outpost = source("components/onboarding/settings-outpost.tsx");
+const settingsStyles = source("components/onboarding/server-settings.module.css");
+includesAll(settingsUi, ["<SettingsOutpost />", "styles.slots", "data-section={section}"]);
+includesAll(outpost, ["prefers-reduced-motion: reduce", "saveData", "document.hidden", "muted loop playsInline", "visibilitychange"]);
+includesAll(settingsStyles, ["@media (prefers-reduced-motion: reduce)", "@keyframes arrive", ".panels .stack"]);
+for (const [name, maxBytes] of [["patrol.mp4", 1_500_000], ["patrol-small.mp4", 650_000], ["patrol.webp", 100_000]] as const) {
+  const file = `/media/settings/${name}`;
+  assert.ok(outpost.includes(file));
+  const bytes = readFileSync(`public${file}`);
+  assert.ok(bytes.length > 0 && bytes.length <= maxBytes, `Check settings media budget for ${file}`);
+  if (name.endsWith(".mp4")) {
+    assert.equal(bytes.toString("ascii", 4, 8), "ftyp");
+    assert.ok(bytes.indexOf("moov") > 0 && bytes.indexOf("moov") < bytes.indexOf("mdat"), "The loop should start before the entire download.");
+  }
+}
+
 const directLink = new URL("https://example.org/dashboard/server-settings?serverId=a&focus=category");
 assert.equal(selectedSection(directLink), "category");
 directLink.hash = "#discord-event-channels";
