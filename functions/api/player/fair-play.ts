@@ -1,3 +1,4 @@
+import { xboxPanel } from "../../_lib/fair-xbox";
 import { getSessionUser } from "../../_lib/db";
 import { award, scanKills, standing, submitCase } from "../../_lib/fair-play";
 import { json, methodNotAllowed, readBoundedJson } from "../../_lib/http";
@@ -27,13 +28,14 @@ export const onRequest: PagesFunction = async ({request,env}) => {
     }
     if (request.method!=="GET") return methodNotAllowed();
     await scanKills(db,user.id);
-    const [status,history,awards]=await Promise.all([
+    const [status,history,awards,pilot]=await Promise.all([
       standing(db,user.id),
       db.prepare(`SELECT id,kind,created_at,detail,CASE WHEN kind='report' AND decision IS NOT NULL THEN 'closed' ELSE decision END decision,
         CASE WHEN kind<>'report' THEN response END response FROM dzn_fair_cases
         WHERE reporter_id=? ORDER BY created_at DESC LIMIT 30`).bind(user.id).all(),
       db.prepare("SELECT kind,campaign,item,created_at FROM dzn_fair_awards WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(user.id).all(),
+      xboxPanel(env,request,user).catch(()=>null),
     ]);
-    return send({status,cases:history.results,awards:awards.results});
+    return send({status,cases:history.results,awards:awards.results,pilot});
   } catch { return send({message:"Fair Play is temporarily unavailable. Please retry."},503); }
 };

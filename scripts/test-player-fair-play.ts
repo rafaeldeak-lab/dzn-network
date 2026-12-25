@@ -1,3 +1,4 @@
+import {testXboxPilot} from "./test-fair-xbox";
 import {Miniflare, Response as EdgeResponse} from "miniflare";
 import {transpileModule,ModuleKind,ScriptTarget} from "typescript";
 import assert from "node:assert/strict";
@@ -21,6 +22,7 @@ export function fairFixture(){
   f.sqlite.exec(`ALTER TABLE users ADD COLUMN created_at TEXT;
     UPDATE users SET created_at=datetime('now','-8 days');
     UPDATE users SET discord_id='12345678' WHERE id='admin';
+    ALTER TABLE linked_servers ADD COLUMN nitrado_service_id TEXT;
     ALTER TABLE linked_servers ADD COLUMN game TEXT DEFAULT 'dayzps';
     ALTER TABLE linked_servers ADD COLUMN platform TEXT;
     ALTER TABLE linked_servers ADD COLUMN lifecycle_status TEXT DEFAULT 'active_live';
@@ -74,6 +76,7 @@ async function checkEdgeConsent() {
 
 export async function testFairPlay(){
   await checkEdgeConsent();
+  await testXboxPilot();
   const f=fairFixture(),db=f.env.DB,pk="player-a",p=identityTestUser(pk,"discord-a"),a=identityTestUser("owner-a","owner-discord");
   const original=globalThis.fetch;
   try{
@@ -94,6 +97,9 @@ export async function testFairPlay(){
     assert.equal(authUrl.searchParams.get("scope"),"identify connections");
     const cookies=start.headers.getSetCookie().map(v=>v.split(";")[0]).join("; ")+"; dzn_session=local";
     f.sqlite.prepare("INSERT INTO sessions VALUES('player-a',?,'2099-01-01')").run(await hmacSha256("local","local-test"));
+    const blocked=await authStart(oauth("start?returnTo=%2Fplayer%2Ffair-play%3Fconnect%3Dxbox","dzn_session=local"));
+    assert.equal(blocked.headers.get("location"),"/player/fair-play?result=pilot");
+    assert.equal(blocked.headers.get("set-cookie"),null);
     let identity="discord-b",checks=0;
     globalThis.fetch=async input=>{
       const url=String(input);

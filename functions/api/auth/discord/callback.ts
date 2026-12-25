@@ -1,3 +1,4 @@
+import { clearXboxCheck, compareXbox, xboxReturn } from "../../../_lib/fair-xbox";
 import { scanKills } from "../../../_lib/fair-play";
 import { checkConsole, consoleReturn, loginSignal } from "../../../_lib/fair-binding";
 import { getSessionUser, createSession, SESSION_COOKIE, storeDiscordOAuthToken, storeGuilds, upsertUser } from "../../../_lib/db";
@@ -45,11 +46,21 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
   try {
     const token = await exchangeDiscordCode(env, code);
     const user = await fetchDiscordUser(token.access_token);
-    if (returnTo === consoleReturn) {
+    if (returnTo === consoleReturn || returnTo === xboxReturn) {
       const current = await getSessionUser(env, request);
-      const result = current && current.discord_id === user.id
-        ? await checkConsole(env, current, token.access_token).catch(() => "unavailable") : "session";
+      let result = "session";
+      let pilotCookie = returnTo === xboxReturn ? clearXboxCheck() : undefined;
+      if (current && current.discord_id === user.id) {
+        if (returnTo === xboxReturn) {
+          const comparison = await compareXbox(env,request,current,token.access_token).catch(()=>null);
+          result = comparison?.result ?? "xbox_retry";
+          pilotCookie = comparison?.cookie ?? pilotCookie;
+        } else {
+          result = await checkConsole(env,current,token.access_token).catch(()=>"unavailable");
+        }
+      }
       const headers = secureHeaders({ location: "/player/fair-play?result=" + result, "cache-control": "no-store" });
+      if (pilotCookie) headers.append("set-cookie",pilotCookie);
       for (const key of [OAUTH_STATE_COOKIE, OAUTH_RETURN_COOKIE]) {
         headers.append("set-cookie", setCookie(key, "", { maxAge: 0, path: "/api/auth/discord/callback" }));
       }

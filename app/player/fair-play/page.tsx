@@ -1,4 +1,4 @@
-import { FairPlay } from "@/components/fair-play";
+import { FairPlayStation } from "@/components/player/fair-play-station";
 export default function FairPlayPage() {
-  return <FairPlay owner={false} />;
+  return <FairPlayStation />;
 }
