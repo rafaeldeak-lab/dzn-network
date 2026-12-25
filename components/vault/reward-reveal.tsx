@@ -1,5 +1,6 @@
 "use client";
 
+import { weaponSkin } from "@/lib/armoury";
 import { ChevronLeft, ChevronRight, Expand, Move3d, Shirt } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { gearSlot } from "@/lib/survivor";
@@ -179,7 +180,7 @@ export function RewardReveal({ items, motion, test, onInspect }: Props) {
         <div>
           <small>
             {current === 3 ? "Bonus" : test ? "Preview" : "Unlocked"} {current + 1} / {items.length} · {item.rarity}{" "}
-            {item.kind}
+            {weaponSkin(item)?.motif ?? item.kind}
           </small>
           <h3>{item.name}</h3>
         </div>

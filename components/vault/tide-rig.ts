@@ -30,6 +30,8 @@ function bodyOf(o: Outfit) {
 }
 function weaponOf(o: Outfit) {
   const f = gearFamily(o.weapon);
+  if ((f === "whiteout" && o.weaponModel === "sunspike") || (f === "rescue" && o.weaponModel === "nightfall"))
+    return o.weaponModel;
   return f && weapons[f];
 }
 export function requiredModels(o: Outfit, bench: boolean) {
@@ -140,12 +142,12 @@ export function assemble(models: Models, o: Outfit) {
   const id = weaponOf(o);
   if (!id) return gun;
   const master = model(models, id, gun, 0, 0, 0, 1, undefined, undefined, o.weapon);
-  if (o.weaponModel && o.weapon) sculptWeapon(master, o.weaponModel, dye(o.weapon));
-  if (id === "firewatch") return gun;
+  if (o.weaponModel && o.weapon && id !== o.weaponModel) sculptWeapon(master, o.weaponModel, dye(o.weapon));
+  if (id === "firewatch" || id === "nightfall") return gun;
   const bow = id === "vipercoil";
   // Upper surfaces sampled in local model space, with the artwork facing left.
-  const top = bow ? 0.078 : id === "permafrost" ? 0.086 : 0.141;
-  const sightX = bow ? 0.059 : id === "permafrost" ? 0.075 : -0.028;
+  const top = id === "sunspike" ? 0.109 : bow ? 0.078 : id === "permafrost" ? 0.086 : 0.141;
+  const sightX = id === "sunspike" ? 0.074 : bow ? 0.059 : id === "permafrost" ? 0.075 : -0.028;
   if (o.attachment && fitsWeapon(o.weapon, o.attachment)) {
     const scope = gearFamily(o.attachment) === "whiteout";
     block(gun, "#202632", sightX, top - 0.003, 0, scope ? 0.15 : 0.102, 0.022, 0.043);
@@ -166,8 +168,8 @@ export function assemble(models: Models, o: Outfit) {
     block(gun, dye(o.attachment), sightX, top, 0.022, 0.094, 0.006, 0.003, true);
   }
   if (o.light && fitsWeapon(o.weapon, o.light)) {
-    const x = id === "permafrost" ? -0.172 : -0.207;
-    const y = id === "permafrost" ? 0.04 : 0.067;
+    const x = id === "sunspike" ? -0.115 : id === "permafrost" ? -0.172 : -0.207;
+    const y = id === "sunspike" ? 0.056 : id === "permafrost" ? 0.04 : 0.067;
     block(gun, "#222a32", x, y, 0.026, 0.066, 0.032, 0.019);
     model(models, "wick", gun, x, y, 0.052, 0.126, 0.064, 0.051, o.light).rotation.y = Math.PI;
   }
@@ -423,10 +425,10 @@ export function rig(models: Models, o: Outfit, bench: boolean) {
   }
   if (o.weapon) {
     // Gravity sling from the shoulder. Keep the hands free in the resting pose.
-    const axe = weaponOf(o) === "firewatch";
+    const axe = gearFamily(o.weapon) === "rescue";
     const bow = weaponOf(o) === "vipercoil";
     const z = (o.vest ? center + 0.018 + depth / 2 : [0.096, 0.071, 0.106, 0.07][index]) + (bow ? 0.017 : 0.006);
-    gun.scale.setScalar(axe ? 0.31 : bow ? 0.466 : 0.54);
+    gun.scale.setScalar(o.weaponModel === "nightfall" ? 0.48 : axe ? 0.31 : bow ? 0.466 : 0.54);
     gun.rotation.set(axe ? -0.04 : -0.125, 0, axe ? -0.9 : 0.86);
     gun.position.set(0.004, 0.556, z);
     root.add(gun);

@@ -68,7 +68,7 @@ try {
     const loader = new GLTFLoader(),
       models = new Map();
     const piece = (family, type) => supplies.find((item) => item.id === "supply-" + family + "-" + type);
-    const weapons = [],
+    const weapons = Array(28).fill(null),
       mounts = [],
       loops = {};
     if (effects) {
@@ -103,7 +103,7 @@ try {
     }
     for (const [row, { id }] of supplyCases.entries()) {
       const variants = [undefined, ...Object.keys(weaponModels[id])];
-      if (variants.length !== 5) throw Error("Update the atlas grid for " + id);
+      if (variants.length > 7) throw Error("Update the atlas grid for " + id);
       const weapon = piece(id, "weapon");
       if (!weapon) throw Error("Missing " + id);
       for (const [column, weaponModel] of variants.entries()) {
@@ -132,10 +132,10 @@ try {
           continue;
         }
         // Render only the mounted objects with the exact same camera and transform.
-        const both = { ...outfit, weaponModel: undefined };
+        const both = { ...outfit, weaponModel: weaponModel === "sunspike" ? weaponModel : undefined };
         for (const [index, key] of ["whiteout", "rescue", "ashfall"].entries()) {
           const part = piece(key, "attachment"),
-            cell = (row + index * 4) * 5 + column;
+            cell = (row + index * 4) * 7 + column;
           if (!fitsWeapon(weapon, part)) {
             mounts[cell] = null;
             continue;
@@ -149,7 +149,7 @@ try {
           overlay.add(group);
           mounts[cell] = render(overlay);
         }
-        weapons.push(render(rig));
+        weapons[row * 7 + column] = render(rig);
       }
     }
     renderer.dispose();
@@ -167,15 +167,15 @@ try {
       const output = await sharp(Buffer.concat(frames), {
         raw: { width: 204, height: height * 24, channels: 4, pageHeight: height },
       })
-        .webp({ quality: 74, alphaQuality: 55, delay: 63, loop: 0 })
+        .webp({ quality: family === "rescue" ? 53 : 74, alphaQuality: family === "rescue" ? 38 : 55, delay: 63, loop: 0 })
         .toBuffer();
       writeFileSync("public/vault/motion/" + family + "-fx.webp", output);
       console.log(family, output.length);
     }
   } else {
-    assert.equal(weapons.length, 20);
-    assert.equal(new Set(weapons).size, 20, "Duplicate render");
-    assert.equal(mounts.length, 60);
+    assert.equal(weapons.filter(Boolean).length, 26);
+    assert.equal(new Set(weapons.filter(Boolean)).size, 26, "Duplicate render");
+    assert.equal(Math.ceil(mounts.length / 7), 12);
     async function atlas(images, cell, name) {
       const layers = [];
       for (const [i, src] of images.entries()) {
@@ -184,10 +184,10 @@ try {
           .resize(cell, cell / 2)
           .png()
           .toBuffer();
-        layers.push({ input, top: (Math.floor(i / 5) * cell) / 2, left: (i % 5) * cell });
+        layers.push({ input, top: (Math.floor(i / 7) * cell) / 2, left: (i % 7) * cell });
       }
       const sheet = sharp({
-        create: { width: 5 * cell, height: (images.length * cell) / 10, channels: 4, background: "#00000000" },
+        create: { width: 7 * cell, height: Math.ceil(images.length / 7) * cell / 2, channels: 4, background: "#00000000" },
       });
       const file = await sheet.composite(layers).webp({ quality: 93, alphaQuality: 100 }).toBuffer();
       writeFileSync("public/vault/weapon-" + name + ".webp", file);

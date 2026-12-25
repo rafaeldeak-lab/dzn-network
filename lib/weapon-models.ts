@@ -2,10 +2,10 @@ import type { SupplyCase } from "./vault-supplies";
 
 // Extra cosmetic silhouettes travel with the underlying unlock. No extra grants or pool entries.
 export const weaponModels = {
-  whiteout: { kestrel: "Kestrel", sentinel: "Sentinel", tundra: "Tundra", vortex: "Vortex" },
-  quarantine: { osprey: "Osprey", trident: "Trident", widow: "Widow", mantis: "Mantis" },
-  rescue: { breaker: "Breaker", raven: "Raven", glacier: "Ice pick", butcher: "Cleaver" },
-  ashfall: { furnace: "Furnace", bison: "Bison", lancer: "Lancer", wraith: "Wraith" },
+  whiteout: { kestrel: "Kestrel", sentinel: "Sentinel", tundra: "Tundra", vortex: "Vortex", harrier: "Harrier", sunspike: "Sunspike" },
+  quarantine: { osprey: "Osprey", trident: "Trident", widow: "Widow", mantis: "Mantis", kite: "Kite" },
+  rescue: { breaker: "Breaker", raven: "Raven", glacier: "Ice pick", butcher: "Cleaver", eclipse: "Eclipse", nightfall: "Nightfall" },
+  ashfall: { furnace: "Furnace", bison: "Bison", lancer: "Lancer", wraith: "Wraith", hydra: "Hydra" },
 } as const satisfies Record<SupplyCase["id"], Record<string, string>>;
 
 type Models = typeof weaponModels;

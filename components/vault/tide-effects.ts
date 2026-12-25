@@ -1,4 +1,6 @@
 import * as T from "three";
+import { weaponSkin } from "@/lib/armoury";
+import { applyLivery, charm } from "./weapon-livery";
 import type { VaultCatalogItem } from "@/lib/vault";
 import type { WeaponModel } from "@/lib/weapon-models";
 import { cam, emitters, reactiveFinish, type Point } from "./reactive-finish";
@@ -308,7 +310,8 @@ function conduit(parent: T.Object3D, pulse: Pulse, tone: string, a: Point, b: Po
 function ignite(parent: T.Object3D, pulse: Pulse, model?: WeaponModel, tone?: string) {
   // Contour samples follow the poll, bevel and cutting edge of each head.
   const edge =
-    model === "breaker"
+    model === "nightfall" ? [[-47,1],[-41,-3],[-34,-5],[-26,-5],[-18,-5],[-10,-4],[-2,-4],[5,-3]] :
+    model === "eclipse" ? [[-48,4],[-45,13],[-34,20],[-21,21],[-48,-5],[-41,-16],[-31,-20],[-19,-19]] : model === "breaker"
       ? [
           [-44, 15],
           [-36, 16],
@@ -355,11 +358,11 @@ function ignite(parent: T.Object3D, pulse: Pulse, model?: WeaponModel, tone?: st
                   ]
                 : []),
             ];
-  const width = model === "breaker" ? 0.076 : 0.031;
+  const width = model === "nightfall" ? 0.012 : model === "breaker" ? 0.076 : 0.031;
   const fire: Sprite[] = [],
     sparks: Sprite[] = [];
   for (const [i, [x, y]] of edge.entries()) {
-    const s = 0.18 + (0.5 + 0.5 * Math.sin(i * 16.1)) * 0.08;
+    const s = (model === "nightfall" ? 0.088 : 0.18) + (0.5 + 0.5 * Math.sin(i * 16.1)) * 0.08;
     for (const side of [-1, 1]) {
       fire.push([x / 100, y / 100, width * side, s * 0.85, s * 1.46]);
       for (let j = 0; j < 3; j++) sparks.push([x / 100, y / 100, width * side, 0.009, 0.021]);
@@ -440,7 +443,8 @@ function arm(gun: T.Object3D, pulse: Pulse, fx: Finish, model?: WeaponModel) {
   lenses(gun, pulse, tint, flares);
 }
 
-export function bindReactions(subject: T.Group, model?: WeaponModel) {
+export function bindReactions(subject: T.Group, model?: WeaponModel, atlas?: T.Texture) {
+  let swing: ReturnType<typeof charm> | undefined;
   const pulse = { time: new T.Uniform(0), charge: new T.Uniform(1) };
   let active = false;
   const parts: T.Object3D[] = [];
@@ -450,12 +454,18 @@ export function bindReactions(subject: T.Group, model?: WeaponModel) {
   });
   for (const part of parts) {
     const item: VaultCatalogItem = part.userData.finishItem;
+    const paint = weaponSkin(item);
+    if (paint) {
+      applyLivery(part, paint, atlas, pulse, model);
+      if (paint.series === "mythic") swing = charm(part.parent!, paint, model);
+    }
     const finish = reactiveFinish(item);
     if (!finish) continue;
-    const accent = (gearStyle(item) as Record<string, string>)["--case"];
-    const fx = { ...finish, accent, core: finish.core ?? accent };
+    const accent = paint?.ink ?? (gearStyle(item) as Record<string, string>)["--case"];
+    const fx = { ...finish, accent, core: paint?.foil ?? finish.core ?? accent };
     active = true;
-    infuse(part, item, fx, pulse);
+    // Preserve engraved details. The enamel supplies its own light response.
+    if (!paint || !atlas) infuse(part, item, fx, pulse);
     const parent = part.parent!;
     if (fx.signature) arm(parent, pulse, fx, model);
     if (item.kind === "attachment") {
@@ -478,6 +488,7 @@ export function bindReactions(subject: T.Group, model?: WeaponModel) {
   return (seconds: number, inspect: boolean) => {
     if (inspect) lastInspect = seconds;
     const cycle = 0.5 + 0.5 * Math.sin(seconds * 1.67);
+    swing?.(seconds, seconds - lastInspect);
     pulse.time.value = seconds;
     pulse.charge.value = Math.max(0.12 + 0.87 * cycle * cycle, Math.exp(-1.75 * (seconds - lastInspect)));
   };

@@ -1,5 +1,6 @@
 import { isProtectedAppPagePath } from "../functions/_middleware";
 import { fittingKit, fittingSamples, sampleCrate, tryReward } from "../lib/fitting-room";
+import { weaponSkin } from "../lib/armoury";
 import { editions, crateTiers, tierPool } from "../lib/crate-editions";
 import { supplyCases } from "../lib/vault-supplies";
 import { benchSlots, gearSlot, gearSlots, streakGear } from "../lib/survivor";
@@ -60,7 +61,16 @@ for (const item of [...supplies, ...tierPool(crateTiers[2]).slice(0, 36)]) {
   reward.traverse(part => {
     if (part.userData.finishItem) assert.equal(part.userData.finishItem.id, item.id);
   });
-  const animate = bindReactions(reward);
+  const skin = weaponSkin(item);
+  const animate = bindReactions(reward, undefined, skin?.texture ? new T.Texture() : undefined);
+  const jewel = reward.getObjectByName("dzn-inspect-jewel");
+  assert.equal(!!jewel, skin?.series === "mythic");
+  if (jewel) {
+    animate?.(2.5, false);
+    const rest = jewel.rotation.z;
+    animate?.(2.51, true);
+    assert.ok(jewel.rotation.z - rest > 0.3);
+  }
   assert.equal(!!animate, !!reactiveFinish(item), item.id);
   animate?.(1.2, true);
   assert.equal(base.children.length, 1);
@@ -114,13 +124,18 @@ for (const box of supplyCases) {
     animate(2.81,true);
     assert.equal(shader.uniforms.charge.value,1);
     const beams = lights.filter(light => light instanceof T.Mesh && light.material.uniforms.startPoint);
-    assert.equal(beams.length, box.id==="rescue" ? 0 : box.id==="quarantine" || model==="furnace" ? 2 : 1);
+    assert.equal(beams.length, model==="hydra" ? 3 : box.id==="rescue" ? 0 : box.id==="quarantine" || model==="furnace" ? 2 : 1);
   }
   for (const key of Object.keys(modelNames)) {
     assert.ok(isModel(key));
     const current = displayOutfit(projectSurvivor({ ...kit, weaponModel:key, showcase:"weapon" }, previewById));
     assert.equal(current.weaponModel, Object.hasOwn(weaponModels[box.id], key) ? key : undefined);
-    assert.deepEqual(requiredModels(current, true), original, key + " must retain the HD geometry and fitted parts");
+    const expected = original.map(id => current.weaponModel === "sunspike" && id === "permafrost" ? "sunspike"
+      : current.weaponModel === "nightfall" && id === "firewatch" ? "nightfall" : id);
+    assert.deepEqual(requiredModels(current, true), expected, key + " must retain fitted parts and use the right master");
+    if (current.weaponModel === "sunspike" || current.weaponModel === "nightfall") {
+      assert.ok(assets.has(current.weaponModel + ".glb"));
+    }
     assert.equal(current.helmet, null);
     assert.equal(current.frame, null);
     assert.equal(current.benchFrame?.name, box.names[3]);
@@ -132,7 +147,7 @@ for (const box of supplyCases) {
   }
   for (const slot of gearSlots) if (kit[slot]) assert.ok(projected[slot], box.id + " " + slot);
 }
-assert.equal(Object.keys(modelNames).length, 16);
+assert.equal(Object.keys(modelNames).length, 22);
 assert.deepEqual([...new Set(samples.map(it => it.catalog).sort(byRarity).map(it => it.rarity))],
   ["mythic", "legendary", "epic", "rare", "origin"]);
 assert.equal(isProtectedAppPagePath("/survivor-cards"), false);
@@ -350,6 +365,28 @@ for (const file of ["truebearing","deadair"]) {
 // Catch missing material maps, low-resolution substitutions and accidental
 // placeholder geometry across the entire wardrobe, including future assets.
 async function checkStationArt() {
+  const weapons = editions.filter(item => item.kind === "weapon");
+  const tiles = new Set<string>();
+  for (const item of weapons) {
+    const skin = weaponSkin(item);
+    assert.ok(skin, item.id);
+    tiles.add([skin.series, skin.family, skin.variant].join("/"));
+    const art = renderToStaticMarkup(createElement(SupplyArt, { item, motion: false }));
+    assert.match(art, /armoury-index.webp/);
+    assert.ok(art.includes('data-skin="' + skin.series + '"'));
+    const display = renderToStaticMarkup(createElement(SupplyArt, { item, motion: true }));
+    assert.ok(display.includes("skin-" + skin.series + "-" + skin.family + ".webp"));
+  }
+  assert.equal(tiles.size, 108);
+  assert.equal(new Set(weapons.map(item => weaponSkin(item)?.motif)).size, 27);
+  const index = await sharp("public/vault/armoury-index.webp").metadata();
+  assert.deepEqual([index.width, index.height, index.hasAlpha], [896, 3024, true]);
+  for (const series of crateTiers) {
+    for (const family of supplyCases) {
+      const meta = await sharp("public/vault/skin-" + series.id + "-" + family.id + ".webp").metadata();
+      assert.deepEqual([meta.width, meta.height, meta.hasAlpha], [448 * (1 + Object.keys(weaponModels[family.id]).length), 2016, true]);
+    }
+  }
   for(const family of supplyCases){
     const file=readFileSync("public/vault/motion/"+family.id+"-fx.webp");
     const meta=await sharp(file,{animated:true}).metadata();
@@ -380,7 +417,7 @@ async function checkStationArt() {
     assert.ok(Math.min(info.width, info.height) >= 1280, file);
   }
   const atlas = await sharp("public/vault/weapon-models.webp").metadata();
-  assert.ok(atlas.width >= 5 * 768 && atlas.height >= supplyCases.length * 384);
+  assert.ok(atlas.width >= 7 * 768 && atlas.height >= supplyCases.length * 384);
   console.log("DZN Vault UI, public boundaries and HD model checks passed.");
 }
 checkStationArt().catch(error => { console.error(error); process.exitCode = 1; });
