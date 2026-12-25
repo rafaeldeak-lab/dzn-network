@@ -1,6 +1,8 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, Gamepad2, KeyRound, Loader2, Search, ShieldCheck } from "lucide-react";
+import field from "./profile-station.module.css";
+import { publicMapLabel } from "@/lib/showcase-labels";
 import Link from "next/link";
 import { formatPublicServerName } from "@/lib/public-display-text";
 import { DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
@@ -92,6 +94,7 @@ type ServerChoice = {
   meta: string;
   publicSlug: string | null;
   linkedServerId: string | null;
+  mode: "xbox" | "pc" | "standard";
 };
 
 type ServerPickerState =
@@ -177,6 +180,8 @@ export function PlayerGameIdentityLinks() {
   const data = identityState.status === "ready" ? identityState.data : null;
   const activeLinks = data?.active_links ?? [];
   const claims = data?.claims ?? [];
+  const pending = claims.filter(claim => claim.status === "pending");
+  const history = claims.filter(claim => claim.status !== "pending");
   const hasRows = activeLinks.length > 0 || claims.length > 0;
   const serverOptions = serverPickerState.options;
   const hasServerOptions = serverOptions.length > 0;
@@ -189,9 +194,10 @@ export function PlayerGameIdentityLinks() {
     const options = query
       ? serverOptions.filter((server) => `${server.name} ${server.meta}`.toLowerCase().includes(query))
       : serverOptions;
-    return options.slice(0, 30);
+    return options;
   }, [serverOptions, serverSearch]);
-  const canSubmit = resolvedServerRef.length > 0 && normalizedPlayerId.length > 0 && submitState.status !== "submitting";
+  const mode = selectedServer?.mode ?? "standard";
+  const canSubmit = mode === "standard" && serverPickerState.status !== "loading" && resolvedServerRef.length > 0 && normalizedPlayerId.length > 0 && submitState.status !== "submitting";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -232,25 +238,10 @@ export function PlayerGameIdentityLinks() {
   }
 
   return (
-    <section aria-busy={identityState.status === "loading" || serverPickerState.status === "loading"} className="min-w-0 overflow-hidden rounded-lg border border-cyan-300/25 bg-slate-950/78 p-4 shadow-[0_0_36px_rgba(34,211,238,0.1)] backdrop-blur sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-cyan-300/35 bg-cyan-300/10 text-cyan-100">
-            <Gamepad2 aria-hidden="true" className="h-5 w-5" />
-          </span>
-          <div>
-            <h2 className="text-lg font-black uppercase text-white">Link My Game Stats</h2>
-            <a className="inline-block py-2 font-bold text-cyan-200 underline" href="/player/fair-play">Verify PSN · Reports and appeals</a>
-            <p className="text-sm text-slate-300">Check your PSN connection first. Request a link below, then enter the code sent to your PlayStation account. Xbox in testing · PC coming soon.</p>
-            <p className="mt-1 text-sm font-semibold leading-6 text-slate-300">
-              Use one main DayZ account per Discord login. You can link that same account on more than one server. Each owner checks the imported game ID before stats connect.
-            </p>
-          </div>
-        </div>
-        <span className="inline-flex w-fit items-center gap-2 rounded-md border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-xs font-black uppercase text-cyan-100">
-          <ShieldCheck aria-hidden="true" className="h-4 w-4" />
-          Owner Checked
-        </span>
+    <section aria-busy={identityState.status === "loading" || serverPickerState.status === "loading"} className={field.linkStation}>
+      <div className={field.flex}>
+        <h2><Gamepad2 aria-hidden="true" />Link My Game Stats</h2>
+        <a className={field.textLink} href="/player/fair-play"><ShieldCheck aria-hidden="true" /> Fair Play</a>
       </div>
 
       {identityState.status === "loading" ? (
@@ -269,8 +260,9 @@ export function PlayerGameIdentityLinks() {
       ) : null}
 
       {data ? (
-        <div className="mt-5 grid min-w-0 gap-4">
-          <div className="min-w-0 space-y-3">
+        <div className={field.linkGrid} data-pending={pending.length > 0}>
+          <div className={field.connections}>
+            <h3>Linked accounts <b>{activeLinks.length}</b></h3>
             {data.revoked_links?.length ? <section aria-label="Revoked game stats links" className="border-l-2 border-rose-400 pl-3">
               <h3 className="text-sm font-bold text-white">Revoked links</h3>
               {data.revoked_links.map(link => <div key={link.id} className="border-b border-white/10 py-3 text-sm [overflow-wrap:anywhere]">
@@ -294,40 +286,45 @@ export function PlayerGameIdentityLinks() {
                     meta={link.verified_at ? `Linked ${formatDate(link.verified_at)}` : "Linked"}
                   />
                 ))}
-                {claims.map((claim) => (
-                  <div key={claim.id} className="space-y-2">
-                    <IdentityRow
-                      title={formatPublicServerName(claim.server_name)}
-                      subtitle={`${claim.player_name ?? "Game profile"} - ${claim.player_id}`}
+              {pending.map(claim => (
+                <div key={claim.id}>
+                  <IdentityRow title={formatPublicServerName(claim.server_name)}
+                    subtitle={claim.player_name ?? "Game profile"}
+                    statusLabel={friendlyStatusLabel(claim.status)} statusTone="violet"
+                    href={claim.public_slug ? `/servers/profile?slug=${encodeURIComponent(claim.public_slug)}` : null}
+                    meta={claim.requested_at ? "Sent " + formatDate(claim.requested_at) : "Request recorded"} />
+                  <ProofCodeRedeemer claimId={claim.id} verified={claim.proof_status === "verified"} />
+                </div>
+              ))}
+              {history.length > 0 && <details className={field.fold}>
+                <summary>Request history ({history.length})</summary>
+                {history.map(claim => (
+                  <div key={claim.id}>
+                    <IdentityRow title={formatPublicServerName(claim.server_name)}
+                      subtitle={claim.player_name ?? "Game profile"}
                       statusLabel={friendlyStatusLabel(claim.status)}
                       statusTone={claim.status === "approved" ? "emerald" : claim.status === "rejected" ? "red" : "violet"}
                       href={claim.public_slug ? `/servers/profile?slug=${encodeURIComponent(claim.public_slug)}` : null}
-                      meta={claim.reviewed_at ? `Checked ${formatDate(claim.reviewed_at)}` : claim.requested_at ? `Sent ${formatDate(claim.requested_at)}` : "Request recorded"}
-                    />
-                    {claim.status === "pending" ? <ProofCodeRedeemer claimId={claim.id} verified={claim.proof_status === "verified"} /> : null}
-                    {claim.status === "approved" || claim.status === "rejected" ? <PlayerDiscordDeliveryStatus status={claim.discord_delivery_status} /> : null}
+                      meta={claim.reviewed_at ? "Checked " + formatDate(claim.reviewed_at) : claim.requested_at ? "Sent " + formatDate(claim.requested_at) : "Request recorded"} />
+                    {(claim.status === "approved" || claim.status === "rejected") && <PlayerDiscordDeliveryStatus status={claim.discord_delivery_status} />}
                   </div>
                 ))}
+              </details>}
               </>
             ) : (
-              <div className="rounded-md border border-white/10 bg-white/6 p-4">
-                <p className="text-sm font-black uppercase text-white">Stats Not Linked Yet</p>
-                <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">
-                  Your public profile can show real leaderboard stats after the right server owner or a DZN admin approves your game ID.
-                </p>
-              </div>
+              <p>Link your main once on each server you play on.</p>
             )}
 
-            <div className="rounded-md border border-amber-300/20 bg-amber-300/8 p-3 text-sm font-semibold leading-6 text-amber-50">
-              {friendlyBoundary(data.boundary)}
-            </div>
+            <details className={field.fold}>
+              <summary>How verification works</summary>
+              <p>Use one main DayZ account per Discord login. A reviewer checks the imported player record and sends a code to your PlayStation account.</p>
+              <p>{friendlyBoundary(data.boundary)}</p>
+            </details>
+            <a href="/player/fair-play" className={field.textLink}>Verification, reports and appeals →</a>
           </div>
 
-          <form onSubmit={handleSubmit} className="rounded-md border border-cyan-300/20 bg-cyan-300/8 p-4">
-            <p className="text-sm font-black uppercase text-white">Ask To Link Stats</p>
-            <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">
-              Choose the server and enter your visible DayZ gamertag exactly as it appears there.
-            </p>
+          <form onSubmit={handleSubmit} className={field.linkForm}>
+            <h3>Connect a server</h3>
 
             <div className="mt-4">
               <div className="flex items-center justify-between gap-3">
@@ -349,20 +346,29 @@ export function PlayerGameIdentityLinks() {
                     <input
                       id="game-identity-server-search"
                       value={serverSearch}
-                      onChange={(event) => setServerSearch(event.target.value)}
+                      onChange={(event) => {
+                        setServerSearch(event.target.value);
+                        setSelectedServerRef("");
+                        if (submitState.status !== "submitting") setSubmitState({ status: "idle", message: null });
+                      }}
+                      disabled={submitState.status === "submitting"}
                       autoComplete="off"
                       className="min-h-11 w-full rounded-md border border-white/12 bg-slate-950/80 py-2 pl-9 pr-3 text-sm font-semibold text-white outline-none transition focus:border-cyan-200"
                       placeholder="Search for your server"
                     />
                   </div>
-                  <div className="max-h-56 space-y-2 overflow-y-auto rounded-md border border-white/10 bg-slate-950/50 p-2">
+                  <div className={field.options}>
                     {filteredServerOptions.length > 0 ? (
                       filteredServerOptions.map((server) => (
                         <button
                           key={server.ref}
                           type="button"
                           aria-pressed={selectedServerRef === server.ref}
-                          onClick={() => setSelectedServerRef(server.ref)}
+                          disabled={submitState.status === "submitting"}
+                          onClick={() => {
+                            setSelectedServerRef(server.ref);
+                            setSubmitState({ status: "idle", message: null });
+                          }}
                           className={`flex w-full items-start justify-between gap-3 rounded-md border px-3 py-2 text-left transition ${
                             selectedServerRef === server.ref
                               ? "border-cyan-200/70 bg-cyan-300/16 text-white"
@@ -373,7 +379,8 @@ export function PlayerGameIdentityLinks() {
                             <span className="block text-sm font-black uppercase">{server.name}</span>
                             <span className="mt-1 block text-xs font-semibold text-slate-400">{server.meta}</span>
                           </span>
-                          {selectedServerRef === server.ref ? <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-cyan-100" /> : null}
+                          {server.mode !== "standard" && <b className={field.chip}>{server.mode === "xbox" ? "Xbox test" : "Coming soon"}</b>}
+                          {selectedServerRef === server.ref ? <CheckCircle2 aria-hidden="true" className="h-5 w-5 shrink-0 text-cyan-200" /> : null}
                         </button>
                       ))
                     ) : (
@@ -382,13 +389,7 @@ export function PlayerGameIdentityLinks() {
                       </p>
                     )}
                   </div>
-                  {selectedServer ? (
-                    <p className="rounded-md border border-emerald-300/25 bg-emerald-400/10 px-3 py-2 text-xs font-black uppercase text-emerald-100">
-                      Selected: {selectedServer.name}
-                    </p>
-                  ) : (
-                    <p className="text-xs font-semibold leading-5 text-slate-400">Pick one server before sending the request.</p>
-                  )}
+                  {selectedServer && <span className="sr-only" role="status">Selected server — {selectedServer.name}</span>}
                 </div>
               ) : (
                 <div className="mt-2 space-y-2">
@@ -407,6 +408,14 @@ export function PlayerGameIdentityLinks() {
               )}
             </div>
 
+            {mode === "xbox" ? (
+              <div className={field.pilot} role="status">
+                <strong>Xbox in testing</strong>
+                <p>The test server owner can check an Xbox gamertag in Fair Play. Your main stays unchanged.</p>
+                <a href="/player/fair-play">Open Fair Play →</a>
+              </div>
+            ) : mode === "pc" ? <p role="status" className={field.pilot}>PC coming soon</p> : <>
+            <p className={field.hint}>PlayStation · <a href="/player/fair-play">Verify PSN</a> before you request a link.</p>
             <label className="mt-4 block text-xs font-black uppercase text-cyan-100" htmlFor="game-identity-player-id">
               DayZ gamertag on this server
             </label>
@@ -428,17 +437,12 @@ export function PlayerGameIdentityLinks() {
               {submitState.status === "submitting" ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CheckCircle2 aria-hidden="true" className="h-4 w-4" />}
               Send For Check
             </button>
+            </>}
             {submitState.message ? (
-              <p className={`mt-3 rounded-md border px-3 py-2 text-sm font-semibold leading-6 ${submitState.status === "error" ? "border-red-300/25 bg-red-400/10 text-red-50" : "border-emerald-300/25 bg-emerald-400/10 text-emerald-50"}`}>
+              <p role="status" className={`mt-3 rounded-md border px-3 py-2 text-sm font-semibold leading-6 ${submitState.status === "error" ? "border-red-300/25 bg-red-400/10 text-red-50" : "border-emerald-300/25 bg-emerald-400/10 text-emerald-50"}`}>
                 {submitState.message}
               </p>
             ) : null}
-            <div className="mt-4 grid gap-2">
-              <ProofStep text="Choose the server you play on." />
-              <ProofStep text="Enter the exact gamertag shown in that server's leaderboard." />
-              <ProofStep text="DZN finds one matching imported profile, then the owner or a DZN admin checks it." />
-              <ProofStep text="This only changes profile display. It never changes rankings, payments, or eligibility." />
-            </div>
           </form>
         </div>
       ) : null}
@@ -487,8 +491,8 @@ function toServerChoices(rows: PublicServerOption[]) {
 
     const name = formatPublicServerName(safeText(row.server_name ?? row.name));
     const details = [
-      safeText(row.server_type),
-      safeText(row.map_name),
+      safeText(row.server_type)?.replaceAll("_", " "),
+      row.map_name ? publicMapLabel(row.map_name) : null,
       safeText(row.platform),
       formatPlayerCount(row.current_players, row.max_players),
     ].filter(Boolean);
@@ -498,6 +502,8 @@ function toServerChoices(rows: PublicServerOption[]) {
       meta: details.length > 0 ? details.join(" / ") : "Public DZN server",
       publicSlug,
       linkedServerId,
+      mode: /^(xbox(?:[ _-]?(?:one|series.*))?|xb|x1|dayzxb)$/i.test(row.platform?.trim() ?? "") ? "xbox"
+        : /^(pc|steam|windows|dayzstandalone)$/i.test(row.platform?.trim() ?? "") ? "pc" : "standard",
     });
   }
   return Array.from(choices.values()).sort((a, b) => a.name.localeCompare(b.name));
@@ -607,14 +613,6 @@ function IdentityNotice({ text, tone }: { text: string; tone: "amber" | "red" })
   );
 }
 
-function ProofStep({ text }: { text: string }) {
-  return (
-    <span className="flex items-start gap-2 rounded-md border border-white/10 bg-slate-950/50 px-3 py-2 text-xs font-semibold leading-5 text-slate-300">
-      <ShieldCheck aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-100" />
-      {text}
-    </span>
-  );
-}
 
 function statusToneClasses(tone: "emerald" | "violet" | "red") {
   if (tone === "emerald") return "border-emerald-300/30 bg-emerald-300/10 text-emerald-100";
