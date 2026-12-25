@@ -12,8 +12,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { frameTile, SupplyArt } from "../components/vault/supply-art";
 import { frameTiles } from "../components/vault/motion/frames";
 import { FlatKit } from "../components/vault/survivor";
+import { requiredModels } from "../components/vault/tide-rig";
+import sharp from "sharp";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   VAULT_CATALOG, emptyVaultSlots, legacySupporterCatalog,
   type VaultCabinetResponse, type VaultOwnedItem, type VaultShowcase,
@@ -50,6 +52,8 @@ for (const item of [...supplies, ...editions, ...streakGear]) {
 for (const box of supplyCases) {
   const kit = fittingKit(box.id);
   const projected = projectSurvivor(kit, previewById);
+  const original = requiredModels(projected, true);
+  assert.ok(original.length > 0);
   assert.equal(projected.weapon?.name, box.names[0]);
   assert.ok(projected.backdrop?.artUrl && projected.helmet && projected.vest && projected.frame);
   assert.ok(projected.benchBackdrop?.artUrl && projected.benchFrame);
@@ -57,6 +61,7 @@ for (const box of supplyCases) {
     assert.ok(isModel(key));
     const current = displayOutfit(projectSurvivor({ ...kit, weaponModel:key, showcase:"weapon" }, previewById));
     assert.equal(current.weaponModel, Object.hasOwn(weaponModels[box.id], key) ? key : undefined);
+    assert.deepEqual(requiredModels(current, true), original, key + " must retain the HD geometry and fitted parts");
     assert.equal(current.helmet, null);
     assert.equal(current.frame, null);
     assert.equal(current.benchFrame?.name, box.names[3]);
@@ -282,4 +287,34 @@ for (const file of ["truebearing","deadair"]) {
   assert.equal(asset.toString("ascii",8,12),"WEBP");
   assert.ok(asset.length < 220_000);
 }
-console.log("DZN Vault UI state and public request boundary tests passed.");
+// Catch missing material maps, low-resolution substitutions and accidental
+// placeholder geometry across the entire wardrobe, including future assets.
+async function checkStationArt() {
+  const folder = "public/vault/tide/";
+  const files = readdirSync(folder).filter(file => file.endsWith(".glb"));
+  for (const box of supplyCases) {
+    const outfit = projectSurvivor(fittingKit(box.id), previewById);
+    for (const name of requiredModels(outfit, false)) {
+      if (!name.startsWith("badge-")) assert.ok(files.includes(name + ".glb"), name);
+    }
+  }
+  for (const file of files) {
+    const bytes = readFileSync(folder + file);
+    const end = 20 + bytes.readUInt32LE(12);
+    const gltf = JSON.parse(bytes.toString("utf8", 20, end));
+    const prim = gltf.meshes[0].primitives[0];
+    const material = gltf.materials[prim.material ?? 0];
+    const pbr = material.pbrMetallicRoughness;
+    assert.ok(gltf.accessors[prim.attributes.POSITION].count >= 20000, file);
+    assert.ok(pbr.baseColorTexture && material.normalTexture && pbr.metallicRoughnessTexture, file);
+    const image = gltf.images[gltf.textures[pbr.baseColorTexture.index].source];
+    const view = gltf.bufferViews[image.bufferView];
+    const offset = end + 8 + (view.byteOffset ?? 0);
+    const info = await sharp(bytes.subarray(offset, offset + view.byteLength)).metadata();
+    assert.ok(Math.min(info.width, info.height) >= 1280, file);
+  }
+  const atlas = await sharp("public/vault/weapon-models.webp").metadata();
+  assert.ok(atlas.width >= 5 * 768 && atlas.height >= supplyCases.length * 384);
+  console.log("DZN Vault UI, public boundaries and HD model checks passed.");
+}
+checkStationArt().catch(error => { console.error(error); process.exitCode = 1; });

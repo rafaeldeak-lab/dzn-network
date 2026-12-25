@@ -41,7 +41,7 @@ export function requiredModels(o: Outfit, bench: boolean) {
     !bench && relicOf(o),
     !bench && o.insignia && "badge-" + gearFamily(o.insignia),
     !bench && o.eyes && "nightshift",
-    !o.weaponModel && weaponOf(o),
+    weaponOf(o),
     o.attachment && (gearFamily(o.attachment) === "whiteout" ? "glacialglass" : "redline"),
     o.light && "wick",
   ].filter((n): n is string => !!n);
@@ -90,7 +90,9 @@ function model(
     obj.material = mat;
     obj.userData.cachedGeometry = true;
     mat.metalness *= 0.5;
-    if (mat.map) mat.map.anisotropy = 4;
+    for (const map of [mat.map, mat.normalMap, mat.roughnessMap]) {
+      if (map) map.anisotropy = 8;
+    }
     if (finish) {
       const color = new T.Color(dye(finish));
       const edition = editionArt(finish.id);
@@ -136,8 +138,8 @@ export function assemble(models: Models, o: Outfit) {
   gun.name = "assembly";
   const id = weaponOf(o);
   if (!id) return gun;
-  if (o.weaponModel && o.weapon) gun.add(sculptWeapon(o.weaponModel, dye(o.weapon)));
-  else model(models, id, gun, 0, 0, 0, 1, undefined, undefined, o.weapon);
+  const master = model(models, id, gun, 0, 0, 0, 1, undefined, undefined, o.weapon);
+  if (o.weaponModel && o.weapon) sculptWeapon(master, o.weaponModel, dye(o.weapon));
   if (id === "firewatch") return gun;
   const bow = id === "vipercoil";
   // Upper surfaces sampled in local model space, with the artwork facing left.
