@@ -54,7 +54,7 @@ export function BracketFilm() {
   const player = useVisibleFilm(0.55);
   return (
     <figure className={styles.bracketFilm} aria-label="Server Wars example bracket">
-      <video ref={player} src="/media/feature-artwork/events-bracket.mp4" poster="/media/feature-artwork/events.webp"
+      <video ref={player} src="/media/competition-centre/knockout.mp4" poster="/media/competition-centre/knockout.webp"
         loop muted playsInline preload="none" width="800" height="506" aria-hidden="true" />
       <figcaption>
         <div className={styles.kicker}><Trophy size={16} />Server Wars example</div>
