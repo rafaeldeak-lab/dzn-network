@@ -1109,6 +1109,18 @@ async function main() {
     const summary = '20:03:00 | ' + victim + ' ' + stats;
     const cases = [
       { lines: [summary], deaths: 1, kills: 0 },
+      // Xbox can emit the statistics before the cause, then reconnect on respawn.
+      // Repeated dead entries in player lists must not add deaths or kills.
+      { lines: [
+        summary.replace("Bleeding Sources: 2", "Bleed sources: 1"),
+        '20:03:00 | ' + victim + ' bled out',
+        login.replace("20:01:54", "20:03:20"),
+        summary.replace("20:03:00", "20:12:54").replace("Bleeding Sources: 2", "Bleed sources: 3"),
+        '20:12:54 | ' + victim + ' bled out',
+        '20:15:00 | ##### PlayerList log: 1 players',
+        '20:15:00 | ' + victim,
+        '20:15:00 | #####',
+      ], deaths: 2, kills: 0 },
       { lines: ['20:03:00 | Player "Solo"(id=SOLO_ID, pos=<1, 2, 3>) bled out', summary], deaths: 1, kills: 0 },
       { lines: ['20:03:00 | ' + victim + ' bled out', '20:03:22 | Player "Solo" (id=SOLO_ID) is choosing to respawn'], deaths: 1, kills: 0 },
       { lines: [
