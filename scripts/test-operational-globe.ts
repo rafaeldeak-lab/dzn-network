@@ -1,14 +1,46 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { filterGlobeServers, GlobeServerList } from "../components/dzn/globe-server-list";
 
 import {
+  buildGlobePoints,
   initialGlobeRotationForPoints,
   shouldRefreshInitialGlobeFocus,
 } from "../components/dzn/dzn-operational-globe";
 
 const source = readFileSync("components/dzn/dzn-operational-globe.tsx", "utf8");
 const styles = readFileSync("app/globals.css", "utf8");
+
+const first = {
+  id: "one", name: "Coast", slug: "coast", mode: null, status: "active", sync_status: "active",
+  active: true, region: "United Kingdom", country: "United Kingdom", x: 49.3, y: 19.8, platform: "PlayStation",
+};
+const second = { ...first, id: "two", name: "Island", slug: "island", x: 49.8, y: 19.2, platform: "Xbox" };
+const pending = { ...second, id: "three", name: "Woods", slug: "woods", region: null, country: null, location_label: "Location awaiting metadata" };
+const nodes = [first, second, pending];
+const grouped = buildGlobePoints(nodes);
+assert.equal(grouped.length, 1);
+assert.deepEqual(grouped[0].members, [first, second]);
+assert.equal(buildGlobePoints([pending]).length, 0, "Unknown locations must never be pinned at default coordinates.");
+assert.equal(buildGlobePoints([first, { ...second, region: "United States", x: 24 }]).length, 2);
+assert.equal(buildGlobePoints([first, second], true).length, 2, "The decorative globe stays independent.");
+assert.deepEqual(filterGlobeServers(nodes, " XbOx "), [second, pending]);
+assert.deepEqual(filterGlobeServers(nodes, "island"), [second]);
+assert.deepEqual(filterGlobeServers(nodes, "united kingdom"), [first, second]);
+const list = (group: typeof grouped[number] | null) => renderToStaticMarkup(createElement(GlobeServerList, {
+  nodes, group, onClear: () => {},
+}));
+const markup = list(null);
+for (const node of nodes) assert.ok(markup.includes("/servers/profile?slug=" + node.slug));
+assert.match(markup, /Location pending/);
+assert.match(markup, /Xbox/);
+const selected = list(grouped[0]);
+assert.match(selected, /All locations/);
+assert.match(selected, /slug=island/);
+assert.doesNotMatch(selected, /slug=woods/);
 
 assert.deepEqual(initialGlobeRotationForPoints([]), { x: -0.1, y: -0.42 });
 
