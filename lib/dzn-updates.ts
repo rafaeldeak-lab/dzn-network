@@ -16,6 +16,24 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "community-members-and-approvals",
+    publishedAt: "2026-12-25",
+    audience: "Everyone",
+    category: "Community",
+    title: "Join your server’s member directory",
+    summary: "Copy your public handle in Privacy & Sharing and send it to the server owner. Owners can now open Manage members from the directory or dashboard. You decide whether to appear and can revoke approval at any time.",
+    href: "/player/profile#profile-settings",
+  },
+  {
+    id: "automatic-site-motion",
+    publishedAt: "2026-12-25",
+    audience: "Everyone",
+    category: "Website",
+    title: "Animations follow your device settings",
+    summary: "Player profiles, Fair Play and Games now animate automatically. The extra motion switches are gone. Turn on reduced motion on your device if you prefer less movement.",
+    href: "/player/fair-play",
+  },
+  {
     id: "chat-terms-and-reporting",
     publishedAt: "2026-12-25",
     audience: "Everyone",

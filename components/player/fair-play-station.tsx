@@ -40,7 +40,6 @@ export function FairPlayStation(){
   const [notice,notify]=useState("");
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
-  const [frozen,freeze]=useState(false);
   const [error,setError]=useState(false);
   const seq=useRef(0);
   const load=useCallback(async(initial=false)=>{
@@ -94,10 +93,10 @@ export function FairPlayStation(){
   };
   const status=panel?.status;
   function changeTab(tab:Section){sectionTo(tab);notify("")}
-  return <main className={s.station} data-paused={frozen}>
+  return <main className={s.station}>
     <div className={s.top}>
       <Link href="/player"><ArrowLeft/>Player Hub</Link>
-      <div><button type="button" className={s.subtle} onClick={()=>freeze(!frozen)} aria-pressed={frozen}>{frozen?"Resume motion":"Pause motion"}</button>
+      <div>
         <button type="button" aria-label="Refresh Fair Play" title="Refresh" disabled={loading||busy} onClick={()=>{notify("");void load()}}><RefreshCw className={loading?s.spinning:""}/></button></div>
     </div>
     <header className={s.hero}>

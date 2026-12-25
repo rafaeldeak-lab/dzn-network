@@ -831,9 +831,8 @@ function ProfileWorkspaceNavigation({
 }
 
 function ProfilePageIntro({ displayName, section }: { displayName: string; section: ProfileSectionId }) {
-  const [paused, setPaused] = useState(false);
   return (
-    <header className={field.banner} data-paused={paused}>
+    <header className={field.banner}>
       <div className={field.scene} key={section} data-view={section} aria-hidden="true">
         <div className={field.haze} />
         {section === "profile-summary" ? <div className={field.flock}>
@@ -846,12 +845,6 @@ function ProfilePageIntro({ displayName, section }: { displayName: string; secti
         <div>
           <Link href="/servers">Servers <ExternalLink aria-hidden="true"/></Link>
           <Link href="/player/fair-play"><ShieldCheck aria-hidden="true"/> Fair Play</Link>
-          <button type="button" aria-label={paused ? "Resume motion" : "Pause motion"} aria-pressed={paused}
-            onClick={() => setPaused(!paused)}>
-            <svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">
-              <path d={paused ? "M5 2 L16 9 L5 16Z" : "M4 3h3v12H4zM11 3h3v12h-3z"}/>
-            </svg>
-          </button>
         </div>
       </div>
       <div className={field.nameplate}>

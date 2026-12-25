@@ -33,7 +33,6 @@
 .top{margin-bottom:14px}
 .top a{color:var(--soft);min-height:40px}
 .top button,.notice button{width:40px;height:40px;border-radius:10px;border:var(--border);background:#101a27}
-.top button.subtle{width:auto;font-size:12px;background:none;border-color:transparent;color:var(--soft);padding:0 8px}
 .top button:hover,.notice button:hover,.top a:hover,.explain summary:hover{color:var(--aqua)}
 .hero{
   isolation:isolate;position:relative;display:flex;align-items:center;overflow:hidden;
@@ -157,8 +156,7 @@
 @keyframes hover{50%{transform:translateY(-4px)}}
 @keyframes beacon{50%{box-shadow:0 0 0 6px #acfa8b1c}}
 @keyframes ember{0%{opacity:0;transform:translate(0,0)}25%{opacity:.9}60%{opacity:.6;transform:translate(16px,-84px)}100%{transform:translate(-10px,-170px);opacity:0}}
-.station[data-paused=true] *{animation:none!important;transition:none!important}
-@media(prefers-reduced-motion:reduce){.station *{animation:none!important;transition:none!important}.top button.subtle,.sparks{display:none}}
+@media(prefers-reduced-motion:reduce){.station *{animation:none!important;transition:none!important}.sparks{display:none}}
 @media(max-width:820px){
   .layout{grid-template-columns:1fr}
   .pass{display:grid;grid-template-columns:130px 1fr;align-items:center;column-gap:24px;text-align:left}
