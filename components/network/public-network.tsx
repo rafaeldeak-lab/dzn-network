@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { explorationPreviewCells, formatPublicVisibilitySummary, publicListingPlanLabel, publicMapLabel, publicMapPresentation, publicVisibilityTierLabel, showcasePlanLabel } from "@/lib/showcase-labels";
+import { publicServerPlatform } from "@/lib/public-server-platform";
 import pf from "./server-profile.module.css";
 import {
   Activity,
@@ -45,7 +46,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { publicServerStatusEvidence, publicServerStatusPresentation } from "@/lib/public-server-status";
-import { listingMode, serverModeLabel } from "@/lib/server-modes";
+import { formatAliveTime, listingMode, serverModeLabel } from "@/lib/server-modes";
 import { PUBLIC_SERVER_DIRECTORY_MODES, countPublicServerDirectoryModes, matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
 import { PublicVaultShowcase } from "@/components/vault/public-vault-showcase";
 
@@ -180,6 +181,7 @@ type PublicServer = {
   recent_events: PublicRecentEvent[];
   top_players?: PublicLeaderboardPlayer[];
   pvp_leaderboard?: PublicLeaderboardPlayer[];
+  survival_leaderboard?: PublicLeaderboardPlayer[];
   network_status?: {
     adm_status: "Connected" | "Discovered" | "Needs Review" | "Historical";
     stats_sync: "Active" | "Pending" | "Not Started" | "Historical";
@@ -345,6 +347,7 @@ type PublicRecentEvent = {
 };
 
 type PublicLeaderboardPlayer = {
+  total_time_alive_seconds?: number;
   rank: number;
   player_name: string;
   player_id: null;
@@ -782,7 +785,7 @@ function ServerBrowser({
   const saved = useContext(SavedServersContext);
   const player = useVisibleFilm();
   const [query, setQuery] = useState("");
-  const [platform, setPlatform] = useState("");
+  const [activePlatform, setPlatform] = useState("");
   const [order, setOrder] = useState("discovery");
   const [savedOnly, setSavedOnly] = useState(false);
   const isPreview = allServers.some((server) => server.is_locked);
@@ -790,8 +793,6 @@ function ServerBrowser({
   const realEmpty = loadState === "empty_real_data";
   const available = !initialError && !loading;
   const onlySaved = savedOnly && saved?.status === "ready" && !isPreview;
-  const platforms = [...new Set(allServers.map(directoryPlatform).filter(Boolean))].sort();
-  const activePlatform = platforms.includes(platform) ? platform : "";
   const terms = searchText(query).split(" ").filter(Boolean);
   const placements = useMemo(
     () => directoryPlacements(publicServerGroupsForFilter(groups, filter, allServers)),
@@ -799,10 +800,11 @@ function ServerBrowser({
   );
   const matches = allServers.filter((server) => {
     if (onlySaved && !saved.savedServerIds.has(server.linked_server_id)) return false;
-    if (activePlatform && directoryPlatform(server) !== activePlatform) return false;
+    const platform = directoryPlatform(server);
+    if (activePlatform && platform !== activePlatform) return false;
     if (!terms.length) return true;
     const description = searchText([
-      server.server_name, server.guild_name, server.public_region_label, directoryPlatform(server),
+      server.server_name, server.guild_name, server.public_region_label, platform, platform === "PlayStation" ? "PSN" : "",
       server.platform, server.map_name && publicMapLabel(server.map_name), modeInfo(server.server_type).label,
       ...parseTags(server.tags_json),
     ].join(" "));
@@ -852,7 +854,9 @@ function ServerBrowser({
             <Gamepad2 size={18} aria-hidden />
             <select aria-label="Platform" value={activePlatform} onChange={(event) => setPlatform(event.target.value)}>
               <option value="">All platforms</option>
-              {platforms.map((value) => <option key={value}>{value}</option>)}
+              <option value="PlayStation">PSN</option>
+              <option value="Xbox">Xbox</option>
+              <option value="PC" disabled>PC coming soon</option>
             </select>
             <ChevronDown size={16} aria-hidden />
           </label>
@@ -931,10 +935,7 @@ function ServerBrowser({
 }
 
 function directoryPlatform(server: PublicServer) {
-  const platform = server.platform?.trim() ?? "";
-  if (/^(ps(n|4|5)?|playstation)/i.test(platform)) return "PlayStation";
-  if (/^(xbox|xb1)/i.test(platform)) return "Xbox";
-  return platform;
+  return publicServerPlatform(server.platform);
 }
 
 function searchText(value: string) {
@@ -1414,7 +1415,8 @@ export function ServerProfile({ server }: { server: PublicServer }) {
   const historicalLifecycle = Boolean(server.lifecycle?.historical);
   const profileHref = publicServerProfileHref(server.public_slug);
   const players = server.top_players ?? [];
-  const pvpLeaderboard = server.pvp_leaderboard ?? players;
+  const survival = listingMode(server.server_type)?.value === "survival";
+  const pvpLeaderboard = server.pvp_leaderboard ?? (survival ? [] : players);
   const kd = server.kd_label || calculateServerKd(server.total_kills, server.total_deaths);
   const scoreTitle = scoreBreakdownTitle(server.score_breakdown);
   const visualCardStyle = server.cardStyle ?? server.visualLoadout?.cardStyle ?? server.planVisualTreatment?.cardTreatment ?? "standard";
@@ -1599,10 +1601,12 @@ export function ServerProfile({ server }: { server: PublicServer }) {
 
       <section className={pf.panel} id="section-rankings" aria-labelledby="tab-rankings" role="tabpanel" hidden={view !== "rankings"} tabIndex={0}>
         {isLocked ? (
-          <LockedSectionPanel title="PvP Leaderboard" icon={Trophy} returnTo={profileHref} text="Sign in to see player rankings, K/D and longest kills." />
+          <LockedSectionPanel title={survival ? "Official Survival" : "PvP Leaderboard"} icon={Trophy} returnTo={profileHref}
+            text={survival ? "Sign in to see player rankings and time alive." : "Sign in to see player rankings, K/D and longest kills."} />
         ) : (
           <>
-            <PvpLeaderboardPanel players={pvpLeaderboard} />
+            {survival && <PlayerRankingPanel players={server.survival_leaderboard ?? []} survival />}
+            {(!survival || pvpLeaderboard.length > 0) && <PlayerRankingPanel players={pvpLeaderboard} />}
             <ServerAdvancedShowcasePanel payload={advancedPayload} loading={advancedLoading} error={advancedError} server={server} />
           </>
         )}
@@ -2207,7 +2211,7 @@ function GuestServerAvailability({ server }: { server: PublicServer }) {
   return (
     <section aria-label="Public server availability" className={pf.availability}>
       <div className="grid grid-cols-2 gap-3">
-        <HeroStat label="Platform" value={server.platform?.trim() || "Not confirmed"} icon={Gamepad2} />
+        <HeroStat label="Platform" value={directoryPlatform(server) || "Not confirmed"} icon={Gamepad2} />
         <HeroStat label="Map" value={publicMapLabel(server.map_name)} icon={Map} />
       </div>
       <HeroStat label="Server Type" value={serverModeLabel(server.server_type, "Not specified")} icon={Target} />
@@ -2232,7 +2236,7 @@ function GuestServerAvailability({ server }: { server: PublicServer }) {
 function GuestServerJoining({ server }: { server: PublicServer }) {
   const isLiveListing = server.status.trim().toLowerCase() === "live" && !server.lifecycle?.historical;
   const name = server.server_name?.trim();
-  const platform = server.platform?.trim();
+  const platform = directoryPlatform(server);
   const shortDescription = server.public_short_description?.trim();
   const description = server.public_description?.trim();
 
@@ -2701,31 +2705,38 @@ function ServerTagsPanel({ tags }: { tags: string[] }) {
   return <ul className={pf.tags} aria-label="Server tags">{tags.map(tag => <li key={tag}>{tag}</li>)}</ul>;
 }
 
-function PvpLeaderboardPanel({ players }: { players: PublicLeaderboardPlayer[] }) {
+function PlayerRankingPanel({ players, survival = false }: { players: PublicLeaderboardPlayer[]; survival?: boolean }) {
   const [all, setAll] = useState(false);
   return (
-    <GlassPanel title="PvP Leaderboard" icon={Trophy}>
+    <GlassPanel title={survival ? "Official Survival" : "PvP Leaderboard"} icon={survival ? Trees : Trophy}>
+      {survival && <p className="mb-3 text-sm text-slate-300">Time alive across completed sessions on this server.</p>}
       {players.length ? (
         <>
           <ol className={pf.ranking}>
             {players.slice(0, all ? players.length : 6).map(player => (
-              <li key={`pvp-${player.rank}-${player.player_name}`}>
+              <li key={`${player.rank}-${player.player_name}`}>
                 <strong>#{player.rank}</strong>
                 <PlayerAvatar player={player} compact />
                 <div>
                   <PublicPlayerProfileName name={player.player_name} href={player.public_profile_href} className={pf.name} />
-                  <p><span>{player.deaths} deaths</span><span>{formatKdLabel(player)} K/D</span><span>{formatDistance(player.longest_kill)}</span></p>
+                  <p>
+                    {survival && <span>{player.kills} kills</span>}
+                    <span>{player.deaths} deaths</span><span>{formatKdLabel(player)} K/D</span>
+                    {!survival && <span>{formatDistance(player.longest_kill)}</span>}
+                  </p>
                 </div>
-                <b>{player.kills}<small>Kills</small></b>
+                {survival
+                  ? <b className="tabular-nums">{formatAliveTime(player.total_time_alive_seconds)}<small>Time alive</small></b>
+                  : <b>{player.kills}<small>Kills</small></b>}
               </li>
             ))}
           </ol>
           <div className={pf.footer}>
             {players.length > 6 && <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show top six" : `View all ${players.length} players`}<ChevronDown size={16} /></button>}
-            <Link href="/leaderboards">Global leaderboards <ArrowRight size={16} /></Link>
+            <Link href={survival ? "/leaderboards?mode=survival" : "/leaderboards"}>Global leaderboards <ArrowRight size={16} /></Link>
           </div>
         </>
-      ) : <p className="text-sm text-slate-300">No ranked players yet.</p>}
+      ) : <p className="text-sm text-slate-300">{survival ? "Rankings appear after a completed life or disconnect." : "No ranked players yet."}</p>}
     </GlassPanel>
   );
 }

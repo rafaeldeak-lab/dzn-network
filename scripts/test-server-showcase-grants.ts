@@ -679,6 +679,44 @@ async function run() {
     assert.equal((await getDueAdmAutomationServers(env, 10, 10 * 60 * 1000)).some((row) => row.id === scope.linkedServerId), false);
     assert.notEqual((await selectAdmWorkerServer(env, "revoked-showcase-scheduler-test"))?.id, scope.linkedServerId);
   });
+  await test("Official Survival profile ranks completed time for this server only and locks guest rows", async ({ db, env }) => {
+    await grant(env);
+    const id = scope.linkedServerId;
+    db.sqlite.prepare("UPDATE linked_servers SET server_type = 'SURVIVAL', server_category = 'survival' WHERE id IN (?, 'foreign-owner-server')").run(id);
+    const add = db.sqlite.prepare("INSERT INTO player_profiles (id, linked_server_id, player_id, player_name, total_time_alive_seconds, deaths) VALUES (?,?,?,?,?,3)");
+    add.run(randomUUID(), id, "local-1", "Alpine", 9057);
+    add.run(randomUUID(), id, "local-2", "Valley", 0);
+    add.run(randomUUID(), "foreign-owner-server", "other-1", "OtherCamp", 99999);
+    const profile = await publicProfile(env);
+    assert.deepEqual(profile.survival_leaderboard?.map(p => [p.rank, p.player_name, p.total_time_alive_seconds, p.deaths, p.kd_label]),
+      [[1, "Alpine", 9057, 3, "Awaiting data"]]);
+    assert.deepEqual(profile.top_players, profile.survival_leaderboard);
+    const guest = await publicProfile(env, id, false);
+    assert.deepEqual(guest.survival_leaderboard, []);
+    assert.deepEqual(guest.top_players, []);
+    assert.equal(JSON.stringify(guest).includes("Alpine"), false);
+  });
+  await test("missing platform uses only the linked console log and never publishes the name", async ({ db, env }) => {
+    await grant(env);
+    const id = scope.linkedServerId;
+    const psFile = "DayZServer_PS4_x64_2026-09-01_11-22-33.ADM";
+    const xboxFile = "DayZServer_X1_x64_2026-09-01_11-22-33.ADM";
+    db.sqlite.prepare("UPDATE linked_servers SET platform = NULL WHERE id = ?").run(id);
+    db.sqlite.prepare("INSERT INTO adm_sync_state (id, linked_server_id, last_processed_file) VALUES (?, ?, ?)").run(randomUUID(), id, psFile);
+    for (const loggedIn of [false, true]) {
+      const profile = await publicProfile(env, id, loggedIn);
+      assert.equal(profile.platform, "PlayStation");
+      assert.equal(JSON.stringify(profile).includes(psFile), false);
+      const listing = await getPublicServersPayload(env, null, loggedIn);
+      assert.ok("servers" in listing);
+      assert.equal(listing.servers.find(row => row.linked_server_id === id)?.platform, "PlayStation");
+      assert.equal(JSON.stringify(listing).includes(psFile), false);
+    }
+    db.sqlite.prepare("UPDATE adm_sync_state SET latest_adm_file = ? WHERE linked_server_id = ?").run(xboxFile, id);
+    assert.equal((await publicProfile(env)).platform, "Xbox");
+    db.sqlite.prepare("UPDATE linked_servers SET platform = 'PSN' WHERE id = ?").run(id);
+    assert.equal((await publicProfile(env)).platform, "PlayStation");
+  });
   await test("scheduled Nitrado status survives missing players and stays scoped to its service", async ({ db, env }) => {
     await grant(env);
     await getDueStatusAutomationServers(env, 10);
