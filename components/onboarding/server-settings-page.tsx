@@ -37,6 +37,7 @@ import { SaveProgressButton, useSaveProgress } from "./save-progress";
 import type { LinkedServer } from "./types";
 import { VisualLoadoutSection } from "./visual-loadout-section";
 import { listingPatch, sections, sectionUrl, selectedSection, type ListingEdit, type SettingsSection } from "./settings-sections";
+import { SettingsOutpost, Terrain } from "./settings-outpost";
 import styles from "./server-settings.module.css";
 
 type CategoryValue = "pvp" | "deathmatch" | "pve" | "pvp_pve";
@@ -1055,10 +1056,11 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
 
   return (
     <PageShell onLogout={signOut}>
-      <div className={styles.workspace} data-picked={picked !== null}>
+      <SettingsOutpost />
+      <div className={styles.workspace} data-picked={picked !== null} data-section={section}>
         <div className={styles.serverBar}>
           <div className={styles.identity}>
-            <h1>Server settings</h1>
+            <h1><span className={styles.signal} aria-hidden="true"><i /><i /><i /><i /><i /></span>Server settings</h1>
             <p className="sr-only">Manage how your server appears across DZN.</p>
             <label className={styles.switcher}>
               <span className="sr-only">Selected Server</span>
@@ -1084,15 +1086,15 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
               <ChevronDown size={18} aria-hidden />
             </label>
           </div>
-          <div className={styles.status}>
+          <div className={styles.status} data-state={settings.server.visibility}>
             <button type="button" onClick={() => navigate("visibility")} disabled={saving} title="Edit listing visibility">
               <StatusChip tone={settings.server.visibility === "public" ? "emerald" : "zinc"}
                 icon={settings.server.visibility === "public" ? <Eye size={14} /> : <EyeOff size={14} />}>
                 {settings.server.visibility === "public" ? "Public" : "Hidden"}
               </StatusChip>
             </button>
-            <span>{settings.categoryStatus.currentCategoryLabel}</span>
-            <span>{formatPlan(settings.plan.plan_key)}</span>
+            <span><Gamepad2 size={16} aria-hidden />{settings.categoryStatus.currentCategoryLabel}</span>
+            <span><ShieldCheck size={15} aria-hidden />{formatPlan(settings.plan.plan_key)}</span>
           </div>
           <Link href={settings.publicPageUrl} className={styles.publicLink} aria-label="View Public Page">
             <Globe2 size={16} aria-hidden /><span>View page</span>
@@ -1108,7 +1110,7 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
                   return (
                     <button key={key} type="button" onClick={() => navigate(key)}
                       aria-current={section === key ? "page" : undefined} disabled={saving}>
-                      <Icon aria-hidden size={19} />
+                      <span className={styles.toolIcon}><Icon aria-hidden size={18} /></span>
                       <span>
                         <strong>{label}</strong>
                         <small>{hint}</small>
@@ -1138,9 +1140,10 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
               {section === "profile" ? (
                 <div className={styles.stack}>
                   <section className="glass-surface animated-border rounded-lg p-5">
+                    <Terrain variant="ridge" />
                     <div className="relative z-10">
                       <SectionTitle icon={<Text className="h-5 w-5" />} title="Public Description" />
-                      <label className="mt-2 block">
+                      <label className={styles.description}>
                         <span className="sr-only">Listing Description</span>
                         <textarea
                           value={description}
@@ -1150,6 +1153,9 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
                           placeholder="Describe your community, server rules, and what makes it worth joining."
                           className="mt-2 w-full resize-y rounded-lg border border-white/10 bg-black/32 px-3 py-3 text-sm font-bold leading-6 text-white outline-none transition placeholder:text-zinc-600 focus:border-violet-300/45"
                         />
+                        <span aria-hidden="true" className={styles.meter}>
+                          <i style={{ transform: `scaleX(${Math.min(description.length / descriptionLimit, 1)})` }} />
+                        </span>
                       </label>
                       <div className="mt-2 flex items-center justify-between gap-3 text-xs font-bold text-zinc-500">
                         <span>40–{descriptionLimit} characters · {listingLabel}</span>
@@ -1171,10 +1177,11 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
                     </div>
                   </section>
                   <section className="glass-surface animated-border rounded-lg p-5">
+                    <Terrain variant="valley" />
                     <div className="relative z-10">
                       <SectionTitle icon={<Tags className="h-5 w-5" />} title="Public Tags" />
                       <p className="mt-2 text-sm leading-6 text-zinc-300">Choose up to 8 tags to help players find this server.</p>
-                      <div className="mt-4 flex flex-wrap gap-2">
+                      <div className={styles.tags}>
                         {settings.allowedTags.map((tag) => {
                           const active = selectedTags.includes(tag);
                           return (
@@ -1186,7 +1193,7 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
                               onClick={() => toggleTag(tag)}
                               className={`rounded-lg border px-3 py-2 text-xs font-bold transition ${active ? "border-cyan-300/45 bg-cyan-300/14 text-cyan-50" : "border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/20"} disabled:cursor-not-allowed disabled:opacity-50`}
                             >
-                              {tag}
+                              {active ? <CheckCircle2 aria-hidden="true" size={15} /> : null}{tag}
                             </button>
                           );
                         })}
@@ -1204,6 +1211,9 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
                           icon={<Save className="h-4 w-4" />}
                           buttonClassName="inline-flex items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-4 py-3 text-xs font-black uppercase text-cyan-50 transition hover:border-cyan-300/45 disabled:cursor-not-allowed disabled:opacity-55"
                         />
+                        <div className={styles.slots} aria-hidden="true">
+                          {Array.from({ length: 8 }, (_, i) => <i key={i} data-filled={i < selectedTags.length} />)}
+                        </div>
                         <span className="text-xs font-bold text-zinc-400">{selectedTags.length}/8 active tags. {settings.editState.tagsCooldownUntil ? `Next edit ${formatDate(settings.editState.tagsCooldownUntil)}.` : `${settings.editState.tagEditsUsedLast7Days}/5 edits used this week.`}</span>
                       </div>
                     </div>
@@ -2476,8 +2486,8 @@ function LoginRequired() {
 
 function SectionTitle({ icon, title }: { icon: React.ReactNode; title: string }) {
   return (
-    <div className="flex items-center gap-3">
-      <span className="grid h-10 w-10 place-items-center rounded-lg border border-violet-300/25 bg-violet-500/15 text-violet-100">{icon}</span>
+    <div className={styles.title}>
+      <span>{icon}</span>
       <h2 className="text-xl font-black text-white">{title}</h2>
     </div>
   );
