@@ -214,3 +214,8 @@
 @media (max-width: 460px) { .stage { grid-template-columns: 1fr; } .displayBay { min-height: 268px; border-right: 0; border-bottom: 1px solid #42304d; } .heroCard { width: 148px; } .inspection { padding: 20px; } .inventory { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; } .shelf { gap: 7px; } .slot { flex-direction: column; text-align: center; padding: 9px 7px; min-height: 160px; } .slot > strong { flex: 0; min-width: 0; } .slotArtwork { width: 38px; } .slot > small { font-size: 11px; } .removeSlot { margin: auto 0 0; } .publicSupporting { gap: 9px; } .publicShowcase { padding: 13px; } .button { font-size: 11px; padding: 9px 10px; } .tabs { gap: 19px; } .tabs > span { margin-left: 0; width: 100%; padding-top: 0; } .serverPicker { padding: 13px; } .serverPicker select { flex-basis: 100%; font-size: 16px; } .identity { flex-wrap: nowrap; } .ownedTag { margin-left: auto; } }
 @media (pointer: coarse) { .button,.itemButton,.removeSlot,.tabs button { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .shell *, .shell *::before, .shell *::after, .publicShowcase *, .publicShowcase *::before, .publicShowcase *::after, .dialog *, .dialog *::before, .dialog *::after { animation: none !important; transition: none !important; } .heroCard,.displayBay:hover .heroCard { transform: none; } }
+.dialog:has(.spinModel) { width: min(1040px,calc(100vw - 28px)); }
+.spinModel { position: absolute; inset: 0; }
+@media (min-width: 661px) {
+  .dialog .stage:has(.spinModel) { grid-template-columns: minmax(0, 1fr) minmax(230px, 31%); }
+}

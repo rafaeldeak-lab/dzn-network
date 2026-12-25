@@ -1,5 +1,6 @@
 "use client";
 
+import { hasRewardModel, RewardModel } from "./reward-reveal";
 import { ArtMotion } from "./art-motion";
 import { SupplyArt } from "./supply-art";
 import { FieldArt } from "@/components/store/field-art";
@@ -48,6 +49,11 @@ export function CollectibleArt({ item, motion = false }: { item: VaultCatalogIte
 }
 
 export function CollectibleHero({ item, motion = false, revealing = false }: { item: VaultCatalogItem; motion?: boolean; revealing?: boolean }) {
+  if (revealing && hasRewardModel(item)) {
+    return <div className={styles.displayBay} style={collectibleStyle(item)}>
+      <div className={styles.spinModel}><RewardModel item={item} motion={motion} /></div>
+    </div>;
+  }
   return (
     <div className={styles.displayBay} style={collectibleStyle(item)}>
       <div className={`${styles.heroCard} ${revealing && motion ? styles.revealing : ""}`}>
