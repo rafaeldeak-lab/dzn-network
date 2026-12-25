@@ -43,6 +43,15 @@ try {
       }
       if (pathname === "/api/servers/server-qa/community-members") {
         if (role !== "owner") return route.fulfill({ status:403, json:{ok:false} });
+        const params = new URL(req.url()).searchParams;
+        if (params.get("picker") === "1") {
+          const query = params.get("q");
+          const second = params.get("page") === "1";
+          const robin = { handle:"robin-qa", gamertags:"CoastScout", display_name:"Robin", saved:!!member };
+          const saved = { handle:"blue-qa", gamertags:"BlueJay", display_name:null, saved:true };
+          if (query === "retry") return route.fulfill({status:503, json:{ok:false}});
+          return json({players:query ? query === "coast" ? [robin] : [] : second ? [{ handle:"north-qa", display_name:"North", gamertags:null, saved:false }] : [robin, saved], more:!second && !query});
+        }
         if (req.method() === "POST") {
           const body = req.postDataJSON();
           if (body.handle !== "robin-qa" || body.publish !== false) errors.push("Wrong handle or public default");
@@ -95,7 +104,33 @@ try {
     assert.equal(owner,"/dashboard/community?serverId=server-qa");
     await check("owner");
     await go(owner);
+    await button("Enter handle").click();
     await page.getByLabel("Public profile handle").fill("@Robin-QA");
+    await button("Choose from list").click();
+    assert.equal(await button("Save member").isDisabled(),true);
+    const picker = button("Player or gamertag");
+    await picker.click();
+    const search = page.getByRole("searchbox", {name:"Search players"});
+    await page.getByText("CoastScout",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:/BlueJay/}).isDisabled(),true);
+    await check("players");
+    await button("Next").click();
+    await page.getByText("North",{exact:true}).waitFor();
+    await button("Prev").click();
+    await search.fill("no-match");
+    await page.getByText(/No matches/).waitFor();
+    await search.fill("retry");
+    await button("Try again").waitFor();
+    await search.press("Escape");
+    await picker.click();
+    await search.fill("coast");
+    await page.getByText("CoastScout",{exact:true}).waitFor();
+    if (width < 800) await page.getByRole("button",{name:/CoastScout/}).click();
+    else { await search.press("ArrowDown"); await page.keyboard.press("Enter"); }
+    await search.waitFor({state:"hidden"});
+    assert.equal(member,undefined);
+    assert.match(await picker.innerText(), /@robin-qa/);
+    await check("chosen");
     await page.getByLabel("Community role").fill("Scout");
     await button("Save member").click();
     await button("Publish").waitFor();

@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Eye, EyeOff, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { manageDirectoryHref, useDirectoryServers } from "./use-directory-servers";
+import { CommunityPlayerPicker } from "./community-player-picker";
 import { CommunitySourceQueue } from "./community-source-queue";
 
 type ManagedMember = { id: string; handle: string; username: string | null; role_label: string | null; public_member_enabled: number; member_approved_at: string | null; updated_at: string };
@@ -115,10 +116,10 @@ function ServerDirectory({ serverId, server }: { serverId: string; server?: { na
           <div role="alert"><Notice text="Couldn’t load saved members. Check the list before making changes." /><button className="p-3 text-cyan-200" type="button" onClick={reload}>Try again</button></div>
         ) : (<>
           <div className="mt-6 grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
-            <form onSubmit={submit} className="self-start rounded-md border border-white/10 bg-[#08101d] p-4">
+            <form onSubmit={submit} className="min-w-0 self-start rounded-md border border-white/10 bg-[#08101d] p-4">
               <h2 className="flex items-center gap-2 font-black uppercase"><Plus size={18} className="text-cyan-300" /> Add a member</h2>
-              <p className="mt-3 text-sm leading-6 text-zinc-300">Ask the player to copy their handle in Player Hub → Privacy &amp; Sharing. New entries stay private unless you explicitly publish them.</p>
-              <label className="mt-4 block text-xs font-black uppercase text-zinc-300">Public profile handle<input value={handle} onChange={(event) => setHandle(event.target.value)} maxLength={49} autoCapitalize="none" spellCheck={false} placeholder="@player-handle" className="mt-2 min-h-11 w-full rounded-md border border-white/15 bg-black/30 px-3 text-sm font-semibold normal-case text-white outline-none focus:border-cyan-300/60" /></label>
+              <p className="mt-3 text-sm leading-6 text-zinc-300">Choose a player or enter a public profile handle. New entries stay private unless you explicitly publish them.</p>
+              <CommunityPlayerPicker serverId={serverId} disabled={busy || !!memberBusy} handle={handle} onChange={value => { setHandle(value); setMessage(""); }} />
               <label className="mt-4 block text-xs font-black uppercase text-zinc-300">Community role (optional)<input value={role} onChange={(event) => setRole(event.target.value)} maxLength={36} placeholder="Member, moderator, builder..." className="mt-2 min-h-11 w-full rounded-md border border-white/15 bg-black/30 px-3 text-sm font-semibold normal-case text-white outline-none focus:border-cyan-300/60" /></label>
               <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-md border border-white/10 bg-black/20 p-3 text-sm font-semibold text-zinc-200"><input type="checkbox" checked={publish} onChange={(event) => setPublish(event.target.checked)} className="mt-1" /><span><strong className="block text-white">Publish after approval</strong>Players approve in Privacy &amp; Sharing. They also need an active public profile to appear.</span></label>
               <button disabled={busy || !!memberBusy || !handle.trim()} className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-cyan-300 px-4 text-sm font-black uppercase text-slate-950 disabled:opacity-50"><ShieldCheck size={17} />{busy ? "Saving..." : "Save member"}</button>
