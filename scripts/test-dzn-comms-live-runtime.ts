@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
+import { handleConversations } from "../functions/_lib/dzn-conversations";
 import { hmacSha256 } from "../functions/_lib/crypto";
 import { handleDznCommsModeration, handleDznCommsOwnerArchive, handleDznCommsReport, handleDznCommsSelfDelete, handleDznCommsSend, moderateDznCommsBody, runDznCommsRetention } from "../functions/_lib/dzn-comms-live";
 import type { Env } from "../functions/_lib/types";
@@ -39,6 +40,7 @@ async function fixture() {
   sqlite.exec(readFileSync("migrations/0071_dzn_comms_live_moderation.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0072_dzn_comms_private_rate_ledgers.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0093_dzn_comms_owner_message_archive.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0122_comms_invitations.sql", "utf8"));
   const requiredTables = ["dzn_comms_channels", "dzn_comms_messages", "dzn_comms_send_receipts", "dzn_comms_reports", "dzn_comms_moderation_audit", "dzn_comms_owner_message_archive", "dzn_comms_owner_message_archive_events"];
   const installedTables = new Set(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => String(row.name)));
   assert.deepEqual(requiredTables.filter((table) => !installedTables.has(table)), [], "Both Comms migrations must install the required tables.");
@@ -710,7 +712,7 @@ async function testOwnerArchiveAndSelfDeleteRuntime() {
     const archiveResponse = await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive?filter=deleted&query=safety%20archive", "owner-token"), f.env);
     assert.equal(archiveResponse.status, 200);
     const archive = await archiveResponse.json() as { rows?: Array<{ message_id: string; original_body: string; sent_at: string; deleted_at: string; current_visibility_state: string }> };
-    assert.deepEqual(archive.rows, [{ message_id: messageId, channel_slug: "global-chat", author_display_name: "Player", author_role_label: "Member", original_body: "Keep this for the safety archive", sent_at: archive.rows?.[0]?.sent_at, deleted_at: archive.rows?.[0]?.deleted_at, deletion_kind: "self_deleted", deleted_by_name: "Player", current_visibility_state: "deleted" }]);
+    assert.deepEqual(archive.rows, [{ message_id: messageId, channel_slug: "global-chat", channel_name: "Global Chat", edited_body:null, reported_body:null, author_display_name: "Player", author_role_label: "Member", original_body: "Keep this for the safety archive", sent_at: archive.rows?.[0]?.sent_at, deleted_at: archive.rows?.[0]?.deleted_at, deletion_kind: "self_deleted", deleted_by_name: "Player", current_visibility_state: "deleted" }]);
     f.sqlite.prepare(`INSERT INTO dzn_comms_messages
       (id,channel_id,author_user_id,author_display_name,author_role_label,body,visibility_state)
       VALUES ('hidden-archive-message','dzn-global-chat','other','Other','Member','Hidden archive evidence','hidden')`).run();
@@ -720,7 +722,7 @@ async function testOwnerArchiveAndSelfDeleteRuntime() {
     const hiddenArchiveResponse = await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive?filter=hidden&query=hidden%20archive", "owner-token"), f.env);
     assert.equal(hiddenArchiveResponse.status, 200);
     const hiddenArchive = await hiddenArchiveResponse.json() as { rows?: Array<{ message_id: string; sent_at: string; current_visibility_state: string }> };
-    assert.deepEqual(hiddenArchive.rows, [{ message_id: "hidden-archive-message", channel_slug: "global-chat", author_display_name: "Other", author_role_label: "Member", original_body: "Hidden archive evidence", sent_at: hiddenArchive.rows?.[0]?.sent_at, deleted_at: null, deletion_kind: null, deleted_by_name: null, current_visibility_state: "hidden" }]);
+    assert.deepEqual(hiddenArchive.rows, [{ message_id: "hidden-archive-message", channel_slug: "global-chat", channel_name: "Global Chat", edited_body:null, reported_body:null, author_display_name: "Other", author_role_label: "Member", original_body: "Hidden archive evidence", sent_at: hiddenArchive.rows?.[0]?.sent_at, deleted_at: null, deletion_kind: null, deleted_by_name: null, current_visibility_state: "hidden" }]);
     const visibleArchiveResponse = await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive?filter=visible&query=hidden%20archive", "owner-token"), f.env);
     assert.equal(visibleArchiveResponse.status, 200);
     assert.deepEqual((await visibleArchiveResponse.json() as { rows?: unknown[] }).rows, [], "Hidden content must not appear under the visible archive filter.");
@@ -1016,7 +1018,76 @@ async function testRecentModerationContextQueryPlan() {
   }
 }
 
+async function testConversations() {
+  const f = await fixture();
+  try {
+    f.sqlite.exec("UPDATE users SET username='ich_bin' WHERE id='player'");
+    f.sqlite.exec(`INSERT INTO dzn_comms_messages(id,channel_id,author_user_id,author_display_name,body,expires_at)
+      VALUES ('public-other','dzn-global-chat','other','Other','Hi',datetime('now','+1 day')),
+             ('public-owner','dzn-global-chat','owner','Owner','Hey',datetime('now','+1 day'))`);
+    const path = "/api/comms/conversations";
+    const post = (token:string, body:unknown) => handleConversations(request(path,token,body),f.env);
+    const get = (token:string) => handleConversations(getRequest(path,token),f.env);
+    const create = {action:"create", name:"", recipients:["public-other"]};
+    assert.equal((await handleConversations(getRequest(path,null),f.env)).status,401);
+    assert.equal((await handleConversations(request(path,"player-token",create,"https://example.com"),f.env)).status,403);
+    assert.equal((await handleConversations(getRequest(path,"player-token"),{...f.env,DZN_COMMS_PRIVATE_GROUPS_ENABLED:"false"})).status,404);
+    const {slug} = await (await post("player-token",create)).json() as {slug:string};
+    assert.match(slug,/^dm-/);
+    assert.equal((await post("owner-token",{action:"accept",slug})).status,404);
+    const send = (user:string, channelSlug:string, body:string, extras:object={}) =>
+      handleDznCommsSend(request("/api/comms/messages",user,{channelSlug,body,clientRequestId:crypto.randomUUID(),...extras}),f.env);
+    assert.notEqual((await send("other-token",slug,"Not yet")).status,201);
+    assert.equal((await send("player-token",slug,"Meet at camp")).status,201);
+    const mid = String(f.sqlite.prepare("SELECT id FROM dzn_comms_messages WHERE body='Meet at camp'").get()?.id);
+    const invite = await (await get("other-token")).text();
+    assert.ok(invite.includes(slug) && !invite.includes(mid) && !invite.includes("Meet at camp"));
+    assert.ok(!(await (await get("owner-token")).text()).includes(slug));
+    assert.equal((await post("other-token",{action:"accept",slug})).status,200);
+    assert.equal((await post("other-token",{action:"accept",slug})).status,404);
+    assert.ok((await (await get("other-token")).text()).includes(mid));
+    const edit = (token:string,body:string) => handleDznCommsSelfDelete(new Request(request(path,token,{body}),{method:"PATCH"}),f.env,mid);
+    assert.equal((await edit("other-token","Changed")).status,404);
+    assert.equal((await edit("player-token","discord.gg/invite")).status,400);
+    assert.equal((await edit("player-token","Meet at base")).status,200);
+    assert.equal((await send("owner-token","global-chat","Meet at base",{forwardFrom:mid})).status,404);
+    assert.equal((await send("other-token","global-chat","Coming",{replyTo:mid})).status,404);
+    assert.equal((await send("other-token",slug,"Coming",{replyTo:mid})).status,201);
+    assert.equal(f.sqlite.prepare("SELECT source_label FROM dzn_comms_messages WHERE body='Coming'").get()?.source_label,"reply:"+mid);
+    f.sqlite.exec("UPDATE dzn_comms_send_slots SET accepted_at=datetime('now','-1 minute')");
+    assert.equal((await send("other-token","global-chat","Changed",{forwardFrom:mid})).status,404);
+    assert.equal((await send("other-token","global-chat","Meet at base",{forwardFrom:mid})).status,201);
+    assert.equal((await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive","owner-token"),f.env)).status,400);
+    const report = await handleDznCommsReport(request("/api/comms/reports","other-token",{messageId:mid,reason:"other"}),f.env);
+    assert.equal(report.status,202);
+    assert.equal((await edit("player-token","Replacement message")).status,200);
+    const queueBody = async () => {
+      const res=await handleDznCommsModeration(getRequest("/api/owner/comms/moderate","owner-token"),f.env);
+      return (await res.json() as {reports:Array<{message_id:string;body:string}>}).reports.find(row=>row.message_id===mid)?.body;
+    };
+    assert.equal(await queueBody(),"Meet at base");
+    assert.equal((await handleDznCommsSelfDelete(deleteRequest("/api/comms/messages/"+mid,"player-token"),f.env,mid)).status,200);
+    assert.equal(await queueBody(),"Meet at base");
+    const search = await handleDznCommsOwnerArchive(getRequest("/api/owner/comms/archive?query="+slug,"owner-token"),f.env);
+    const results = await search.text();
+    assert.ok(results.includes("Meet at camp") && results.includes("Meet at base") && results.includes("Coming"));
+    assert.equal((await post("other-token",{action:"leave",slug})).status,200);
+    assert.ok(!(await (await get("other-token")).text()).includes(mid));
+    assert.equal((await send("other-token","global-chat","Meet at base",{forwardFrom:mid})).status,404);
+    const group = await (await post("player-token",{...create,name:"Camp",recipients:["public-other","public-owner"]})).json() as {slug:string};
+    assert.match(group.slug,/^group-/);
+    assert.equal((await post("owner-token",{action:"decline",slug:group.slug})).status,200);
+    assert.equal((await post("owner-token",{action:"accept",slug:group.slug})).status,404);
+    assert.equal((await post("other-token",{action:"accept",slug:group.slug})).status,200);
+    await runDznCommsRetention(f.env.DB,new Date(Date.now()+31*86400000));
+    assert.equal(f.count("dzn_comms_invitations"),0);
+    assert.equal(f.count("dzn_comms_report_snapshots"),0);
+    assert.equal(f.count("dzn_comms_owner_message_archive"),0);
+  } finally { f.close(); }
+}
+
 async function main() {
+  await testConversations();
   testPrivateLedgerMigrationRejectsUnexpiredReceipts();
   testPrivateLedgerMigrationRejectsActiveQuotas();
   testPrivateLedgerMigrationRuntime();

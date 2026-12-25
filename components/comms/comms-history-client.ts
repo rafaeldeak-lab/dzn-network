@@ -25,6 +25,8 @@ export type CommsHistoryMessage = {
   public_safe: true;
   read_only: true;
   can_delete: boolean;
+  reply_to?: string;
+  forwarded?: boolean;
   reactions?: CommsReactionSummary;
 };
 
@@ -243,6 +245,8 @@ export function parseCommsHistory(value: unknown): CommsHistoryPayload {
     const authorPublicProfileUrl = state === "visible" ? publicProfileUrl(row.author_public_profile_url) : null;
     return {
       id, visibility_state: state, public_safe: true as const, read_only: true as const,
+      ...(state === "visible" && typeof row.reply_to === "string" && /^[\w-]{1,120}$/.test(row.reply_to) ? { reply_to: row.reply_to } : {}),
+      ...(state === "visible" && row.forwarded === true ? { forwarded: true } : {}),
       can_delete: state === "visible" && row.can_delete === true,
       author_display_name: state === "visible" ? name : "DZN Safety",
       author_role_label: state === "visible" ? role : "System",
@@ -353,7 +357,7 @@ function historyCursor(value: unknown): string {
   return value;
 }
 
-async function requestCommsMutation(method: "POST" | "DELETE", path: string, body: unknown, fallbackMessage: string) {
+async function requestCommsMutation(method: "POST" | "DELETE" | "PATCH", path: string, body: unknown, fallbackMessage: string) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), COMMS_HISTORY_TIMEOUT_MS);
   let response: Response;
@@ -379,8 +383,17 @@ async function postCommsMutation(path: string, body: unknown, fallbackMessage: s
   return requestCommsMutation("POST", path, body, fallbackMessage);
 }
 
-export async function sendCommsMessage(channel: string, body: string, clientRequestId: string) {
-  await postCommsMutation("/api/comms/messages", { channelSlug: channelSlug(channel), clientRequestId, body }, "Message could not be sent.");
+export async function sendCommsMessage(channel: string, body: string, clientRequestId: string, link?: {replyTo:string} | {forwardFrom:string}) {
+  await postCommsMutation("/api/comms/messages", { channelSlug: channelSlug(channel), clientRequestId, body, ...link }, "Message could not be sent.");
+}
+
+export async function editCommsMessage(id: string, body: string) {
+  const result = await requestCommsMutation("PATCH", "/api/comms/messages/" + encodeURIComponent(id), {body}, "Edit could not be saved.");
+  return text(result.body, 2000);
+}
+
+export function updateConversation(body: { action:"create"; name:string; recipients:string[] } | { action:"accept"|"decline"|"leave"; slug:string }) {
+  return postCommsMutation("/api/comms/conversations", body, "Conversation unavailable. Please retry.");
 }
 
 export async function reportCommsMessage(messageId: string, reason = "other") {

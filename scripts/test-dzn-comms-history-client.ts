@@ -1,3 +1,4 @@
+import "./fixtures/comms-css";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { addCommsReaction, COMMS_HISTORY_MAX_BYTES, loadCommsHistory, parseCommsHistory, removeCommsReaction, sendCommsMessage } from "../components/comms/comms-history-client";

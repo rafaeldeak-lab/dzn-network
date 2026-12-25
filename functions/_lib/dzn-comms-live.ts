@@ -115,7 +115,7 @@ const obfuscatedSevereHateSpeechPattern =
 const obfuscatedHomophobicAbusePattern =
   /(?<![a-z0-9])(?:b[\W_]*a[\W_]*i[\W_]*t[\W_]*o[\W_]*l[\W_]*a|b[\W_]*u[\W_]*z[\W_]*e[\W_]*r[\W_]*a[\W_]*n[\W_]*t|c[\W_]*i[\W_]*o[\W_]*t[\W_]*a|f[\W_]*r[\W_]*o[\W_]*c[\W_]*i[\W_]*[oa]|i[\W_]*b[\W_]*n[\W_]*e|j[\W_]*o[\W_]*t[\W_]*o|m[\W_]*a[\W_]*r[\W_]*i[\W_]*c[\W_]*[ao][\W_]*n?(?:[\W_]*e[\W_]*s)?|p[\W_]*e[\W_]*d[\W_]*e|p[\W_]*i[\W_]*d[\W_]*o[\W_]*r(?:[\W_]*a[\W_]*s)?|p[\W_]*o[\W_]*p[\W_]*o[\W_]*n[\W_]*a[\W_]*r|r[\W_]*i[\W_]*c[\W_]*c[\W_]*h[\W_]*i[\W_]*o[\W_]*n[\W_]*e|s[\W_]*c[\W_]*h[\W_]*w[\W_]*u[\W_]*c[\W_]*h[\W_]*t[\W_]*e[\W_]*l|v[\W_]*i[\W_]*a[\W_]*d[\W_]*o)(?![a-z0-9])/i;
 
-type SendInput = { channelSlug?: unknown; clientRequestId?: unknown; body?: unknown };
+type SendInput = { channelSlug?: unknown; clientRequestId?: unknown; body?: unknown; replyTo?: unknown; forwardFrom?: unknown };
 type ReportInput = { messageId?: unknown; reason?: unknown };
 type ModerateInput = { messageId?: unknown; action?: unknown; reason?: unknown };
 type SendChannel = {
@@ -219,7 +219,10 @@ export async function handleDznCommsSend(request: Request, env: Env) {
   if (!user) return error(401, "UNAUTHORIZED", "Log in with Discord to join DZN Comms.");
   const parsed = await readBoundedJson<SendInput>(request, MAX_REQUEST_BYTES);
   if (!parsed.ok) return error(parsed.status, parsed.error, parsed.message);
-  if (!exactKeys(parsed.value, ["channelSlug", "clientRequestId", "body"])) return error(400, "INVALID_REQUEST", "Chat request fields are invalid.");
+  const link = parsed.value?.replyTo !== undefined ? "replyTo" : parsed.value?.forwardFrom !== undefined ? "forwardFrom" : null;
+  const sourceId = link ? parsed.value[link] : "";
+  if (typeof sourceId !== "string" || (link && !/^[\w-]{1,120}$/.test(sourceId))
+    || !exactKeys(parsed.value, ["channelSlug", "clientRequestId", "body", ...(link ? [link] : [])])) return error(400, "INVALID_REQUEST", "Chat request fields are invalid.");
   const channelSlug = clean(parsed.value.channelSlug, 64).toLowerCase();
   const requestId = clean(parsed.value.clientRequestId, 80);
   if (!/^[a-z0-9-]{1,64}$/.test(channelSlug) || !/^[a-zA-Z0-9_-]{16,80}$/.test(requestId)) {
@@ -237,7 +240,7 @@ export async function handleDznCommsSend(request: Request, env: Env) {
     if (!readDznCommsPrivateGroupFlags(env, request).enabled) return privateGroupUnavailable();
     if (!await hasActivePrivateGroupMembership(db, channel.id, user.id)) return privateGroupUnavailable();
   }
-  const bodyHash = await keyedDigest(typeof parsed.value.body === "string" ? parsed.value.body : "", env.DZN_COMMS_LEDGER_SECRET!);
+  const bodyHash = await keyedDigest(link ? JSON.stringify([link, sourceId, parsed.value.body]) : typeof parsed.value.body === "string" ? parsed.value.body : "", env.DZN_COMMS_LEDGER_SECRET!);
   const actorReceiptKey = await receiptDigest(user.id, requestId, env.DZN_COMMS_LEDGER_SECRET!);
   const actorRateKey = await rateLimitDigest(user.id, env.DZN_COMMS_LEDGER_SECRET!);
   const actorAttemptKey = await attemptLimitDigest(user.id, env.DZN_COMMS_LEDGER_SECRET!);
@@ -259,6 +262,20 @@ export async function handleDznCommsSend(request: Request, env: Env) {
   }
   const timeout = await db.prepare("SELECT expires_at FROM dzn_comms_timeouts WHERE actor_user_id = ? AND julianday(expires_at) > julianday('now') LIMIT 1").bind(user.id).first<{ expires_at: string }>();
   if (timeout) return error(423, "CHAT_TIMEOUT", "Chat is temporarily unavailable for this account.");
+  // The destination check alone is insufficient. Do not let a sender probe inaccessible messages.
+  let sourceLabel = "authenticated_web_chat";
+  if (link) {
+    const source = await db.prepare(`SELECT m.channel_id, m.body FROM dzn_comms_messages m
+      JOIN dzn_comms_channels c ON c.id=m.channel_id AND c.is_readable=1
+      WHERE m.id=? AND m.visibility_state='visible' AND (m.expires_at IS NULL OR julianday(m.expires_at)>julianday('now'))
+      AND ((c.kind='public' AND c.visibility='public' AND c.slug='global-chat')
+        OR (?=1 AND c.kind='private_group' AND c.visibility='private_group' AND EXISTS (
+          SELECT 1 FROM dzn_comms_private_group_members WHERE channel_id=c.id AND user_id=? AND membership_state='active')))`)
+      .bind(sourceId, Number(readDznCommsPrivateGroupFlags(env, request).enabled), user.id).first<{ channel_id: string; body: string }>();
+    if (!source || (link === "replyTo" ? source.channel_id !== channel.id : source.body !== parsed.value.body)
+      || moderateDznCommsBody(source.body).decision !== "allow") return error(404, "SOURCE_UNAVAILABLE", "The original message changed or is unavailable.");
+    sourceLabel = link === "replyTo" ? "reply:" + sourceId : "forwarded";
+  }
   let recentBodies: string[];
   try {
     recentBodies = await readRecentVisibleBodies(db, channel.id, user.id);
@@ -277,12 +294,20 @@ export async function handleDznCommsSend(request: Request, env: Env) {
       allocateSendSlot(db, actorRateKey, minuteBucket, now.toISOString()),
       db.prepare(`INSERT INTO dzn_comms_messages
         (id, channel_id, author_user_id, author_display_name, author_role_label, body, visibility_state, source_label, expires_at)
-        SELECT ?, ?, ?, ?, 'Member', ?, 'visible', 'authenticated_web_chat', ?
-        WHERE ? = 'public' OR EXISTS (
+        SELECT ?, ?, ?, ?, 'Member', ?, 'visible', ?, ?
+        WHERE (? = 'public' OR EXISTS (
           SELECT 1 FROM dzn_comms_private_group_members
           WHERE channel_id = ? AND user_id = ? AND membership_state = 'active'
-        )`).bind(messageId, channel.id, user.id, safeName(user), moderated.body, messageExpires,
-          channel.kind, channel.id, user.id),
+        )) AND (? = '' OR EXISTS (
+          SELECT 1 FROM dzn_comms_messages original JOIN dzn_comms_channels c ON original.channel_id=c.id
+          WHERE original.id=? AND c.is_readable=1 AND original.visibility_state='visible'
+            AND (original.expires_at IS NULL OR julianday(original.expires_at)>julianday('now'))
+            AND ((?='forwarded' AND original.body=?) OR (?<>'forwarded' AND c.id=?))
+            AND ((c.kind='public' AND c.slug='global-chat' AND c.visibility='public') OR
+              (c.kind='private_group' AND c.visibility='private_group' AND EXISTS (
+                SELECT 1 FROM dzn_comms_private_group_members WHERE channel_id=c.id AND user_id=? AND membership_state='active')))
+        ))`).bind(messageId, channel.id, user.id, safeName(user), moderated.body, sourceLabel, messageExpires,
+          channel.kind, channel.id, user.id, sourceId, sourceId, sourceLabel, moderated.body, sourceLabel, channel.id, user.id),
       db.prepare(`INSERT INTO dzn_comms_send_receipts
         (id, actor_receipt_key, channel_id, client_request_id, body_hash, decision, response_status, reason_code,
           message_id, send_rate_key, send_minute_bucket, send_slot, expires_at)
@@ -294,6 +319,7 @@ export async function handleDznCommsSend(request: Request, env: Env) {
           messageId, channel.id, actorRateKey, minuteBucket, now.toISOString()),
       ...(ownerArchiveEnabled ? [archiveSnapshotStatement(db, messageId), archiveEventStatement(db, messageId, "sent", user.id)] : []),
     ]);
+    if (link && Number(results[2]?.meta?.changes ?? 0) !== 1) return error(404, "SOURCE_UNAVAILABLE", "Message access changed.");
     if (channel.kind === "private_group" && Number(results[2]?.meta?.changes ?? 0) !== 1) {
       return error(403, "PRIVATE_GROUP_ACCESS_REVOKED", "Your access to this private DZN Comms group has changed.");
     }
@@ -336,16 +362,25 @@ export async function handleDznCommsReport(request: Request, env: Env) {
   const dbReport = await db.prepare("SELECT id FROM dzn_comms_reports WHERE message_id = ? AND reporter_user_id = ? LIMIT 1").bind(messageId, user.id).first<{ id: string }>();
   if (dbReport) return json({ ok: true, code: "REPORT_RECEIVED", replayed: true }, { status: 202, headers: privateNoStoreHeaders() });
   const now = new Date();
+  const reportId = crypto.randomUUID();
+  const captureReport = readDznCommsOwnerArchiveFlags(env, request).enabled;
   try {
     const results = await db.batch([
       allocateReportSlot(db, user.id, now.toISOString().slice(0, 16)),
       db.prepare(`INSERT INTO dzn_comms_reports (id, message_id, reporter_user_id, reason_code)
-        SELECT ?, ?, ?, ?
-        WHERE ? = 'public' OR EXISTS (
-          SELECT 1 FROM dzn_comms_private_group_members
-          WHERE channel_id = ? AND user_id = ? AND membership_state = 'active'
-        )`).bind(crypto.randomUUID(), messageId, user.id, reason, message.kind, message.channel_id, user.id),
+        SELECT ?, id, ?, ? FROM dzn_comms_messages
+        WHERE id=? AND visibility_state='visible' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))
+          AND (? = 'public' OR EXISTS (
+            SELECT 1 FROM dzn_comms_private_group_members
+            WHERE channel_id = ? AND user_id = ? AND membership_state = 'active'
+          ))`).bind(reportId, user.id, reason, messageId, message.kind, message.channel_id, user.id),
+      ...(captureReport ? [db.prepare(`INSERT INTO dzn_comms_report_snapshots(report_id,message_id,body)
+        SELECT r.id,r.message_id,m.body FROM dzn_comms_reports r
+        JOIN dzn_comms_messages m ON m.id=r.message_id
+        JOIN dzn_comms_owner_message_archive a ON a.message_id=m.id
+        WHERE r.id=? AND julianday(a.retained_until)>julianday('now')`).bind(reportId)] : []),
     ]);
+    if (message.kind === "public" && Number(results[1]?.meta?.changes ?? 0) !== 1) return error(400, "INVALID_REPORT", "That message is unavailable.");
     if (message.kind === "private_group" && Number(results[1]?.meta?.changes ?? 0) !== 1) {
       return error(403, "PRIVATE_GROUP_ACCESS_REVOKED", "Your access to this private DZN Comms group has changed.");
     }
@@ -358,7 +393,7 @@ export async function handleDznCommsReport(request: Request, env: Env) {
 }
 
 export async function handleDznCommsSelfDelete(request: Request, env: Env, messageIdInput: string) {
-  if (request.method !== "DELETE") return methodNotAllowed();
+  if (request.method !== "DELETE" && request.method !== "PATCH") return methodNotAllowed();
   if (!readDznCommsLiveFlags(env, request).enabled || !readDznCommsOwnerArchiveFlags(env, request).enabled) return unavailable();
   if (!sameOrigin(request)) return error(403, "CROSS_ORIGIN", "Cross-origin chat requests are not allowed.");
   const user = await getSessionUser(env, request);
@@ -370,11 +405,36 @@ export async function handleDznCommsSelfDelete(request: Request, env: Env, messa
     FROM dzn_comms_messages AS messages
     JOIN dzn_comms_channels AS channels ON channels.id = messages.channel_id
     WHERE messages.id = ? AND messages.author_user_id = ? AND messages.visibility_state = 'visible'
+      AND channels.is_readable = 1 AND (messages.expires_at IS NULL OR julianday(messages.expires_at)>julianday('now'))
       AND ((channels.slug = 'global-chat' AND channels.kind = 'public' AND channels.visibility = 'public')
         OR (channels.kind = 'private_group' AND channels.visibility = 'private_group'))
     LIMIT 1`).bind(messageId, user.id).first<{ id: string; kind: "public" | "private_group"; channel_id: string }>();
   if (!target || (target.kind === "private_group" && (!readDznCommsPrivateGroupFlags(env, request).enabled || !await hasActivePrivateGroupMembership(db, target.channel_id, user.id)))) {
     return error(404, "MESSAGE_NOT_FOUND", "That message is unavailable.");
+  }
+  if (request.method === "PATCH") {
+    const parsed = await readBoundedJson<{body: unknown}>(request, MAX_REQUEST_BYTES);
+    if (!parsed.ok) return error(parsed.status, parsed.error, parsed.message);
+    if (!exactKeys(parsed.value, ["body"])) return error(400, "INVALID_REQUEST", "Only the message text can change.");
+    try {
+      await allocateAttemptSlot(db, await attemptLimitDigest(user.id, env.DZN_COMMS_LEDGER_SECRET!), new Date().toISOString().slice(0, 16)).run();
+    } catch {
+      return error(429, "RATE_LIMITED", "Please wait before editing again.");
+    }
+    const edit = moderateDznCommsBody(parsed.value.body, { recentBodies: await readRecentVisibleBodies(db, target.channel_id, user.id) });
+    if (edit.decision !== "allow") return error(400, edit.code, "Check the message against the chat rules.");
+    const [, changed] = await db.batch([
+      archiveSnapshotStatement(db, messageId),
+      db.prepare(`UPDATE dzn_comms_messages SET body=?, edited_at=CURRENT_TIMESTAMP
+        WHERE id=? AND author_user_id=? AND visibility_state='visible' AND source_label<>'forwarded'
+        AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))
+        AND NOT EXISTS (SELECT 1 FROM dzn_comms_timeouts WHERE actor_user_id=? AND julianday(expires_at)>julianday('now'))
+        AND (?='public' OR EXISTS (SELECT 1 FROM dzn_comms_private_group_members
+          WHERE channel_id=? AND user_id=? AND membership_state='active'))`)
+        .bind(edit.body, messageId, user.id, user.id, target.kind, target.channel_id, user.id),
+    ]);
+    if (Number(changed.meta?.changes) !== 1) return error(409, "MESSAGE_NO_CHANGE", "This message cannot be edited.");
+    return json({ok:true, body:edit.body}, {headers:privateNoStoreHeaders()});
   }
   // Keep private archive deletion metadata tied to this request's visible-to-deleted transition.
   const results = await db.batch([
@@ -382,7 +442,9 @@ export async function handleDznCommsSelfDelete(request: Request, env: Env, messa
     db.prepare(`UPDATE dzn_comms_messages
       SET body = 'Message deleted.', author_user_id = NULL, author_display_name = 'DZN Safety',
           author_role_label = 'System', visibility_state = 'deleted', edited_at = CURRENT_TIMESTAMP
-      WHERE id = ? AND author_user_id = ? AND visibility_state = 'visible'`).bind(messageId, user.id),
+      WHERE id = ? AND author_user_id = ? AND visibility_state = 'visible'
+        AND (?='public' OR EXISTS (SELECT 1 FROM dzn_comms_private_group_members
+          WHERE channel_id=? AND user_id=? AND membership_state='active'))`).bind(messageId, user.id, target.kind, target.channel_id, user.id),
     db.prepare(`UPDATE dzn_comms_owner_message_archive
       SET deleted_at = CURRENT_TIMESTAMP, deleted_by_user_id = ?, deletion_kind = 'self_deleted'
       WHERE message_id = ? AND deleted_at IS NULL
@@ -478,9 +540,13 @@ export async function handleDznCommsOwnerArchive(request: Request, env: Env) {
   if (url.searchParams.has("cursor") && !cursor) {
     return error(400, "INVALID_ARCHIVE_CURSOR", "The archive cursor is invalid.");
   }
-  const pattern = query ? `%${escapeLike(query)}%` : "%";
+  if (!query) return error(400, "SEARCH_REQUIRED", "Enter a person, room or message to search.");
+  const pattern = `%${escapeLike(query)}%`;
   const db = requireDb(env);
-  const result = await db.prepare(`SELECT archive.message_id, channels.slug AS channel_slug,
+  const result = await db.prepare(`SELECT archive.message_id, channels.slug AS channel_slug, channels.name AS channel_name,
+      CASE WHEN messages.edited_at IS NOT NULL AND messages.visibility_state IN ('visible','hidden') THEN messages.body END AS edited_body,
+      (SELECT GROUP_CONCAT(DISTINCT snap.body) FROM dzn_comms_report_snapshots snap
+        WHERE snap.message_id=archive.message_id AND snap.body<>archive.original_body) AS reported_body,
       archive.author_display_name, archive.author_role_label, archive.original_body, archive.sent_at,
       archive.deleted_at, archive.deletion_kind, users.username AS deleted_by_name,
       COALESCE(messages.visibility_state, CASE WHEN archive.deleted_at IS NOT NULL THEN 'deleted' ELSE 'unavailable' END) AS current_visibility_state
@@ -490,15 +556,19 @@ export async function handleDznCommsOwnerArchive(request: Request, env: Env) {
     LEFT JOIN users ON users.id = archive.deleted_by_user_id
     WHERE julianday(archive.retained_until) > julianday('now')
       AND (? = 'all' OR COALESCE(messages.visibility_state, CASE WHEN archive.deleted_at IS NOT NULL THEN 'deleted' ELSE 'unavailable' END) = ?)
-      AND (lower(archive.author_display_name) LIKE ? ESCAPE '\\' OR lower(archive.original_body) LIKE ? ESCAPE '\\')
+      AND (lower(archive.author_display_name) LIKE ? ESCAPE '\\' OR lower(archive.original_body) LIKE ? ESCAPE '\\'
+        OR lower(channels.name) LIKE ? ESCAPE '\\' OR lower(channels.slug) LIKE ? ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM dzn_comms_report_snapshots snap WHERE snap.message_id=archive.message_id AND lower(snap.body) LIKE ? ESCAPE '\\')
+        OR lower(messages.body) LIKE ? ESCAPE '\\' OR EXISTS (
+          SELECT 1 FROM dzn_comms_private_group_members m JOIN users participant ON participant.id=m.user_id
+          WHERE m.channel_id=channels.id AND lower(participant.username) LIKE ? ESCAPE '\\'))
       AND (? IS NULL OR julianday(archive.sent_at) < julianday(?)
         OR (julianday(archive.sent_at) = julianday(?) AND archive.message_id < ?))
     ORDER BY julianday(archive.sent_at) DESC, archive.message_id DESC
     LIMIT ?`).bind(
       effectiveFilter,
       effectiveFilter,
-      pattern,
-      pattern,
+      pattern, pattern, pattern, pattern, pattern, pattern, pattern,
       cursor?.sentAt ?? null,
       cursor?.sentAt ?? null,
       cursor?.sentAt ?? null,
@@ -529,16 +599,19 @@ export async function handleDznCommsModerationQueue(request: Request, env: Env) 
   const reportQuery = archiveEnabled
     ? `SELECT messages.id AS message_id,
         CASE WHEN messages.visibility_state = 'deleted' THEN COALESCE(archive.author_display_name, messages.author_display_name) ELSE messages.author_display_name END AS author_display_name,
-        CASE WHEN messages.visibility_state = 'deleted' THEN COALESCE(archive.original_body, messages.body) ELSE messages.body END AS body,
-        CASE WHEN messages.visibility_state = 'deleted' AND archive.message_id IS NOT NULL THEN 'archive' ELSE 'public' END AS body_source,
+        COALESCE(GROUP_CONCAT(DISTINCT snapshot.body),
+          CASE WHEN messages.visibility_state = 'deleted' THEN COALESCE(archive.original_body, messages.body) ELSE messages.body END) AS body,
+        CASE WHEN COUNT(snapshot.report_id)>0 OR (messages.visibility_state = 'deleted' AND archive.message_id IS NOT NULL)
+          THEN 'archive' ELSE 'public' END AS body_source,
         messages.visibility_state, messages.created_at, messages.expires_at,
         COUNT(reports.id) AS report_count, MIN(reports.created_at) AS first_reported_at,
         GROUP_CONCAT(DISTINCT reports.reason_code) AS reasons
       FROM dzn_comms_reports AS reports
       JOIN dzn_comms_messages AS messages ON messages.id = reports.message_id
       JOIN dzn_comms_channels AS channels ON channels.id = messages.channel_id
-      LEFT JOIN dzn_comms_owner_message_archive AS archive ON archive.message_id = messages.id
-      WHERE reports.status = 'open'
+      LEFT JOIN dzn_comms_owner_message_archive AS archive ON archive.message_id = messages.id AND julianday(archive.retained_until)>julianday('now')
+      LEFT JOIN dzn_comms_report_snapshots AS snapshot ON snapshot.report_id=reports.id AND snapshot.message_id=archive.message_id
+      WHERE reports.status = 'open' AND (messages.expires_at IS NULL OR julianday(messages.expires_at)>julianday('now'))
         AND ((channels.slug = 'global-chat' AND channels.kind = 'public' AND channels.visibility = 'public')
           OR (? = 1 AND channels.kind = 'private_group' AND channels.visibility = 'private_group'))
       GROUP BY messages.id
@@ -581,7 +654,7 @@ export async function runDznCommsRetention(db: D1Database, now = new Date()) {
   const timestamp = now.toISOString();
   const slotCutoff = new Date(now.getTime() - RATE_SLOT_RETENTION_DAYS * 86_400_000).toISOString();
   const installedReactionTables = await db.prepare(`SELECT name FROM sqlite_master
-    WHERE type = 'table' AND name IN ('dzn_comms_reaction_mutations', 'dzn_comms_reaction_rate_slots')`).all<{ name: string }>();
+    WHERE type = 'table' AND name IN ('dzn_comms_reaction_mutations', 'dzn_comms_reaction_rate_slots', 'dzn_comms_invitations')`).all<{ name: string }>();
   const reactionTables = new Set((installedReactionTables.results ?? []).map((row) => row.name));
   const ownerArchiveTable = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'dzn_comms_owner_message_archive'").first<{ name: string }>();
   const statements = [
@@ -606,6 +679,9 @@ export async function runDznCommsRetention(db: D1Database, now = new Date()) {
   }
   if (reactionTables.has("dzn_comms_reaction_rate_slots")) {
     statements.push(db.prepare("DELETE FROM dzn_comms_reaction_rate_slots WHERE julianday(created_at) <= julianday(?)").bind(slotCutoff));
+  }
+  if (reactionTables.has("dzn_comms_invitations")) {
+    statements.push(db.prepare("DELETE FROM dzn_comms_invitations WHERE created_at <= datetime(?, '-7 days')").bind(timestamp));
   }
   if (ownerArchiveTable) {
     statements.push(db.prepare(`UPDATE dzn_comms_reports
