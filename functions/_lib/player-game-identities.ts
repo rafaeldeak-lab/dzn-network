@@ -1,4 +1,4 @@
-import { consoleGate, recordSwitch } from "./fair-binding";
+import { clearForVerification, consoleGate, fresh, recordSwitch, uniqueConsoleProfile } from "./fair-binding";
 import { isDznAdminDiscordId } from "./admin";
 import { requireDb } from "./db";
 import { isDiscordNotificationsEnabled } from "./feature-flags";
@@ -48,7 +48,7 @@ export type PlayerGameIdentityLinkRow = {
   player_id: string;
   player_name: string | null;
   status: PlayerGameIdentityLinkStatus;
-  verified_source: "owner_approved" | "dzn_admin_approved";
+  verified_source: "owner_approved" | "dzn_admin_approved" | "discord_psn";
   verified_at: string | null;
   revoked_at: string | null;
   server_name: string | null;
@@ -305,6 +305,10 @@ export async function readPlayerGameIdentityReadModel(env: Env, user: SessionUse
           ORDER BY datetime(delivery.created_at) DESC, delivery.id DESC
           LIMIT 1) AS discord_delivery_status`
       : `NULL AS discord_delivery_status`;
+    const consoleAccount = await db.prepare("SELECT 1 FROM sqlite_master WHERE name='dzn_fair_accounts'").first()
+      ? await db.prepare(`SELECT a.handle FROM dzn_fair_accounts a JOIN users u ON u.id=a.user_id
+          WHERE a.user_id=? AND u.discord_id=? AND ${fresh} AND ${clearForVerification}`)
+          .bind(user.id,user.discord_id).first<{handle:string}>() : null;
     const [linksResult, claimsResult, revokedResult] = await Promise.all([
       db
         .prepare(
@@ -315,7 +319,9 @@ export async function readPlayerGameIdentityReadModel(env: Env, user: SessionUse
             player_game_identity_links.player_id,
             player_game_identity_links.player_name,
             player_game_identity_links.status,
-            player_game_identity_links.verified_source,
+            CASE WHEN player_game_identity_links.id LIKE 'psn-%'
+              AND player_game_identity_links.user_id=player_game_identity_links.verified_by_user_id
+              THEN 'discord_psn' ELSE player_game_identity_links.verified_source END AS verified_source,
             player_game_identity_links.verified_at,
             player_game_identity_links.revoked_at,
             COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
@@ -374,13 +380,14 @@ export async function readPlayerGameIdentityReadModel(env: Env, user: SessionUse
       source: "player_game_identity_links" as const,
       private: true as const,
       presentation_only: true as const,
+      console_name: consoleAccount?.handle ?? null,
       active_links: sanitizeLinkRows(linksResult.results ?? []),
       revoked_links: revokedResult.results ?? [],
       claims: sanitizeClaimRows(claimsResult.results ?? []),
       proof_flow: {
         player_step: "Choose the server you play on and enter the exact DayZ gamertag shown there.",
-        owner_step: "A matching server owner or DZN admin checks the resolved imported profile in the private review queue.",
-        match_rule: "A gamertag can only locate a review candidate. Stats link only after approval of the exact server profile and hidden game ID.",
+        owner_step: "A server owner or DZN admin reviews requests that need more evidence.",
+        match_rule: "A verified PSN connection and a unique, recent match on this server can link your stats automatically.",
       },
       boundary:
         "Verified game links connect your profile stats and form part of Fair Play checks. They do not affect billing, ownership, scoring, rankings, discovery, reviews, events, XP, calling cards, Server Wars or CTF.",
@@ -396,13 +403,71 @@ export async function readPlayerGameIdentityReadModel(env: Env, user: SessionUse
       claims: [] as PlayerGameIdentityClaimRow[],
       proof_flow: {
         player_step: "Choose the server you play on and enter the exact DayZ gamertag shown there.",
-        owner_step: "A matching server owner or DZN admin checks the resolved imported profile in the private review queue.",
-        match_rule: "A gamertag can only locate a review candidate. Stats link only after approval of the exact server profile and hidden game ID.",
+        owner_step: "A server owner or DZN admin reviews requests that need more evidence.",
+        match_rule: "A verified PSN connection and a unique, recent match on this server can link your stats automatically.",
       },
       boundary:
         "Game stat linking storage is unavailable in this environment. Existing direct Discord-linked profiles remain the compatibility path.",
     };
   }
+}
+
+// This path is only called by the authenticated console flow. The selected
+// profile, account, server and safety checks are evaluated together at write
+// time. A pending case with any proof history stays with its reviewer.
+async function matchVerifiedConsole(
+  db: D1Database, user: SessionUser, profile: PlayerProfileCandidateRow,
+  main: { sql: string; args: string[] }, pendingId?: string,
+) {
+  const claimId = pendingId ?? crypto.randomUUID();
+  const linkId = "psn-" + crypto.randomUUID();
+  const note = "Automatic PSN match via Discord and recent DayZ server activity.";
+  const evidence = `FROM dzn_fair_accounts a JOIN users u ON u.id=a.user_id
+    JOIN player_profiles p ON p.id=?
+    JOIN linked_servers s ON s.id=p.linked_server_id
+    WHERE a.user_id=? AND u.discord_id=? AND s.id=? AND p.player_id=? AND p.player_name=?
+    AND s.id IN (SELECT id FROM linked_servers WHERE ${publicServerWhere})
+    AND ${main.sql} AND ${clearForVerification} AND ${uniqueConsoleProfile}
+    AND EXISTS (SELECT 1 FROM player_events e WHERE e.linked_server_id=s.id AND e.player_id=p.player_id
+      AND e.event_type IN ('playerlist_entry','player_connected')
+      AND unixepoch(e.occurred_at) BETWEEN unixepoch('now','-30 days') AND unixepoch())
+    AND NOT EXISTS (SELECT 1 FROM player_game_identity_links old WHERE
+      old.player_profile_id=p.id OR (old.linked_server_id=s.id AND old.player_id=p.player_id)
+      OR (old.status='revoked' AND (old.user_id=a.user_id OR old.player_id=p.player_id)))
+    AND NOT EXISTS (SELECT 1 FROM player_game_identity_claims q
+      WHERE q.id<>? AND (q.player_profile_id=p.id OR (q.linked_server_id=s.id AND q.player_id=p.player_id))
+      AND q.status IN ('pending','rejected'))`;
+  const args = [profile.id,user.id,user.discord_id,profile.linked_server_id,profile.player_id,profile.player_name,...main.args,claimId];
+  const approve = pendingId
+    ? db.prepare(`UPDATE player_game_identity_claims SET status='approved', reviewed_at=CURRENT_TIMESTAMP,
+        updated_at=CURRENT_TIMESTAMP, review_note=?
+        WHERE id=? AND status='pending' AND reviewed_by_user_id IS NULL AND review_note IS NULL
+        AND user_id=? AND discord_id=? AND player_profile_id=? AND player_id=? AND linked_server_id=? AND player_name=?
+        AND NOT EXISTS (SELECT 1 FROM player_game_identity_proof_codes WHERE claim_id=?)
+        AND EXISTS (SELECT 1 ${evidence})`)
+        .bind(note,claimId,user.id,user.discord_id,profile.id,profile.player_id,profile.linked_server_id,profile.player_name,claimId,...args)
+    : db.prepare(`INSERT INTO player_game_identity_claims
+        (id,user_id,discord_id,linked_server_id,player_profile_id,player_id,player_name,status,reviewed_at,review_note)
+        SELECT ?,a.user_id,u.discord_id,s.id,p.id,p.player_id,p.player_name,'approved',CURRENT_TIMESTAMP,? ${evidence}`)
+        .bind(claimId,note,...args);
+
+  // 0064 has only owner and platform source buckets. Tag platform matches
+  // explicitly, record the OAuth holder, and leave human reviewer/actor null.
+  const link = db.prepare(`INSERT INTO player_game_identity_links
+      (id,user_id,discord_id,linked_server_id,player_profile_id,player_id,player_name,status,verified_source,verified_by_user_id)
+    SELECT ?,user_id,discord_id,linked_server_id,player_profile_id,player_id,player_name,'active','dzn_admin_approved',user_id
+    FROM player_game_identity_claims WHERE id=? AND status='approved' AND review_note=?
+      AND reviewed_by_user_id IS NULL AND changes()=1`).bind(linkId,claimId,note);
+  const bindMain = db.prepare(`UPDATE dzn_fair_accounts SET game_id=?,revision=revision+1
+    WHERE user_id=? AND EXISTS (SELECT 1 FROM player_game_identity_links WHERE id=?)`).bind(profile.player_id,user.id,linkId);
+  const actions = pendingId ? ["claim_approved","link_created"] : ["claim_requested","claim_approved","link_created"];
+  const audit = actions.map(action => db.prepare(`INSERT INTO player_game_identity_audit_log
+    (id,claim_id,link_id,user_id,actor_user_id,linked_server_id,player_profile_id,player_id,action,result,note)
+    SELECT ?,?,id,user_id,?,linked_server_id,player_profile_id,player_id,?,'accepted',?
+    FROM player_game_identity_links WHERE id=?`)
+    .bind(crypto.randomUUID(),claimId,action==="claim_requested" ? user.id : null,action,note,linkId));
+  const results = await db.batch([approve,link,bindMain,...audit]);
+  return results[1].meta.changes===1 ? claimId : null;
 }
 
 export async function createPlayerGameIdentityClaim(
@@ -463,7 +528,7 @@ export async function createPlayerGameIdentityClaim(
     }
 
     const existingDirect = await readDirectDiscordProfile(db, user.discord_id, server.linked_server_id, profile.player_id);
-    if (existingDirect) {
+    if (existingDirect && !requireConsole) {
       return {
         ok: true,
         status: 200,
@@ -503,7 +568,7 @@ export async function createPlayerGameIdentityClaim(
     }
 
     const pending = await readPendingProfileClaim(db, user.id, server.linked_server_id, profile.player_id);
-    if (pending) {
+    if (pending && !requireConsole) {
       const claim = await readPlayerGameIdentityClaimById(db, pending.id, user.id, user.discord_id);
       if (claim) {
         return { ok: true, status: 200, claim: sanitizeClaimRows([claim])[0], message: "This identity claim is already waiting for owner/admin approval." };
@@ -560,6 +625,23 @@ export async function createPlayerGameIdentityClaim(
       .bind(...main.args, user.id)
       .first<{ count: number | null; allowed: number }>();
     if (!pendingCount?.allowed) return mainConflict();
+    if (requireConsole && (pending || Number(pendingCount.count ?? 0) < MAX_PENDING_IDENTITY_CLAIMS_PER_USER)) {
+      const matched = await matchVerifiedConsole(db,user,profile,main,pending?.id);
+      if (matched) return { ok:true, status:pending ? 200 : 201,
+        claim:{ ...claimFromProfile(profile,"approved"), id:matched },
+        message:"PSN matched. Your DayZ stats are linked. No message code needed." };
+      if (pending) {
+        const current = await readPlayerGameIdentityClaimById(db,pending.id,user.id,user.discord_id);
+        if (current) return { ok:true, status:200, claim:sanitizeClaimRows([current])[0],
+          message:current.status==="pending" ? "Your request is with a reviewer." : "Your request has been updated." };
+      }
+    }
+    // A legacy direct association already supplies stats. It can graduate
+    // to Fair Play on fresh evidence, but never create a second review.
+    if (existingDirect) return {
+      ok:true, status:200, already_linked:true, claim:claimFromProfile(existingDirect,"approved"),
+      message:"Stats are already linked. For Fair Play, join this server and retry after the next sync. If it still won’t match, open Get help.",
+    };
     if ((Number(pendingCount?.count ?? 0) || 0) >= MAX_PENDING_IDENTITY_CLAIMS_PER_USER) {
       return {
         ok: false,

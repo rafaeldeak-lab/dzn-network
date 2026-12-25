@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, Gamepad2, KeyRound, Loader2, Search, ShieldCheck } from "lucide-react";
+import { useActiveProof } from "./use-active-proof";
 import field from "./profile-station.module.css";
 import { publicMapLabel } from "@/lib/showcase-labels";
 import Link from "next/link";
@@ -15,7 +16,7 @@ type IdentityLinkRow = {
   player_id: string;
   player_name: string | null;
   status: "active" | "revoked";
-  verified_source: "owner_approved" | "dzn_admin_approved";
+  verified_source: "owner_approved" | "dzn_admin_approved" | "discord_psn";
   verified_at: string | null;
   revoked_at: string | null;
   server_name: string | null;
@@ -43,6 +44,7 @@ type IdentityClaimRow = {
 type DiscordDeliveryStatus = "queued" | "processing" | "retry" | "delivered" | "failed" | "skipped";
 
 type IdentityPayload = {
+  console_name?: string | null;
   ok: true;
   source: "player_game_identity_links" | "unavailable";
   private: true;
@@ -111,8 +113,8 @@ const emptyPayload: IdentityPayload = {
   claims: [],
   proof_flow: {
     player_step: "Choose the DayZ server from the list.",
-    owner_step: "The server owner or a DZN admin checks the matching imported profile before approving it.",
-    match_rule: "A gamertag only starts a review. DZN never links stats until an owner or DZN admin approves the exact server profile.",
+    owner_step: "A reviewer checks matches that need more evidence.",
+    match_rule: "DZN checks your verified PSN against recent activity on the selected server.",
   },
   boundary:
     "Verified game links only decide which stats appear on your profile. They do not affect payment, ownership, scoring, rankings, discovery, reviews, events, XP, calling cards, Server Wars, CTF, or eligibility.",
@@ -135,7 +137,6 @@ export function PlayerGameIdentityLinks() {
       .then(data => {
         if (data?.state === "declared" && data.name && !controller.signal.aborted) {
           setDeclared(data.name);
-          setPlayerId(data.name);
         }
       }).catch(() => {});
     return () => controller.abort();
@@ -186,7 +187,9 @@ export function PlayerGameIdentityLinks() {
   const serverOptions = serverPickerState.options;
   const hasServerOptions = serverOptions.length > 0;
   const normalizedManualServerRef = useMemo(() => manualServerRef.trim(), [manualServerRef]);
-  const normalizedPlayerId = useMemo(() => playerId.trim(), [playerId]);
+  const matchName = data?.console_name ?? "";
+  const nameMismatch = Boolean(declared && matchName && declared.trim().toLowerCase() !== matchName.toLowerCase());
+  const normalizedPlayerId = (declared || matchName || playerId).trim();
   const resolvedServerRef = hasServerOptions ? selectedServerRef : normalizedManualServerRef;
   const selectedServer = useMemo(() => serverOptions.find((server) => server.ref === selectedServerRef) ?? null, [selectedServerRef, serverOptions]);
   const filteredServerOptions = useMemo(() => {
@@ -197,7 +200,7 @@ export function PlayerGameIdentityLinks() {
     return options;
   }, [serverOptions, serverSearch]);
   const mode = selectedServer?.mode ?? "standard";
-  const canSubmit = mode === "standard" && serverPickerState.status !== "loading" && resolvedServerRef.length > 0 && normalizedPlayerId.length > 0 && submitState.status !== "submitting";
+  const canSubmit = Boolean(matchName) && !nameMismatch && mode === "standard" && serverPickerState.status !== "loading" && resolvedServerRef.length > 0 && normalizedPlayerId.length > 0 && submitState.status !== "submitting";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -229,7 +232,6 @@ export function PlayerGameIdentityLinks() {
       setManualServerRef("");
       setServerSearch("");
       setPlayerId("");
-      setDeclared("");
       const nextState = await loadIdentityLinks();
       setIdentityState(nextState);
     } catch {
@@ -280,7 +282,7 @@ export function PlayerGameIdentityLinks() {
                     key={link.id}
                     title={formatPublicServerName(link.server_name)}
                     subtitle={`${link.player_name ?? "Game profile"} - ${link.player_id}`}
-                    statusLabel={link.verified_source === "dzn_admin_approved" ? "DZN checked" : "Owner checked"}
+                    statusLabel={link.verified_source === "discord_psn" ? "PSN matched" : link.verified_source === "dzn_admin_approved" ? "DZN checked" : "Owner checked"}
                     statusTone="emerald"
                     href={link.public_slug ? `/servers/profile?slug=${encodeURIComponent(link.public_slug)}` : null}
                     meta={link.verified_at ? `Linked ${formatDate(link.verified_at)}` : "Linked"}
@@ -293,7 +295,7 @@ export function PlayerGameIdentityLinks() {
                     statusLabel={friendlyStatusLabel(claim.status)} statusTone="violet"
                     href={claim.public_slug ? `/servers/profile?slug=${encodeURIComponent(claim.public_slug)}` : null}
                     meta={claim.requested_at ? "Sent " + formatDate(claim.requested_at) : "Request recorded"} />
-                  <ProofCodeRedeemer claimId={claim.id} verified={claim.proof_status === "verified"} />
+                  <ProofCodeRedeemer claimId={claim.id} verified={claim.proof_status === "verified"} expiry={claim.proof_status === "issued" ? claim.proof_expires_at : null} />
                 </div>
               ))}
               {history.length > 0 && <details className={field.fold}>
@@ -317,7 +319,7 @@ export function PlayerGameIdentityLinks() {
 
             <details className={field.fold}>
               <summary>How verification works</summary>
-              <p>Use one main DayZ account per Discord login. A reviewer checks the imported player record and sends a code to your PlayStation account.</p>
+              <p>Use one main DayZ account per Discord login. A verified PSN and a unique, recent DayZ match link automatically. A reviewer may ask for a message code if more evidence is needed.</p>
               <p>{friendlyBoundary(data.boundary)}</p>
             </details>
             <a href="/player/fair-play" className={field.textLink}>Verification, reports and appeals →</a>
@@ -412,21 +414,23 @@ export function PlayerGameIdentityLinks() {
               <div className={field.pilot} role="status">
                 <strong>Xbox in testing</strong>
                 <p>The test server owner can check an Xbox gamertag in Fair Play. Your main stays unchanged.</p>
-                <a href="/player/fair-play">Open Fair Play →</a>
+                <a href="/player/fair-play#xbox">Open Xbox check →</a>
               </div>
             ) : mode === "pc" ? <p role="status" className={field.pilot}>PC coming soon</p> : <>
-            <p className={field.hint}>PlayStation · <a href="/player/fair-play">Verify PSN</a> before you request a link.</p>
+            <p className={field.hint}>{!matchName ? <><a href="/player/fair-play#psn">Check your PSN in Fair Play →</a> Come back to link your stats.</> :
+              nameMismatch ? <>Your main name doesn’t match the PSN account <strong>{matchName}</strong>. Check your main name or <a href="/player/fair-play#psn">recheck PSN</a>.</> :
+              <>PSN confirmed. A unique, recent match links automatically. A reviewer checks other requests.</>}</p>
             <label className="mt-4 block text-xs font-black uppercase text-cyan-100" htmlFor="game-identity-player-id">
               DayZ gamertag on this server
             </label>
             <input
               id="game-identity-player-id"
-                readOnly={Boolean(declared)}
-              value={playerId}
+                readOnly={Boolean(declared || matchName)}
+              value={declared || matchName || playerId}
               onChange={(event) => setPlayerId(event.target.value)}
               autoComplete="off"
               className="mt-2 min-h-11 w-full rounded-md border border-white/12 bg-slate-950/80 px-3 text-sm font-semibold text-white outline-none transition focus:border-cyan-200"
-              placeholder="For example: xAKA-MINI_KickAs"
+              placeholder="Your PSN online ID"
             />
               {declared && <a className="mt-2 inline-block text-sm text-cyan-200 underline" href="/player/main-account?next=/player/profile">Correct my main name</a>}
             <button
@@ -435,7 +439,7 @@ export function PlayerGameIdentityLinks() {
               className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-cyan-200/60 bg-cyan-300 px-4 text-sm font-black uppercase text-slate-950 transition hover:bg-cyan-200 disabled:cursor-not-allowed disabled:border-slate-500 disabled:bg-slate-700 disabled:text-slate-300"
             >
               {submitState.status === "submitting" ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <CheckCircle2 aria-hidden="true" className="h-4 w-4" />}
-              Send For Check
+              {submitState.status === "submitting" ? "Checking server…" : "Link my stats"}
             </button>
             </>}
             {submitState.message ? (
@@ -509,14 +513,17 @@ function toServerChoices(rows: PublicServerOption[]) {
   return Array.from(choices.values()).sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function ProofCodeRedeemer({ claimId, verified }: { claimId: string; verified: boolean }) {
+function ProofCodeRedeemer({ claimId, verified, expiry }: { claimId: string; verified: boolean; expiry?: string | null }) {
+  const active = useActiveProof(expiry);
   const [code, setCode] = useState("");
   const [state, setState] = useState<{ status: "idle" | "loading" | "success" | "error"; message: string | null }>({ status: "idle", message: null });
   const normalized = code.trim().toUpperCase();
 
-  if (verified) {
+  if (verified || state.status === "success") {
     return <div className="border-l-2 border-emerald-300 bg-emerald-300/[0.06] p-3 text-sm font-semibold text-emerald-100"><span className="inline-flex items-center gap-2 font-black uppercase"><CheckCircle2 className="size-4" aria-hidden="true" /> Owner proof verified</span><p className="mt-1 text-xs font-semibold">This one-time check is recorded and waiting for the owner&apos;s final decision.</p></div>;
   }
+
+  if (!active) return <p className={field.hint}>Waiting for review. No active code. You can select this server again to retry the automatic match after a sync.</p>;
 
   async function redeem() {
     if (!normalized || state.status === "loading") return;
@@ -543,10 +550,10 @@ function ProofCodeRedeemer({ claimId, verified }: { claimId: string; verified: b
     <div className="border-l-2 border-cyan-300/40 bg-cyan-300/[0.05] p-3">
       <label htmlFor={`proof-code-${claimId}`} className="inline-flex items-center gap-2 text-xs font-black uppercase text-cyan-100"><KeyRound className="size-4" aria-hidden="true" /> Owner proof code</label>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row">
-        <input id={`proof-code-${claimId}`} value={code} onChange={(event) => setCode(event.target.value)} disabled={state.status === "success"} autoComplete="one-time-code" placeholder="DZN-XXXX-XXXX" className="min-h-10 min-w-0 flex-1 rounded-md border border-white/12 bg-slate-950/80 px-3 text-sm font-black uppercase text-white outline-none focus:border-cyan-200 disabled:opacity-60" />
-        <button type="button" onClick={() => void redeem()} disabled={!normalized || state.status === "loading" || state.status === "success"} className="inline-flex min-h-10 items-center justify-center rounded-md border border-cyan-300/30 bg-cyan-300/10 px-4 text-xs font-black uppercase text-cyan-100 disabled:opacity-50">{state.status === "loading" ? "Checking" : state.status === "success" ? "Verified" : "Use code"}</button>
+        <input id={`proof-code-${claimId}`} value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" placeholder="DZN-XXXX-XXXX" className="min-h-10 min-w-0 flex-1 rounded-md border border-white/12 bg-slate-950/80 px-3 text-sm font-black uppercase text-white outline-none focus:border-cyan-200 disabled:opacity-60" />
+        <button type="button" onClick={() => void redeem()} disabled={!normalized || state.status === "loading"} className="inline-flex min-h-10 items-center justify-center rounded-md border border-cyan-300/30 bg-cyan-300/10 px-4 text-xs font-black uppercase text-cyan-100 disabled:opacity-50">{state.status === "loading" ? "Checking" : "Use code"}</button>
       </div>
-      <p className={`mt-2 text-xs font-semibold ${state.status === "error" ? "text-rose-200" : state.status === "success" ? "text-emerald-200" : "text-slate-400"}`}>{state.message ?? "Use the short-lived code issued by this server owner. It works once and does not auto-approve the link."}</p>
+      <p className={`mt-2 text-xs font-semibold ${state.status === "error" ? "text-rose-200" : "text-slate-400"}`}>{state.message ?? "A reviewer created a 30-minute code. Check PlayStation messages. If nothing arrived, use Get help in Fair Play."}</p>
     </div>
   );
 }

@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, Check, FileText, Flag, Gamepad2, Gift, History, KeyRound, LoaderCircle, LockKeyhole, Monitor, Radio, RefreshCw, Search, ShieldCheck, Signal, X } from "lucide-react";
 import { supplies } from "@/lib/vault-supplies";
+import { useActiveProof } from "./use-active-proof";
 import s from "./fair-play-station.module.css";
 
-type Status={tier:"Trusted"|"Verified"|"Explorer"|"Review";days:number;seconds?:number;connected?:number;handle?:string;previous?:string;checked_at?:string};
+type Status={tier:"Trusted"|"Verified"|"Explorer"|"Review";days:number;seconds?:number;connected?:number;handle?:string;previous?:string;pending?:number;proofExpires?:string|null;checked_at?:string};
 type Pilot={server:string;players:number;samples:number;latest?:string;synced?:string;failures:number;expires?:number;
   match?:{name:string;kills:number;deaths:number;pvp:number;suicides:number;joins:number;observations:number;lastSeen?:string}};
 type Panel={status:Status;pilot?:Pilot;cases:{id:string;kind:string;created_at:string;decision?:string;detail:string;response?:string}[];
@@ -21,7 +22,11 @@ const messages:Record<string,string>={
   conflict:"This PSN account could not be matched. Open Get help for account recovery.",
   unavailable:"Discord couldn’t check PSN. Try again shortly.",
   pilot:"Xbox testing is limited to the approved server owner.",
-  xbox_missing:"Link one Xbox account in Discord → Settings → Connections and check it again.",
+  xbox_missing:"Discord sign-in worked, but this Discord account has no Xbox connection.",
+  xbox_revoked:"Discord’s Xbox connection has expired. Reconnect Xbox in Discord first.",
+  xbox_unverified:"Discord hasn’t verified this Xbox account yet. Finish signing in to Xbox in Discord.",
+  xbox_multiple:"Discord returned several verified Xbox accounts. Keep one connected so DZN can identify your gamertag.",
+  xbox_name:"Discord didn’t return a usable Xbox gamertag. Check the gamertag in Connections and reconnect Xbox.",
   xbox_retry:"Discord couldn’t check Xbox. Try again shortly.",
 };
 const stamp=(value?:string)=>value?value.slice(0,16).replace("T"," ")+" UTC":"Waiting for data";
@@ -49,6 +54,8 @@ export function FairPlayStation(){
       if(initial){
         const url=new URL(location.href);
         const result=url.searchParams.get("result");
+        if(url.hash==="#psn")setChoice("psn");
+        if(url.hash==="#xbox"||result?.startsWith("xbox"))setChoice("xbox");
         if(result && Object.hasOwn(messages,result))notify(messages[result]);
         if(result==="connected"||result==="missing"||result==="conflict"||result==="unavailable")setChoice("psn");
         if(result){url.searchParams.delete("result");window.history.replaceState(window.history.state,"",url)}
@@ -154,13 +161,15 @@ function Xbox({pilot:p}:{pilot:Pilot}){
     <h2><Gamepad2/> Xbox test <b className={s.tag}>Private pilot</b></h2>
     <div className={s.server} data-warning={!!p.failures||!p.synced}><span className={s.beacon}/><div><strong>{p.server}</strong><em>{p.failures>0?"Last read failed":p.synced?"Last sync · "+stamp(p.synced):"Waiting for a sync"}</em></div>
       <Signal/></div>
-    {!p.expires&&<><a className={s.cta} href={oauth("xbox")}><Gamepad2/>Check Xbox with Discord<ArrowRight/></a>
-      <p>Match your Discord Xbox gamertag to this server’s DayZ logs.</p></>}
+    {!p.expires&&<>
+      <p>On the Discord account you use for DZN, open <strong>Settings → Connections → Xbox</strong>. Sign in with the Microsoft account you play DayZ on, then come back here.</p>
+      <a className={s.cta} href={oauth("xbox")}><Gamepad2/>Check my Xbox connection<ArrowRight/></a>
+      <p>Player sightings count everyone on this server. They can’t confirm your gamertag.</p></>}
     {m?<><p className={s.success}><BadgeCheck/> Matched · {m.name}</p>
       <div className={s.stats}>{[[m.joins,"Joins"],[m.kills,"Kills"],[ranked,"Ranked deaths"],[Math.max(0,m.deaths-ranked),"Other deaths"]].map(([v,k])=><div key={k}><b>{v}</b><em>{k}</em></div>)}</div>
       <p>{m.observations} observations · {m.pvp} PvP deaths · {m.suicides} suicides</p></>:
       <><div className={s.stats}><div><b>{p.players}</b><em>Xbox {p.players===1?"profile":"profiles"}</em></div><div><b>{p.samples}</b><em>Player sightings</em></div></div>
-        {p.expires&&<p>Xbox connected. No unique match yet. Join this server with the same gamertag.</p>}</>}
+        {p.expires&&<p>Xbox connected. We couldn’t match one player yet. Join this server with that gamertag and wait for the next sync.</p>}</>}
     {p.expires&&<a className={s.secondary} href={oauth("xbox")}><Gamepad2/>Recheck Xbox<ArrowRight/></a>}
     <details className={s.explain}><summary>{p.expires?"Check valid until "+stamp(new Date(p.expires).toISOString()):"How to connect Xbox"}<ChevronDown/></summary>
       <p>Open Discord Settings → Connections and link your Xbox account. Play on this server, then run the check. Your comparison stays in this browser for 30 minutes. It can’t replace a main or unlock rewards.</p>
@@ -170,26 +179,32 @@ function Xbox({pilot:p}:{pilot:Pilot}){
 
 function PlayStation({status:t,busy,send}:{status:Status;busy:boolean;send:Send}){
   const verified=t.tier==="Verified"||t.tier==="Trusted";
-  const step=verified?3:!t.connected?0:t.previous?2:1;
+  const hasCode=useActiveProof(t.proofExpires);
+  const step=verified?3:!t.connected?0:t.previous||t.pending?2:1;
   if(t.tier==="Review")return <div className={s.enter}><h2><ShieldCheck/>Under review</h2>
     <p>Check My cases or request an appeal in Get help.</p>
     <Link href="/player/profile#game-account" className={s.secondary}>View linked servers <ArrowRight/></Link>
     <a className={s.minor} href={oauth("psn")}>Recheck PSN</a></div>;
   return <div className={s.enter}>
     <h2><Gamepad2/> PlayStation</h2>
-    <div className={s.steps}>{["Connect","Find player","Proof"].map((v,i)=><span data-done={step>i} aria-current={step===i?"step":undefined} key={v}><b>{step>i?<Check/>:i+1}</b>{v}</span>)}</div>
+    <div className={s.steps}>{["Connect","Find player",verified?"Verified":"Verify"].map((v,i)=><span data-done={step>i} aria-current={step===i?"step":undefined} key={v}><b>{step>i?<Check/>:i+1}</b>{v}</span>)}</div>
     {step===0?<><p>Link your PSN in Discord Settings → Connections, then check it here.</p>
       <a href={oauth("psn")} className={s.cta}><ShieldCheck/> Check PSN with Discord <ArrowRight/></a></>:
-      <><p className={s.success}><BadgeCheck/>{t.handle} · PSN confirmed</p>
-        {step===1&&<><p>Choose the server you played on and request your imported DayZ record.</p>
+      <><p className={s.success}><BadgeCheck/>{t.handle} · {verified?"DayZ stats linked":"PSN confirmed"}</p>
+        {step===1&&<><p>Choose a server you’ve played on. A unique match with recent DayZ activity links automatically.</p>
           <Link href="/player/profile#game-account" className={s.cta}>Find my server <ArrowRight/></Link></>}
-        {step===2&&<form onSubmit={async e=>{e.preventDefault();const target=e.currentTarget;if(await send({claim_id:t.previous,proof_code:new FormData(target).get("code")},"/api/player/game-identities/proof-code"))target.reset()}}>
+        {step===2&&(!t.previous||!hasCode)&&<>
+          <p>{t.previous?"A reviewer needs to check this link. If you haven’t heard from them, open Get help.":"Check your request for updates or retry after the next server sync."}</p>
+          <Link href="/player/profile#game-account" className={s.secondary}>View link requests <ArrowRight/></Link></>}
+        {step===2&&t.previous&&hasCode&&<form onSubmit={async e=>{e.preventDefault();const target=e.currentTarget;if(await send({claim_id:t.previous,proof_code:new FormData(target).get("code")},"/api/player/game-identities/proof-code"))target.reset()}}>
+          <p>A reviewer created a code valid until {stamp(t.proofExpires ?? undefined)}. If it hasn’t arrived in PlayStation messages, open Get help.</p>
           <label>PlayStation message code<input name="code" placeholder="DZN-XXXX-XXXX" required autoComplete="one-time-code" maxLength={20}/></label>
           <button disabled={busy} className={s.cta}><KeyRound/> Confirm code</button></form>}
-        {step===3&&<Link href="/player/profile#game-account" className={s.secondary}>View linked servers <ArrowRight/></Link>}
+        {step===3&&<><p>You’re verified. No PlayStation message or code needed.</p>
+          <Link href="/player/profile#game-account" className={s.secondary}>View linked servers <ArrowRight/></Link></>}
         <a className={s.minor} href={oauth("psn")}>Recheck PSN</a></>}
     <details className={s.explain}><summary>How verification works <ChevronDown/></summary>
-      <p>Use the same main across servers. A reviewer sends a 30-minute code by PlayStation message. Enter it on your request for approval. Recheck your Discord connection every 30 days.</p>
+      <p>DZN checks your verified Discord connection against the DayZ account on your server. Only manual reviews may need a message code. Recheck PSN every 30 days.</p>
       <Link href="/player/profile#game-account">Open link requests <ArrowRight/></Link>
     </details>
   </div>

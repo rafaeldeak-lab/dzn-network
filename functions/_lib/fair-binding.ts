@@ -7,7 +7,18 @@ export const psServer = `(lower(s.status) IN ('live','active')
   AND coalesce(s.merged_into_server_id,'')='' AND lower(coalesce(s.platform,'')) NOT IN ('xbox','pc','steam')
   AND (lower(replace(s.game,' ','')) IN ('dayzps','dayzps4','dayzps5','dayzplaystation','dayzplaystation4','dayzplaystation5')
   OR (lower(s.platform) IN ('playstation','playstation4','playstation5','ps','ps4','ps5') AND lower(s.game)='dayz')))`;
-export const fresh = "a.checked_at >= datetime('now','-30 days') AND a.provider_key IS NOT NULL";
+export const fresh = "datetime(a.checked_at) BETWEEN datetime('now','-30 days') AND CURRENT_TIMESTAMP AND trim(a.provider_key)<>''";
+
+// p is the exact imported profile, a is the session's Discord-attested account.
+// A typed game ID must never disambiguate two players with the same name.
+export const uniqueConsoleProfile = `trim(p.player_id)<>'' AND trim(a.handle)<>''
+  AND lower(trim(p.player_name))=lower(a.handle)
+  AND NOT EXISTS (SELECT 1 FROM player_profiles other
+    WHERE other.linked_server_id=p.linked_server_id AND other.id<>p.id
+    AND (other.player_id=p.player_id OR lower(trim(other.player_name))=lower(a.handle)))`;
+export const clearForVerification = `a.held=0 AND NOT EXISTS (
+  SELECT 1 FROM dzn_fair_cases f WHERE f.user_id=a.user_id
+  AND f.kind IN ('kills','switch') AND f.decision IS NULL)`;
 
 // All caller-supplied identifiers come from the session and resolved import.
 // Repeat inside the claim/approval transaction to close stale-tab races.

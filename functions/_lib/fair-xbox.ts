@@ -27,12 +27,23 @@ export async function xboxRental(env:Env, user:SessionUser) {
   return null;
 }
 
+export function xboxConnection(data: unknown) {
+  if (!Array.isArray(data)) return { result:"xbox_retry" };
+  const accounts=data.filter(c=>c?.type==="xbox");
+  if (!accounts.length) return {result:"xbox_missing"};
+  const current=accounts.filter(c=>c.revoked===false || c.revoked===undefined);
+  if (!current.length) return {result:"xbox_revoked"};
+  const verified=current.filter(c=>c.verified===true);
+  if (!verified.length) return {result:"xbox_unverified"};
+  if (verified.length!==1) return {result:"xbox_multiple"};
+  const c=verified[0];
+  if (typeof c.id!=="string" || !c.id.trim() || typeof c.name!=="string"
+    || c.name!==c.name.trim() || !/^[\p{L}\p{M}\p{N} _-]{1,32}(?:#\d{1,8})?$/u.test(c.name)) return {result:"xbox_name"};
+  return {result:"xbox",name:String(c.name)};
+}
+
 export function xboxGamertag(data: unknown) {
-  if (!Array.isArray(data)) return null;
-  const matches=data.filter(c=>c?.type==="xbox" && c.verified===true && (c.revoked===false || c.revoked===undefined)
-    && typeof c.id==="string" && c.id.trim() && typeof c.name==="string"
-    && c.name===c.name.trim() && /^[\p{L}\p{M}\p{N} _-]{1,32}(?:#\d{1,8})?$/u.test(c.name));
-  return matches.length===1 ? String(matches[0].name) : null;
+  return xboxConnection(data).name ?? null;
 }
 
 function binding(env:Env,request:Request,user:SessionUser,server:Rental) {
@@ -50,8 +61,8 @@ export async function compareXbox(env:Env,request:Request,user:SessionUser,token
     headers:{Authorization:"Bearer "+token},redirect:"manual",signal:AbortSignal.timeout(8000),
   });
   if(!response.ok)return {result:"xbox_retry",cookie:cookie("")};
-  const name=xboxGamertag(await response.json());
-  if (!name) return {result:"xbox_missing",cookie:cookie("")};
+  const {name,result}=xboxConnection(await response.json());
+  if (!name) return {result,cookie:cookie("")};
   const proof:Proof={name,expires:Date.now()+lifetime*1000};
   const sealed=await encryptToken(JSON.stringify(proof),binding(env,request,user,server));
   return {result:"xbox",cookie:cookie([sealed.encryptedToken,sealed.iv,sealed.authTag].join("."))};

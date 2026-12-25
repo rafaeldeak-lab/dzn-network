@@ -6,7 +6,7 @@ import {readFileSync} from "node:fs";
 import {identityTestUser,identityTransactionFixture} from "./test-player-game-identity-transactions";
 import {checkConsole,loginSignal,recordSwitch,verifiedPSN} from "../functions/_lib/fair-binding";
 import {award,decide,scanKills,standing,submitCase} from "../functions/_lib/fair-play";
-import {createPlayerGameIdentityClaim,reviewPlayerGameIdentityClaim} from "../functions/_lib/player-game-identities";
+import {createPlayerGameIdentityClaim,readPlayerGameIdentityReadModel,reviewPlayerGameIdentityClaim} from "../functions/_lib/player-game-identities";
 import {issuePlayerGameIdentityProofCode,redeemPlayerGameIdentityProofCode} from "../functions/_lib/player-game-identity-proof-codes";
 import {trackingBlock} from "../functions/_lib/tracking-platform";
 import {onRequest as authStart} from "../functions/api/auth/discord/start";
@@ -74,7 +74,113 @@ async function checkEdgeConsent() {
   } finally {await runtime.dispose()}
 }
 
+async function testAutomaticMatch(){
+  const user=identityTestUser("player-a","discord-a");
+  const observed="INSERT INTO player_events VALUES('server-a','game-a','playerlist_entry',CURRENT_TIMESTAMP)";
+  const setup=()=>{
+    const f=fairFixture();
+    f.sqlite.exec("INSERT INTO dzn_fair_accounts(user_id,provider_key,handle,checked_at) VALUES ('player-a','one','survivor',CURRENT_TIMESTAMP)");
+    const link=()=>createPlayerGameIdentityClaim(f.env,user,{server_slug:"server-a",player_reference:"Survivor"},true);
+    return {...f,link,status:()=>standing(f.env.DB,user.id)};
+  };
+  const f=setup();
+  try {
+    f.sqlite.exec(observed);
+    const linked=await f.link();
+    assert.ok(linked.ok && linked.claim.status==="approved",JSON.stringify(linked));
+    assert.equal((await f.status()).tier,"Verified");
+    assert.equal((await f.status()).previous,null);
+    assert.equal((await f.status()).proofExpires,null);
+    assert.equal(f.state().claim[0].reviewed_by_user_id,null);
+    assert.equal(f.state().audit.length,3);
+    assert.equal(f.state().notifications.length,0);
+    assert.equal(f.sqlite.prepare("SELECT count(*) n FROM player_game_identity_proof_codes").get()?.n,0);
+    assert.equal((await f.link()).status,200);
+    assert.equal(f.state().links.length,1);
+    const panel=await readPlayerGameIdentityReadModel(f.env,user);
+    assert.equal(panel.active_links[0]?.verified_source,"discord_psn");
+    assert.equal(panel.console_name,"survivor");
+    // An older human-approved match also qualifies without a fabricated message.
+    f.sqlite.exec("UPDATE player_game_identity_links SET verified_source='owner_approved',verified_by_user_id='owner-a'; UPDATE player_game_identity_claims SET reviewed_by_user_id='owner-a'");
+    assert.equal((await f.status()).tier,"Verified");
+    f.sqlite.exec("UPDATE dzn_fair_accounts SET checked_at=datetime('now','-31 days')");
+    assert.equal((await f.status()).tier,"Explorer");
+    f.sqlite.exec("UPDATE dzn_fair_accounts SET checked_at=CURRENT_TIMESTAMP; INSERT INTO player_profiles(id,linked_server_id,player_id,player_name) VALUES ('dup','server-a','game-b','Survivor')");
+    assert.equal((await f.status()).tier,"Explorer");
+    assert.equal((await f.status()).proofExpires,null);
+    assert.equal((await f.status()).previous,linked.claim.id);
+    const code=await issuePlayerGameIdentityProofCode(f.env,identityTestUser("owner-a","owner-discord"),linked.claim.id);
+    assert.ok(code.ok);
+    assert.ok((await f.status()).proofExpires);
+    f.sqlite.exec("UPDATE player_game_identity_proof_codes SET expires_at=datetime('now','-1 minute')");
+    assert.equal((await f.status()).proofExpires,null);
+    f.sqlite.exec("DELETE FROM player_profiles WHERE id='dup'; UPDATE player_game_identity_links SET status='revoked',revoked_at=CURRENT_TIMESTAMP");
+    assert.equal((await f.status()).tier,"Explorer");
+    await f.link();
+    assert.equal(f.state().links.length,1);
+    assert.equal(f.state().links[0].status,"revoked");
+  } finally {f.close()}
+  const direct=setup();
+  try {
+    direct.sqlite.exec("UPDATE player_profiles SET discord_id='discord-a'");
+    assert.equal((await direct.link()).status,200);
+    assert.equal(direct.state().claim.length,0);
+    direct.sqlite.exec(observed);
+    assert.equal((await direct.link()).status,201);
+    assert.equal((await direct.status()).tier,"Verified");
+  } finally {direct.close()}
+  const manual=setup();
+  try {
+    const request=await manual.link();
+    assert.ok(request.ok && request.claim.status==="pending");
+    assert.ok((await issuePlayerGameIdentityProofCode(manual.env,identityTestUser("owner-a","owner-discord"),request.claim.id)).ok);
+    manual.sqlite.exec(observed);
+    const retry=await manual.link();
+    assert.ok(retry.ok && retry.claim.status==="pending");
+    assert.equal(manual.state().links.length,0);
+  } finally {manual.close()}
+  const wait=setup();
+  try {
+    wait.sqlite.exec("INSERT INTO player_events VALUES('other','game-a','player_connected',CURRENT_TIMESTAMP),('server-a','game-a','playerlist_entry',datetime('now','-31 days'))");
+    const first=await wait.link();
+    assert.ok(first.ok && first.claim.status==="pending");
+    assert.equal((await wait.status()).pending,1);
+    wait.sqlite.exec(observed);
+    const retry=await wait.link();
+    assert.ok(retry.ok && retry.claim.status==="approved" && retry.claim.id===first.claim.id);
+    assert.equal(wait.state().claim.length,1);
+  } finally {wait.close()}
+  for(const change of [
+    "UPDATE dzn_fair_accounts SET held=1",
+    "UPDATE dzn_fair_accounts SET checked_at=NULL",
+    "UPDATE player_profiles SET discord_id='discord-b'",
+    "INSERT INTO dzn_fair_cases(id,user_id,kind,detail) VALUES ('case','player-a','switch','Review')",
+    "INSERT INTO player_profiles(id,linked_server_id,player_id,player_name) VALUES ('dup','server-a','game-b','SURVIVOR')",
+    "UPDATE linked_servers SET listing_visibility='hidden'",
+    "UPDATE linked_servers SET game='dayzxb'",
+  ]){
+    const race=setup();
+    try {
+      race.sqlite.exec(observed);
+      race.setBeforeBatch(()=>race.sqlite.exec(change));
+      await race.link();
+      assert.equal(race.state().links.length,0,change);
+      assert.equal((await race.status()).verified,0);
+    } finally {race.close()}
+  }
+  const rollback=setup();
+  try {
+    rollback.sqlite.exec(observed);
+    rollback.failAt(3);
+    assert.equal((await rollback.link()).status,503);
+    assert.equal(rollback.state().claim.length,0);
+    assert.equal(rollback.state().links.length,0);
+    assert.equal(rollback.sqlite.prepare("SELECT game_id FROM dzn_fair_accounts").get()?.game_id,null);
+  } finally {rollback.close()}
+}
+
 export async function testFairPlay(){
+  await testAutomaticMatch();
   await checkEdgeConsent();
   await testXboxPilot();
   const f=fairFixture(),db=f.env.DB,pk="player-a",p=identityTestUser(pk,"discord-a"),a=identityTestUser("owner-a","owner-discord");

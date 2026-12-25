@@ -64,7 +64,7 @@ export function MainAccountForm() {
             <label className={s.confirm}><input type="checkbox" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>
               This is my main account. I won’t link an alt to this Discord login.</label>
             <button disabled={!confirmed || !name.trim() || saving}>{saving ? "Saving…" : "Save and continue"} <ArrowRight size={17}/></button>
-            <p className={s.note}><LockKeyhole size={16}/>Your name stays private. For stats, open Fair Play from your game account. Check PSN, select a server and redeem the code sent to you on PlayStation.</p>
+            <p className={s.note}><LockKeyhole size={16}/>Your name stays private. For stats, open Fair Play from your game account. Check PSN, then select a server to match your DayZ activity.</p>
           </form> :
           <><p>{account.state === "pending" ? "Your main account is waiting for review." : account.state === "linked" ?
             "Your Discord already has a linked game account." : "You can continue without declaring a main."}</p>
