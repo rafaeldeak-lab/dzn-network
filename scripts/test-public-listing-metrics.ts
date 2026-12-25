@@ -4,10 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
-import LeaderboardsPage from "../app/leaderboards/page";
 const requireFromTest = createRequire(import.meta.url);
 // Next handles CSS modules during a build; tsx only needs the component markup here.
 requireFromTest.extensions[".css"] = () => {};
+const { default: LeaderboardsPage } = requireFromTest("../app/leaderboards/page") as typeof import("../app/leaderboards/page");
 const { PublicNetwork } = requireFromTest("../components/network/public-network") as typeof import("../components/network/public-network");
 
 const noop = () => {};

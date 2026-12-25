@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { eventUrl } from "./competition-view";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, CheckCircle2, Flag, Lightbulb, Loader2, MessageSquareWarning, ShieldCheck } from "lucide-react";
@@ -437,24 +438,8 @@ export function EventSuggestionsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#02030a] px-4 py-8 text-zinc-100">
-      <div className="mx-auto grid max-w-7xl gap-6">
-        <section className="rounded-lg border border-cyan-300/18 bg-white/[0.035] p-5 shadow-[0_30px_110px_rgba(0,0,0,0.34)]">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-[0.22em] text-cyan-200">Community Suggestions</p>
-              <h1 className="mt-2 text-3xl font-black uppercase text-white">Shape future DZN competitions</h1>
-              <p className="mt-3 max-w-3xl text-sm leading-6 text-zinc-300">
-                Community ideas enter moderation first. Only the DZN platform creator can convert an accepted suggestion into an official private draft.
-              </p>
-            </div>
-            <Link href="/events" className="rounded-lg border border-white/10 bg-black/30 px-4 py-3 text-xs font-black uppercase text-zinc-300 hover:text-white">
-              Events Hub
-            </Link>
-          </div>
-        </section>
-
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_390px]">
+    <>
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_390px]">
           <section className="space-y-5">
             <div className="rounded-lg border border-white/10 bg-white/[0.035] p-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -478,7 +463,7 @@ export function EventSuggestionsPage() {
                 </button>
               </div>
             ) : null}
-            {!loadingInitial && suggestions.length === 0 ? <EmptyState /> : null}
+            {!loadError && !loadingInitial && suggestions.length === 0 ? <EmptyState /> : null}
             {reportMessage ? <Message tone={reportMessage.tone} text={reportMessage.text} /> : null}
 
             <div className="grid gap-3" aria-busy={loadingInitial || loadingMore}>
@@ -577,7 +562,6 @@ export function EventSuggestionsPage() {
             </form>
           </aside>
         </div>
-      </div>
 
       {reportDraft ? (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 px-4">
@@ -609,7 +593,7 @@ export function EventSuggestionsPage() {
           </form>
         </div>
       ) : null}
-    </main>
+    </>
   );
 }
 
@@ -656,7 +640,7 @@ function SuggestionCard({
           <h3 className="mt-2 text-xl font-black text-white">{suggestion.title}</h3>
         </div>
         {suggestion.convertedEventSlug ? (
-          <Link href={`/events/${suggestion.convertedEventSlug}`} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-[11px] font-black uppercase text-emerald-100">
+          <Link href={eventUrl(suggestion.convertedEventSlug)} className="rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-[11px] font-black uppercase text-emerald-100">
             Converted to Event
           </Link>
         ) : suggestion.status === "converted_to_event" ? (

@@ -7,65 +7,126 @@ const origin = process.env.DZN_EVENTS_QA_ORIGIN ?? "http://127.0.0.1:3121";
 const output = path.resolve("artifacts/events-hub-redesign");
 await mkdir(output, { recursive: true });
 
+const fixture = {
+  id: "cup", name: "Open cup", slug: "open-cup", description: "Test schedule",
+  category: "pvp", category_label: "PvP", event_type: "kill_race", event_type_label: "Kill Race",
+  status: "live", registered_servers: 3, total_participants: 10, match_count: 2,
+  starts_at: null, ends_at: null, banner_url: null, rules: "Test rules",
+};
+const fixtures = [fixture, { ...fixture, id: "next", name: "Next cup", slug: "next", category: "pve", category_label: "PvE", status: "upcoming" }];
+const summary = { active_events: 1, upcoming_events: 1, completed_events: 0, registered_servers: 6, total_participants: 20 };
 const browser = await chromium.launch({ headless: true });
 const results = [];
+
+async function checkWidth(page, width, view) {
+  const measured = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(measured <= width, `${view} overflows at ${width}px (content width ${measured}px)`);
+}
+
 try {
-  for (const width of [320, 390, 768, 1440]) {
+  for (const width of [1440, 390, 320, 768, 1024]) {
     for (const reducedMotion of ["reduce", "no-preference"]) {
       const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion });
       const page = await context.newPage();
+      page.setDefaultTimeout(12_000);
       const pageErrors = [];
       const writes = [];
+      let populated = false;
       page.on("pageerror", (error) => pageErrors.push(error.message));
-      await page.route("**/*", (route) => {
+      await page.route("**/*", async (route) => {
         const request = route.request();
+        const url = new URL(request.url());
         if (!["GET", "HEAD"].includes(request.method())) {
-          writes.push(`${request.method()} ${request.url()}`);
+          writes.push(`${request.method()} ${url.pathname}`);
           return route.abort();
         }
+        if (url.pathname === "/api/events") {
+          const term = url.searchParams.get("q")?.toLowerCase() ?? "";
+          const events = fixtures.filter((event) => event.name.toLowerCase().includes(term));
+          return route.fulfill({ json: populated ? { ok: true, source: "live", summary, events }
+            : { ok: true, source: "display_fallback", events: [{ ...fixture, name: "Hidden placeholder" }] } });
+        }
+        if (url.pathname === "/api/events/open-cup") {
+          return route.fulfill({ json: { ok: true, source: "live", event: fixture, registered_servers: [], leaderboard: [], matches: [], activity_feed: [], current_matches: [] } });
+        }
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ json: { ok: true, authenticated: false, events: [], suggestions: [] } });
         return route.continue();
       });
 
-      await page.goto(`${origin}/events`, { waitUntil: "networkidle", timeout: 45_000 });
-      await page.getByRole("heading", { name: "Competition Centre", exact: true }).waitFor();
-      await page.locator("[data-featured-event]").waitFor();
-      const layout = await page.evaluate(() => {
-        const rect = (selector) => {
-          const box = document.querySelector(selector)?.getBoundingClientRect();
-          return box ? { top: box.top, left: box.left, right: box.right, bottom: box.bottom, width: box.width, height: box.height } : null;
-        };
-        const hero = document.querySelector("[data-events-hero]");
-        return {
-          viewport: innerWidth,
-          overflow: document.documentElement.scrollWidth > innerWidth,
-          hero: rect("[data-events-hero]"),
-          featured: rect("[data-featured-event]"),
-          live: rect("[data-live-events]"),
-          upcoming: rect("[data-upcoming-events]"),
-          stats: rect("[data-event-stats]"),
-          heroImage: hero ? getComputedStyle(hero).backgroundImage : "",
-        };
-      });
-
-      assert.equal(layout.overflow, false, `Events hub overflows at ${width}px`);
-      assert.ok(layout.hero && layout.hero.height >= 250, `Hero is missing or collapsed at ${width}px`);
-      assert.ok(layout.heroImage.includes("competition-centre-hero-v1.png"), "Competition Centre hero artwork did not load");
-      assert.ok(layout.featured && layout.live && layout.upcoming && layout.stats, "A primary event section is missing");
-      assert.ok(layout.featured.top >= layout.hero.bottom, "Featured event must follow the hero");
-      assert.ok(layout.stats.top > layout.upcoming.top, "Network totals must follow the event workspace");
-      if (width < 1280) assert.ok(layout.live.top >= layout.featured.bottom - 1, "Live rail must stack below the featured event on narrow layouts");
-      else assert.ok(Math.abs(layout.live.top - layout.featured.top) <= 2, "Live rail must align with the featured event on desktop");
+      const open = (route) => page.goto(origin + route, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      const shot = (name) => page.screenshot({ path: path.join(output, `${name}-${width}-${reducedMotion}.png`), fullPage: true });
+      await open("/events");
+      await page.getByRole("heading", { name: /^Competition\s*Centre$/i }).waitFor();
+      await page.getByText("No tournaments scheduled yet").waitFor();
+      await checkWidth(page, width, "Empty schedule");
+      const hero = page.locator("[data-events-hero]");
+      const box = await hero.boundingBox();
+      assert.ok(box && box.height >= 250);
+      assert.ok((await page.locator("[data-featured-event]").boundingBox()).y >= box.y + box.height - 1);
+      const background = hero.locator("video[aria-hidden]");
+      assert.match(await background.getAttribute("poster"), /stadium\.webp/);
+      if (reducedMotion === "reduce") assert.ok(await background.evaluate((video) => video.paused));
+      assert.equal(await page.getByText("Hidden placeholder").count(), 0);
+      await shot("events");
+      const play = page.getByRole("button", { name: "Bracket preview" });
+      await play.click();
+      await page.getByRole("dialog", { name: "Server Wars bracket preview" }).waitFor();
+      assert.ok(await background.evaluate((video) => video.paused));
+      await page.keyboard.press("Escape");
+      assert.ok(await play.evaluate((button) => document.activeElement === button));
+      populated = true;
+      await open("/events");
+      await page.locator("[data-event-stats]").waitFor();
+      const live = await page.locator("[data-live-events]").boundingBox();
+      const upcoming = await page.locator("[data-upcoming-events]").boundingBox();
+      const stage = await page.locator("[data-featured-event]").boundingBox();
+      assert.ok(live && upcoming && stage);
+      assert.ok((await page.locator("[data-event-stats]").boundingBox()).y > upcoming.y);
+      if (width < 1024) assert.ok(live.y >= stage.y + stage.height - 1);
+      if (width >= 1440) assert.ok(Math.abs(live.y - stage.y) <= 2);
+      await checkWidth(page, width, "Published schedule");
+      await shot("published");
+      await open("/events/tournaments?status=active");
+      const search = page.getByRole("searchbox", { name: "Search tournaments" });
+      await page.getByText("Open cup", { exact: true }).waitFor();
+      assert.equal(await page.getByText("Next cup", { exact: true }).count(), 0);
+      await search.fill("missing");
+      await page.getByText("No tournaments match these filters.").waitFor();
+      await page.getByRole("button", { name: "Reset filters" }).click();
+      await page.getByText("Next cup", { exact: true }).waitFor();
+      assert.equal(await search.inputValue(), "");
+      await checkWidth(page, width, "Tournaments");
+      await shot("tournaments");
+      await page.getByRole("combobox", { name: "Category", exact: true }).selectOption("pvp");
+      await page.getByText("Open cup", { exact: true }).waitFor();
+      assert.equal(await page.getByText("Next cup", { exact: true }).count(), 0);
+      await page.getByText("Open cup", { exact: true }).click();
+      await page.getByText("Test rules").waitFor();
+      await checkWidth(page, width, "Event");
+      await page.getByRole("navigation", { name: "Event details" }).getByText("Bracket", { exact: true }).click();
+      await page.getByText("The draw is yet to be published.").waitFor();
+      await checkWidth(page, width, "Bracket");
+      await open("/events/challenges");
+      await page.getByRole("button", { name: "PvE", exact: true }).click();
+      assert.equal(await page.getByText("Open cup", { exact: true }).count(), 0);
+      await checkWidth(page, width, "Challenges");
+      await open("/events/suggest");
+      await page.getByRole("heading", { name: /community ideas/i }).waitFor();
+      await checkWidth(page, width, "Ideas");
+      await shot("ideas");
+      await open("/events/server-wars");
+      await page.getByText("No Server Wars scheduled yet").waitFor();
+      await checkWidth(page, width, "Server Wars");
+      await shot("wars");
       assert.deepEqual(pageErrors, []);
       assert.deepEqual(writes, []);
-
-      await page.screenshot({ path: path.join(output, `events-${width}-${reducedMotion}.png`), fullPage: true });
-      results.push({ width, reducedMotion, ...layout });
+      results.push({ width, reducedMotion, hero: box });
+      console.log(`Passed ${width}px ${reducedMotion}`);
       await context.close();
     }
   }
 } finally {
   await browser.close();
 }
-
 await writeFile(path.join(output, "results.json"), JSON.stringify(results, null, 2));
 console.log(`Passed ${results.length} rendered Events Hub cases.`);
