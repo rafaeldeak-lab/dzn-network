@@ -2,12 +2,25 @@ type PublicStatusInput = {
   status: string;
   lifecycle?: { historical?: boolean; label?: string };
   is_online: boolean;
+  server_status?: string | null;
   metadata_last_checked_at?: string | null;
   player_count_last_checked_at?: string | null;
   server_status_confirmed_at?: string | null;
 };
 
 const SERVER_STATUS_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
+
+// Nitrado's game process state is independent of the player query. A server
+// with no players can be running, and an unavailable query is not a stop.
+export function nitradoStatusLabel(value: string | null | undefined) {
+  switch (value?.trim().toLowerCase()) {
+    case "started": case "online": case "running": case "active": return "Online";
+    case "stopped": case "offline": case "suspended": return "Offline";
+    case "restart": case "restarting": case "starting": return "Restarting";
+    case "stopping": return "Stopping";
+    default: return null;
+  }
+}
 
 export function publicServerStatusEvidence(value: string | null | undefined, now = Date.now()) {
   if (!value) return null;
@@ -24,7 +37,10 @@ export function publicServerStatusPresentation(server: PublicStatusInput): {
   if (server.lifecycle?.historical) return { label: server.lifecycle.label ?? "Legacy / Offline", tone: "zinc" };
   if (server.status.toLowerCase() !== "live") return { label: "Setup incomplete", tone: "orange" };
   if (publicServerStatusEvidence(server.server_status_confirmed_at)?.isFresh) {
-    return server.is_online ? { label: "Online", tone: "emerald" } : { label: "Offline", tone: "zinc" };
+    const state = server.server_status === undefined
+      ? (server.is_online ? "Online" : "Offline")
+      : nitradoStatusLabel(server.server_status);
+    if (state) return { label: state, tone: state === "Online" ? "emerald" : state === "Offline" ? "zinc" : "orange" };
   }
   const checked = [server.metadata_last_checked_at, server.player_count_last_checked_at]
     .some((value) => Boolean(value) && Number.isFinite(Date.parse(value!)));

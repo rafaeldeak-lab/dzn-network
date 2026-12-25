@@ -1,4 +1,5 @@
 import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
+import { nitradoStatusLabel } from "../../lib/public-server-status";
 import { requireDb } from "./db";
 import {
   getAdmDiscoveryIntervalMinutes,
@@ -1024,7 +1025,7 @@ export async function recordStatusCheckResult(env: Env, values: {
       values.maxPlayers ?? null,
       values.serverOnline === true || values.serverOnline === 1 ? 1 : values.serverOnline === false || values.serverOnline === 0 ? 0 : null,
       values.serverStatus ?? null,
-      values.ok ? 1 : 0,
+      values.ok && values.currentPlayers != null ? 1 : 0,
       now,
       now,
       values.guildId,
@@ -2548,7 +2549,7 @@ function admTimestampFromName(value: string | null | undefined) {
 }
 
 function isRestartLikeServerStatus(value: string | null | undefined) {
-  return /\b(restart|restarting|starting|stopping|stopped|offline)\b/i.test(String(value ?? ""));
+  return nitradoStatusLabel(value) === "Restarting";
 }
 
 function firstString(...values: Array<string | null | undefined>) {
