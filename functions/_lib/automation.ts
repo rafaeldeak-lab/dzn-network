@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { requireDb } from "./db";
 import {
   getAdmDiscoveryIntervalMinutes,
@@ -24,6 +25,7 @@ import type { AutoPostType } from "../../lib/billing/plans";
 import {
   SERVER_LIFECYCLE_ACTIVE_ADM_STATUSES,
   SERVER_LIFECYCLE_ACTIVE_METADATA_STATUSES,
+  SERVER_LIFECYCLE_PUBLIC_LIVE_STATUSES,
   classifyServerLifecycleError,
   serverLifecycleInSql,
   serverLifecycleSqlExpression,
@@ -1628,8 +1630,8 @@ async function readNetworkRankSnapshot(env: Env, guildId: string) {
         linked_servers.id,
         linked_servers.guild_id,
         COALESCE(server_stats.total_kills, 0) AS kills,
-        COALESCE(server_stats.total_deaths, 0) AS deaths,
-        COALESCE(server_stats.total_joins, 0) AS joins,
+        ${RANKED_DEATHS_SQL} AS deaths,
+        ${RANKED_JOINS_SQL} AS joins,
         COALESCE(server_stats.unique_players, 0) AS unique_players,
         COALESCE((
           SELECT MAX(distance)
@@ -1647,7 +1649,7 @@ async function readNetworkRankSnapshot(env: Env, guildId: string) {
        FROM linked_servers
        LEFT JOIN server_stats ON server_stats.linked_server_id = linked_servers.id
        WHERE lower(linked_servers.status) = 'live'
-         AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'
+         AND ${serverLifecycleSqlExpression("linked_servers")} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_LIVE_STATUSES)})
          AND (linked_servers.merged_into_server_id IS NULL OR TRIM(COALESCE(linked_servers.merged_into_server_id, '')) = '')
        LIMIT 500`,
     )

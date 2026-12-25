@@ -1,4 +1,4 @@
-import { parseAdmLine, parseAdmLines, type ParsedAdmEvent } from "./adm-parser";
+import { admClockBefore, parseAdmLine, parseAdmLines, type ParsedAdmEvent } from "./adm-parser";
 import {
   classifyParsedBuildEvent,
   ensureBuildEventSchema,
@@ -1181,7 +1181,7 @@ export async function runAdmSync(
       const pendingParsedEvents = remainingBudget > 0
         ? parsedLines.slice(fileStartLine, fileStartLine + remainingBudget)
         : [];
-      const recentDeathLines = new Map<string, number>();
+      const recentDeathLines = new Map<string, RecentDeath>();
       const warmupStart = Math.max(0, fileStartLine - 5);
       const rawKillLinesThisFile = fileLines.slice(fileStartLine).filter(hasRawPlayerKillLine).length;
       const parsedKillLinesThisFile = pendingParsedEvents.filter(isCreditedKillEvent).length;
@@ -2198,7 +2198,7 @@ export async function importReadableAdmLinesIntoDatabase(
     cursorStart: fileStartLine,
     cursorEnd: fileStartLine + pendingParsedEvents.length,
   });
-  const recentDeathLines = new Map<string, number>();
+  const recentDeathLines = seedRecentDeathContext(parsedLines.slice(Math.max(0, fileStartLine - 5), fileStartLine), fileStartLine);
   const syncRunId = input.context.syncRunId ?? crypto.randomUUID();
   const context = { ...input.context, syncRunId };
   const startedAt = now;
@@ -4079,7 +4079,17 @@ async function writeAdmImportChunk(
   },
 ): Promise<AdmChunkWriteResult> {
   const chunkLines = input.chunkLines ?? input.allLines?.slice(input.startLine, input.endLine ?? input.startLine) ?? [];
-  const parsedLines = parseAdmLines(chunkLines, { admDate: extractAdmDateFromFile(input.context.admFileName) ?? undefined });
+  // Parse the overlap with the new lines so a midnight boundary advances the
+  // date before a death summary is matched. Only persist the new lines.
+  const overlap = input.previousLines?.slice(-5)
+    ?? input.allLines?.slice(Math.max(0, input.startLine - 5), input.startLine)
+    ?? [];
+  const admDate = extractAdmDateFromFile(input.context.admFileName) ?? undefined;
+  const clock = input.allLines
+    ? admClockBefore(input.allLines, input.startLine - overlap.length, admDate)
+    : { admDate };
+  const windowEvents = parseAdmLines([...overlap, ...chunkLines], clock);
+  const parsedLines = windowEvents.slice(overlap.length);
   const reportCursorStart = input.chunkLines ? 0 : input.startLine;
   const reportCursorEnd = input.chunkLines ? chunkLines.length : input.endLine ?? input.startLine + chunkLines.length;
   const chunkReport = buildAdmImportDebugReport(chunkLines, {
@@ -4087,9 +4097,7 @@ async function writeAdmImportChunk(
     cursorStart: reportCursorStart,
     cursorEnd: reportCursorEnd,
   });
-  const recentDeathLines = input.previousLines
-    ? seedRecentDeathContextFromPreviousLines(input.previousLines, input.context.admFileName, input.startLine)
-    : seedRecentDeathContext(input.allLines ?? [], input.context.admFileName, input.startLine);
+  const recentDeathLines = seedRecentDeathContext(windowEvents.slice(0, overlap.length), input.startLine);
   const parserWarnings = buildParserWarnings(chunkReport);
   const includeHitLines = input.includeHitLines === true;
   let rawEventsStored = 0;
@@ -4154,23 +4162,9 @@ async function writeAdmImportChunk(
   };
 }
 
-function seedRecentDeathContext(lines: string[], filename: string | null, startLine: number) {
-  const recentDeathLines = new Map<string, number>();
-  const overlapStart = Math.max(0, startLine - 5);
-  if (overlapStart >= startLine) return recentDeathLines;
-  const previous = parseAdmLines(lines.slice(overlapStart, startLine), { admDate: extractAdmDateFromFile(filename) ?? undefined });
-  for (let index = 0; index < previous.length; index += 1) {
-    const parsed = previous[index];
-    if (isDeathCountingEvent(parsed)) markDeathCounted(recentDeathLines, parsed, overlapStart + index + 1);
-  }
-  return recentDeathLines;
-}
-
-function seedRecentDeathContextFromPreviousLines(lines: string[], filename: string | null, nextStartLine: number) {
-  const recentDeathLines = new Map<string, number>();
-  if (!lines.length) return recentDeathLines;
-  const startLine = Math.max(0, nextStartLine - lines.length);
-  const previous = parseAdmLines(lines, { admDate: extractAdmDateFromFile(filename) ?? undefined });
+function seedRecentDeathContext(previous: ParsedAdmEvent[], nextStartLine: number) {
+  const recentDeathLines = new Map<string, RecentDeath>();
+  const startLine = Math.max(0, nextStartLine - previous.length);
   for (let index = 0; index < previous.length; index += 1) {
     const parsed = previous[index];
     if (isDeathCountingEvent(parsed)) markDeathCounted(recentDeathLines, parsed, startLine + index + 1);
@@ -6375,7 +6369,7 @@ function toSafeRecentSyncEvent(row: AdmRecentSyncEvent & { raw_line?: string | n
     distance,
     occurred_at: row.occurred_at ?? parsed?.occurredAt ?? null,
     created_at: row.created_at,
-    event_label: syncEventLabel(eventType, isKill),
+    event_label: eventType === "player_killed_environment" && cause === "Blood loss" ? "Bled out" : syncEventLabel(eventType, isKill),
     detail: syncEventDetail({
       eventType,
       isKill,
@@ -8893,7 +8887,7 @@ async function persistParsedEvent(
   syncContext: AdmSyncContext,
   lineNumber: number,
   parsed: ParsedAdmEvent,
-  deathContext: { recentDeathLines: Map<string, number> },
+  deathContext: { recentDeathLines: Map<string, RecentDeath> },
 ) {
   if (
     parsed.eventType === "admin_log_started" ||
@@ -8961,6 +8955,12 @@ async function persistParsedEvent(
     return result;
   }
 
+  // The raw ADM line is already stored. A matching summary must never become
+  // a second derived death in player_events, profile counters or telemetry.
+  const isSummary = parsed.eventType === "player_died_stats" || (parsed.eventType === "player_killed_environment" && parsed.cause === "Blood loss");
+  if (isSummary && wasDeathRecentlyCounted(deathContext.recentDeathLines, parsed, lineNumber)) {
+    return result;
+  }
   const eventPlayer = getPlayerForPlayerEvent(parsed);
   let playerProfileId: string | null = null;
   if (eventPlayer.name) {
@@ -8968,7 +8968,11 @@ async function persistParsedEvent(
   }
 
   const inserted = await insertPlayerEvent(env, syncContext, playerProfileId, lineNumber, parsed);
-  if (!inserted) return result;
+  if (!inserted) {
+    // A replay still needs the preceding cause for any summary that follows.
+    if (isDeathCountingEvent(parsed)) markDeathCounted(deathContext.recentDeathLines, parsed, lineNumber);
+    return result;
+  }
 
   result.eventsCreated = 1;
   result.playerEventsCreated = 1;
@@ -8980,34 +8984,16 @@ async function persistParsedEvent(
   if (parsed.eventType === "player_connected") result.joinsCreated = 1;
   if (parsed.eventType === "player_disconnected") result.disconnectsCreated = 1;
 
-  if (parsed.eventType === "player_killed_environment" || parsed.eventType === "player_suicide") {
-    const victimProfileId = eventPlayer.name
-      ? await upsertPlayerProfile(env, syncContext, eventPlayer.name, eventPlayer.id, parsed.occurredAt)
-      : playerProfileId;
+  if (parsed.eventType === "player_killed_environment" || parsed.eventType === "player_suicide" || parsed.eventType === "player_died_stats") {
     await updateProfilesForDeath(env, {
       killerProfileId: null,
-      victimProfileId,
+      victimProfileId: playerProfileId,
       killerGetsKill: false,
       suicide: parsed.eventType === "player_suicide",
       distance: null,
     });
     markDeathCounted(deathContext.recentDeathLines, parsed, lineNumber);
     result.deathsCreated = 1;
-  }
-
-  if (parsed.eventType === "player_died_stats") {
-    const deathAlreadyCounted = wasDeathRecentlyCounted(deathContext.recentDeathLines, parsed, lineNumber);
-    if (!deathAlreadyCounted) {
-      await updateProfilesForDeath(env, {
-        killerProfileId: null,
-        victimProfileId: playerProfileId,
-        killerGetsKill: false,
-        suicide: false,
-        distance: null,
-      });
-      markDeathCounted(deathContext.recentDeathLines, parsed, lineNumber);
-      result.deathsCreated = 1;
-    }
   }
 
   return result;
@@ -9018,7 +9004,7 @@ async function backfillMissingCreditedKills(
   context: AdmSyncContext,
   parsedLines: ParsedAdmEvent[],
   processedLineCount: number,
-  recentDeathLines: Map<string, number>,
+  recentDeathLines: Map<string, RecentDeath>,
 ) {
   const result = {
     eventsCreated: 0,
@@ -11040,6 +11026,8 @@ function getPlayerForPlayerEvent(parsed: ParsedAdmEvent) {
   return { name: null, id: null };
 }
 
+type RecentDeath = { line: number; time: number };
+
 function getDeathKey(parsed: ParsedAdmEvent) {
   const id = parsed.victimId ?? parsed.playerId;
   if (id) return `id:${id}`;
@@ -11047,16 +11035,19 @@ function getDeathKey(parsed: ParsedAdmEvent) {
   return name ? `name:${name.toLowerCase()}` : null;
 }
 
-function markDeathCounted(recentDeathLines: Map<string, number>, parsed: ParsedAdmEvent, lineNumber: number) {
+function markDeathCounted(recentDeathLines: Map<string, RecentDeath>, parsed: ParsedAdmEvent, lineNumber: number) {
   const key = getDeathKey(parsed);
-  if (key) recentDeathLines.set(key, lineNumber);
+  if (key && parsed.occurredAt) recentDeathLines.set(key, { line: lineNumber, time: Date.parse(parsed.occurredAt) });
 }
 
-function wasDeathRecentlyCounted(recentDeathLines: Map<string, number>, parsed: ParsedAdmEvent, lineNumber: number) {
+function wasDeathRecentlyCounted(recentDeathLines: Map<string, RecentDeath>, parsed: ParsedAdmEvent, lineNumber: number) {
   const key = getDeathKey(parsed);
   if (!key) return false;
-  const previousLine = recentDeathLines.get(key);
-  return typeof previousLine === "number" && lineNumber - previousLine <= 5;
+  const previous = recentDeathLines.get(key);
+  if (!previous || !parsed.occurredAt || lineNumber <= previous.line || lineNumber - previous.line > 5) return false;
+  // Quiet logs can contain two separate lives within five lines.
+  const elapsed = Date.parse(parsed.occurredAt) - previous.time;
+  return elapsed >= 0 && elapsed <= 1_000;
 }
 
 function isDeathCountingEvent(parsed: ParsedAdmEvent) {

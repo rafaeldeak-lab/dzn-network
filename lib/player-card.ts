@@ -14,7 +14,7 @@ export type CardPreferences = CardStyle & { share: boolean };
 export const defaultCard: CardPreferences = { finish: "glacier", tracker: "kills", share: false };
 export const foilTarget = 12;
 export type CardProgress = { xp: number | null; earned: number; elite: number };
-export type Gameplay = { kills: number; deaths: number; longest_kill_distance: number; linked_public_servers: number };
+export type Gameplay = { kills: number; deaths: number; ranked_deaths?: number; longest_kill_distance: number; linked_public_servers: number };
 export type CardRead = { gameplay: Gameplay | null; progress: CardProgress; xpVisible: boolean };
 export type Scores = Record<Tracker, number | null>;
 
@@ -51,9 +51,10 @@ export function cardStyle(prefs: CardPreferences, earned: number, items: VaultOw
 
 export function scores(gameplay: Gameplay | null, progress: CardProgress | null): Scores {
   const valid = gameplay && gameplay.linked_public_servers > 0 ? gameplay : null;
+  const rankedDeaths = valid?.ranked_deaths ?? valid?.deaths ?? 0;
   return {
     kills: valid?.kills ?? null,
-    ratio: valid && valid.deaths > 0 ? Number((valid.kills / valid.deaths).toFixed(2)) : null,
+    ratio: valid && rankedDeaths > 0 ? Number((valid.kills / rankedDeaths).toFixed(2)) : null,
     distance: valid?.kills && valid.longest_kill_distance > 0 ? Math.round(valid.longest_kill_distance) : null,
     xp: progress?.xp ?? null, earned: progress?.earned ?? null, elite: progress?.elite ?? null,
   };

@@ -5,6 +5,7 @@ export type TrustedPlayerGameplayAggregateRow = {
   linked_public_servers: number | null;
   total_kills: number | null;
   total_deaths: number | null;
+  ranked_deaths?: number | null;
   total_suicides: number | null;
   longest_kill_distance: number | null;
   last_seen_at: string | null;
@@ -95,7 +96,11 @@ function trustedPublicPlayerProfileStatsCte(includeVerifiedLinks: boolean) {
         THEN COALESCE(trusted_public_player_profile_event_stats.event_deaths, 0)
         ELSE trusted_public_player_profiles.profile_deaths
       END AS resolved_deaths,
-      trusted_public_player_profiles.profile_suicides AS resolved_suicides,
+      COALESCE(trusted_public_player_profile_event_stats.event_deaths, 0) AS pvp_deaths,
+      (SELECT COUNT(*) FROM player_events suicide
+       WHERE suicide.event_type = 'player_suicide'
+         AND suicide.linked_server_id = trusted_public_player_profiles.linked_server_id
+         AND suicide.player_id = trusted_public_player_profiles.player_id) AS resolved_suicides,
       CASE
         WHEN COALESCE(trusted_public_player_profile_event_stats.event_longest_kill_distance, 0) > trusted_public_player_profiles.profile_longest_kill_distance
         THEN COALESCE(trusted_public_player_profile_event_stats.event_longest_kill_distance, 0)
@@ -142,6 +147,7 @@ async function readTrustedPlayerGameplayAggregateWithScope(db: D1Database, disco
       COUNT(DISTINCT trusted_public_player_profile_resolved_stats.linked_server_id) AS linked_public_servers,
       COALESCE(SUM(trusted_public_player_profile_resolved_stats.resolved_kills), 0) AS total_kills,
       COALESCE(SUM(trusted_public_player_profile_resolved_stats.resolved_deaths), 0) AS total_deaths,
+      COALESCE(SUM(pvp_deaths + resolved_suicides), 0) AS ranked_deaths,
       COALESCE(SUM(trusted_public_player_profile_resolved_stats.resolved_suicides), 0) AS total_suicides,
       COALESCE(MAX(trusted_public_player_profile_resolved_stats.resolved_longest_kill_distance), 0) AS longest_kill_distance,
       MAX(trusted_public_player_profile_resolved_stats.resolved_last_seen_at) AS last_seen_at

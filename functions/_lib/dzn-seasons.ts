@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { awardBadge } from "./badge-awards";
 import { requireDb } from "./db";
 import type { Env } from "./types";
@@ -205,6 +206,8 @@ type SeasonServerRow = {
   status: string | null;
   total_kills: number | null;
   total_deaths: number | null;
+  ranked_deaths?: number | null;
+  ranked_joins?: number | null;
   total_joins: number | null;
   total_disconnects: number | null;
   unique_players: number | null;
@@ -305,6 +308,8 @@ export async function getEligibleServersForSeason(env: Env, seasonId: string) {
               linked_servers.status,
               COALESCE(server_stats.total_kills, 0) AS total_kills,
               COALESCE(server_stats.total_deaths, 0) AS total_deaths,
+              ${RANKED_DEATHS_SQL} AS ranked_deaths,
+              ${RANKED_JOINS_SQL} AS ranked_joins,
               COALESCE(server_stats.total_joins, 0) AS total_joins,
               COALESCE(server_stats.total_disconnects, 0) AS total_disconnects,
               COALESCE(server_stats.unique_players, 0) AS unique_players,
@@ -833,7 +838,7 @@ export function getDefaultScoringRulesForCategory(categoryInput: unknown): DznSe
       ...shared,
       metrics: [
         safe("total_kills", "Total kills", "server_stats.total_kills", 60),
-        safe("kd_ratio", "K/D", "derived:total_kills/total_deaths", 25),
+        safe("kd_ratio", "K/D", "derived:total_kills/ranked_deaths", 25),
         safe("activity", "Activity", "server_stats.total_joins + unique_players", 15),
       ],
     };
@@ -844,7 +849,7 @@ export function getDefaultScoringRulesForCategory(categoryInput: unknown): DznSe
       metrics: [
         safe("total_kills", "Total kills", "server_stats.total_kills", 45),
         placeholder("longest_kill", "Longest kill", "Kept as safe zero until aggregate longest-kill input exists."),
-        safe("kd_ratio", "K/D", "derived:total_kills/total_deaths", 25),
+        safe("kd_ratio", "K/D", "derived:total_kills/ranked_deaths", 25),
         safe("activity", "Activity", "server_stats.total_joins + unique_players", 15),
       ],
     };
@@ -855,7 +860,7 @@ export function getDefaultScoringRulesForCategory(categoryInput: unknown): DznSe
       metrics: [
         safe("activity", "Activity", "server_stats.total_joins + unique_players", 45),
         placeholder("survival_time", "Survival time", "Kept as safe zero until aggregate survival-time input exists."),
-        safe("deaths_avoided", "Deaths avoided", "derived:activity - total_deaths", 25),
+        safe("deaths_avoided", "Deaths avoided", "derived:activity - ranked_deaths", 25),
       ],
     };
   }
@@ -864,7 +869,7 @@ export function getDefaultScoringRulesForCategory(categoryInput: unknown): DznSe
     metrics: [
       placeholder("longest_lived", "Longest lived", "Kept as safe zero until aggregate longest-lived input exists."),
       safe("activity", "Activity", "server_stats.total_joins + unique_players", 45),
-      safe("deaths_avoided", "Deaths avoided", "derived:activity - total_deaths", 25),
+      safe("deaths_avoided", "Deaths avoided", "derived:activity - ranked_deaths", 25),
     ],
   };
 }
@@ -959,8 +964,8 @@ export async function ensureDznSeasonSchema(env: Env) {
 
 export function calculateSeasonScoreFromStats(server: SeasonServerRow, season: Pick<DznSeasonRow, "category">): DznSeasonScoreResult {
   const kills = safeNumber(server.total_kills);
-  const deaths = safeNumber(server.total_deaths);
-  const joins = safeNumber(server.total_joins);
+  const deaths = safeNumber(server.ranked_deaths);
+  const joins = safeNumber(server.ranked_joins ?? server.total_joins);
   const disconnects = safeNumber(server.total_disconnects);
   const uniquePlayers = safeNumber(server.unique_players);
   const kd = deaths > 0 ? kills / deaths : kills > 0 ? kills : 0;
@@ -968,7 +973,8 @@ export function calculateSeasonScoreFromStats(server: SeasonServerRow, season: P
   const deathsAvoided = Math.max(0, joins - deaths);
   const baseMetrics = {
     totalKills: kills,
-    totalDeaths: deaths,
+    totalDeaths: safeNumber(server.total_deaths),
+    rankedDeaths: deaths,
     totalJoins: joins,
     totalDisconnects: disconnects,
     uniquePlayers,
@@ -1021,6 +1027,8 @@ async function getSeasonServer(env: Env, rawServerId: unknown): Promise<SeasonSe
               linked_servers.status,
               COALESCE(server_stats.total_kills, 0) AS total_kills,
               COALESCE(server_stats.total_deaths, 0) AS total_deaths,
+              ${RANKED_DEATHS_SQL} AS ranked_deaths,
+              ${RANKED_JOINS_SQL} AS ranked_joins,
               COALESCE(server_stats.total_joins, 0) AS total_joins,
               COALESCE(server_stats.total_disconnects, 0) AS total_disconnects,
               COALESCE(server_stats.unique_players, 0) AS unique_players,

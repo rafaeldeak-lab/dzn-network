@@ -1,3 +1,4 @@
+import { NOT_RESPAWN_SQL, RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { requireDb } from "./db";
 import {
   readPublicApiCache,
@@ -49,6 +50,8 @@ const PUBLIC_HISTORICAL_SERVER_SCOPE = `
 export type CanonicalServerStats = {
   kills: number;
   deaths: number;
+  rankedDeaths: number;
+  rankedJoins: number;
   joins: number;
   disconnects: number;
   uniquePlayers: number;
@@ -181,13 +184,15 @@ export async function getCanonicalServerStats(
             SUM(CASE WHEN event_type = 'player_connected' THEN 1 ELSE 0 END) AS joins,
             SUM(CASE WHEN event_type = 'player_disconnected' THEN 1 ELSE 0 END) AS disconnects,
             SUM(CASE WHEN event_type IN (${DEATH_EVENT_TYPES.map(() => "?").join(", ")}) THEN 1 ELSE 0 END) AS other_deaths,
+            SUM(CASE WHEN event_type = 'player_suicide' THEN 1 ELSE 0 END) AS suicides,
+            SUM(CASE WHEN event_type = 'player_connected' AND ${NOT_RESPAWN_SQL} THEN 1 ELSE 0 END) AS ranked_joins,
             COUNT(*) AS total
           FROM player_events
           WHERE linked_server_id = ?
         `,
         )
         .bind(...DEATH_EVENT_TYPES, linkedServerId)
-        .first<{ joins: number | null; disconnects: number | null; other_deaths: number | null; total: number | null }>(),
+        .first<{ joins: number | null; disconnects: number | null; other_deaths: number | null; suicides: number | null; ranked_joins: number | null; total: number | null }>(),
       db
         .prepare("SELECT COUNT(*) AS total FROM player_profiles WHERE linked_server_id = ?")
         .bind(linkedServerId)
@@ -213,8 +218,10 @@ export async function getCanonicalServerStats(
 
   return {
     kills,
+    rankedDeaths: toNumber(killStats?.kill_deaths) + toNumber(playerStats?.suicides),
     deaths: toNumber(killStats?.kill_deaths) + toNumber(playerStats?.other_deaths),
     joins: toNumber(playerStats?.joins),
+    rankedJoins: toNumber(playerStats?.ranked_joins),
     disconnects: toNumber(playerStats?.disconnects),
     uniquePlayers: toNumber(uniqueStats?.total),
     longestKill: toNumber(killStats?.longest_kill),
@@ -267,6 +274,8 @@ async function queryCanonicalServerLiveStats(db: D1Database, linkedServerId: str
           SUM(CASE WHEN event_type = 'player_connected' THEN 1 ELSE 0 END) AS joins,
           SUM(CASE WHEN event_type = 'player_disconnected' THEN 1 ELSE 0 END) AS disconnects,
           SUM(CASE WHEN event_type IN (${DEATH_EVENT_TYPES.map(() => "?").join(", ")}) THEN 1 ELSE 0 END) AS player_deaths,
+          SUM(CASE WHEN event_type = 'player_suicide' THEN 1 ELSE 0 END) AS suicides,
+          SUM(CASE WHEN event_type = 'player_connected' AND ${NOT_RESPAWN_SQL} THEN 1 ELSE 0 END) AS ranked_joins,
           COUNT(*) AS player_events,
           MAX(COALESCE(occurred_at, created_at)) AS latest_player_event_at
         FROM player_events
@@ -281,7 +290,9 @@ async function queryCanonicalServerLiveStats(db: D1Database, linkedServerId: str
       SELECT
         COALESCE(kill_stats.kills, 0) AS kills,
         COALESCE(kill_stats.kill_deaths, 0) + COALESCE(player_event_stats.player_deaths, 0) AS deaths,
+        COALESCE(kill_stats.kill_deaths, 0) + COALESCE(player_event_stats.suicides, 0) AS ranked_deaths,
         COALESCE(player_event_stats.joins, 0) AS joins,
+        COALESCE(player_event_stats.ranked_joins, 0) AS ranked_joins,
         COALESCE(player_event_stats.disconnects, 0) AS disconnects,
         COALESCE(player_event_stats.player_events, 0) AS player_events,
         COALESCE(profile_stats.unique_players, 0) AS unique_players,
@@ -328,6 +339,8 @@ async function queryCanonicalServerLiveStats(db: D1Database, linkedServerId: str
     .first<{
       kills: number | null;
       deaths: number | null;
+      ranked_deaths: number | null;
+      ranked_joins: number | null;
       joins: number | null;
       disconnects: number | null;
       player_events: number | null;
@@ -353,7 +366,9 @@ function canonicalLiveStatsFromRow(row: Awaited<ReturnType<typeof queryCanonical
   return {
     kills,
     deaths: toNumber(row?.deaths),
+    rankedDeaths: toNumber(row?.ranked_deaths),
     joins: toNumber(row?.joins),
+    rankedJoins: toNumber(row?.ranked_joins),
     disconnects: toNumber(row?.disconnects),
     uniquePlayers: toNumber(row?.unique_players),
     longestKill: toNumber(row?.longest_kill),
@@ -373,8 +388,8 @@ export async function getCanonicalServerRank(
   );
   const scoreBreakdown = calculateServerScoreBreakdown({
     kills: stats.kills,
-    deaths: stats.deaths,
-    joins: stats.joins,
+    deaths: stats.rankedDeaths,
+    joins: stats.rankedJoins,
     uniquePlayers: stats.uniquePlayers,
     longestKill: stats.longestKill,
     statsSyncActive,
@@ -431,12 +446,9 @@ async function getCanonicalServerRankNumber(db: D1Database, linkedServerId: stri
         SELECT
           linked_servers.id,
           (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id) AS kills,
-          (
-            (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
-            + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
-          ) AS deaths,
+          ${RANKED_DEATHS_SQL} AS deaths,
           (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
-          (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS joins,
+          ${RANKED_JOINS_SQL} AS joins,
           COALESCE((SELECT MAX(COALESCE(distance, 0)) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id), 0) AS longest_kill,
           CASE
             WHEN EXISTS (SELECT 1 FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id LIMIT 1)

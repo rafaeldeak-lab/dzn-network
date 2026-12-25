@@ -352,7 +352,7 @@ export default function LeaderboardsPage() {
     href: server.slug ? `/servers/profile?slug=${encodeURIComponent(server.slug)}` : null,
     primaryLabel: "Kills",
     primaryValue: formatNumber(server.kills),
-    secondaryLabel: "K/D total",
+    secondaryLabel: "Ranked K/D",
     secondaryValue: formatKd(server),
   })), [filteredServers]);
   const playerPodium = useMemo(() => payload.top_players.slice(0, 3).map((player, index) => ({
@@ -365,7 +365,7 @@ export default function LeaderboardsPage() {
     avatarIndex: index,
     primaryLabel: "PvP kills",
     primaryValue: formatNumber(player.kills),
-    secondaryLabel: "PvP K/D",
+    secondaryLabel: "Ranked K/D",
     secondaryValue: formatKd(player),
   })), [payload.top_players]);
 
@@ -426,7 +426,7 @@ export default function LeaderboardsPage() {
   }, [activeDirectory, activeDirectoryMode, directoryBaseReady, directoryReloadNonce, payload.is_locked]);
 
   const playerContent = payload.is_locked ? (
-    <LockedLeaderboardPanel title="Top Players" icon={Users} text="Log in with Discord to unlock ranked players, PvP kills, PvP deaths, PvP K/D, and personal records." />
+    <LockedLeaderboardPanel title="Top Players" icon={Users} text="Log in with Discord to unlock ranked players, PvP kills, Ranked deaths, Ranked K/D, and personal records." />
   ) : (
     <LeaderboardTable
       title="Top Players"
@@ -434,7 +434,7 @@ export default function LeaderboardsPage() {
       empty="No ranked players yet."
       actionLabel="Browse full ranking"
       actionHref="#full-player-ranking-title"
-      headers={["Rank", "Player", "Server", "Kills", "PvP deaths", "PvP K/D", "Longest"]}
+      headers={["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K/D", "Longest"]}
       rankValues={payload.top_players.map((player) => player.rank)}
       rows={payload.top_players.map((player, index) => [
         `#${player.rank}`,
@@ -470,7 +470,7 @@ export default function LeaderboardsPage() {
                 <span>Leaderboards</span>
               </h1>
               <p className="leaderboard-ref-subtitle leaderboard-reference-subtitle mt-3 max-w-3xl text-xs font-bold leading-5 text-zinc-100">
-                Ranked connected DayZ servers and players based on synced ADM activity.
+                Ranked K/D counts confirmed PvP deaths and suicides. Natural deaths do not reduce K/D or server score.
               </p>
               <p className="leaderboard-ref-updated leaderboard-reference-updated mt-2 text-[11px] font-bold text-zinc-300">
                 Updated: {initialError ? "Unavailable" : payload.updated_at ? formatDateTime(payload.updated_at) : loading ? "Loading live data..." : "Live data pending"}
@@ -539,7 +539,7 @@ export default function LeaderboardsPage() {
                       empty={activeMode === "all" ? "No ranked servers yet." : `No ranked ${formatModeFilter(activeMode)} servers yet.`}
                       actionLabel="Browse full ranking"
                       actionHref="#full-server-ranking-title"
-                      headers={["Rank", "Server", "Mode", "Players", "Kills", "Total deaths", "K/D (total)", "Score"]}
+                      headers={["Rank", "Server", "Mode", "Players", "Kills", "Total deaths", "Ranked K/D", "Score"]}
                       rankValues={filteredServers.map((server) => server.rank)}
                       rows={filteredServers.map((server) => [
                         `#${server.rank}`,
@@ -563,7 +563,7 @@ export default function LeaderboardsPage() {
                       icon={RadioTower}
                       searchLabel="Search ranked servers"
                       searchPlaceholder="Search a server or mode"
-                      headers={["Rank", "Server", "Mode", "Players", "Kills", "K/D (total)", "Score"]}
+                      headers={["Rank", "Server", "Mode", "Players", "Kills", "Ranked K/D", "Score"]}
                       rows={directoryServers.map((server) => [
                         `#${server.rank}`,
                         <ServerLink key="server" slug={server.slug} label={server.server_name} />,
@@ -612,7 +612,7 @@ export default function LeaderboardsPage() {
                     icon={Users}
                     searchLabel="Search ranked players"
                     searchPlaceholder="Search a player or server"
-                    headers={["Rank", "Player", "Server", "Kills", "PvP deaths", "PvP K/D", "Longest"]}
+                    headers={["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K/D", "Longest"]}
                     rows={directoryPlayers.map((player, index) => [
                       `#${player.rank}`,
                       <PlayerName key="player" name={player.player_name} index={index} href={player.public_profile_href} avatarUrl={player.public_profile_avatar_url} />,
@@ -1674,7 +1674,7 @@ function scoreBreakdownTitle(breakdown: ScoreBreakdown | null) {
     `Joins: ${breakdown.joins_points}`,
     `Longest kill: ${breakdown.longest_kill_points}`,
     `Sync bonus: ${breakdown.sync_bonus}`,
-    `Death penalty: -${breakdown.death_penalty}`,
+    `PvP and suicide penalty: -${breakdown.death_penalty}`,
     `Final score: ${breakdown.final_score}`,
   ].join("\n");
 }

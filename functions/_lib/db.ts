@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { hmacSha256, randomToken } from "./crypto";
 import { mockGuilds, mockUser } from "./mock";
 import { rankServers } from "./server-ranking";
@@ -445,9 +446,9 @@ async function getGlobalServerRankingMap(env: Env) {
       `SELECT
         linked_servers.id,
         (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id) AS kills,
-        (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL) AS deaths,
+        ${RANKED_DEATHS_SQL} AS deaths,
         COALESCE(server_stats.unique_players, (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id), 0) AS unique_players,
-        COALESCE(server_stats.total_joins, 0) AS total_joins,
+        ${RANKED_JOINS_SQL} AS total_joins,
         COALESCE((SELECT MAX(distance) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id), 0) AS longest_kill,
         CASE
           WHEN COALESCE(server_stats.total_joins, 0) > 0

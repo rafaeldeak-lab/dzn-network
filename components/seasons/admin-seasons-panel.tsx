@@ -932,7 +932,7 @@ function defaultScoringRulesForCategory(categoryInput: string) {
       ...shared,
       metrics: [
         safe("total_kills", "Total kills", "server_stats.total_kills", 60),
-        safe("kd_ratio", "K/D", "derived:total_kills/total_deaths", 25),
+        safe("kd_ratio", "K/D", "derived:total_kills/ranked_deaths", 25),
         safe("activity", "Activity", "server_stats.total_joins + unique_players", 15),
       ],
     };
@@ -943,7 +943,7 @@ function defaultScoringRulesForCategory(categoryInput: string) {
       metrics: [
         safe("total_kills", "Total kills", "server_stats.total_kills", 45),
         placeholder("longest_kill", "Longest kill", "Safe zero until aggregate longest-kill input exists."),
-        safe("kd_ratio", "K/D", "derived:total_kills/total_deaths", 25),
+        safe("kd_ratio", "K/D", "derived:total_kills/ranked_deaths", 25),
         safe("activity", "Activity", "server_stats.total_joins + unique_players", 15),
       ],
     };
@@ -954,7 +954,7 @@ function defaultScoringRulesForCategory(categoryInput: string) {
       metrics: [
         safe("activity", "Activity", "server_stats.total_joins + unique_players", 45),
         placeholder("survival_time", "Survival time", "Safe zero until aggregate survival-time input exists."),
-        safe("deaths_avoided", "Deaths avoided", "derived:activity - total_deaths", 25),
+        safe("deaths_avoided", "Deaths avoided", "derived:activity - ranked_deaths", 25),
       ],
     };
   }
@@ -963,7 +963,7 @@ function defaultScoringRulesForCategory(categoryInput: string) {
     metrics: [
       placeholder("longest_lived", "Longest lived", "Safe zero until aggregate longest-lived input exists."),
       safe("activity", "Activity", "server_stats.total_joins + unique_players", 45),
-      safe("deaths_avoided", "Deaths avoided", "derived:activity - total_deaths", 25),
+      safe("deaths_avoided", "Deaths avoided", "derived:activity - ranked_deaths", 25),
     ],
   };
 }

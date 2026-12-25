@@ -1,3 +1,4 @@
+import { PLAYER_RANKED_DEATHS_JOIN, RANKED_DEATH_EVENTS, RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { getRankedBuildServers, type PublicBuildLeaderboardRow } from "./build-events";
 import { requireDb } from "./db";
 import { readPublicProfileLinksByDiscordIds, type PublicProfileLink } from "./player-public-profiles";
@@ -49,6 +50,7 @@ export type PublicLeaderboardServer = {
   category: string;
   kills: number;
   deaths: number;
+  ranked_deaths?: number;
   kd: number | null;
   kd_label: string;
   longest_kill: number;
@@ -97,6 +99,8 @@ type PublicServerStatRow = {
   category: string | null;
   kills: number | null;
   deaths: number | null;
+  ranked_deaths: number | null;
+  ranked_joins?: number | null;
   unique_players: number | null;
   total_joins: number | null;
   total_disconnects: number | null;
@@ -311,6 +315,8 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
           (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
           + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
         ) AS deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
+        ${RANKED_JOINS_SQL} AS ranked_joins,
         (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS total_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_disconnected') AS total_disconnects,
@@ -356,8 +362,11 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
     const uniquePlayers = numberOrZero(row.unique_players);
     const joins = numberOrZero(row.total_joins);
     const statsSyncActive = Number(row.stats_active) === 1;
-    const kd = calculateKd(kills, deaths);
+    const rankedDeaths = numberOrZero(row.ranked_deaths);
+    const kd = calculateKd(kills, rankedDeaths);
     return {
+      rankedDeaths,
+      rankedJoins: numberOrZero(row.ranked_joins),
       id: row.server_id,
       server_id: row.server_id,
       server_name: formatPublicServerName(row.server_name, "Unnamed DZN Server"),
@@ -389,6 +398,7 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
       category: server.category,
       kills: server.kills,
       deaths: server.deaths,
+      ranked_deaths: server.rankedDeaths,
       kd: server.kd,
       kd_label: server.kd_label,
       longest_kill: server.longest_kill,
@@ -436,7 +446,7 @@ async function getTopPlayers(env: Env, limit: number, linkedServerId?: string, o
              death_events.linked_server_id,
              COALESCE(death_events.victim_id, lower(death_events.victim_name)) AS player_key,
              COUNT(*) AS deaths
-            FROM kill_events AS death_events
+            FROM (${RANKED_DEATH_EVENTS}) AS death_events
             WHERE death_events.victim_name IS NOT NULL
               AND ${mockNameFilterSql("death_events.victim_name")}
             GROUP BY death_events.linked_server_id, COALESCE(death_events.victim_id, lower(death_events.victim_name))
@@ -467,7 +477,7 @@ async function getTopPlayers(env: Env, limit: number, linkedServerId?: string, o
           COUNT(*) AS deaths,
           MAX(COALESCE(kill_events.occurred_at, kill_events.created_at)) AS last_seen,
           ${playerProfileDiscordLookupSql("kill_events", "victim_id", includeVerifiedLinks)} AS discord_id
-         FROM kill_events
+         FROM (${RANKED_DEATH_EVENTS}) AS kill_events
          INNER JOIN linked_servers ON linked_servers.id = kill_events.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
            AND ${PUBLIC_LIFECYCLE_SQL}
@@ -720,8 +730,8 @@ const PUBLIC_LEADERBOARD_METRICS: Record<PublicLeaderboardMetric, {
     label: "Deaths",
   },
   kd_ratio: {
-    orderExpression: "CASE WHEN COALESCE(player_profiles.deaths, 0) = 0 THEN COALESCE(player_profiles.kills, 0) ELSE CAST(COALESCE(player_profiles.kills, 0) AS REAL) / COALESCE(player_profiles.deaths, 1) END",
-    valueExpression: "CASE WHEN COALESCE(player_profiles.deaths, 0) = 0 THEN COALESCE(player_profiles.kills, 0) ELSE CAST(COALESCE(player_profiles.kills, 0) AS REAL) / COALESCE(player_profiles.deaths, 1) END",
+    orderExpression: "CASE WHEN COALESCE(ranked_deaths.deaths, 0) = 0 THEN COALESCE(player_profiles.kills, 0) ELSE CAST(COALESCE(player_profiles.kills, 0) AS REAL) / COALESCE(ranked_deaths.deaths, 1) END",
+    valueExpression: "CASE WHEN COALESCE(ranked_deaths.deaths, 0) = 0 THEN COALESCE(player_profiles.kills, 0) ELSE CAST(COALESCE(player_profiles.kills, 0) AS REAL) / COALESCE(ranked_deaths.deaths, 1) END",
     label: "K/D Ratio",
   },
   highest_killstreak: {
@@ -842,6 +852,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
     server_slug: string | null;
     kills: number | null;
     deaths: number | null;
+    ranked_deaths: number | null;
     longest_kill: number | null;
     highest_killstreak: number | null;
     total_time_alive_seconds: number | null;
@@ -864,6 +875,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
           linked_servers.public_slug AS server_slug,
           COALESCE(player_profiles.kills, 0) AS kills,
           COALESCE(player_profiles.deaths, 0) AS deaths,
+          COALESCE(ranked_deaths.deaths, 0) AS ranked_deaths,
           COALESCE(player_profiles.longest_kill_distance, 0) AS longest_kill,
           COALESCE(player_profiles.highest_killstreak, 0) AS highest_killstreak,
           COALESCE(player_profiles.total_time_alive_seconds, 0) AS total_time_alive_seconds,
@@ -875,6 +887,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
           player_profiles.last_seen_at AS last_seen,
           ${mapping.valueExpression} AS metric_value
          FROM player_profiles
+         ${PLAYER_RANKED_DEATHS_JOIN}
          INNER JOIN linked_servers ON linked_servers.id = player_profiles.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
            AND ${PUBLIC_LIFECYCLE_SQL}
@@ -893,6 +906,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
         server_slug: string | null;
         kills: number | null;
         deaths: number | null;
+        ranked_deaths: number | null;
         longest_kill: number | null;
         highest_killstreak: number | null;
         total_time_alive_seconds: number | null;
@@ -915,7 +929,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
   return rows.map((row, index) => {
     const kills = numberOrZero(row.kills);
     const deaths = numberOrZero(row.deaths);
-    const kd = calculateKd(kills, deaths);
+    const kd = calculateKd(kills, numberOrZero(row.ranked_deaths));
     const metricValue = normalizeMetricValue(metric, row.metric_value);
     const publicProfile = row.discord_id ? publicProfileLinksByDiscordId.get(row.discord_id) : null;
     return {

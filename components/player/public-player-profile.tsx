@@ -17,7 +17,7 @@ type PublicPlayerProfilePayload = {
   published_at: string | null; updated_at: string | null;
   sections: {
     display_name: { visible: boolean; value: string | null };
-    gameplay_summary: { visible: boolean; totals: { kills: number; deaths: number; suicides: number; longest_kill_distance: number; linked_public_servers: number } | null; last_seen_at: string | null };
+    gameplay_summary: { visible: boolean; totals: { kills: number; deaths: number; ranked_deaths?: number; suicides: number; longest_kill_distance: number; linked_public_servers: number } | null; last_seen_at: string | null };
     featured_server: { visible: boolean; server: { public_slug: string; href: string; server_name: string; server_type: string; platform: string | null; map_name: string | null; kills: number; deaths: number; longest_kill_distance: number; last_seen_at: string | null } | null };
     xp_progress: FutureSection; challenge_progress: FutureSection; calling_cards: CallingCardSection; award_dates: FutureSection;
   };
@@ -78,7 +78,8 @@ export function PublicPlayerProfile({ handle: initialHandle = null }: { handle?:
 function PublishedProfile({ data }: { data: PublicPlayerProfilePayload }) {
   const gameplay = publicGameplayPresentation(data.sections.gameplay_summary);
   const totals = data.sections.gameplay_summary.totals;
-  const kd = totals && totals.deaths > 0 ? (totals.kills / totals.deaths).toFixed(2) : totals?.kills ? "Flawless" : "--";
+  const rankedDeaths = totals?.ranked_deaths ?? 0;
+  const kd = totals && rankedDeaths > 0 ? (totals.kills / rankedDeaths).toFixed(2) : totals?.kills ? "Flawless" : "--";
   const initial = data.display_name.trim().slice(0, 1).toUpperCase() || "D";
   return (
     <div className="space-y-4">
@@ -117,7 +118,7 @@ function PublishedProfile({ data }: { data: PublicPlayerProfilePayload }) {
       <section aria-label="Public gameplay statistics" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
         <MetricCard label="Kills" value={gameplay.kills} icon={<Crosshair aria-hidden="true" className="h-5 w-5" />} tone="cyan" />
         <MetricCard label="Total deaths" value={gameplay.deaths} icon={<Activity aria-hidden="true" className="h-5 w-5" />} tone="rose" />
-        <MetricCard label="K/D (total)" value={gameplay.status === "available" ? kd : "--"} icon={<Radio aria-hidden="true" className="h-5 w-5" />} tone="violet" />
+        <MetricCard label="Ranked K/D" value={gameplay.status === "available" ? kd : "--"} icon={<Radio aria-hidden="true" className="h-5 w-5" />} tone="violet" />
         <MetricCard label="Longest kill" value={gameplay.longest} icon={<Trophy aria-hidden="true" className="h-5 w-5" />} tone="gold" />
         <MetricCard label="Public servers" value={gameplay.publicServers} icon={<Server aria-hidden="true" className="h-5 w-5" />} tone="emerald" />
         <MetricCard label="Last seen" value={gameplay.status === "available" ? formatShortDate(data.sections.gameplay_summary.last_seen_at) : "--"} icon={<CalendarDays aria-hidden="true" className="h-5 w-5" />} tone="blue" />
@@ -128,7 +129,7 @@ function PublishedProfile({ data }: { data: PublicPlayerProfilePayload }) {
           <ProfileBand icon={<Activity aria-hidden="true" className="h-5 w-5" />} title="Gameplay Summary" visible={data.sections.gameplay_summary.visible}>
             {gameplay.status !== "hidden" ? gameplay.status === "available" ? (
               <div className="space-y-3">
-                <p className="text-xs font-semibold leading-5 text-slate-300">Total deaths include recorded PvP, environment, and suicide deaths. Competitive player leaderboards use PvP deaths for K/D.</p>
+                <p className="text-xs font-semibold leading-5 text-slate-300">Total deaths include recorded PvP, environment, and suicide deaths. Ranked K/D counts PvP deaths and suicides. Natural deaths do not affect K/D.</p>
                 <div className="grid gap-2 sm:grid-cols-3">
                 <DetailTile label="Linked public servers" value={gameplay.publicServers} />
                 <DetailTile label="Suicides" value={gameplay.suicides} />

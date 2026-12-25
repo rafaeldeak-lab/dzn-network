@@ -3,15 +3,16 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import { calculateKd, calculateServerScore, calculateServerScoreBreakdown, filterRankedPublicServersByMode, getPublicServerLeaderboardById, mergePublicPlayerRows, normalizePublicLeaderboardMode, rankLongestKills, rankPublicPlayers, selectLatestKill, type PublicLeaderboardServer } from "../functions/_lib/public-leaderboards";
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL, PLAYER_RANKED_DEATHS_JOIN } from "../functions/_lib/ranked-deaths";
 import { rankServers } from "../functions/_lib/server-ranking";
 import { formatPublicServerName } from "../lib/public-display-text";
 import type { Env } from "../functions/_lib/types";
 
 const leaderboardPage = readFileSync("app/leaderboards/page.tsx", "utf8");
 assert.match(leaderboardPage, /payload\.is_locked\s*\? \{ label: "Player rankings", value: "Locked" \}\s*:\s*\{ label: "Ranked Players", value: String\(totalPlayers\) \}/, "Anonymous leaderboard headers must show that player rankings are locked instead of implying there are zero ranked players.");
-assert.match(leaderboardPage, /headers=\{\["Rank", "Player", "Server", "Kills", "PvP deaths", "PvP K\/D", "Longest"\]\}/, "Player leaderboard tables must identify competitive PvP death and K/D scopes.");
-assert.match(leaderboardPage, /headers=\{\["Rank", "Server", "Mode", "Players", "Kills", "Total deaths", "K\/D \(total\)", "Score"\]\}/, "Server leaderboard summaries must identify total-death scope.");
-assert.match(leaderboardPage, /headers=\{\["Rank", "Server", "Mode", "Players", "Kills", "K\/D \(total\)", "Score"\]\}/, "Full server ranking must identify total-death K/D scope.");
+assert.match(leaderboardPage, /headers=\{\["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K\/D", "Longest"\]\}/, "Player leaderboard tables must identify ranked death and K/D scopes.");
+assert.match(leaderboardPage, /headers=\{\["Rank", "Server", "Mode", "Players", "Kills", "Total deaths", "Ranked K\/D", "Score"\]\}/, "Server leaderboard summaries must identify total-death scope.");
+assert.match(leaderboardPage, /headers=\{\["Rank", "Server", "Mode", "Players", "Kills", "Ranked K\/D", "Score"\]\}/, "Full server ranking must identify ranked K/D scope.");
 
 type SqliteRow = Record<string, unknown>;
 type SqliteDatabase = {
@@ -26,6 +27,42 @@ type SqliteDatabase = {
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as {
   DatabaseSync: new (path: string) => SqliteDatabase;
 };
+
+// Real scoring SQL on a tiny, isolated log. The server gets two joins and
+// one PvP plus one suicide denominator, independent of environmental deaths.
+{
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE linked_servers(id TEXT);
+      CREATE TABLE player_profiles(linked_server_id TEXT, player_id TEXT, player_name TEXT);
+      CREATE TABLE kill_events(linked_server_id, victim_name, victim_id, occurred_at, created_at);
+      CREATE TABLE adm_raw_events(linked_server_id, source_service_id, source_adm_file, source_line_number, event_type, raw_line);
+      CREATE TABLE player_events(linked_server_id, source_service_id, source_adm_file, source_line_number, event_type, player_id, player_name, occurred_at, created_at, raw_line);
+      INSERT INTO linked_servers VALUES ('a');
+      INSERT INTO player_profiles VALUES ('a','1','Solo');
+      INSERT INTO kill_events VALUES ('a','Solo','1',NULL,NULL),('b','Solo','1',NULL,NULL);
+      INSERT INTO player_events VALUES
+        ('a','svc','adm',1,'player_connected','1','Solo','2026-10-25T11:45:00Z',NULL,NULL),
+        ('a','svc','adm',2,'player_died_stats','1','Solo','2026-10-25T11:55:00Z',NULL,NULL),
+        ('a','svc','adm',4,'player_connected','1','Solo','2026-10-25T11:55:20Z',NULL,NULL),
+        ('a','svc','adm',5,'player_killed_environment','1','Solo','2026-10-25T11:59:00Z',NULL,NULL),
+        ('a','svc','adm',6,'player_connected','1','Solo','2026-10-25T11:59:30Z',NULL,NULL),
+        ('a','svc','adm',7,'player_suicide','1','Solo','2026-10-25T12:30:00Z',NULL,NULL),
+        ('a','svc','adm',8,'player_connected','1','Solo','2026-10-25T13:30:00Z',NULL,NULL);
+      INSERT INTO adm_raw_events VALUES ('a','svc','adm',3,'player_killed_environment','Player "Solo" (DEAD) (id=1 pos=<1, 2, 3>) bled out');
+    `);
+    const counts = () => db.prepare(`SELECT ${RANKED_DEATHS_SQL} AS deaths, ${RANKED_JOINS_SQL} AS joins FROM linked_servers`).get();
+    assert.deepEqual({ ...counts() }, { deaths: 2, joins: 2 });
+    assert.equal(db.prepare(`SELECT ranked_deaths.deaths FROM player_profiles ${PLAYER_RANKED_DEATHS_JOIN}`).get()?.deaths, 2);
+    db.exec("UPDATE adm_raw_events SET source_service_id='other'");
+    assert.equal(counts()?.joins, 3);
+    db.exec("UPDATE player_events SET player_id='2' WHERE source_line_number=6");
+    assert.equal(counts()?.joins, 4);
+  } finally {
+    db.close();
+  }
+}
 
 const players = rankPublicPlayers([
   {
@@ -281,6 +318,13 @@ assert.equal(new Set(sameNameDifferentServers.map((player) => player.server_slug
 assert.equal(sameNameDifferentServers.find((player) => player.server_slug === "pandora-dayz")?.kills, 1);
 assert.equal(sameNameDifferentServers.find((player) => player.server_slug === "nuketown-deathmatch")?.kills, 6);
 
+const solo = { kills: 0, deaths: 2, rankedDeaths: 0, joins: 2, uniquePlayers: 1, longestKill: 0, statsSyncActive: true };
+assert.equal(calculateServerScore(solo), 34);
+assert.equal(calculateServerScore({ ...solo, joins: 3, rankedJoins: 2 }), 34, 'A respawn earns no join points.');
+assert.equal(calculateServerScore({ ...solo, deaths: 99 }), 34);
+assert.equal(calculateServerScore({ ...solo, rankedDeaths: 1 }), 32);
+assert.equal(calculateServerScoreBreakdown(solo).death_penalty, 0);
+assert.equal(rankServers([{...solo, id:"a"}, {...solo, id:"b",deaths:0}])[0].id, "a");
 void testLeaderboardStatParity().then(
   () => console.log("Public leaderboard ranking tests passed."),
   (error: unknown) => {
@@ -298,8 +342,8 @@ async function testLeaderboardStatParity() {
     const fullLeader = fullPlayers.find((player) => player.player_name === "xAKA-MINI_KickAs");
 
     assert.equal(compactLeader?.kills, 114, "The compact leaderboard fixture must retain its highest kill leader.");
-    assert.equal(compactLeader?.deaths, 62, "The compact leaderboard must retain a kill leader's complete death total outside the death Top 10.");
-    assert.equal(compactLeader?.kd_label, "1.84");
+    assert.equal(compactLeader?.deaths, 63, "The compact leaderboard must retain a kill leader's complete death total outside the death Top 10.");
+    assert.equal(compactLeader?.kd_label, "1.81");
     assert.deepEqual(
       { kills: compactLeader?.kills, deaths: compactLeader?.deaths, kd: compactLeader?.kd_label },
       { kills: fullLeader?.kills, deaths: fullLeader?.deaths, kd: fullLeader?.kd_label },
@@ -341,6 +385,7 @@ function createLeaderboardStatParityFixture() {
       occurred_at TEXT,
       created_at TEXT
     );
+    CREATE TABLE player_events(linked_server_id TEXT, player_id TEXT, player_name TEXT, event_type TEXT, occurred_at TEXT, created_at TEXT);
     CREATE TABLE player_profiles (
       id TEXT PRIMARY KEY,
       linked_server_id TEXT,
@@ -384,6 +429,13 @@ function createLeaderboardStatParityFixture() {
     }
   }
 
+  sqlite.exec(`
+    INSERT INTO player_events VALUES
+      ('nuketown', 'aka-mini', 'xAKA-MINI_KickAs', 'player_suicide', '2026-10-25T15:00:00Z', NULL),
+      ('nuketown', 'aka-mini', 'xAKA-MINI_KickAs', 'player_died_stats', '2026-10-25T15:00:00Z', NULL),
+      ('nuketown', 'aka-mini', 'xAKA-MINI_KickAs', 'player_killed_environment', '2026-10-25T16:00:00Z', NULL),
+      ('other', 'aka-mini', 'xAKA-MINI_KickAs', 'player_suicide', '2026-10-25T15:00:00Z', NULL);
+  `);
   const prepare = (sql: string, bindings: unknown[] = []) => ({
     bind: (...values: unknown[]) => prepare(sql, values),
     all: async <T>() => ({ results: sqlite.prepare(sql).all(...bindings) as T[], success: true }),
