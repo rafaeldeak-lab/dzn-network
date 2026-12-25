@@ -97,33 +97,55 @@ try {
   const homePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await homePage.goto(baseUrl, { waitUntil: "domcontentloaded" });
   const publicMenu = homePage.locator(".dzn-header-mobile-menu > summary");
+  const mainNav = homePage.getByRole("navigation", { name: "Main navigation" });
+  const menuChat = mainNav.getByRole("link", { name: "Chat & Help" });
   await publicMenu.click();
-  await homePage.getByRole("link", { name: /Chat & Help/i }).waitFor({ state: "visible" });
+  await menuChat.waitFor({ state: "visible" });
+  await mainNav.getByRole("link", { name: "Discord", exact: true }).waitFor({ state: "visible" });
   // Native disclosure must both open and close while hydration is still pending.
   await publicMenu.click();
-  await homePage.getByRole("link", { name: /Chat & Help/i }).waitFor({ state: "hidden" });
-  await homePage.getByRole("link", { name: /Join DZN Discord/i }).waitFor({ state: "visible" });
+  await menuChat.waitFor({ state: "hidden" });
+  await homePage.getByRole("navigation", { name: "Quick navigation" }).getByRole("link", { name: "Chat & Help" }).waitFor({ state: "visible" });
+  await homePage.getByRole("link", { name: /Enter the live network/i }).waitFor({ state: "visible" });
   if (await homePage.getByLabel("Open DZN Comms").isVisible()) {
-    throw new Error("phone homepage: the floating launcher must not cover the primary Discord action");
+    throw new Error("phone homepage: the floating launcher must not cover the main actions");
   }
   await homePage.screenshot({ path: path.join(outputDir, "phone-home-actions.png"), fullPage: false });
   await homePage.close();
 
-  for (const phoneRoute of ["/servers", "/servers/profile"]) {
-    const mobile = await browser.newPage({ viewport: { width: 320, height: 565 }, hasTouch: true, isMobile: true });
+  for (const [phoneRoute, width, height] of [
+    ["/servers", 320, 565], ["/servers/profile", 320, 565],
+    ["/events", 390, 844], ["/events", 768, 1024], ["/events", 900, 600],
+    ["/events", 568, 320], ["/events", 844, 390], ["/events", 932, 430],
+  ]) {
+    const mobile = await browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true });
     await mobile.goto(baseUrl + phoneRoute, { waitUntil: "domcontentloaded" });
+    if (phoneRoute === "/events") {
+      const champion = mobile.getByRole("figure", { name: "Server Wars example bracket" }).getByRole("listitem").filter({ hasText: "Champion" });
+      await champion.evaluate((el) => window.scrollBy({ top: el.getBoundingClientRect().bottom - (window.innerHeight - 90), behavior: "instant" }));
+    }
     const shortcut = mobile.getByLabel("Open DZN Comms");
     await shortcut.waitFor({ state: "visible" });
     const layout = await shortcut.evaluate((node) => {
       const details = node.closest("details");
       const main = document.querySelector("main");
-      return { position: getComputedStyle(details).position, top: node.getBoundingClientRect().top, mainBottom: main?.getBoundingClientRect().bottom };
+      const rect = node.getBoundingClientRect();
+      return { position: getComputedStyle(details).position, top: rect.top, height: rect.height, mainBottom: main?.getBoundingClientRect().bottom };
     });
-    if (layout.position !== "relative" || layout.mainBottom === undefined || layout.top + 1 < layout.mainBottom) {
-      throw new Error(phoneRoute + ": phone help must not float over the scroll surface");
+    if (layout.position !== "relative" || layout.mainBottom === undefined || layout.top + 1 < layout.mainBottom || layout.height < 44) {
+      throw new Error(`${phoneRoute} at ${width}px needs an accessible Help target below the page. ${JSON.stringify(layout)}`);
     }
+    await mobile.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
     await shortcut.tap();
     await mobile.getByRole("link", { name: /DZN Assist/ }).waitFor({ state: "visible" });
+    await mobile.waitForFunction(() => {
+      const panel = document.querySelector("#dzn-comms-launcher-panel").getBoundingClientRect();
+      const nav = document.querySelector(".dzn-mobile-quick-nav")?.getBoundingClientRect();
+      const header = document.querySelector(".dzn-header-shell")?.getBoundingClientRect();
+      return panel.top >= (nav?.height ? header.bottom : 0) && panel.bottom <= (nav?.height ? nav.top : window.innerHeight)
+        && panel.left >= 0 && panel.right <= window.innerWidth;
+    });
+    for (const link of await mobile.locator("#dzn-comms-launcher-panel a").all()) await link.tap({ trial: true });
     await mobile.getByLabel("Close DZN Comms menu").tap();
     await mobile.getByRole("link", { name: /DZN Assist/ }).waitFor({ state: "hidden" });
     await mobile.close();

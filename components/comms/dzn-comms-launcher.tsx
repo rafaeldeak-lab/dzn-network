@@ -10,11 +10,6 @@ const ownerDiscordAccessUiEnabled = process.env.NEXT_PUBLIC_DZN_OWNER_DISCORD_AC
 export function DznCommsLauncher({ inSettingsHeader = false }: { inSettingsHeader?: boolean } = {}) {
   const pathname = usePathname() ?? "/";
   const compactOnGames = pathname.startsWith("/games") || inSettingsHeader;
-  const hideOnHomeMobile = pathname === "/";
-  // Keep the help controls in the document flow on the phone-width pages
-  // where the floating shortcut covered actions during scroll.
-  const inlineOnMobile = pathname === "/owner" || pathname.startsWith("/owner/") ||
-    pathname === "/servers" || pathname.startsWith("/servers/");
   const disclosureRef = useRef<HTMLDetailsElement | null>(null);
   const didMountRef = useRef(false);
 
@@ -46,26 +41,32 @@ export function DznCommsLauncher({ inSettingsHeader = false }: { inSettingsHeade
           closeDisclosure();
         }
       }}
-      className={inSettingsHeader ? "group" : `dzn-comms-launcher-root group z-40 flex max-w-[calc(100vw-2rem)] gap-2 md:fixed md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:left-[max(1rem,env(safe-area-inset-left))] md:flex-col-reverse md:items-start ${inlineOnMobile ? "max-md:relative max-md:mx-4 max-md:my-4 max-md:flex-col max-md:items-start" : "max-md:fixed max-md:bottom-[max(1rem,env(safe-area-inset-bottom))] max-md:right-[max(1rem,env(safe-area-inset-right))] max-md:flex-col-reverse max-md:items-end"} ${hideOnHomeMobile ? "max-md:hidden" : ""}`}
+      onToggle={({ currentTarget }) => {
+        if (currentTarget.open && !inSettingsHeader && getComputedStyle(currentTarget).position === "relative") {
+          currentTarget.scrollIntoView({ block: "end" });
+        }
+      }}
+      className={inSettingsHeader ? "group" : "dzn-comms-launcher-root group z-40 flex gap-2"}
+      data-home={pathname === "/" || undefined}
     >
       <summary
         aria-label="Open DZN Comms"
         title="Open DZN Comms"
-        className={`group flex h-11 w-11 list-none items-center justify-center gap-2 rounded-md border border-cyan-200/55 bg-[#07111f]/98 px-0 text-cyan-100 shadow-[0_0_0_3px_rgba(2,6,23,0.9),0_10px_28px_rgba(0,0,0,0.42),0_0_24px_rgba(34,211,238,0.24)] backdrop-blur-xl transition hover:border-white hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 [&::-webkit-details-marker]:hidden ${compactOnGames ? "" : "md:h-12 md:min-w-[8.5rem] md:px-3"} ${inlineOnMobile ? "max-md:w-auto max-md:px-3 max-md:backdrop-blur-none" : ""}`}
+        className={`group flex list-none items-center justify-center gap-2 rounded-md border border-cyan-200/55 bg-[#07111f]/98 text-cyan-100 shadow-[0_0_0_3px_rgba(2,6,23,0.9),0_10px_28px_rgba(0,0,0,0.42),0_0_24px_rgba(34,211,238,0.24)] backdrop-blur-xl transition hover:border-white hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 [&::-webkit-details-marker]:hidden ${compactOnGames ? "h-11 w-11" : "h-12 min-w-[8.5rem] px-3"}`}
       >
         <MessagesSquare className="h-5 w-5 group-open:hidden" aria-hidden="true" />
         <X className="hidden h-5 w-5 group-open:block" aria-hidden="true" />
-        <span className={`text-left leading-none ${compactOnGames ? "hidden" : inlineOnMobile ? "block" : "hidden md:block"}`} aria-hidden={compactOnGames}>
+        <span className={`text-left leading-none ${compactOnGames ? "hidden" : "block"}`} aria-hidden={compactOnGames}>
           <span className="block text-[0.7rem] font-black uppercase text-white">DZN Comms</span>
         </span>
-        {!compactOnGames ? <ChevronRight className="hidden h-4 w-4 text-cyan-300 transition md:block group-hover:translate-x-0.5 group-open:rotate-90" aria-hidden="true" /> : null}
+        {!compactOnGames ? <ChevronRight className="h-4 w-4 text-cyan-300 transition group-hover:translate-x-0.5 group-open:rotate-90" aria-hidden="true" /> : null}
       </summary>
 
-      <div className={inSettingsHeader ? "absolute right-0 top-full z-40 hidden max-h-[70svh] overflow-y-auto group-open:block" : "hidden group-open:block"}>
+      <div className={inSettingsHeader ? "absolute right-0 top-full z-40 hidden max-h-[70svh] overflow-y-auto group-open:block" : "hidden max-w-full group-open:block"}>
         <section
           id="dzn-comms-launcher-panel"
           aria-label="DZN Comms quick access"
-          className="w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-cyan-300/30 bg-[#050914]/98 shadow-[0_18px_60px_rgba(0,0,0,0.58)] backdrop-blur-xl"
+          className="w-[min(22rem,calc(100vw-2rem))] max-w-full overflow-hidden rounded-lg border border-cyan-300/30 bg-[#050914]/98 shadow-[0_18px_60px_rgba(0,0,0,0.58)] backdrop-blur-xl"
         >
           <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
             <div className="flex items-center gap-2">
@@ -83,7 +84,7 @@ export function DznCommsLauncher({ inSettingsHeader = false }: { inSettingsHeade
             </button>
           </header>
 
-          <div className="grid gap-2 p-3">
+          <div className="dzn-comms-shortcuts grid gap-2 p-3">
             <Link
               href="/community#dzn-assist"
               className="group flex min-h-14 items-center gap-3 rounded-md border border-violet-300/20 bg-violet-300/6 px-3 py-2 transition hover:border-violet-200/45 hover:bg-violet-300/10"

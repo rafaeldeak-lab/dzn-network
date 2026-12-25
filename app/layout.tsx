@@ -43,8 +43,8 @@ export default function RootLayout({
         <div className="dzn-app-content">
           <BetaStatusBanner />
           {children}
+          <DznCommsLauncher />
         </div>
-        <DznCommsLauncher />
       </body>
     </html>
   );
