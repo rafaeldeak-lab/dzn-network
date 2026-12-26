@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "live-server-map-pins",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Servers",
+    title: "Find live servers on the globe",
+    summary: "Explore public servers with or without signing in. Green pins show recently confirmed online servers. Tap a number to see nearby listings or jump to a Nitrado hosting city. Locations are approximate.",
+    href: "/#map",
+  },
+  {
     id: "compact-server-directory",
     publishedAt: "2026-12-26",
     audience: "Everyone",
@@ -39,7 +48,7 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     audience: "Everyone",
     category: "Website",
     title: "Explore the Earth on the Server map",
-    summary: "Drag the globe, zoom in or jump to a city to see its coordinates. The preview uses reference cities. Sign in to see linked servers.",
+    summary: "Drag the globe, zoom in or jump to a city to see its coordinates. The original preview featured reference cities.",
     href: "/#map",
   },
   {
@@ -66,7 +75,7 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     audience: "Everyone",
     category: "Website",
     title: "Find Features on the Network home page",
-    summary: "Choose Features to explore eight interactive previews. Sign in for the Live feed, Server map and Events. Open a server profile to check its latest confirmed Nitrado status, even when nobody is playing.",
+    summary: "Choose Features to explore eight interactive previews. Explore the Server map or sign in for the Live feed and Events. Open a server profile to check its latest confirmed Nitrado status, even when nobody is playing.",
     href: "/#features",
   },
   {

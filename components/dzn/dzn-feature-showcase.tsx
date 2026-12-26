@@ -52,8 +52,8 @@ const featureCards: FeatureCard[] = [
     id: "discovery",
     label: "Find servers",
     category: "FIND YOUR COMMUNITY",
-    title: "Server discovery",
-    description: "Choose a game mode and find a DayZ community to join.",
+    title: "Find your next server",
+    description: "Select a pin for server details. Locations are approximate.",
     artworkSrc: "/media/feature-artwork/discovery.webp",
     artwork: "discovery",
     icon: Compass,
@@ -223,9 +223,9 @@ function FeatureStage({ feature, signedIn, checking = false, connected, preview 
       </div>
       <div className="dzn-guide-details">
         <div aria-live="polite" aria-atomic="true">
-          <p className="dzn-hub-kicker">{feature.status === "preview" ? "DEVELOPMENT PREVIEW" : preview ? "PREVIEW" : feature.category}</p>
+          <p className="dzn-hub-kicker">{feature.status === "preview" ? "DEVELOPMENT PREVIEW" : preview && feature.id !== "discovery" ? "PREVIEW" : feature.category}</p>
           <h2>{feature.title}</h2>
-          <p>{preview ? feature.id === "discovery" ? "Sign in to see linked servers on the map, or browse the public directory." : "Sign in to see current standings and build rankings." : feature.description}</p>
+          <p>{preview && feature.id !== "discovery" ? "Sign in to see current standings and build rankings." : feature.description}</p>
         </div>
         {feature.status === "live" && destination ? (
           <a className="dzn-hub-action" href={signIn ? "/login?returnTo=" + encodeURIComponent(destination) : destination}>

@@ -1,3 +1,4 @@
+import { onRequest as publicMap } from "../functions/api/public/server-map";
 import assert from "node:assert/strict";
 import { publicServerStatusPresentation } from "../lib/public-server-status";
 import { randomUUID } from "node:crypto";
@@ -258,6 +259,36 @@ async function run() {
   const admAutomationStatusSource = readFileSync("functions/api/servers/[serverId]/adm/automation-status.ts", "utf8");
   assert.equal(admAutomationStatusSource.includes("{ skipSchemaEnsure: true }"), true);
   globalThis.fetch = async () => { throw new Error("Network is forbidden in showcase tests"); };
+  await test("public map uses confirmed status, safe location keys and exact listing grants for both sessions", async ({db, env}) => {
+    const id = scope.linkedServerId;
+    const second = "same-guild-other-server";
+    const now = new Date().toISOString();
+    await grant(env);
+    db.sqlite.prepare("UPDATE linked_servers SET listing_visibility='hidden' WHERE id='foreign-owner-server'").run();
+    db.sqlite.prepare("UPDATE linked_servers SET status='pending' WHERE id NOT IN (?, ?, 'foreign-owner-server')").run(id,second);
+    db.sqlite.prepare(`UPDATE linked_servers SET server_status='started', is_online=1, geo_source='geoip-consensus',
+      platform='PlayStation', geo_country='United Kingdom', geo_city='London', geo_region='192.0.2.100',
+      current_players=0, player_count_status='fresh', player_count_last_checked_at=? WHERE id=?`).run(now,id);
+    db.sqlite.prepare(`UPDATE linked_servers SET server_status='started', geo_source='nitrado-rental-country', platform='Xbox',
+      server_category='survival', geo_country='UK', geo_city='London', geo_region='192.0.2.101' WHERE id=?`).run(second);
+    db.sqlite.prepare("INSERT OR REPLACE INTO dzn_server_status_evidence VALUES (?,?), (?,?)").run(id,now,second,new Date(Date.now()-960000).toISOString());
+    for (const user of [null, actor]) {
+      const response = await invoke(publicMap, env, user, "GET");
+      assert.equal(response.status, 200);
+      const body = await response.json() as { servers: import("../lib/server-map").MapServer[] };
+      assert.equal(body.servers.length, 2);
+      assert.doesNotMatch(JSON.stringify(body), /192\.0\.2\.|geo_|nitrado_service|guild_id|\.adm|latest_adm|private_token/i);
+      const ps = body.servers.find(row => row.slug === id);
+      const xbox = body.servers.find(row => row.slug === second);
+      assert.deepEqual([ps?.platform,ps?.pro,ps?.location,ps?.state,ps?.players],["PSN",true,"London","Online",0]);
+      assert.deepEqual([xbox?.platform,xbox?.pro,xbox?.location,xbox?.state,xbox?.mode],["Xbox",false,"United Kingdom","Unconfirmed","Official Survival"]);
+    }
+    db.sqlite.prepare("UPDATE linked_servers SET server_status='stopped', geo_source='geoip-unavailable' WHERE id=?").run(id);
+    const offline = await (await invoke(publicMap,env,null,"GET")).json() as { servers: import("../lib/server-map").MapServer[] };
+    const stopped = offline.servers.find(row => row.slug === id);
+    assert.deepEqual([stopped?.state,stopped?.players,stopped?.location],["Offline",null,null]);
+    assert.equal((await invoke(publicMap,env,null,"POST")).status,405);
+  });
   await test("migration grants nobody and preserves billing", async ({ db, env }) => {
     assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM server_showcase_grants").get()?.n, 0);
     assert.equal((await readServerShowcaseAccess(env, scope.linkedServerId, inactive)).source, "billing");

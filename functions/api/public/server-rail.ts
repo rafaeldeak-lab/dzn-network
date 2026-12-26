@@ -6,6 +6,7 @@ import { readPublicServerCanonicalEvidence } from "../../_lib/public-server-cano
 import {
   PUBLIC_CURRENT_PLAYERS_SQL,
   PUBLIC_MAX_PLAYERS_SQL,
+  PUBLIC_PLAYER_COUNT_CHECKED_AT_SQL,
   PUBLIC_PLAYER_COUNT_STATUS_SQL,
 } from "../../_lib/player-counts";
 import type { Env, PagesFunction } from "../../_lib/types";
@@ -18,6 +19,15 @@ import {
 import { formatPublicServerName } from "../../../lib/public-display-text";
 
 type RailRow = {
+  geo_source?: string | null;
+  geo_city?: string | null;
+  geo_country?: string | null;
+  platform?: string | null;
+  map_name?: string | null;
+  server_status?: string | null;
+  server_status_confirmed_at?: string | null;
+  player_count_last_checked_at?: string | null;
+  last_processed_file?: string | null;
   id: string;
   nitrado_service_id: string | null;
   public_slug: string | null;
@@ -67,7 +77,14 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   }
 };
 
-async function queryServerRail(env: Env) {
+// Keep map eligibility, listing identity and player counts in sync with the public rail.
+// Return every canonical listing, before promotion and the 24-card display limit.
+export async function readMapListings(env: Env) {
+  const rows = await queryServerRail(env, true);
+  return dedupeRailRows(await hydrateDuplicateCanonicalEvidence(env, rows));
+}
+
+async function queryServerRail(env: Env, forMap = false) {
   const db = requireDb(env);
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const result = await db.prepare(
@@ -75,8 +92,12 @@ async function queryServerRail(env: Env) {
        linked_servers.id,
        linked_servers.nitrado_service_id,
        linked_servers.public_slug,
+       ${forMap ? `linked_servers.geo_source, linked_servers.geo_city, linked_servers.geo_country,
+       linked_servers.platform, linked_servers.map_name, linked_servers.server_status,
+       dzn_server_status_evidence.server_status_confirmed_at, adm_sync_state.last_processed_file,
+       ${PUBLIC_PLAYER_COUNT_CHECKED_AT_SQL} AS player_count_last_checked_at,` : ""}
        COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-       COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_mode, ''), linked_servers.server_type) AS server_type,
+       COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_type, ''), linked_servers.server_mode) AS server_type,
        discord_guilds.icon_url AS guild_icon_url,
        ${PUBLIC_CURRENT_PLAYERS_SQL} AS current_players,
        COALESCE(${PUBLIC_MAX_PLAYERS_SQL}, linked_servers.max_players, linked_servers.player_slots) AS max_players,
@@ -102,6 +123,7 @@ async function queryServerRail(env: Env) {
            LIMIT 1
          ) AS latest_success_sync_status
      FROM linked_servers
+     ${forMap ? "LEFT JOIN dzn_server_status_evidence ON dzn_server_status_evidence.server_id = linked_servers.id" : ""}
      LEFT JOIN discord_guilds ON discord_guilds.id = linked_servers.discord_guild_id
      LEFT JOIN server_public_cache ON server_public_cache.guild_id = linked_servers.guild_id
      LEFT JOIN server_subscriptions ON server_subscriptions.guild_id = linked_servers.guild_id
