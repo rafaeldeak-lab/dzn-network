@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SupporterCardCabinetLink } from "../components/store/storefront";
 
 import {
-  createOrResumeStoreCheckout as createCheckoutWithExplicitConsent,
+  createOrResumeStoreCheckout,
   listPublishedStore,
   listStorePurchases,
   publishStoreProduct,
@@ -19,11 +19,10 @@ import type { StripeEvent } from "../functions/_lib/stripe";
 import { readActiveStoreSupporterCards } from "../functions/_lib/store-entitlements";
 import { onRequest as storeWebhook } from "../functions/api/stripe/store-webhook";
 import { eraseOrRetainAccountUser } from "../functions/_lib/deletion";
-import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_RECEIPT_TEXT } from "../lib/store-purchase-consent";
+import { STORE_ITEM_CHECKOUT, STORE_DELIVERY_RECEIPT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_CONSENT_TEXT } from "../lib/store-purchase-consent";
 
-// Most scenarios below exercise payment handling after the customer has consented.
-const createOrResumeStoreCheckout: typeof createCheckoutWithExplicitConsent = (env, request, user, input, options) =>
-  createCheckoutWithExplicitConsent(env, request, user, { ...input, digitalDeliveryConsent: true }, options);
+const termsRequired = { consent_collection: { terms_of_service: "required" } };
+const termsAccepted = { consent: { terms_of_service: "accepted" } };
 
 const owner: SessionUser = { id: "owner", discord_id: "100000000000000001", username: "owner", avatar: null };
 const buyer: SessionUser = { id: "buyer", discord_id: "100000000000000002", username: "buyer", avatar: null };
@@ -139,14 +138,14 @@ async function run() {
     const checkoutNow = new Date();
     const checkoutStartedAt = Math.floor(checkoutNow.getTime() / 1000);
     const expiresAt = checkoutStartedAt + 35 * 60;
-    for (const digitalDeliveryConsent of [undefined, false, "true", 1]) {
-      const refused = await createCheckoutWithExplicitConsent(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
+    for (const digitalDeliveryConsent of [true, false, "true", 1, null]) {
+      const refused = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
         { publicationId: published.publication.id, requestKey: "buyer-request-no-consent", digitalDeliveryConsent }, {
-          createCheckout: async () => { throw new Error("Checkout must not start without explicit consent"); },
+          createCheckout: async () => { throw new Error("Client-supplied delivery consent must not start checkout"); },
         });
       assert.equal(refused.ok, false);
-      if (refused.ok) throw new Error("Checkout accepted missing consent");
-      assert.equal(refused.error, "DELIVERY_CONSENT_REQUIRED");
+      if (refused.ok) throw new Error("Checkout accepted a client assertion");
+      assert.equal(refused.error, "REFRESH_STORE");
     }
     assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM store_commerce_orders").first<{ total: number }>())?.total, 0);
     const checkout = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
@@ -165,7 +164,7 @@ async function run() {
           assert.equal(params["payment_intent_data[metadata][dzn_store_order_id]"], "store_order_orderid");
           assert.equal(params["payment_intent_data[description]"], STORE_DELIVERY_RECEIPT_TEXT);
           assert.equal(params.success_url, "https://dayz-network.com/store?store=success&order=store_order_orderid");
-          return { id: "cs_test_checkout001", url: "https://checkout.stripe.com/c/pay/test_checkout001", status: "open",
+          return { id: "cs_test_checkout001", url: "https://checkout.stripe.com/c/pay/test_checkout001", status: "open", ...termsRequired,
             mode: "payment", livemode: false, client_reference_id: "store_order_orderid", expires_at: expiresAt,
             metadata: { dzn_store_order_id: "store_order_orderid", dzn_store_user_id: buyer.id } };
         },
@@ -174,9 +173,10 @@ async function run() {
     const orderSnapshot = await db.prepare("SELECT immutable_item_snapshot_json FROM store_commerce_orders WHERE request_key = ?")
       .bind("buyer-request-0001").first<{ immutable_item_snapshot_json: string }>();
     assert.ok(orderSnapshot);
-    assert.deepEqual(JSON.parse(orderSnapshot.immutable_item_snapshot_json).digitalDeliveryConsent, {
-      version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT, receiptText: STORE_DELIVERY_RECEIPT_TEXT, acceptedAt: checkoutNow.toISOString(),
-    });
+    const offered = JSON.parse(orderSnapshot.immutable_item_snapshot_json);
+    assert.equal(offered.digitalDeliveryConsent, undefined);
+    assert.deepEqual(offered.itemCheckout, STORE_ITEM_CHECKOUT);
+    assert.equal(offered.itemCheckout.acceptedAt, undefined);
     await assert.rejects(() => db.prepare("UPDATE store_commerce_orders SET immutable_item_snapshot_json = '{}' WHERE request_key = ?")
       .bind("buyer-request-0001").run());
     assert.equal(checkoutCreates, 1);
@@ -187,10 +187,17 @@ async function run() {
     });
     assert.equal((await db.prepare("SELECT reserved_quantity FROM store_catalog_publications").first<{ reserved_quantity: number }>())?.reserved_quantity, 1);
 
-    const resumed = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
+    const unsafeResume = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
       { publicationId: published.publication.id, requestKey: "buyer-request-0001" }, {
         retrieveCheckout: async () => ({ id: "cs_test_checkout001", url: "https://checkout.stripe.com/c/pay/test_checkout001",
           status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_orderid", expires_at: expiresAt,
+          metadata: { dzn_store_order_id: "store_order_orderid" } }),
+      });
+    assert.ok(!unsafeResume.ok && unsafeResume.error === "INVALID_CHECKOUT_SESSION");
+    const resumed = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), buyer,
+      { publicationId: published.publication.id, requestKey: "buyer-request-0001" }, {
+        retrieveCheckout: async () => ({ id: "cs_test_checkout001", url: "https://checkout.stripe.com/c/pay/test_checkout001",
+          status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_orderid", expires_at: expiresAt,
           metadata: { dzn_store_order_id: "store_order_orderid" } }),
       });
     assert.equal(resumed.ok, true);
@@ -225,7 +232,7 @@ async function run() {
         createId: sequence(["racedorder", "raceditem", "racednumber"]),
         now: checkoutNow,
         retrieveCheckout: async () => ({ id: "cs_test_checkout001", url: "https://checkout.stripe.com/c/pay/test_checkout001",
-          status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_orderid", expires_at: expiresAt,
+          status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_orderid", expires_at: expiresAt,
           metadata: { dzn_store_order_id: "store_order_orderid" } }),
         createCheckout: async () => { throw new Error("Retry must reuse the existing checkout"); },
       });
@@ -246,7 +253,7 @@ async function run() {
 
     const completed = event("evt_completed", "checkout.session.completed", {
       id: "cs_test_checkout001", object: "checkout.session", client_reference_id: "store_order_orderid",
-      payment_intent: "pi_test_001", payment_status: "paid", amount_total: 1200, currency: "gbp",
+      payment_intent: "pi_test_001", payment_status: "paid", ...termsAccepted, amount_total: 1200, currency: "gbp",
       metadata: { dzn_store_order_id: "store_order_orderid" },
     });
     const webhookBody = JSON.stringify(completed);
@@ -264,6 +271,10 @@ async function run() {
     const delivered = await deliverWebhook(webhookBody, `t=${timestamp},v1=${signature}`);
     assert.equal(delivered.status, 200);
     assert.deepEqual(await delivered.json(), { received: true, duplicate: false });
+    const evidence = await db.prepare("SELECT safe_summary_json FROM store_commerce_events WHERE stripe_event_id = 'evt_completed'")
+      .first<{ safe_summary_json: string }>();
+    assert.deepEqual(JSON.parse(evidence!.safe_summary_json).itemConfirmation,
+      { version: "stripe-item-v1", source: "stripe_checkout", accepted: true });
     const repeated = await deliverWebhook(webhookBody, `t=${timestamp},v1=${signature}`);
     assert.equal(repeated.status, 200);
     assert.deepEqual(await repeated.json(), { received: true, duplicate: true });
@@ -415,19 +426,70 @@ async function testStoreCheckoutStripeRequest(db: D1Database, env: Env) {
     assert.equal(body.get("allowed_payment_method_types[0]"), "card");
     assert.equal(body.has("payment_method_types[0]"), false);
     assert.equal(body.has("payment_method_collection"), false);
-    return Response.json({ id: "cs_test_wire", url: "https://checkout.stripe.com/c/pay/test_wire", status: "open",
+    assert.equal(body.get("consent_collection[terms_of_service]"), "required");
+    const prompt = body.get("custom_text[terms_of_service_acceptance][message]");
+    assert.equal(prompt, STORE_ITEM_CHECKOUT.message);
+    assert.match(prompt!, /request immediate delivery.*right to cancel/);
+    assert.ok(prompt!.includes("https://dayz-network.com/terms") && prompt!.includes("https://dayz-network.com/refunds"));
+    return Response.json({ id: "cs_test_wire", url: "https://checkout.stripe.com/c/pay/test_wire", status: "open", ...termsRequired,
       mode: "payment", livemode: false, client_reference_id: "store_order_wireorder", expires_at: Number(body.get("expires_at")),
       metadata: { dzn_store_order_id: "store_order_wireorder", dzn_store_user_id: wireBuyer.id } });
   };
   try {
+    const missingTerms = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), wireBuyer,
+      { publicationId: published.publication.id, requestKey: "wire-request-0001" },
+      { createId: sequence(["wireorder", "wireitem", "wirenumber"]), createCheckout: async params => ({
+        id: "cs_test_wire", url: "https://checkout.stripe.com/c/pay/test_wire", status: "open", mode: "payment",
+        livemode: false, client_reference_id: "store_order_wireorder", expires_at: Number(params.expires_at),
+        metadata: { dzn_store_order_id: "store_order_wireorder" },
+      }) });
+    assert.ok(!missingTerms.ok && missingTerms.error === "INVALID_CHECKOUT_SESSION");
     const result = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), wireBuyer,
       { publicationId: published.publication.id, requestKey: "wire-request-0001" },
       { createId: sequence(["wireorder", "wireitem", "wirenumber"]) });
     assert.equal(result.ok, true);
     assert.equal(called, true);
+    const unconfirmed = event("evt_wire_missing_terms", "checkout.session.completed", {
+      id: "cs_test_wire", payment_intent: "pi_wire", payment_status: "paid", amount_total: 200, currency: "gbp",
+      metadata: { dzn_store_order_id: "store_order_wireorder" },
+    });
+    assert.equal((await reconcileStoreWebhook(env, unconfirmed, JSON.stringify(unconfirmed))).processingStatus, "manual_review");
+    const won = event("evt_wire_closed", "charge.dispute.closed", {
+      id: "dp_wire", status: "won", payment_intent: "pi_wire", metadata: { dzn_store_order_id: "store_order_wireorder" },
+    });
+    assert.equal((await reconcileStoreWebhook(env, won, JSON.stringify(won))).processingStatus, "manual_review");
+    assert.equal(await db.prepare("SELECT 1 FROM store_commerce_entitlements WHERE order_id='store_order_wireorder'").first(), null);
+    assert.equal(await db.prepare("SELECT 1 FROM store_commerce_receipts WHERE order_id='store_order_wireorder'").first(), null);
   } finally {
     globalThis.fetch = originalFetch;
   }
+
+  // A buyer who confirmed in the old dialog can still complete their original open session.
+  const previous = { productKey: "wire-supporter", digitalDeliveryConsent: {
+    version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT,
+    receiptText: STORE_DELIVERY_RECEIPT_TEXT, acceptedAt: new Date().toISOString(),
+  } };
+  const expiry = Math.floor(Date.now() / 1000) + 1800;
+  await db.prepare(`INSERT INTO store_commerce_orders
+    (id, order_number, purchasing_user_id, publication_id, request_key, status, stripe_mode, livemode, subtotal_amount_minor,
+     total_amount_minor, stripe_checkout_session_id, reservation_expires_at, immutable_item_snapshot_json)
+    VALUES ('old_order','DZN-LEGACY',?,?,'legacy-key-0001','checkout_ready','test',0,200,200,'cs_test_legacy',?,?)`)
+    .bind(owner.id, published.publication.id, new Date(expiry * 1000).toISOString(), JSON.stringify(previous)).run();
+  await db.prepare(`INSERT INTO store_commerce_order_items (id, order_id, product_id, price_id, product_key,
+    product_name, fulfilment_kind, unit_amount_minor, total_amount_minor)
+    VALUES ('old_item','old_order','wire-product','wire-price','wire-supporter','Wire Supporter','supporter_card',200,200)`).run();
+  const legacy = await createOrResumeStoreCheckout(env, new Request("https://dayz-network.com/api/store/orders"), owner,
+    { publicationId: published.publication.id, requestKey: "legacy-key-0001" },
+    { retrieveCheckout: async () => ({ id: "cs_test_legacy", url: "https://checkout.stripe.com/c/pay/legacy",
+      status: "open", mode: "payment", livemode: false, client_reference_id: "old_order", expires_at: expiry,
+      metadata: { dzn_store_order_id: "old_order" } }), createCheckout: async () => assert.fail("Existing session must be reused") });
+  assert.ok(legacy.ok);
+  const paid = event("evt_old", "checkout.session.completed", {
+    id: "cs_test_legacy", payment_intent: "pi_old", payment_status: "paid", amount_total: 200, currency: "gbp",
+    metadata: { dzn_store_order_id: "old_order" },
+  });
+  assert.equal((await reconcileStoreWebhook(env, paid, JSON.stringify(paid))).processingStatus, "processed");
+  assert.ok(await db.prepare("SELECT 1 FROM store_commerce_entitlements WHERE order_id='old_order' AND status='active'").first());
 }
 
 async function testFavorableCloseBeforeCompletion(db: D1Database, env: Env, publicationId: string) {
@@ -438,7 +500,7 @@ async function testFavorableCloseBeforeCompletion(db: D1Database, env: Env, publ
     { publicationId, requestKey: "favorable-before-completion-0001" }, {
       createId: sequence(["favorfirst", "favorfirstitem", "favorfirstnumber"]),
       createCheckout: async () => ({ id: "cs_test_favorfirst", url: "https://checkout.stripe.com/c/pay/test_favorfirst",
-        status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_favorfirst", expires_at: expiresAt,
+        status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_favorfirst", expires_at: expiresAt,
         metadata: { dzn_store_order_id: "store_order_favorfirst", dzn_store_user_id: user.id } }),
     });
   assert.equal(checkout.ok, true);
@@ -451,7 +513,7 @@ async function testFavorableCloseBeforeCompletion(db: D1Database, env: Env, publ
     .first<{ status: string }>())?.status, "manual_review");
   const completed = event("evt_favorfirst_completed", "checkout.session.completed", {
     id: "cs_test_favorfirst", object: "checkout.session", client_reference_id: "store_order_favorfirst",
-    payment_intent: "pi_test_favorfirst", payment_status: "paid", amount_total: 1200, currency: "gbp",
+    payment_intent: "pi_test_favorfirst", payment_status: "paid", ...termsAccepted, amount_total: 1200, currency: "gbp",
     metadata: { dzn_store_order_id: "store_order_favorfirst" },
   });
   assert.equal((await reconcileStoreWebhook(env, completed, JSON.stringify(completed))).processingStatus, "processed");
@@ -469,7 +531,7 @@ async function testEarlyDisputeWon(db: D1Database, env: Env, publicationId: stri
     { publicationId, requestKey: "early-dispute-won-0001" }, {
       createId: sequence(["disputeorder", "disputeitem", "disputenumber"]),
       createCheckout: async () => ({ id: "cs_test_earlydispute", url: "https://checkout.stripe.com/c/pay/test_earlydispute",
-        status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_disputeorder", expires_at: expiresAt,
+        status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_disputeorder", expires_at: expiresAt,
         metadata: { dzn_store_order_id: "store_order_disputeorder", dzn_store_user_id: thirdBuyer.id } }),
     });
   assert.equal(checkout.ok, true);
@@ -488,6 +550,12 @@ async function testEarlyDisputeWon(db: D1Database, env: Env, publicationId: stri
   assert.equal(paymentIntentReads, 1);
   assert.equal((await db.prepare("SELECT status FROM store_commerce_orders WHERE id = 'store_order_disputeorder'").first<{ status: string }>())?.status, "disputed");
   assert.equal((await db.prepare("SELECT COUNT(*) AS total FROM store_commerce_fulfilments WHERE order_id = 'store_order_disputeorder'").first<{ total: number }>())?.total, 0);
+  const held = event("evt_early_payment", "checkout.session.completed", {
+    id: "cs_test_earlydispute", payment_intent: "pi_test_earlydispute", payment_status: "paid", ...termsAccepted,
+    amount_total: 1200, currency: "gbp", metadata: { dzn_store_order_id: "store_order_disputeorder" },
+  });
+  assert.equal((await reconcileStoreWebhook(env, held, JSON.stringify(held))).processingStatus, "processed");
+  assert.equal(await db.prepare("SELECT 1 FROM store_commerce_entitlements WHERE order_id='store_order_disputeorder'").first(), null);
   const won = event("evt_early_dispute_won", "charge.dispute.closed", {
     id: "dp_test_early", object: "dispute", payment_intent: "pi_test_earlydispute", status: "won",
   });
@@ -509,13 +577,13 @@ async function testWarningClosedRestoresPurchase(db: D1Database, env: Env, publi
     { publicationId, requestKey: "warning-closed-0001" }, {
       createId: sequence(["warningorder", "warningitem", "warningnumber"]),
       createCheckout: async () => ({ id: "cs_test_warningclosed", url: "https://checkout.stripe.com/c/pay/test_warningclosed",
-        status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_warningorder", expires_at: expiresAt,
+        status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_warningorder", expires_at: expiresAt,
         metadata: { dzn_store_order_id: "store_order_warningorder", dzn_store_user_id: user.id } }),
     });
   assert.equal(checkout.ok, true);
   const completion = event("evt_warning_completion", "checkout.session.completed", {
     id: "cs_test_warningclosed", object: "checkout.session", client_reference_id: "store_order_warningorder",
-    payment_intent: "pi_test_warningclosed", payment_status: "paid", amount_total: 1200, currency: "gbp",
+    payment_intent: "pi_test_warningclosed", payment_status: "paid", ...termsAccepted, amount_total: 1200, currency: "gbp",
     metadata: { dzn_store_order_id: "store_order_warningorder" },
   });
   assert.equal((await reconcileStoreWebhook(env, completion, JSON.stringify(completion))).processingStatus, "processed");
@@ -545,13 +613,13 @@ async function testFavorableCloseBeforeDisputeCreated(db: D1Database, env: Env, 
     { publicationId, requestKey: "out-of-order-dispute-0001" }, {
       createId: sequence(["outoforder", "outoforderitem", "outofordernumber"]),
       createCheckout: async () => ({ id: "cs_test_outoforder", url: "https://checkout.stripe.com/c/pay/test_outoforder",
-        status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_outoforder", expires_at: expiresAt,
+        status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_outoforder", expires_at: expiresAt,
         metadata: { dzn_store_order_id: "store_order_outoforder", dzn_store_user_id: user.id } }),
     });
   assert.equal(checkout.ok, true);
   const completion = event("evt_outoforder_completion", "checkout.session.completed", {
     id: "cs_test_outoforder", object: "checkout.session", client_reference_id: "store_order_outoforder",
-    payment_intent: "pi_test_outoforder", payment_status: "paid", amount_total: 1200, currency: "gbp",
+    payment_intent: "pi_test_outoforder", payment_status: "paid", ...termsAccepted, amount_total: 1200, currency: "gbp",
     metadata: { dzn_store_order_id: "store_order_outoforder" },
   });
   assert.equal((await reconcileStoreWebhook(env, completion, JSON.stringify(completion))).processingStatus, "processed");
@@ -606,7 +674,7 @@ async function testLatePaymentStockConflict(db: D1Database, env: Env, publicatio
     { publicationId, requestKey: "late-stock-conflict-0001" }, {
       createId: sequence(["lateorder", "lateitem", "latenumber"]),
       createCheckout: async () => ({ id: "cs_test_lateconflict", url: "https://checkout.stripe.com/c/pay/test_lateconflict",
-        status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_lateorder", expires_at: expiresAt,
+        status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_lateorder", expires_at: expiresAt,
         metadata: { dzn_store_order_id: "store_order_lateorder", dzn_store_user_id: secondBuyer.id } }),
     });
   assert.equal(checkout.ok, true);
@@ -614,7 +682,7 @@ async function testLatePaymentStockConflict(db: D1Database, env: Env, publicatio
   await db.prepare("UPDATE store_catalog_publications SET stock_limit = 1, sold_quantity = 1 WHERE id = ?").bind(publicationId).run();
   const completed = event("evt_late_stock_conflict", "checkout.session.completed", {
     id: "cs_test_lateconflict", object: "checkout.session", client_reference_id: "store_order_lateorder",
-    payment_intent: "pi_test_lateconflict", payment_status: "paid", amount_total: 1200, currency: "gbp",
+    payment_intent: "pi_test_lateconflict", payment_status: "paid", ...termsAccepted, amount_total: 1200, currency: "gbp",
     metadata: { dzn_store_order_id: "store_order_lateorder" },
   });
   assert.deepEqual(await reconcileStoreWebhook(env, completed, JSON.stringify(completed)), {
@@ -633,7 +701,7 @@ async function testWonDisputeCapacityConflict(db: D1Database, env: Env, publicat
     { publicationId, requestKey: "won-capacity-conflict-0001" }, {
       createId: sequence(["woncapacityorder", "woncapacityitem", "woncapacitynumber"]),
       createCheckout: async () => ({ id: "cs_test_woncapacity", url: "https://checkout.stripe.com/c/pay/test_woncapacity",
-        status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_woncapacityorder", expires_at: expiresAt,
+        status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_woncapacityorder", expires_at: expiresAt,
         metadata: { dzn_store_order_id: "store_order_woncapacityorder", dzn_store_user_id: owner.id } }),
     });
   assert.equal(checkout.ok, true);
@@ -643,6 +711,11 @@ async function testWonDisputeCapacityConflict(db: D1Database, env: Env, publicat
   });
   assert.equal((await reconcileStoreWebhook(env, disputed, JSON.stringify(disputed))).processingStatus, "processed");
   await db.prepare("UPDATE store_catalog_publications SET stock_limit = 1, sold_quantity = 1 WHERE id = ?").bind(publicationId).run();
+  const held = event("evt_capacity_payment", "checkout.session.completed", {
+    id: "cs_test_woncapacity", payment_intent: "pi_test_woncapacity", payment_status: "paid", ...termsAccepted,
+    amount_total: 1200, currency: "gbp", metadata: { dzn_store_order_id: "store_order_woncapacityorder" },
+  });
+  assert.equal((await reconcileStoreWebhook(env, held, JSON.stringify(held))).processingStatus, "processed");
   const won = event("evt_won_capacity_closed", "charge.dispute.closed", {
     id: "dp_test_woncapacity", object: "dispute", payment_intent: "pi_test_woncapacity", status: "won",
   });
@@ -662,13 +735,13 @@ async function testMismatchedPaidSessionReview(db: D1Database, env: Env, publica
     { publicationId, requestKey: "mismatched-paid-0001" }, {
       createId: sequence(["mismatchorder", "mismatchitem", "mismatchnumber"]),
       createCheckout: async () => ({ id: "cs_test_mismatch", url: "https://checkout.stripe.com/c/pay/test_mismatch",
-        status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_mismatchorder", expires_at: expiresAt,
+        status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_mismatchorder", expires_at: expiresAt,
         metadata: { dzn_store_order_id: "store_order_mismatchorder", dzn_store_user_id: buyer.id } }),
     });
   assert.equal(checkout.ok, true);
   const completed = event("evt_mismatched_paid", "checkout.session.completed", {
     id: "cs_test_mismatch", object: "checkout.session", client_reference_id: "store_order_mismatchorder",
-    payment_intent: "pi_test_mismatch", payment_status: "paid", amount_total: 1199, currency: "gbp",
+    payment_intent: "pi_test_mismatch", payment_status: "paid", ...termsAccepted, amount_total: 1199, currency: "gbp",
     metadata: { dzn_store_order_id: "store_order_mismatchorder" },
   });
   assert.deepEqual(await reconcileStoreWebhook(env, completed, JSON.stringify(completed)), {
@@ -720,7 +793,7 @@ async function testMismatchedPaidSessionDispute(db: D1Database, env: Env, public
       createCheckout: async () => ({
         id: "cs_test_mismatchdispute",
         url: "https://checkout.stripe.com/c/pay/test_mismatchdispute",
-        status: "open",
+        status: "open", ...termsRequired,
         mode: "payment",
         livemode: false,
         client_reference_id: "store_order_mismatchdispute",
@@ -735,7 +808,7 @@ async function testMismatchedPaidSessionDispute(db: D1Database, env: Env, public
     object: "checkout.session",
     client_reference_id: "store_order_mismatchdispute",
     payment_intent: "pi_test_mismatchdispute",
-    payment_status: "paid",
+    payment_status: "paid", ...termsAccepted,
     amount_total: 1199,
     currency: "gbp",
     metadata: { dzn_store_order_id: "store_order_mismatchdispute" },
@@ -792,7 +865,7 @@ async function testPartialReviewBeforeCompletion(db: D1Database, env: Env, publi
       createCheckout: async () => ({
         id: "cs_test_partialfirst",
         url: "https://checkout.stripe.com/c/pay/test_partialfirst",
-        status: "open",
+        status: "open", ...termsRequired,
         mode: "payment",
         livemode: false,
         client_reference_id: "store_order_partialfirst",
@@ -819,7 +892,7 @@ async function testPartialReviewBeforeCompletion(db: D1Database, env: Env, publi
     object: "checkout.session",
     client_reference_id: "store_order_partialfirst",
     payment_intent: "pi_test_partialfirst",
-    payment_status: "paid",
+    payment_status: "paid", ...termsAccepted,
     amount_total: 1200,
     currency: "gbp",
     metadata: { dzn_store_order_id: "store_order_partialfirst" },
@@ -859,7 +932,7 @@ async function testRefundBeforeCompletion(db: D1Database, env: Env, publicationI
     { publicationId, requestKey: "refund-first-0001" }, {
       createId: sequence(["refundorder", "refunditem", "refundnumber"]),
       createCheckout: async () => ({ id: "cs_test_refundfirst", url: "https://checkout.stripe.com/c/pay/test_refundfirst",
-        status: "open", mode: "payment", livemode: false, client_reference_id: "store_order_refundorder", expires_at: expiresAt,
+        status: "open", ...termsRequired, mode: "payment", livemode: false, client_reference_id: "store_order_refundorder", expires_at: expiresAt,
         metadata: { dzn_store_order_id: "store_order_refundorder", dzn_store_user_id: secondBuyer.id } }),
     });
   assert.equal(checkout.ok, true);
@@ -885,7 +958,7 @@ async function testRefundBeforeCompletion(db: D1Database, env: Env, publicationI
     .first<{ status: string }>())?.status, "refunded");
   const completion = event("evt_completion_after_refund", "checkout.session.completed", {
     id: "cs_test_refundfirst", object: "checkout.session", client_reference_id: "store_order_refundorder",
-    payment_intent: "pi_test_refundfirst", payment_status: "paid", amount_total: 1200, currency: "gbp",
+    payment_intent: "pi_test_refundfirst", payment_status: "paid", ...termsAccepted, amount_total: 1200, currency: "gbp",
     metadata: { dzn_store_order_id: "store_order_refundorder" },
   });
   assert.deepEqual(await reconcileStoreWebhook(env, completion, JSON.stringify(completion)), {

@@ -25,6 +25,15 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     href: "/#map",
   },
   {
+    id: "store-direct-stripe-checkout",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "Buy store items directly through Stripe",
+    summary: "Choose Buy with Stripe to go straight to checkout. Check the price and confirm digital delivery on Stripe before you pay.",
+    href: "/store",
+  },
+  {
     id: "compact-server-directory",
     publishedAt: "2026-12-26",
     audience: "Everyone",
