@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "server-platform-checks",
+    publishedAt: "2026-12-26",
+    audience: "Server owners",
+    category: "Servers",
+    title: "Fair Play follows your linked server",
+    summary: "Fair Play and Link My Game Stats now show checks for your server’s platform. If you manage several servers, choose one by name to switch. Your main account stays the same.",
+    href: "/player/fair-play",
+  },
+  {
     id: "community-player-picker",
     publishedAt: "2026-12-25",
     audience: "Server owners",
