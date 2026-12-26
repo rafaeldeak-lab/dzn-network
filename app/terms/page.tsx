@@ -42,7 +42,7 @@ export default function TermsPage() {
         <p>Check the price and the contents or odds before you buy. At Stripe Checkout you confirm your eligibility, request immediate digital delivery and acknowledge the effect on your cancellation rights. Read <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds#supply-crates">supply crate cancellations and refunds</Link> before paying.</p>
       </PolicySection>
 
-      <PolicySection title="Seller details">
+      <PolicySection id="seller" title="Seller details">
         <p>The seller is <strong className="text-white">{DZN_PUBLISHED_SELLER.name}</strong>, an individual operating as a sole trader.</p>
         <address className="not-italic">
           {DZN_PUBLISHED_SELLER.addressLines.map((line) => <p key={line}>{line}</p>)}
