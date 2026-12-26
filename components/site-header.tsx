@@ -351,7 +351,7 @@ function HeaderLogoVideo() {
   const [useVideo, setUseVideo] = useState(false);
 
   useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 720px)");
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const syncMotionPreference = () => setUseVideo(!media.matches);
 
     syncMotionPreference();
@@ -368,25 +368,37 @@ function HeaderLogoVideo() {
     const video = videoRef.current;
     if (!video) return;
 
-    const play = () => {
-      video.play().catch(() => {
-        video.pause();
-      });
+    let disposed = false;
+    const clearRetry = () => {
+      document.removeEventListener("click", syncVisibility, true);
+      document.removeEventListener("keydown", syncVisibility, true);
     };
     const syncVisibility = () => {
+      clearRetry();
       if (document.hidden) {
         video.pause();
         return;
       }
 
-      play();
+      video.play().catch((error) => {
+        if (disposed || document.hidden || error.name !== "NotAllowedError") return;
+        // Some mobile browsers require a gesture even for muted inline video.
+        document.addEventListener("click", syncVisibility, true);
+        document.addEventListener("keydown", syncVisibility, true);
+      });
     };
 
-    play();
+    video.muted = true;
+    syncVisibility();
     document.addEventListener("visibilitychange", syncVisibility);
+    window.addEventListener("pageshow", syncVisibility);
 
     return () => {
+      disposed = true;
+      clearRetry();
       document.removeEventListener("visibilitychange", syncVisibility);
+      window.removeEventListener("pageshow", syncVisibility);
+      video.pause();
     };
   }, [useVideo]);
 
