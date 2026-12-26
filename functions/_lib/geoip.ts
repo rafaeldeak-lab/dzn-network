@@ -1,14 +1,14 @@
-const GEO_STALE_MS = 7 * 24 * 60 * 60 * 1000;
-type GeoIpProvider = {
-  endpoint: string;
-  source: string;
-  path: "ipapi" | "ipwhois";
-};
+import { hostingCountry, hostingLocation } from "../../lib/server-map";
 
-const DEFAULT_GEOIP_PROVIDERS: readonly GeoIpProvider[] = [
-  { endpoint: "https://ipapi.co", source: "ipapi", path: "ipapi" },
-  { endpoint: "https://ipwho.is", source: "ipwhois", path: "ipwhois" },
-] as const;
+const GEO_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+const GEO_RETRY_MS = 60 * 60 * 1000;
+
+// Public game host only. The ipapi.co trial is for development, so use
+// two keyless HTTPS providers with one shared latency window in production.
+const providers = [
+  (ip: string) => "https://ipwho.is/" + ip,
+  (ip: string) => "https://get.geojs.io/v1/ip/geo/" + ip + ".json",
+];
 
 export type ServerGeoLocation = {
   latitude: number | null;
@@ -26,15 +26,21 @@ export type ServerGeoFields = {
   geo_latitude?: number | null;
   geo_longitude?: number | null;
   geo_last_checked_at?: string | null;
+  geo_country?: string | null;
+  geo_city?: string | null;
+  geo_region?: string | null;
+  geo_timezone?: string | null;
+  geo_source?: string | null;
 };
 
 type GeoLookupOptions = {
   regionHint?: string | null;
-  endpoint?: string | null;
+  previous?: ServerGeoFields;
   fetcher?: typeof fetch;
 };
 
 type GeoIpPayload = {
+  ip?: string;
   error?: boolean;
   success?: boolean;
   reason?: string;
@@ -53,33 +59,57 @@ export async function geolocateServerIp(ip: string | null | undefined, options: 
   if (!normalizedIp) return fallbackLocation(options.regionHint, "invalid");
   if (!isPublicIpv4(normalizedIp)) return fallbackLocation(options.regionHint, "private");
 
-  const fetcher = options.fetcher ?? fetch;
-  const providers: readonly GeoIpProvider[] = options.endpoint
-    ? [{ endpoint: options.endpoint.replace(/\/+$/, ""), source: "ipapi", path: "ipapi" }]
-    : DEFAULT_GEOIP_PROVIDERS;
-
-  for (const provider of providers) {
-    const location = await lookupGeoIpProvider(normalizedIp, provider, fetcher);
-    if (location) return location;
+  const results = await Promise.all(providers.map(url =>
+    lookupGeoIpProvider(normalizedIp, url(normalizedIp), options.fetcher ?? fetch)));
+  const [primary, secondary] = results.filter(row => row !== null);
+  // An unlisted place still counts as evidence against a prior pin. Keep the
+  // original city presence separate from the curated public location.
+  const first = primary?.location;
+  const second = secondary?.location;
+  if ((primary && !first) || (secondary && !second)) return fallbackLocation(null, "geoip-conflict");
+  if (first && second) {
+    if (first.country !== second.country) return fallbackLocation(null, "geoip-conflict");
+    if (first.city && first.city === second.city) {
+      return { ...first, source: "geoip-consensus", approximate: false };
+    }
   }
 
-  return fallbackLocation(options.regionHint, "geoip-unavailable");
+  // A temporary outage is not a move. Retain corroborated data only for
+  // the same address, and only if no current result contradicts it.
+  const old = options.previous;
+  if (!second && old && normalizeIp(old.ip_address) === normalizedIp &&
+      (!first || (old.geo_country === first.country && (!primary.reportedCity || old.geo_city === first.city)))) {
+    if ((old.geo_source === "geoip-consensus" || old.geo_source === "geoip-recheck") && old.geo_city && old.geo_country) {
+      return { ...storedLocation(old), source: "geoip-recheck" };
+    }
+    if (!first && old.geo_country && (old.geo_source === "nitrado-rental-country" || old.geo_source === "geoip-country")) {
+      return countryOnly(old.geo_country, old.geo_source);
+    }
+  }
+  return first ? countryOnly(first.country, "geoip-country") : fallbackLocation(options.regionHint, "geoip-unavailable");
 }
 
-async function lookupGeoIpProvider(
-  ip: string,
-  provider: GeoIpProvider,
-  fetcher: typeof fetch,
-): Promise<ServerGeoLocation | null> {
+function countryOnly(country: string, source: string): ServerGeoLocation {
+  return { latitude: null, longitude: null, country, city: null, timezone: null, region: null, source, approximate: true };
+}
+
+function storedLocation(row: ServerGeoFields): ServerGeoLocation {
+  return {
+    country: row.geo_country ?? null, city: row.geo_city ?? null, region: row.geo_region ?? null,
+    latitude: row.geo_latitude ?? null, longitude: row.geo_longitude ?? null, timezone: row.geo_timezone ?? null,
+    source: row.geo_source ?? "geoip-unavailable",
+    approximate: !row.geo_city,
+  };
+}
+
+async function lookupGeoIpProvider(ip: string, requestUrl: string, fetcher: typeof fetch) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2500);
-  const requestUrl = provider.path === "ipapi"
-    ? `${provider.endpoint}/${encodeURIComponent(ip)}/json/`
-    : `${provider.endpoint}/${encodeURIComponent(ip)}`;
-
   try {
     const response = await fetcher(requestUrl, {
+      credentials: "omit",
       headers: { accept: "application/json" },
+      redirect: "error",
       signal: controller.signal,
     });
     if (!response.ok) return null;
@@ -87,6 +117,7 @@ async function lookupGeoIpProvider(
     const payload = (await response.json().catch(() => null)) as GeoIpPayload | null;
     if (!payload || payload.error || payload.success === false) return null;
 
+    if (payload.ip !== ip) return null;
     const latitude = finiteNumber(payload.latitude);
     const longitude = finiteNumber(payload.longitude);
     if (
@@ -98,15 +129,23 @@ async function lookupGeoIpProvider(
       longitude > 180
     ) return null;
 
+    const reportedCountry = cleanText(payload.country_name ?? payload.country);
+    if (!reportedCountry) return null;
+    const country = hostingCountry(reportedCountry);
+    const reportedCity = cleanText(payload.city)?.toLowerCase();
+    if (!country) return { reportedCity, location: null };
+    const label = hostingLocation("geoip-consensus", country.name, reportedCity);
+    const isCity = label !== country.name || (country.name === "Singapore" && reportedCity === "singapore");
     return {
-      latitude,
-      longitude,
-      country: cleanText(payload.country_name ?? payload.country),
-      region: cleanText(payload.region ?? payload.region_name),
-      city: cleanText(payload.city),
-      timezone: cleanTimezone(payload.timezone),
-      source: provider.source,
-      approximate: false,
+      reportedCity,
+      location: {
+        latitude,
+        longitude,
+        country: country.name,
+        region: cleanText(payload.region ?? payload.region_name),
+        city: isCity ? label : null,
+        timezone: cleanTimezone(payload.timezone),
+      },
     };
   } catch {
     return null;
@@ -118,14 +157,27 @@ async function lookupGeoIpProvider(
 export function shouldRefreshServerGeo(row: ServerGeoFields, nextIp: string | null | undefined, now = Date.now()) {
   const currentIp = normalizeIp(row.ip_address);
   const normalizedNext = normalizeIp(nextIp);
-  if (!normalizedNext || !isPublicIpv4(normalizedNext)) {
-    return row.geo_latitude !== null || row.geo_longitude !== null || !row.geo_last_checked_at;
-  }
-  if (currentIp !== normalizedNext) return true;
-  if (!Number.isFinite(Number(row.geo_latitude)) || !Number.isFinite(Number(row.geo_longitude))) return true;
-  if (!row.geo_last_checked_at) return true;
+  if (currentIp !== normalizedNext || !row.geo_last_checked_at) return true;
   const checkedAt = Date.parse(row.geo_last_checked_at);
-  return !Number.isFinite(checkedAt) || now - checkedAt > GEO_STALE_MS;
+  if (!Number.isFinite(checkedAt) || checkedAt > now) return true;
+  if (!normalizedNext || !isPublicIpv4(normalizedNext)) return !!row.geo_city || !!row.geo_country;
+  const complete = (row.geo_source === "geoip-consensus" || row.geo_source === "nitrado") &&
+    !!row.geo_city && !!row.geo_country && Number.isFinite(row.geo_latitude) && Number.isFinite(row.geo_longitude);
+  return now - checkedAt >= (complete ? GEO_STALE_MS : GEO_RETRY_MS);
+}
+
+// The direct token link and the full onboarding form can run back-to-back.
+// Reuse only an exact same-service, same-IP result. Never extend its expiry on a save.
+export async function onboardingLocation(db: D1Database, service: { id: string; ipAddress?: string }, linkedId?: string) {
+  const previous = linkedId ? await db.prepare(
+    `SELECT ip_address, geo_country, geo_region, geo_city, geo_timezone, geo_latitude, geo_longitude,
+            geo_source, geo_last_checked_at FROM linked_servers WHERE id = ? AND nitrado_service_id = ?`,
+  ).bind(linkedId, service.id).first<ServerGeoFields>().catch(() => null) : null;
+  if (previous?.geo_last_checked_at && !shouldRefreshServerGeo(previous, service.ipAddress)) {
+    return { ...storedLocation(previous), checkedAt: previous.geo_last_checked_at };
+  }
+  const geo = await geolocateServerIp(service.ipAddress, { previous: previous ?? undefined });
+  return { ...geo, checkedAt: new Date().toISOString() };
 }
 
 export function normalizeIp(value: string | null | undefined) {
@@ -220,7 +272,7 @@ function cleanTimezone(value: GeoIpPayload["timezone"]) {
 }
 
 function finiteNumber(value: unknown) {
-  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
   const number = typeof value === "number" ? value : Number(value);
   return Number.isFinite(number) ? number : null;
 }

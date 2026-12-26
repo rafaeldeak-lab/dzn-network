@@ -289,6 +289,53 @@ async function run() {
     assert.deepEqual([stopped?.state,stopped?.players,stopped?.location],["Offline",null,null]);
     assert.equal((await invoke(publicMap,env,null,"POST")).status,405);
   });
+  await test("10,000 public listings use a cached city summary and bounded searchable pages", async ({ db, env }) => {
+    db.sqlite.exec(`UPDATE linked_servers SET listing_visibility='hidden';
+      WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM sequence WHERE n < 10000)
+      INSERT INTO linked_servers (id, user_id, guild_id, discord_guild_id, nitrado_service_id, server_name, platform,
+        server_type, server_category, status, lifecycle_status, public_slug, geo_source, geo_country, geo_city, server_status)
+      SELECT printf('sample-%05d',n), '${actor.id}', 'guild-'||n, 'synthetic-guild', 30000000+n, 'DayZ Arena '||n,
+        CASE n%2 WHEN 1 THEN 'Xbox' ELSE 'PlayStation' END, 'survival', 'survival', 'live', 'active_live',
+        printf('sample-%05d',n), 'geoip-consensus', 'UK', 'London', CASE WHEN n <= 8200 THEN 'started' ELSE 'stopped' END FROM sequence;
+      INSERT INTO dzn_server_status_evidence SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        FROM linked_servers WHERE id LIKE 'sample-%' AND id <= 'sample-09500';`);
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
+    const saved = new Map<string, string>();
+    Object.defineProperty(globalThis, "caches", { configurable: true, value: { open: async () => ({
+      match: async (key: string) => saved.has(key) ? new Response(saved.get(key)) : undefined,
+      put: async (key: string, response: Response) => saved.set(key, await response.text()),
+    }) } });
+    const fetchMap = (query: string) => invoke(ctx => publicMap({ ...ctx,
+      request: new Request("https://local.test/api/public/server-map?" + query) }), env, null, "GET");
+    try {
+      const start = Date.now();
+      const summary = await (await fetchMap("view=summary")).text();
+      assert.ok(summary.length < 512 && !summary.includes("sample-"), summary.slice(0, 200));
+      const body = JSON.parse(summary);
+      assert.equal(body.places.length, 1);
+      const [id, counts] = body.places[0];
+      assert.deepEqual([id, counts.total, counts.online, counts.offline], [1, 10000, 8200, 1300]);
+      assert.equal(saved.size, 2);
+      const warm = Date.now();
+      const page = await (await fetchMap("places=1&page=500")).text();
+      console.log("London 10k, summary and last page bytes", summary.length, page.length, "local cold/warm ms", warm-start, Date.now()-warm);
+      const result = JSON.parse(page);
+      assert.deepEqual([result.page, result.total, result.servers.length], [500, 10000, 20]);
+      assert.ok(result.servers.every((row: {state:string}) => row.state === "Unconfirmed"));
+      const search = await fetchMap("places=1&q=arena+9999&platform=Xbox&mode=Official+Survival&state=Unconfirmed&page=99");
+      assert.match(search.headers.get("cache-control") ?? "", /no-store/);
+      const match = await search.json() as { page:number; total:number; servers:{slug:string}[] };
+      assert.deepEqual([match.page, match.total, match.servers[0].slug], [1, 1, "sample-09999"]);
+      for (const q of ["pro=1", "places=0", "platform=PSN&q=arena+9999"]) {
+        assert.equal((await (await fetchMap(q)).json() as {total:number}).total, 0);
+      }
+      assert.equal((await fetchMap("places=invalid")).status, 400);
+      assert.equal(saved.size, 2);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "caches", previous);
+      else Reflect.deleteProperty(globalThis, "caches");
+    }
+  });
   await test("migration grants nobody and preserves billing", async ({ db, env }) => {
     assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM server_showcase_grants").get()?.n, 0);
     assert.equal((await readServerShowcaseAccess(env, scope.linkedServerId, inactive)).source, "billing");

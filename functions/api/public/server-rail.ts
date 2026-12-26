@@ -98,12 +98,12 @@ async function queryServerRail(env: Env, forMap = false) {
        ${PUBLIC_PLAYER_COUNT_CHECKED_AT_SQL} AS player_count_last_checked_at,` : ""}
        COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
        COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_type, ''), linked_servers.server_mode) AS server_type,
-       discord_guilds.icon_url AS guild_icon_url,
+       ${forMap ? "" : "discord_guilds.icon_url AS guild_icon_url,"}
        ${PUBLIC_CURRENT_PLAYERS_SQL} AS current_players,
        COALESCE(${PUBLIC_MAX_PLAYERS_SQL}, linked_servers.max_players, linked_servers.player_slots) AS max_players,
        ${PUBLIC_PLAYER_COUNT_STATUS_SQL} AS player_count_status,
-       review_summary.average_rating,
-       COALESCE(review_summary.review_count, 0) AS review_count,
+       ${forMap ? "" : `review_summary.average_rating,
+       COALESCE(review_summary.review_count, 0) AS review_count,`}
        COALESCE(server_subscriptions.plan_key, 'free') AS plan_key,
        server_subscriptions.status AS subscription_status,
        server_advertising_state.last_bumped_at,
@@ -119,26 +119,26 @@ async function queryServerRail(env: Env, forMap = false) {
            FROM sync_runs
            WHERE sync_runs.linked_server_id = linked_servers.id
              AND lower(sync_runs.status) IN ('completed', 'idle', 'no_new_lines', 'no_supported_events')
-           ORDER BY COALESCE(sync_runs.finished_at, sync_runs.started_at, sync_runs.created_at) DESC
+           ${forMap ? "" : "ORDER BY COALESCE(sync_runs.finished_at, sync_runs.started_at, sync_runs.created_at) DESC"}
            LIMIT 1
          ) AS latest_success_sync_status
      FROM linked_servers
      ${forMap ? "LEFT JOIN dzn_server_status_evidence ON dzn_server_status_evidence.server_id = linked_servers.id" : ""}
-     LEFT JOIN discord_guilds ON discord_guilds.id = linked_servers.discord_guild_id
+     ${forMap ? "" : "LEFT JOIN discord_guilds ON discord_guilds.id = linked_servers.discord_guild_id"}
      LEFT JOIN server_public_cache ON server_public_cache.guild_id = linked_servers.guild_id
      LEFT JOIN server_subscriptions ON server_subscriptions.guild_id = linked_servers.guild_id
      LEFT JOIN server_advertising_state ON server_advertising_state.linked_server_id = linked_servers.id
      LEFT JOIN onboarding_checks ON onboarding_checks.linked_server_id = linked_servers.id
      LEFT JOIN adm_sync_state ON adm_sync_state.linked_server_id = linked_servers.id
      LEFT JOIN server_stats ON server_stats.linked_server_id = linked_servers.id
-     LEFT JOIN (
+     ${forMap ? "" : `LEFT JOIN (
        SELECT linked_server_id,
               ROUND(AVG(rating), 1) AS average_rating,
               COUNT(*) AS review_count
          FROM server_reviews
         WHERE status = 'approved'
         GROUP BY linked_server_id
-     ) AS review_summary ON review_summary.linked_server_id = linked_servers.id
+     ) AS review_summary ON review_summary.linked_server_id = linked_servers.id`}
      WHERE lower(COALESCE(linked_servers.status, '')) = 'live'
        AND ${lifecycleStatusSql} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_LIVE_STATUSES)})
        AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'

@@ -1,3 +1,4 @@
+import { onboardingLocation } from "./geoip";
 import { SERVER_MODES } from "../../lib/server-modes";
 import { decryptToken, encryptToken } from "./crypto";
 import { ensureLinkedServerMetadataColumns, requireDb } from "./db";
@@ -513,6 +514,7 @@ export async function saveLinkedServerNitradoService(
   }
 
   const targetLinkedServerId = existingService?.id ?? linkedServerId;
+  const geo = await onboardingLocation(db, service, existingService?.id);
   const slug = await uniquePublicSlug(env, service.name, targetLinkedServerId);
   let reservationId: string | null = null;
   if (existingService) {
@@ -547,6 +549,8 @@ export async function saveLinkedServerNitradoService(
           platform = ?,
           ip_address = ?,
           player_slots = ?,
+          geo_latitude = ?, geo_longitude = ?, geo_country = ?, geo_region = ?,
+          geo_city = ?, geo_timezone = ?, geo_source = ?, geo_last_checked_at = ?,
           status = CASE WHEN lower(COALESCE(status, 'pending')) = 'live' THEN status ELSE 'pending' END,
           public_slug = ?,
           updated_at = CURRENT_TIMESTAMP
@@ -567,6 +571,8 @@ export async function saveLinkedServerNitradoService(
         service.platform ?? null,
         service.ipAddress ?? null,
         service.playerSlots ?? null,
+        geo.latitude, geo.longitude, geo.country, geo.region,
+        geo.city, geo.timezone, geo.source, geo.checkedAt,
         slug,
         targetLinkedServerId,
       )

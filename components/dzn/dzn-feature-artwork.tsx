@@ -182,10 +182,17 @@ function getReducedMotionPreference() {
   return window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY).matches;
 }
 
-export function FeatureFilm({ src, poster, sizes, fit = "contain", priority = false }: {
-  src: string; poster: string; sizes: string; fit?: "contain" | "cover"; priority?: boolean;
+export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, cover = false, priority = false, posterOnSaveData = false }: {
+  src: string;
+  hdSrc?: string;
+  cover?: boolean;
+  priority?: boolean;
+  posterOnSaveData?: boolean;
+  poster: string;
+  sizes: string;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [retryStandard, setRetryStandard] = useState(false);
   const [failed, setFailed] = useState(false);
   const reducedMotion = useSyncExternalStore(subscribeToReducedMotion, getReducedMotionPreference, () => true);
 
@@ -193,50 +200,65 @@ export function FeatureFilm({ src, poster, sizes, fit = "contain", priority = fa
     const video = videoRef.current;
     if (!video || failed || reducedMotion || typeof IntersectionObserver === "undefined") return;
 
-    const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
+    const connection = (navigator as Navigator & {
+      connection?: EventTarget & { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    const limited = connection?.saveData || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType ?? "");
+    const src = hdSrc && !limited && !retryStandard ? hdSrc : standardSrc;
+    function playbackError() {
+      if (video !== videoRef.current) return;
+      if (src !== standardSrc) setRetryStandard(true);
+      else setFailed(true);
+    }
+
     let visible = false;
     function updatePlayback() {
       if (!video) return;
-      if (!visible || document.hidden || connection?.saveData) {
+      if (!visible || document.hidden || (posterOnSaveData && connection?.saveData)) {
         video.pause();
         return;
       }
       if (!video.hasAttribute("src")) video.src = src;
       video.play().catch((error) => {
-        if (error.name !== "AbortError" && video === videoRef.current) setFailed(true);
+        if (video !== videoRef.current || error.name === "AbortError") return;
+        if (error.name === "NotAllowedError") setFailed(true);
+        else playbackError();
       });
     }
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting && entry.intersectionRatio >= 0.25;
       updatePlayback();
     }, { threshold: 0.25 });
+    video.addEventListener("error", playbackError);
     observer.observe(video);
-    connection?.addEventListener?.("change", updatePlayback);
+    if (posterOnSaveData) connection?.addEventListener?.("change", updatePlayback);
     document.addEventListener("visibilitychange", updatePlayback);
     return () => {
       observer.disconnect();
-      connection?.removeEventListener?.("change", updatePlayback);
+      video.removeEventListener("error", playbackError);
+      if (posterOnSaveData) connection?.removeEventListener?.("change", updatePlayback);
       document.removeEventListener("visibilitychange", updatePlayback);
       video.pause();
     };
-  }, [failed, reducedMotion, src]);
+  }, [failed, hdSrc, posterOnSaveData, reducedMotion, retryStandard, standardSrc]);
 
+  const objectFit = cover ? "cover" : "contain";
   if (failed || reducedMotion) {
-    return <Image src={poster} alt="" sizes={sizes} priority={priority} fill style={{ objectFit: fit }} />;
+    return <Image src={poster} alt="" sizes={sizes} priority={priority} fill style={{ objectFit }} />;
   }
 
   return (
     <video
+      key={retryStandard ? "retry" : "primary"}
       ref={videoRef}
       aria-hidden="true"
       muted
       loop
       playsInline
-      disablePictureInPicture
       preload="none"
       poster={poster}
-      onError={() => setFailed(true)}
-      style={{ width: "100%", height: "100%", display: "block", objectFit: fit }}
+      disablePictureInPicture={cover}
+      style={{ width: "100%", height: "100%", display: "block", objectFit }}
     />
   );
 }
@@ -407,7 +429,7 @@ export function DznFeatureArtwork({
       aria-hidden={variant === "player-hub" || variant === "discovery" ? undefined : true}
     >
       {variant === "network" ? (
-        <FeatureFilm src="/media/feature-artwork/network-signals.mp4" poster={src} sizes={sizes} fit="cover" priority={priority} />
+        <FeatureFilm src="/media/feature-artwork/network-signals.mp4" poster={src} sizes={sizes} cover priority={priority} posterOnSaveData />
       ) : variant === "discovery" ? (
         <DiscoveryEarth />
       ) : variant === "leaderboards" ? (

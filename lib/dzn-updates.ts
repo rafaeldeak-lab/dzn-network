@@ -16,6 +16,33 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "server-map-city-browser",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Servers",
+    title: "Find servers by city and live status",
+    summary: "Select a map pin to see how many servers are online. Search by name, filter by platform, game mode or status, and look for the gold crown on Pro listings.",
+    href: "/#map",
+  },
+  {
+    id: "rankings-preview-hd",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "A sharper Rankings preview",
+    summary: "When you browse Features while signed out, the Rankings video now plays in HD. If your browser reports a slow connection or Data Saver, DZN loads a smaller version.",
+    href: "/#features",
+  },
+  {
+    id: "automatic-hosting-city",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Servers",
+    title: "Hosting cities are checked on sign-up",
+    summary: "DZN checks the public game server address when you link a server. The globe shows a hosting city when two sources agree, or an approximate country when only the country is known.",
+    href: "/#map",
+  },
+  {
     id: "live-server-map-pins",
     publishedAt: "2026-12-26",
     audience: "Everyone",
