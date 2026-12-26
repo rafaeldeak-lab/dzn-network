@@ -25,6 +25,15 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     href: "/#features",
   },
   {
+    id: "automatic-hosting-city",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Servers",
+    title: "Hosting cities are checked on sign-up",
+    summary: "DZN checks the public game server address when you link a server. The globe shows a hosting city when two sources agree, or an approximate country when only the country is known.",
+    href: "/#map",
+  },
+  {
     id: "live-server-map-pins",
     publishedAt: "2026-12-26",
     audience: "Everyone",

@@ -150,7 +150,7 @@ export async function refreshNitradoServerMetadata(
   const now = new Date().toISOString();
   if (!options.force && !isMetadataStale(linkedServer.metadata_last_checked_at)) {
     const geo = await resolveGeoUpdate(linkedServer, linkedServer.ip_address, now);
-    if (geo) await updateLinkedServerGeo(db, linkedServer.id, geo, now);
+    if (geo) await updateLinkedServerGeo(db, linkedServer, geo, now);
     return {
       ok: true,
       changed: false,
@@ -461,7 +461,7 @@ async function updatePlayerCountFreshness(
     .run();
 }
 
-async function updateLinkedServerGeo(db: D1Database, linkedServerId: string, geo: Awaited<ReturnType<typeof geolocateServerIp>>, now: string) {
+async function updateLinkedServerGeo(db: D1Database, linkedServer: LinkedServerMetadataRow, geo: Awaited<ReturnType<typeof geolocateServerIp>>, now: string) {
   await db
     .prepare(
       `UPDATE linked_servers SET
@@ -474,7 +474,7 @@ async function updateLinkedServerGeo(db: D1Database, linkedServerId: string, geo
         geo_source = ?,
         geo_last_checked_at = ?,
         updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
+       WHERE id = ? AND nitrado_service_id = ? AND ip_address IS ?`,
     )
     .bind(
       geo.latitude,
@@ -485,12 +485,12 @@ async function updateLinkedServerGeo(db: D1Database, linkedServerId: string, geo
       geo.timezone,
       geo.source,
       now,
-      linkedServerId,
+      linkedServer.id, linkedServer.nitrado_service_id, linkedServer.ip_address,
     )
     .run();
 
   console.log("DZN SERVER GEO LOCATION UPDATED", {
-    linkedServerId,
+    linkedServerId: linkedServer.id,
     source: geo.source,
     approximate: geo.approximate,
     hasCoordinates: geo.latitude !== null && geo.longitude !== null,
@@ -1337,10 +1337,10 @@ async function resolveGeoUpdate(linkedServer: LinkedServerMetadataRow, ipAddress
   if (!shouldRefreshServerGeo(linkedServer, ipAddress, Date.parse(now))) return null;
   try {
     return await geolocateServerIp(ipAddress, {
-      regionHint: firstString(linkedServer.region, linkedServer.platform, linkedServer.server_name, linkedServer.nitrado_service_name),
+      previous: linkedServer,
     });
-  } catch (error) {
-    console.warn("DZN server GeoIP lookup skipped", error instanceof Error ? error.message : "unknown error");
+  } catch {
+    console.warn("DZN server GeoIP lookup skipped");
     return null;
   }
 }

@@ -789,6 +789,41 @@ async function assertBillingStatusPlanNormalization() {
   }
 }
 
+async function assertAutomaticHostingLocation() {
+  const original = globalThis.fetch;
+  try {
+    for (const [planKey, status] of [["free", "free"], ["starter", "trialing"], ["starter", "active"], ["pro", "active"]] as const) {
+      const { db, env } = createSqliteEnv();
+      await seedOwner(env, db, { userId: "geo-owner", discordUserId: "geo-discord", planKey, status });
+      const draft = () => ensureDraftLinkedServer(env, "geo-owner", "geo-owner-guild", "PVP", [], "pvp");
+      const service = { id: "geo-game", name: "Named Frankfurt", ipAddress: "8.8.8.8", game: "DayZ" };
+      let count = 0;
+      globalThis.fetch = async () => {
+        count++;
+        return Response.json({ ip: "8.8.8.8", latitude: "51.5", longitude: "-0.12", country: "GB", city: count === 2 ? "Canary Wharf" : "London" });
+      };
+      const id = await saveLinkedServerNitradoService(env, await draft(), service, "PVP", [], "pvp");
+      const location = () => db.sqlite.prepare("SELECT geo_city, geo_source, geo_last_checked_at FROM linked_servers WHERE id = ?").get(id);
+      const before = location();
+      assert.equal(before?.geo_city, "London", planKey + " uses the provider address and ignores the listing name");
+      assert.equal(before?.geo_source, "geoip-consensus");
+      assert.ok(before?.geo_last_checked_at);
+      assert.equal(count, 2);
+      if (planKey !== "pro") continue;
+      assert.equal(await saveLinkedServerNitradoService(env, await draft(), service, "PVP", [], "pvp"), id);
+      assert.equal(count, 2, "Re-linking the same host must reuse recent evidence");
+      assert.deepEqual(location(), before);
+      globalThis.fetch = async () => { count++; throw new Error("provider offline"); };
+      assert.equal(await saveLinkedServerNitradoService(env, await draft(), { ...service, ipAddress: "1.1.1.1" }, "PVP", [], "pvp"), id);
+      assert.equal(count, 4);
+      assert.equal(location()?.geo_city, null, "Changed host must not inherit the previous location");
+      assert.equal(location()?.geo_source, "geoip-unavailable");
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
 async function assertDraftAndServiceAttachmentLifecycle() {
   const { db, env } = createSqliteEnv();
   await seedOwner(env, db, { userId: "attach-user", discordUserId: "attach-discord", planKey: "pro", status: "active" });
@@ -1165,6 +1200,7 @@ async function run() {
   await assertBillingStatusUsesReservationAwareAllowance();
   await assertAllowanceUsageReportingEdges();
   await assertBillingStatusPlanNormalization();
+  await assertAutomaticHostingLocation();
   await assertDraftAndServiceAttachmentLifecycle();
   await assertFailedServiceAttachmentReleasesReservation();
   await assertExpiredReservationLifecycle();

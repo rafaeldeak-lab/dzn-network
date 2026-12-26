@@ -9,6 +9,7 @@ const browser = await chromium.launch({ headless: true, args: ["--enable-unsafe-
 const root = resolve("out");
 try {
   for (const width of (process.argv.length > 2 ? process.argv.slice(2).map(Number) : [1440,390,320,768,1024,1920,375,412])) {
+    const sharedCity = width === 390 || width === 768;
     const flat = width === 375, reduce = [320, 768].includes(width), member = [320, 768, 1024, 412].includes(width);
     const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 990 },
       hasTouch: width < 600, isMobile: width < 600, reducedMotion: reduce ? "reduce" : "no-preference" });
@@ -30,7 +31,7 @@ try {
         const row = { slug: "arena", name: "NukeTown Deathmatch", platform: "PSN", mode: "Deathmatch", map: "Chernarus",
           pro:true, state:"Online", players:2, capacity:10, statusUntil: now+300000, playersUntil: now+300000, location:"London" };
         return route.fulfill({ json: { ok:true, now, servers:[
-          row, { ...row, slug:"testing", name:"DZN Network Xbox Testing", pro:false, mode:"Official Survival", platform:"Xbox", players:0, location:"United Kingdom" },
+          row, { ...row, slug:"testing", name:"DZN Network Xbox Testing", pro:false, mode:"Official Survival", platform:"Xbox", players:0, location:sharedCity ? "London" : "United Kingdom" },
           { ...row, slug:"waiting", name:"Awaiting location", location:null, pro:false, state:"Unconfirmed" },
           { ...row, slug:"offline", name:"Offline server", location:"Sydney", pro:false, state:"Offline" },
         ] } });
@@ -77,9 +78,11 @@ try {
     await shots("group");
     assert.equal(await page.locator(".earth-results a").count(),2);
     assert.ok((await page.locator(".earth-results").innerText()).includes("0/10"));
+    if (sharedCity) assert.match(await page.locator(".earth-results header").innerText(), /London/);
     await picker.selectOption("s:testing");
     assert.equal(await page.locator(".earth-results a").getAttribute("href"),"/servers/profile?slug=testing");
     assert.match(await page.locator(".earth-results").innerText(),/Official Survival/);
+    assert.equal((await page.locator(".earth-results").innerText()).includes("London"), sharedCity);
     await picker.selectOption("s:offline");
     await page.waitForTimeout(900);
     assert.equal(await page.locator('.earth-pin[data-kind="offline"]:visible').count(),1);
