@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PolicyPage, PolicySection } from "@/components/site/policy-page";
 import { DZN_SUPPORT_EMAIL, DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
+import { DZN_PUBLISHED_SELLER } from "@/lib/published-seller";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | DZN Network",
@@ -10,9 +11,9 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="25 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="26 December 2026">
       <PolicySection title="Who is responsible for your data">
-        <p>DZN Network is responsible for the personal data used to operate this website and its DZN services. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
+        <p>The data controller is <strong className="text-white">{DZN_PUBLISHED_SELLER.name}</strong>. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a> or to the business correspondence address shown below this policy.</p>
       </PolicySection>
 
       <PolicySection title="Information DZN handles">
@@ -26,14 +27,15 @@ export default function PrivacyPage() {
       </PolicySection>
 
       <PolicySection title="How information is used">
-        <p>Information is used to authenticate accounts, connect authorised servers, import and display stats, operate private and public profile choices, provide community features, prevent fraud and abuse, deliver account notices, provide support, fulfil owner subscriptions, and comply with legal obligations.</p>
+        <p>Information is used to authenticate accounts, connect authorised servers, import and display stats, operate private and public profile choices, provide community features, prevent fraud and abuse, deliver account notices, provide support, fulfil owner subscriptions, and comply with legal obligations. DZN relies, as applicable, on steps requested before a contract and performance of a contract, legitimate interests in platform security and abuse prevention, legal obligations for required records, and consent where an optional feature asks for it. Where DZN relies on legitimate interests, you can object by contacting DZN.</p>
         <p>Subscription status does not alter competitive formulas, player rank, scoring, reviews, XP, badges, awards, Server Wars, CTF outcomes, or competitive eligibility.</p>
       </PolicySection>
 
       <PolicySection id="chat" title="Chat messages and reports">
         <p>Global Chat is public. Direct messages and private groups require an accepted invitation. Invitations expire after seven days. Members can forward copies elsewhere. New group members can see earlier messages still visible in the group.</p>
-        <p>DZN automatically checks messages for spam, abuse and other rule violations. We do not routinely read conversations. Only the DZN platform owner can search the full chat archive, including private chats. The owner uses that access only to investigate a report and may review related messages for context.</p>
-        <p>We keep original messages, deleted messages and versions captured when reported for up to 30 days from the time the message was sent. Deleting a message removes it from the conversation. Copies already forwarded may still be visible in other chats. See <a className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#chat">chat terms and reporting</a>.</p>
+        <p>Before a message appears, rule-based checks normalize its case, Unicode and common character substitutions. They look for abuse, threats, spam, external links, email addresses, UK-format phone numbers and obvious passwords or tokens. The filter also checks up to two recent visible messages from the same sender within ten minutes for phrase-splitting attempts. It is not a generative-AI service. A short built-in list of greetings is translated locally into English; other chat is English-only. The filter can make mistakes, so you can contact DZN if a harmless message or name is blocked. Certain severe threats can trigger a ten-minute posting timeout. Displayed chat names are checked too.</p>
+        <p>Only the DZN platform owner can search the retained archive, including private messages and groups. The archive search tool does not require a user report first and is intended for safety, moderation and report investigations; related messages may be reviewed for context. DZN keeps original messages, deleted messages and versions captured when reported for up to 30 days from the time the message was sent. Deleting a message removes it from the conversation, but the retained archive can remain available to the platform owner during that period. Copies already forwarded may still be visible elsewhere.</p>
+        <p>Rejected message text is not stored in DZN&apos;s chat database. A keyed message digest, receipt key and decision details are retained for up to seven days to process safe retries. See <a className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#chat">chat terms and reporting</a>.</p>
       </PolicySection>
 
       <PolicySection title="Public and private information">
