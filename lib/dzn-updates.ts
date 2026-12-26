@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "directory-global-server-ranks",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Servers",
+    title: "See global ranks in the server directory",
+    summary: "Server cards now show the global leaderboard position even when you’re signed out. Look for medals on the top three, or choose Best rank to see ranked servers first. Filters keep the original rank numbers.",
+    href: "/servers",
+  },
+  {
     id: "live-feed-server-rotation",
     publishedAt: "2026-12-26",
     audience: "Everyone",

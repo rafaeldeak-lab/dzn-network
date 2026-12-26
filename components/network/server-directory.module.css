@@ -314,6 +314,14 @@
 }
 .metrics small { font: 600 12px/1.2 var(--font-geist-sans),sans-serif; color: #c3cfde; letter-spacing: normal }
 .metrics svg { color: var(--gold); width: 14px; height: 14px }
+.metrics .rank { flex-wrap: nowrap; white-space: nowrap }
+.rank img { width: clamp(18px, 5cqw, 24px); height: auto; flex-shrink: 0 }
+.rank[data-place="1"] { color: #ffda80 }
+.rank[data-place="2"] { color: #dceaf9 }
+.rank[data-place="3"] { color: #ffac76 }
+@container listing (max-width: 365px) {
+  .metrics { grid-template-columns: 1fr 1fr 1.2fr }
+}
 .bar { display: block; width: min(95%,88px); height: 2px; margin: 3px 0 -5px; border-radius: 5px; background: #485364 }
 .bar i { display: block; height: 100%; border-radius: inherit; background: var(--blue); animation: spread .7s ease-out; transform-origin: left }
 .more { margin-top: auto; position: relative }
