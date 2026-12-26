@@ -70,6 +70,18 @@ async function main() {
   assert.equal(conflict.city, null);
   assert.equal(conflict.source, "geoip-conflict");
   const down = async () => { throw new Error("provider offline"); };
+  const partialRefresh = (city: string | null, country = "United Kingdom") => geolocateServerIp(host, {
+    previous, fetcher: async input => String(input).includes("ipwho.is")
+      ? new Response(null, { status: 503 }) : Response.json({ ...london, country, city }),
+  });
+  const moved = await partialRefresh("Manchester");
+  assert.equal(moved.city, null, "A valid unlisted town contradicts a previous London pin");
+  assert.equal(moved.source, "geoip-country");
+  assert.equal(moved.country, "United Kingdom");
+  assert.equal(moved.approximate, true);
+  assert.equal((await partialRefresh("Paris", "France")).country, null, "An unlisted country also invalidates the old pin");
+  assert.equal((await partialRefresh(null)).city, "London", "No city reported is not evidence of a move");
+  assert.equal((await partialRefresh("Canary Wharf")).city, "London");
   const kept = await geolocateServerIp(host, { previous, fetcher: down });
   assert.equal(kept.city, "London");
   assert.equal(kept.source, "geoip-recheck");

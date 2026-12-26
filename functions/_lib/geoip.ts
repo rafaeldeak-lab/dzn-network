@@ -61,7 +61,12 @@ export async function geolocateServerIp(ip: string | null | undefined, options: 
 
   const results = await Promise.all(providers.map(url =>
     lookupGeoIpProvider(normalizedIp, url(normalizedIp), options.fetcher ?? fetch)));
-  const [first, second] = results.filter((row): row is NonNullable<typeof row> => row !== null);
+  const [primary, secondary] = results.filter(row => row !== null);
+  // An unlisted place still counts as evidence against a prior pin. Keep the
+  // original city presence separate from the curated public location.
+  const first = primary?.location;
+  const second = secondary?.location;
+  if ((primary && !first) || (secondary && !second)) return fallbackLocation(null, "geoip-conflict");
   if (first && second) {
     if (first.country !== second.country) return fallbackLocation(null, "geoip-conflict");
     if (first.city && first.city === second.city) {
@@ -73,7 +78,7 @@ export async function geolocateServerIp(ip: string | null | undefined, options: 
   // the same address, and only if no current result contradicts it.
   const old = options.previous;
   if (!second && old && normalizeIp(old.ip_address) === normalizedIp &&
-      (!first || (old.geo_country === first.country && (!first.city || old.geo_city === first.city)))) {
+      (!first || (old.geo_country === first.country && (!primary.reportedCity || old.geo_city === first.city)))) {
     if ((old.geo_source === "geoip-consensus" || old.geo_source === "geoip-recheck") && old.geo_city && old.geo_country) {
       return { ...storedLocation(old), source: "geoip-recheck" };
     }
@@ -113,10 +118,6 @@ async function lookupGeoIpProvider(ip: string, requestUrl: string, fetcher: type
     if (!payload || payload.error || payload.success === false) return null;
 
     if (payload.ip !== ip) return null;
-    const country = hostingCountry(cleanText(payload.country_name ?? payload.country));
-    if (!country) return null;
-    const city = cleanText(payload.city);
-    const label = hostingLocation("geoip-consensus", country.name, city);
     const latitude = finiteNumber(payload.latitude);
     const longitude = finiteNumber(payload.longitude);
     if (
@@ -128,13 +129,23 @@ async function lookupGeoIpProvider(ip: string, requestUrl: string, fetcher: type
       longitude > 180
     ) return null;
 
+    const reportedCountry = cleanText(payload.country_name ?? payload.country);
+    if (!reportedCountry) return null;
+    const country = hostingCountry(reportedCountry);
+    const reportedCity = cleanText(payload.city)?.toLowerCase();
+    if (!country) return { reportedCity, location: null };
+    const label = hostingLocation("geoip-consensus", country.name, reportedCity);
+    const isCity = label !== country.name || (country.name === "Singapore" && reportedCity === "singapore");
     return {
-      latitude,
-      longitude,
-      country: country.name,
-      region: cleanText(payload.region ?? payload.region_name),
-      city: label !== country.name || (country.name === "Singapore" && city?.toLowerCase() === "singapore") ? label : null,
-      timezone: cleanTimezone(payload.timezone),
+      reportedCity,
+      location: {
+        latitude,
+        longitude,
+        country: country.name,
+        region: cleanText(payload.region ?? payload.region_name),
+        city: isCity ? label : null,
+        timezone: cleanTimezone(payload.timezone),
+      },
     };
   } catch {
     return null;
