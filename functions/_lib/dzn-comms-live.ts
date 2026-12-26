@@ -180,11 +180,11 @@ export function moderateDznCommsBody(value: unknown, options: { recentBodies?: r
   if (labelledSecretPattern.test(body) || /mfa\.[a-z0-9_-]{20,}|[a-z0-9_-]{24,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,}/i.test(body)) {
     return { decision: "block" as const, code: "SECRET_DETECTED", body: "" };
   }
-  if (containsExternalLink(body)) {
-    return { decision: "block" as const, code: "EXTERNAL_LINK_BLOCKED", body: "" };
-  }
   if (emailAddressPattern.test(body) || ukPhoneNumberPattern.test(body)) {
     return { decision: "block" as const, code: "PERSONAL_INFO_BLOCKED", body: "" };
+  }
+  if (containsExternalLink(body)) {
+    return { decision: "block" as const, code: "EXTERNAL_LINK_BLOCKED", body: "" };
   }
   if (/(.)\1{14,}/u.test(body)) {
     return { decision: "block" as const, code: "SPAM_BLOCKED", body: "" };
