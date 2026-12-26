@@ -37,6 +37,8 @@ export type StandingAuthority = {
   maxChangedFiles: number;
   subscriptionOnly: boolean;
   maxExtraMonthlySpendUsd: number;
+  /** Explicitly selects owner approval for the exact head; never implies approval. */
+  publishMode?: "independent-review" | "owner-exact-head";
   approvedTasks: ApprovedTaskBinding[];
   acceptanceCriteria: AuthorityAcceptanceCriterion[];
   approvedAt: string;
@@ -56,6 +58,8 @@ export type CandidateEvidence = {
 export type TrustedEvidenceReceipt = CandidateEvidence & {
   authorityId: string;
   taskId: string;
+  candidateBase: string;
+  candidateDiffSha256: string;
   recordedAt: string;
   source: "authority-controller";
 };
@@ -86,6 +90,7 @@ export type TrustedPullRequestTarget = {
 export type TrustedMergedPullRequestReceipt = {
   repositoryRemote: string;
   branch: string;
+  candidateBaseSha: string;
   candidateHeadSha: string;
   mergeCommitSha: string;
   pullRequestNumber: number;
@@ -137,6 +142,9 @@ export type TrustedMergedAuthorityTaskRecord = TrustedAuthorityTaskRecord & {
  */
 export type ControllerTaskWriteGuard = (currentAuthority: StandingAuthority, currentTask: AuthorityTask) => AuthorityDecision;
 
+/** Runs inside the host's transaction before a task is marked released. */
+export type ControllerMergeWriteGuard = (currentAuthority: StandingAuthority, currentTask: AuthorityTask, receipt: TrustedMergedPullRequestReceipt) => AuthorityDecision;
+
 export type AuthorityControllerRecords = {
   /** Returns the current authority policy held by the trusted host. */
   getAuthorityRecord(authorityId: string): TrustedStandingAuthorityRecord | undefined;
@@ -146,7 +154,7 @@ export type AuthorityControllerRecords = {
    * provider adapter. Runners never supply a target SHA to the controller.
    */
   getPullRequestTarget(authorityId: string): TrustedPullRequestTarget | undefined;
-  getEvidenceReceipts(authorityId: string, taskId: string, candidateHeadSha: string): TrustedEvidenceReceipt[];
+  getEvidenceReceipts(authorityId: string, taskId: string, candidate: VerifiedGitRange): TrustedEvidenceReceipt[];
   /**
    * Atomically reads the current controller-owned authority and task, checks
    * live authority capacity, invokes the controller write guard, and persists
@@ -162,19 +170,34 @@ export type AuthorityControllerRecords = {
    */
   tryTransitionTask(authorityId: string, taskId: string, nextState: AuthorityTaskState, runnerId: string, guard: ControllerTaskWriteGuard): TrustedAuthorityTaskRecord | AuthorityDecision;
   /**
-   * Atomically reads the current controller-owned ready task, verifies the
-   * provider's completed merge, and persists the released task record.
+   * Atomically reads the current controller-owned authority and ready task,
+   * invokes the guard with the provider observation, and only then persists a
+   * released task. A denied observation must still be preserved separately in
+   * the host audit trail: denying a state change must not erase a real merge.
+   * This operation records a completed merge; it must not initiate a merge.
    */
-  tryRecordMergedPullRequest(authorityId: string, taskId: string): TrustedMergedAuthorityTaskRecord | AuthorityDecision;
+  tryRecordMergedPullRequest(authorityId: string, taskId: string, guard: ControllerMergeWriteGuard): TrustedMergedAuthorityTaskRecord | AuthorityDecision;
 };
 
 export type AuthorityController = {
   acquireTaskLease(taskId: string, runnerId: string): AuthorityDecision & { task?: AuthorityTask };
   transitionTask(taskId: string, nextState: AuthorityTaskState, runnerId: string): AuthorityDecision & { task?: AuthorityTask };
-  runCandidateValidation<T>(taskId: string, repositoryPath: string, runnerId: string, validate: (candidate: VerifiedGitRange) => T): CandidateValidationRun<T>;
-  assessLowRiskPullRequest(taskId: string, repositoryPath: string, actingRunnerId: string): PullRequestAssessment;
+  runCandidateValidation(taskId: string, runnerId: string): CandidateValidationRun<unknown>;
+  assessLowRiskPullRequest(taskId: string, actingRunnerId: string): PullRequestAssessment;
   recordTrustedMerge(taskId: string): AuthorityDecision & { task?: AuthorityTask };
 };
+
+/** Installed by the trusted host, never by a task runner. */
+export type HostValidation = {
+  repositoryPath: string;
+  run(candidate: VerifiedGitRange, files: readonly CommittedValidationFile[]): HostValidationResult;
+};
+
+/** Immutable bytes captured by the host from the verified candidate commit. */
+export type CommittedValidationFile = Readonly<{ path: string; contentBase64: string }>;
+
+/** A completed synchronous check; this is not a release-evidence receipt. */
+export type HostValidationResult = { ok: boolean; detail: string };
 
 /**
  * Builds the trusted host's controller around its own record adapter. Treat
@@ -182,7 +205,10 @@ export type AuthorityController = {
  * can supply only task identifiers, requested states, and runner identifiers.
  * Authority policy, task state, and all record adapters remain host-owned.
  */
-export function createAuthorityController(authorityId: string, records: AuthorityControllerRecords): AuthorityController {
+export function createAuthorityController(authorityId: string, records: AuthorityControllerRecords, validation?: HostValidation): AuthorityController {
+  // Copy the binding at bootstrap: later mutation of the host's options object
+  // cannot redirect a running controller to a different repository or callback.
+  const hostValidation = validation ? { repositoryPath: validation.repositoryPath, run: validation.run } : undefined;
   return Object.freeze({
     acquireTaskLease: (taskId, runnerId) => {
       return acquireTaskLeaseFromRecords(authorityId, taskId, runnerId, records);
@@ -193,12 +219,15 @@ export function createAuthorityController(authorityId: string, records: Authorit
       }
       return transitionTaskFromRecords(authorityId, taskId, nextState, runnerId, records);
     },
-    runCandidateValidation: (taskId, repositoryPath, runnerId, validate) => runCandidateValidationFromRecords(authorityId, taskId, repositoryPath, runnerId, validate, records),
-    assessLowRiskPullRequest: (taskId, repositoryPath, actingRunnerId) => {
+    runCandidateValidation: (taskId, runnerId) => hostValidation
+      ? runCandidateValidationFromRecords(authorityId, taskId, hostValidation.repositoryPath, runnerId, hostValidation.run, records)
+      : deny("action_denied", "No trusted host validator is configured.", { taskId }),
+    assessLowRiskPullRequest: (taskId, actingRunnerId) => {
+      if (!hostValidation) return pullRequestDeny("No trusted host repository is configured.", { taskId });
       const authority = resolveControllerAuthority(authorityId, records);
       return isAuthorityDecision(authority)
         ? pullRequestDeny(authority.message, authority.details)
-        : assessLowRiskPullRequestFromRecords(authority, taskId, repositoryPath, actingRunnerId, records);
+        : assessLowRiskPullRequestFromRecords(authority, taskId, hostValidation.repositoryPath, actingRunnerId, records);
     },
     recordTrustedMerge: (taskId) => {
       const authority = resolveControllerAuthority(authorityId, records);
@@ -226,6 +255,7 @@ export type AuthorityDecision = {
 export type PullRequestAssessment = AuthorityDecision & {
   pullRequestEligible: boolean;
   requiresSeparateHumanMerge: boolean;
+  requiresOwnerAuthorization?: boolean;
   shouldPauseFurtherWork: boolean;
 };
 
@@ -296,6 +326,13 @@ function assessTaskAuthority(authority: StandingAuthority, task: AuthorityTask):
       maxExtraMonthlySpendUsd: authority.maxExtraMonthlySpendUsd,
     });
   }
+  if (authority.publishMode !== undefined && authority.publishMode !== "independent-review" && authority.publishMode !== "owner-exact-head") {
+    return deny("authority_scope_denied", "The publish authorization mode is invalid.");
+  }
+  if (!Number.isSafeInteger(authority.maxAttemptsPerTask) || authority.maxAttemptsPerTask < 1
+    || !Number.isSafeInteger(task.attempts) || task.attempts < 0) {
+    return deny("resource_limit_exceeded", "Task retry limits and attempts must be valid non-negative whole numbers.");
+  }
   if (task.attempts >= authority.maxAttemptsPerTask) {
     return deny("resource_limit_exceeded", "Task reached the approved retry limit.", { attempts: task.attempts, maxAttemptsPerTask: authority.maxAttemptsPerTask });
   }
@@ -303,6 +340,49 @@ function assessTaskAuthority(authority: StandingAuthority, task: AuthorityTask):
     return deny("authority_scope_denied", "Standing authority acceptance criteria must be uniquely identified and describable.");
   }
   return allow("Task is within the active authority scope.");
+}
+
+/** Queue inspection only. A later transactional lease and spend gate are mandatory. */
+export function assessDispatchCandidate(authority: StandingAuthority, task: AuthorityTask): AuthorityDecision {
+  try {
+    if (!authority || !task || typeof task.id !== "string" || !task.id.trim() || task.id.length > 200 || /[\x00-\x1f]/.test(task.id)
+      || typeof task.implementerId !== "string"
+      || task.state !== "authorised" || task.lease || task.implementerId
+      || !Array.isArray(task.requestedActions) || !task.requestedActions.includes("implement-in-branch")
+      || !task.requestedActions.includes("validate")) return deny("invalid_transition", "Task is not an unclaimed implementation job.");
+    return assessTaskAuthority(authority, task);
+  } catch { return deny("authority_scope_denied", "The job or authority record is invalid."); }
+}
+
+/** Recheck the host-owned task while a reserved offline job is running. */
+export function assessContinuingDispatch(authority: StandingAuthority, task: AuthorityTask): AuthorityDecision {
+  try {
+    if (!authority || !task || !["authorised", "implementing"].includes(task.state)
+      || !Array.isArray(task.requestedActions) || !task.requestedActions.includes("implement-in-branch")
+      || !task.requestedActions.includes("validate")) return deny("invalid_transition", "The reserved job is no longer active.");
+    if (task.state === "implementing") {
+      const acquired = Date.parse(task.lease?.acquiredAt ?? ""), expires = Date.parse(task.lease?.expiresAt ?? "");
+      const deadline = Date.parse(task.lease?.runtimeDeadline ?? task.lease?.expiresAt ?? ""), now = Date.now();
+      if (!task.lease || !Number.isSafeInteger(authority.maxRuntimeMinutes) || authority.maxRuntimeMinutes < 1
+        || !Number.isFinite(acquired) || !Number.isFinite(expires) || !Number.isFinite(deadline)
+        || acquired > now || Math.min(expires, deadline, acquired + authority.maxRuntimeMinutes * 60_000) <= now
+        || task.lease.runnerId !== task.implementerId) return deny("lease_inactive", "The reserved job no longer has its live lease.");
+    }
+    return assessTaskAuthority(authority, task);
+  } catch { return deny("authority_scope_denied", "The reserved job or authority record is invalid."); }
+}
+
+/** Queue inspection only; the owner decision and publish checks remain separate. */
+export function assessOwnerPublishCandidate(authority: StandingAuthority, task: AuthorityTask): AuthorityDecision {
+  try {
+    if (!authority || !task || authority.publishMode !== "owner-exact-head" || task.state !== "ready-to-release"
+      || !Array.isArray(task.requestedActions) || !task.requestedActions.includes("prepare-pr")
+      || !task.candidate || task.candidate.repositoryRemote !== authority.repositoryRemote
+      || typeof task.candidate.baseSha !== "string" || !/^[a-f0-9]{40}$/.test(task.candidate.baseSha)
+      || typeof task.candidate.headSha !== "string" || !/^[a-f0-9]{40}$/.test(task.candidate.headSha)
+      || task.candidate.baseSha === task.candidate.headSha) return deny("release_denied", "No owner-publish candidate is available.");
+    return assessTaskAuthority(authority, task);
+  } catch { return deny("authority_scope_denied", "The candidate or authority record is invalid."); }
 }
 
 function transitionTaskFromRecords(authorityId: string, taskId: string, nextState: AuthorityTaskState, runnerId: string, controllerRecords: AuthorityControllerRecords): AuthorityDecision & { task?: AuthorityTask } {
@@ -370,26 +450,52 @@ function acquireTaskLeaseFromRecords(authorityId: string, taskId: string, runner
   };
 }
 
-function runCandidateValidationFromRecords<T>(
+function runCandidateValidationFromRecords(
   authorityId: string,
   taskId: string,
   repositoryPath: string,
   runnerId: string,
-  validate: (candidate: VerifiedGitRange) => T,
+  validate: HostValidation["run"],
   controllerRecords: AuthorityControllerRecords,
-): CandidateValidationRun<T> {
+): CandidateValidationRun<HostValidationResult> {
   const preflight = preflightCandidateValidation(authorityId, taskId, repositoryPath, runnerId, controllerRecords);
   if (!preflight.ok || !preflight.candidate) return preflight;
+  if (preflight.candidate.changedFiles.length > 8) return deny("resource_limit_exceeded", "Committed validation is limited to eight files.", { taskId });
+
+  let files: readonly CommittedValidationFile[];
+  try {
+    files = Object.freeze(preflight.candidate.changedFiles.map((file) => {
+      const entry = readGitTreeEntry(repositoryPath, preflight.candidate!.headSha, file);
+      if (!entry || entry.objectType !== "blob" || !isRegularFileMode(entry.mode)) throw new Error("Missing candidate blob");
+      const bytes = execFileSync("git", gitCommandArgs(repositoryPath, ["show", `${preflight.candidate!.headSha}:${file}`]), {
+        encoding: "buffer", maxBuffer: 2_000_000, timeout: 5_000, stdio: ["ignore", "pipe", "pipe"],
+      });
+      return Object.freeze({ path: file, contentBase64: bytes.toString("base64") });
+    }));
+  } catch {
+    return deny("release_denied", "The verified candidate blobs could not be captured for validation.", { taskId });
+  }
 
   const transition = transitionTaskFromRecords(authorityId, taskId, "validating", runnerId, controllerRecords);
   if (!transition.ok || !transition.task) return transition;
 
   try {
+    const result = validate(preflight.candidate, files);
+    if (!result || typeof result !== "object" || "then" in result || result.ok !== true
+      || typeof result.detail !== "string" || !result.detail.trim()) {
+      return {
+        ...deny("release_denied", "The host validator did not return a completed passing result.", { taskId }),
+        task: transition.task,
+        candidate: preflight.candidate,
+      };
+    }
+    const postflight = postflightCandidateValidation(authorityId, taskId, repositoryPath, runnerId, preflight.candidate, controllerRecords);
+    if (!postflight.ok) return { ...postflight, task: transition.task, candidate: preflight.candidate };
     return {
       ...allow("Candidate validation ran after controller-owned safety preflight."),
       task: transition.task,
       candidate: preflight.candidate,
-      result: validate(preflight.candidate),
+      result,
     };
   } catch {
     return {
@@ -398,6 +504,44 @@ function runCandidateValidationFromRecords<T>(
       candidate: preflight.candidate,
     };
   }
+}
+
+/** Recheck host-owned state and checkout after the sandbox process returns. */
+function postflightCandidateValidation(
+  authorityId: string,
+  taskId: string,
+  repositoryPath: string,
+  runnerId: string,
+  before: VerifiedGitRange,
+  controllerRecords: AuthorityControllerRecords,
+): AuthorityDecision {
+  const authority = resolveControllerAuthority(authorityId, controllerRecords);
+  if (isAuthorityDecision(authority)) return authority;
+  let record: TrustedAuthorityTaskRecord | undefined;
+  try { record = controllerRecords.getTaskRecord(authorityId, taskId); }
+  catch { return deny("invalid_transition", "The host task record could not be rechecked after validation.", { taskId }); }
+  if (!isTrustedTaskRecord(record, authority, taskId)) return deny("invalid_transition", "The host task record changed during validation.", { taskId });
+  const task = record.task;
+  const authorised = assessTaskAuthority(authority, task);
+  if (!authorised.ok) return authorised;
+  if (task.state !== "validating") return deny("invalid_transition", "The task left validation while the check was running.", { taskId });
+  const lease = assessTaskLease(authority, task, runnerId);
+  if (!lease.ok) return lease;
+  const candidate = verifyCandidateForControlledExecution(authority, task, task.candidate, repositoryPath, controllerRecords);
+  if (!candidate.ok || !candidate.candidate) return candidate;
+  const after = candidate.candidate;
+  if (before.baseSha !== after.baseSha || before.headSha !== after.headSha || before.repositoryRemote !== after.repositoryRemote
+    || before.diffSha256 !== after.diffSha256 || !sameFiles(before.changedFiles, after.changedFiles)) {
+    return deny("release_denied", "The candidate changed while validation was running.", { taskId });
+  }
+  try {
+    const checkedOutHead = runGit(repositoryPath, ["rev-parse", "--verify", "HEAD^{commit}"]);
+    const worktreeChanges = runGitBuffer(repositoryPath, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+    if (checkedOutHead !== after.headSha || worktreeChanges.length !== 0) {
+      return deny("release_denied", "The candidate checkout changed during validation.", { taskId });
+    }
+  } catch { return deny("release_denied", "The candidate checkout could not be rechecked after validation.", { taskId }); }
+  return allow("Authority, lease, candidate and checkout remain current after validation.");
 }
 
 function preflightCandidateValidation(
@@ -428,8 +572,20 @@ function preflightCandidateValidation(
   const leaseDecision = assessTaskLease(authority, task, runnerId);
   if (!leaseDecision.ok) return leaseDecision;
 
-  const candidateCheck = verifyCandidateForControlledExecution(authority, task.candidate, repositoryPath, controllerRecords);
+  const candidateCheck = verifyCandidateForControlledExecution(authority, task, task.candidate, repositoryPath, controllerRecords);
   if (!candidateCheck.ok || !candidateCheck.candidate) return candidateCheck;
+  // A verified commit range says nothing about what a local validator would
+  // actually execute. Refuse a different checkout or any visible edits before
+  // transitioning the task or invoking the host callback.
+  try {
+    const checkedOutHead = runGit(repositoryPath, ["rev-parse", "--verify", "HEAD^{commit}"]);
+    const worktreeChanges = runGitBuffer(repositoryPath, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+    if (checkedOutHead !== candidateCheck.candidate.headSha || worktreeChanges.length !== 0) {
+      return deny("release_denied", "Validation requires a clean checkout of the exact candidate head.", { taskId });
+    }
+  } catch {
+    return deny("release_denied", "The candidate checkout could not be verified before validation.", { taskId });
+  }
   return {
     ...allow("Candidate passed the controller-owned validation preflight."),
     candidate: candidateCheck.candidate,
@@ -478,7 +634,7 @@ function assessLowRiskPullRequestFromRecords(authority: StandingAuthority, taskI
   if (!candidate || !candidate.headSha || !candidate.baseSha) return pullRequestDeny("Pull-request candidate must include immutable base and head commits.");
   if (candidate.baseSha === candidate.headSha) return pullRequestDeny("Pull-request candidate base and head commits must differ.");
 
-  const candidateCheck = verifyCandidateForControlledExecution(authority, candidate, repositoryPath, controllerRecords);
+  const candidateCheck = verifyCandidateForControlledExecution(authority, task, candidate, repositoryPath, controllerRecords);
   if (!candidateCheck.ok || !candidateCheck.candidate) return pullRequestDeny(candidateCheck.message, candidateCheck.details);
   const verifiedRange = candidateCheck.candidate;
   const independentlyClassified = verifiedRange.changedFiles.flatMap((file) => classifyChangedPath(repositoryPath, verifiedRange.baseSha, verifiedRange.headSha, file));
@@ -486,8 +642,8 @@ function assessLowRiskPullRequestFromRecords(authority: StandingAuthority, taskI
   const requiredCriterionIds = new Set(requiredCriteria.map((criterion) => criterion.id));
   let trustedEvidence: TrustedEvidenceReceipt[];
   try {
-    trustedEvidence = controllerRecords.getEvidenceReceipts(authority.id, task.id, candidate.headSha)
-      .filter((item) => isTrustedEvidenceReceipt(item, authority, task, candidate.headSha));
+    trustedEvidence = controllerRecords.getEvidenceReceipts(authority.id, task.id, verifiedRange)
+      .filter((item) => isTrustedEvidenceReceipt(item, authority, task, verifiedRange));
   } catch {
     return pullRequestDeny("The controller-owned acceptance evidence could not be read for pull-request preparation.", { taskId: task.id });
   }
@@ -502,15 +658,19 @@ function assessLowRiskPullRequestFromRecords(authority: StandingAuthority, taskI
     .map((criterion) => criterion.id);
   if (missing.length) return pullRequestDeny("Pull-request evidence is missing, failed, stale, or non-independent.", { missing, candidateHead: candidate.headSha });
   return {
-    ...allow("Candidate is eligible only for pull-request preparation. A separate human-approved merge remains mandatory."),
+    ...allow(authority.publishMode === "owner-exact-head"
+      ? "Candidate is eligible only for pull-request preparation. Exact-head owner authorization and controlled publishing remain mandatory."
+      : "Candidate is eligible only for pull-request preparation. A separate human-approved merge remains mandatory."),
     pullRequestEligible: true,
     requiresSeparateHumanMerge: true,
+    ...(authority.publishMode === "owner-exact-head" ? { requiresOwnerAuthorization: true } : {}),
     shouldPauseFurtherWork: false,
   };
 }
 
 function verifyCandidateForControlledExecution(
   authority: StandingAuthority,
+  task: AuthorityTask,
   candidate: ReleaseCandidate | undefined,
   repositoryPath: string,
   controllerRecords: AuthorityControllerRecords,
@@ -591,9 +751,9 @@ function verifyCandidateForControlledExecution(
   if (classifications.some((item) => item.risk !== "low" || item.system === "unknown")) {
     return deny("release_denied", "Candidate validation is limited to low-risk classified files.", { classifications });
   }
-  const outOfScope = classifications.filter((item) => !authority.allowedSystems.includes(item.system) || authority.excludedSystems.includes(item.system));
+  const outOfScope = classifications.filter((item) => item.system !== task.system || !authority.allowedSystems.includes(item.system) || authority.excludedSystems.includes(item.system));
   if (outOfScope.length) {
-    return deny("release_denied", "Candidate validation includes files outside the standing-authority scope.", { outOfScope });
+    return deny("release_denied", "Candidate validation includes files outside the approved task or standing-authority scope.", { outOfScope });
   }
   return {
     ...allow("Candidate passed the controller-owned execution safety gate."),
@@ -602,9 +762,24 @@ function verifyCandidateForControlledExecution(
 }
 
 function recordTrustedMergeFromRecords(authority: StandingAuthority, taskId: string, controllerRecords: AuthorityControllerRecords): AuthorityDecision & { task?: AuthorityTask } {
+  // The owner-mode receipt must first be bound into the protected host journal
+  // and merge provider. Until then, no adapter may record it as a release.
+  if (authority.publishMode === "owner-exact-head") {
+    return deny("release_denied", "Exact-head owner authorization and protected merge integration are not configured.");
+  }
   let mergeRecord: TrustedMergedAuthorityTaskRecord | AuthorityDecision;
   try {
-    mergeRecord = controllerRecords.tryRecordMergedPullRequest(authority.id, taskId);
+    mergeRecord = controllerRecords.tryRecordMergedPullRequest(authority.id, taskId, (currentAuthority, currentTask, receipt) => {
+      if (currentAuthority.id !== authority.id || currentTask.id !== taskId || currentTask.authorityId !== authority.id) {
+        return deny("release_denied", "The atomic merge record does not match the requested task.", { taskId });
+      }
+      const decision = assessTaskAuthority(currentAuthority, currentTask);
+      if (!decision.ok) return decision;
+      if (currentTask.state !== "ready-to-release") {
+        return deny("invalid_transition", "Only a ready task may be recorded as released.", { taskId });
+      }
+      return assessMergeReceipt(currentAuthority, currentTask, receipt);
+    });
   } catch {
     return deny("release_denied", "The controller-owned merged-pull-request record could not be read.", { taskId });
   }
@@ -622,27 +797,36 @@ function recordTrustedMergeFromRecords(authority: StandingAuthority, taskId: str
   if (task.state !== "released" || task.lease) {
     return deny("release_denied", "The controller-owned merge record did not persist a released task.", { state: task.state, taskId });
   }
+  const receiptDecision = assessMergeReceipt(authority, task, receipt);
+  if (!receiptDecision.ok) return receiptDecision;
+  if (task.updatedAt !== receipt.mergedAt) {
+    return deny("release_denied", "The released task does not match the provider merge time.", { taskId });
+  }
+  return {
+    ...allow("Trusted provider merge receipt recorded."),
+    task,
+  };
+}
+
+function assessMergeReceipt(authority: StandingAuthority, task: AuthorityTask, receipt: TrustedMergedPullRequestReceipt): AuthorityDecision {
   if (!task.candidate || !isCommitSha(task.candidate.headSha)) {
     return deny("release_denied", "A released task must retain its immutable candidate and provider merge receipt.");
   }
   if (receipt.source !== "pull-request-provider"
     || normalizeRepositoryRemote(receipt.repositoryRemote) !== authority.repositoryRemote
     || receipt.branch !== authority.targetBranch
+    || receipt.candidateBaseSha !== task.candidate.baseSha
     || receipt.candidateHeadSha !== task.candidate.headSha
     || !isCommitSha(receipt.mergeCommitSha)
     || !Number.isSafeInteger(receipt.pullRequestNumber)
     || receipt.pullRequestNumber < 1
-    || !isValidTimestamp(receipt.mergedAt)
-    || task.updatedAt !== receipt.mergedAt) {
+    || !isValidTimestamp(receipt.mergedAt)) {
     return deny("release_denied", "Release requires a valid provider-sourced merged-pull-request receipt.", {
       targetBranch: authority.targetBranch,
       pullRequestNumber: receipt.pullRequestNumber,
     });
   }
-  return {
-    ...allow("Trusted provider merge receipt recorded."),
-    task,
-  };
+  return allow("Provider merge receipt matches the task and target.");
 }
 
 export function assessPostMergeHealth(authority: StandingAuthority, task: AuthorityTask, result: "pass" | "fail", detail: string): PullRequestAssessment {
@@ -682,8 +866,9 @@ function runGitBuffer(repositoryPath: string, args: string[]) {
 }
 
 function gitCommandArgs(repositoryPath: string, args: string[]) {
-  // Candidate verification must inspect the real object graph, never a local replacement view.
-  return ["--no-replace-objects", "-C", repositoryPath, ...args];
+  // Ignore replacement objects and repository-configured filesystem monitor hooks.
+  // Host-owned Git metadata and a sanitized environment are still required.
+  return ["--no-replace-objects", "-c", "core.fsmonitor=false", "-C", repositoryPath, ...args];
 }
 
 function listChangedPaths(repositoryPath: string, baseSha: string, headSha: string) {
@@ -902,23 +1087,23 @@ function isAuthorityDecision(value: unknown): value is AuthorityDecision {
     && typeof value.code === "string";
 }
 
-function isTrustedEvidenceReceipt(receipt: TrustedEvidenceReceipt | undefined, authority: StandingAuthority, task: AuthorityTask, candidateHeadSha: string) {
+function isTrustedEvidenceReceipt(receipt: TrustedEvidenceReceipt | undefined, authority: StandingAuthority, task: AuthorityTask, candidate: VerifiedGitRange) {
   if (!receipt) return false;
   return receipt.source === "authority-controller"
     && receipt.authorityId === authority.id
     && receipt.taskId === task.id
-    && receipt.candidateHead === candidateHeadSha
+    && receipt.candidateHead === candidate.headSha
+    && receipt.candidateBase === candidate.baseSha
+    && receipt.candidateDiffSha256 === candidate.diffSha256
     && isValidTimestamp(receipt.recordedAt);
 }
 
 function resolveLeaseRuntimeDeadline(authority: StandingAuthority, lease: NonNullable<AuthorityTask["lease"]>) {
-  if (lease.runtimeDeadline) {
-    const deadline = new Date(lease.runtimeDeadline);
-    return Number.isFinite(deadline.getTime()) ? deadline : undefined;
-  }
-  const acquiredAt = new Date(lease.acquiredAt);
-  if (!Number.isFinite(acquiredAt.getTime())) return undefined;
-  return new Date(acquiredAt.getTime() + authority.maxRuntimeMinutes * 60_000);
+  const acquiredAt = Date.parse(lease.acquiredAt);
+  const maximum = acquiredAt + authority.maxRuntimeMinutes * 60_000;
+  const recorded = lease.runtimeDeadline ? Date.parse(lease.runtimeDeadline) : maximum;
+  if (!Number.isFinite(acquiredAt) || !Number.isFinite(maximum) || !Number.isFinite(recorded)) return undefined;
+  return new Date(Math.min(maximum, recorded));
 }
 
 
@@ -941,7 +1126,9 @@ function hasValidAcceptanceCriteria(criteria: AuthorityAcceptanceCriterion[]) {
 }
 
 function getRequiredAcceptanceCriteria(authority: StandingAuthority, includesUi: boolean) {
-  const criteria = [...authority.acceptanceCriteria, ...REQUIRED_RELEASE_CRITERIA];
+  const required = authority.publishMode === "owner-exact-head"
+    ? REQUIRED_RELEASE_CRITERIA.filter((criterion) => criterion.id !== "independent-review") : REQUIRED_RELEASE_CRITERIA;
+  const criteria = [...authority.acceptanceCriteria, ...required];
   if (includesUi) criteria.push(BROWSER_QA_CRITERION);
   return Array.from(new Map(criteria.map((criterion) => [criterion.id, criterion])).values());
 }

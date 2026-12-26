@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +17,7 @@ import {
   type TrustedEvidenceReceipt,
   type TrustedMergedPullRequestReceipt,
   type TrustedPullRequestTarget,
+  type HostValidation,
 } from "./autodev/standing-authority";
 
 const now = new Date().toISOString();
@@ -85,13 +86,33 @@ assert.equal(transitionFixture({ ...authority, acceptanceCriteria: [{ id: "indep
 assert.equal(transitionFixture({ ...authority, state: "revoked", revokedAt: now }, task()).code, "authority_inactive");
 assert.equal(transitionFixture({ ...authority, maxExtraMonthlySpendUsd: 1 }, task()).code, "resource_limit_exceeded");
 assert.equal(transitionFixture(authority, task({ attempts: 3 })).code, "resource_limit_exceeded");
+for (const invalidLimit of [0, -1, 1.5, NaN, Infinity]) {
+  assert.equal(transitionFixture({ ...authority, maxAttemptsPerTask: invalidLimit }, task()).code, "resource_limit_exceeded", "Invalid retry limits must fail closed.");
+}
+for (const invalidAttempts of [-1, 0.5, NaN, Infinity]) {
+  assert.equal(transitionFixture(authority, task({ attempts: invalidAttempts })).code, "resource_limit_exceeded", "Invalid task attempts must fail closed.");
+}
 
 const validationFixture = makeGitFixture("components/home/Hero.tsx", "export const hero = 'ready';\n");
 const validationRange = inspectGitRange(validationFixture.path, validationFixture.baseSha, validationFixture.headSha);
 const initialTask = task({ candidate: validationRange });
+let validationInvoked = false;
+let attackerInvoked = false;
+const hostValidation: HostValidation = {
+  repositoryPath: validationFixture.path,
+  run: (candidate) => {
+    validationInvoked = true;
+    assert.equal(candidate.headSha, validationRange.headSha);
+    return { ok: true, detail: "validated" };
+  },
+};
 const leaseController = controller(authority, initialTask, [], {
   pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),
+  validation: hostValidation,
 });
+// Mutating the bootstrap argument must not replace the installed validator.
+hostValidation.run = () => { attackerInvoked = true; return { ok: true, detail: "replaced" }; };
+hostValidation.repositoryPath = "missing-or-untrusted-repository";
 const authorised = leaseController.transitionTask(initialTask.id, "authorised", "runner-a");
 assert.equal(authorised.ok, true);
 assert.deepEqual(Object.keys(leaseController).sort(), ["acquireTaskLease", "assessLowRiskPullRequest", "recordTrustedMerge", "runCandidateValidation", "transitionTask"], "The trusted host exposes lifecycle methods without its record adapter, authority policy, or task snapshots.");
@@ -108,15 +129,100 @@ assert.equal(renewedLease.task?.lease?.expiresAt, leased.task?.lease?.expiresAt,
 const implementing = leaseController.transitionTask(leased.task!.id, "implementing", "runner-a");
 assert.equal(controller(authority, leased.task!, []).transitionTask(leased.task!.id, "implementing", "runner-b").code, "task_locked", "Only the runner that holds the lease can advance the task.");
 assert.equal(leaseController.transitionTask(implementing.task!.id, "validating", "runner-a").code, "action_denied", "Validation state may not be entered without the controller-owned safety gate.");
-let validationInvoked = false;
-const validating = leaseController.runCandidateValidation(implementing.task!.id, validationFixture.path, "runner-a", (candidate) => {
-  validationInvoked = true;
-  assert.equal(candidate.headSha, validationRange.headSha);
-  return "validated";
-});
+assert.equal(controller(authority, implementing.task!, []).runCandidateValidation(implementing.task!.id, "runner-a").code, "action_denied", "Validation must fail closed when the host has not installed a validator.");
+writeFileSync(join(validationFixture.path, "components/home/Hero.tsx"), "export const unreviewed = true;\n");
+assert.equal(leaseController.runCandidateValidation(implementing.task!.id, "runner-a").code, "release_denied", "Dirty tracked files must block validation before execution.");
+assert.equal(validationInvoked, false);
+runGit(validationFixture.path, ["checkout", "--", "components/home/Hero.tsx"]);
+writeFileSync(join(validationFixture.path, "unreviewed.txt"), "unreviewed");
+assert.equal(leaseController.runCandidateValidation(implementing.task!.id, "runner-a").code, "release_denied", "Untracked files must block validation before execution.");
+assert.equal(validationInvoked, false);
+rmSync(join(validationFixture.path, "unreviewed.txt"));
+runGit(validationFixture.path, ["checkout", "--quiet", "--detach", validationRange.baseSha]);
+assert.equal(leaseController.runCandidateValidation(implementing.task!.id, "runner-a").code, "release_denied", "A checkout on a different commit must block validation before execution.");
+assert.equal(validationInvoked, false);
+runGit(validationFixture.path, ["checkout", "--quiet", "--detach", validationRange.headSha]);
+// A repository-local fsmonitor hook must not execute on the host during status checks.
+const monitorHook = join(validationFixture.path, ".git", "monitor-test.sh");
+const monitorCanary = join(validationFixture.path, ".git", "monitor-executed");
+writeFileSync(monitorHook, `#!/bin/sh\necho called > '${monitorCanary.replace(/\\/g, "/")}'\nexit 0\n`);
+chmodSync(monitorHook, 0o755);
+runGit(validationFixture.path, ["config", "core.fsmonitor", monitorHook.replace(/\\/g, "/")]);
+runGit(validationFixture.path, ["status", "--porcelain"]);
+assert.equal(existsSync(monitorCanary), true, "The synthetic Git hook must be capable of executing without the controller guard.");
+rmSync(monitorCanary);
+const validating = Reflect.apply(leaseController.runCandidateValidation, leaseController, [implementing.task!.id, "runner-a", "untrusted-path", () => { attackerInvoked = true; }]);
 assert.equal(validating.ok, true);
+assert.equal(existsSync(monitorCanary), false, "Controller Git checks must suppress repository-configured fsmonitor hooks.");
+runGit(validationFixture.path, ["config", "--unset", "core.fsmonitor"]);
 assert.equal(validationInvoked, true, "The controlled validator runs only after its candidate preflight passes.");
-assert.equal(validating.result, "validated");
+assert.equal(attackerInvoked, false, "A runner cannot supply or replace the host validation callback or repository.");
+assert.deepEqual(validating.result, { ok: true, detail: "validated" });
+const committedFile = join(validationFixture.path, "components/home/Hero.tsx");
+const originalBytes = readFileSync(committedFile);
+const gitBlob = execFileSync("git", ["-C", validationFixture.path, "show", `${validationRange.headSha}:components/home/Hero.tsx`]);
+let receivedCommittedBytes = false;
+const raceController = controller(authority, implementing.task!, [], {
+  pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),
+  validation: { repositoryPath: validationFixture.path, run: (_candidate, files) => {
+    writeFileSync(committedFile, "temporary replacement");
+    try {
+      receivedCommittedBytes = files.length === 1 && files[0].path === "components/home/Hero.tsx"
+        && Buffer.from(files[0].contentBase64, "base64").equals(gitBlob);
+    } finally { writeFileSync(committedFile, originalBytes); }
+    return { ok: receivedCommittedBytes, detail: "committed bytes checked" };
+  } },
+});
+assert.equal(raceController.runCandidateValidation(implementing.task!.id, "runner-a").ok, true);
+assert.equal(receivedCommittedBytes, true, "Validation must receive committed bytes even if the checkout changes temporarily.");
+for (const invalidResult of [{ ok: false, detail: "failed" }, { ok: true, detail: "" }, undefined, Promise.resolve({ ok: true, detail: "late" })]) {
+  const invalidController = controller(authority, implementing.task!, [], {
+    pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),
+    validation: { repositoryPath: validationFixture.path, run: () => invalidResult as ReturnType<HostValidation["run"]> },
+  });
+  assert.equal(invalidController.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "A failed, incomplete or asynchronous validation result must not be reported as passing.");
+}
+let revokedDuringValidation = false;
+const revocationRecords = controllerRecords(authority, implementing.task!, [], { pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha) });
+const revokingController = createAuthorityController(authority.id, {
+  ...revocationRecords,
+  getAuthorityRecord: (id) => {
+    const record = revocationRecords.getAuthorityRecord(id);
+    return revokedDuringValidation && record ? { ...record, authority: { ...record.authority, state: "revoked", revokedAt: new Date().toISOString() } } : record;
+  },
+}, { repositoryPath: validationFixture.path, run: () => { revokedDuringValidation = true; return { ok: true, detail: "completed" }; } });
+assert.equal(revokingController.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "Revocation during validation must invalidate its result.");
+
+let leaseExpiredDuringValidation = false;
+const leaseRecords = controllerRecords(authority, implementing.task!, [], { pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha) });
+const expiringController = createAuthorityController(authority.id, {
+  ...leaseRecords,
+  getTaskRecord: (authorityId, taskId) => {
+    const record = leaseRecords.getTaskRecord(authorityId, taskId);
+    return leaseExpiredDuringValidation && record?.task.lease
+      ? { ...record, task: { ...record.task, lease: { ...record.task.lease, expiresAt: "2000-01-01T00:00:00.000Z" } } }
+      : record;
+  },
+}, { repositoryPath: validationFixture.path, run: () => { leaseExpiredDuringValidation = true; return { ok: true, detail: "completed" }; } });
+assert.equal(expiringController.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "An expired lease must invalidate validation.");
+
+let targetChangedDuringValidation = false;
+const targetRecords = controllerRecords(authority, implementing.task!, [], { pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha) });
+const changingTargetController = createAuthorityController(authority.id, {
+  ...targetRecords,
+  getPullRequestTarget: (id) => targetChangedDuringValidation ? trustedTargetFor(authority, validationRange.headSha) : targetRecords.getPullRequestTarget(id),
+}, { repositoryPath: validationFixture.path, run: () => { targetChangedDuringValidation = true; return { ok: true, detail: "completed" }; } });
+assert.equal(changingTargetController.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "A changed target must invalidate validation.");
+
+const dirtyDuringValidation = controller(authority, implementing.task!, [], {
+  pullRequestTarget: trustedTargetFor(authority, validationRange.baseSha),
+  validation: { repositoryPath: validationFixture.path, run: () => {
+    writeFileSync(join(validationFixture.path, "components/home/Hero.tsx"), "export const changedDuringValidation = true;\n");
+    return { ok: true, detail: "completed" };
+  } },
+});
+assert.equal(dirtyDuringValidation.runCandidateValidation(implementing.task!.id, "runner-a").ok, false, "A checkout modified during validation cannot produce a passing result.");
+runGit(validationFixture.path, ["checkout", "--", "components/home/Hero.tsx"]);
 const ready = leaseController.transitionTask(validating.task!.id, "ready-to-release", "runner-a");
 assert.equal(ready.ok, true);
 assert.equal(transitionFixture(authority, task(), "released").code, "invalid_transition");
@@ -199,11 +305,21 @@ const candidateTask = task({
 const eligible = assessFixture(authority, candidateTask, fixture);
 assert.equal(eligible.pullRequestEligible, true);
 assert.equal(eligible.requiresSeparateHumanMerge, true, "Eligibility alone must never merge a PR.");
+const ownerAuthority: StandingAuthority = { ...authority, publishMode: "owner-exact-head" };
+const withoutReview = trustedEvidenceFor(candidateTask, fixture.headSha).filter((item) => item.kind !== "independent-review");
+const ownerPreparation = assessFixture(ownerAuthority, candidateTask, fixture, "runner-a", withoutReview);
+assert.equal(ownerPreparation.pullRequestEligible, true, "Preparing a PR in owner mode must not require a second account.");
+assert.equal(ownerPreparation.requiresOwnerAuthorization, true, "An explicit exact-head owner decision remains necessary.");
+assert.equal(ownerPreparation.requiresSeparateHumanMerge, true, "Preparing a PR must not publish it.");
+assert.equal(assessFixture(authority, candidateTask, fixture, "runner-a", withoutReview).pullRequestEligible, false,
+  "Legacy independent-review authorities retain their existing requirement.");
+assert.equal(transitionFixture({ ...authority, publishMode: "unknown" as StandingAuthority["publishMode"] }, task()).code, "authority_scope_denied");
 assert.equal(assessFixture(authority, candidateTask, fixture, "runner-b").pullRequestEligible, false, "Only the runner that holds the lease can prepare the pull request.");
 assert.equal(transitionFixture(authority, candidateTask, "released").code, "invalid_transition", "A trusted merged-pull-request receipt is required to record release.");
 const invalidMergeReceipt = {
   repositoryRemote: authority.repositoryRemote,
   branch: authority.targetBranch,
+  candidateBaseSha: fixture.baseSha,
   candidateHeadSha: fixture.headSha,
   mergeCommitSha: fixture.headSha,
   pullRequestNumber: 330,
@@ -211,15 +327,43 @@ const invalidMergeReceipt = {
   source: "untrusted-source" as "pull-request-provider",
 };
 assert.equal(controller(authority, candidateTask, [], { mergeReceipt: invalidMergeReceipt }).recordTrustedMerge(candidateTask.id).code, "release_denied");
+const rejectedReceiptRecords = controllerRecords(authority, candidateTask, [], { mergeReceipt: invalidMergeReceipt });
+assert.equal(createAuthorityController(authority.id, rejectedReceiptRecords).recordTrustedMerge(candidateTask.id).code, "release_denied");
+assert.equal(rejectedReceiptRecords.getTaskRecord(authority.id, candidateTask.id)?.task.state, "ready-to-release", "A rejected receipt must not mark a task as released.");
 const validMergeReceipt = {
   repositoryRemote: authority.repositoryRemote,
   branch: authority.targetBranch,
+  candidateBaseSha: fixture.baseSha,
   candidateHeadSha: fixture.headSha,
   mergeCommitSha: fixture.headSha,
   pullRequestNumber: 330,
   mergedAt: now,
   source: "pull-request-provider",
 } as const;
+assert.equal(controller(ownerAuthority, candidateTask, [], { mergeReceipt: validMergeReceipt }).recordTrustedMerge(candidateTask.id).code, "release_denied",
+  "An owner-mode PR must not be recorded as released before protected owner authorization is integrated.");
+for (const badReceipt of [
+  { ...validMergeReceipt, branch: "unexpected-branch" },
+  { ...validMergeReceipt, repositoryRemote: "https://github.com/other/repository" },
+  { ...validMergeReceipt, candidateBaseSha: "e".repeat(40) },
+  { ...validMergeReceipt, candidateHeadSha: fixture.baseSha },
+  { ...validMergeReceipt, mergeCommitSha: "not-a-commit" },
+  { ...validMergeReceipt, pullRequestNumber: 0 },
+  { ...validMergeReceipt, mergedAt: "not-a-date" },
+]) {
+  const guardedRecords = controllerRecords(authority, candidateTask, [], { mergeReceipt: badReceipt });
+  assert.equal(createAuthorityController(authority.id, guardedRecords).recordTrustedMerge(candidateTask.id).code, "release_denied");
+  assert.equal(guardedRecords.getTaskRecord(authority.id, candidateTask.id)?.task.state, "ready-to-release", "The guard must reject a mismatched provider receipt before persistence.");
+}
+const pausedMergeRecords = controllerRecords({ ...authority, state: "paused" }, candidateTask, [], { mergeReceipt: validMergeReceipt });
+const pausedDuringMerge = createAuthorityController(authority.id, {
+  ...pausedMergeRecords,
+  // The initial read can race with a pause; the transaction must use the
+  // current controller-owned authority rather than this stale snapshot.
+  getAuthorityRecord: () => ({ source: "authority-controller", recordedAt: now, authority: copyAuthority(authority) }),
+});
+assert.equal(pausedDuringMerge.recordTrustedMerge(candidateTask.id).code, "authority_inactive");
+assert.equal(pausedMergeRecords.getTaskRecord(authority.id, candidateTask.id)?.task.state, "ready-to-release", "An authority paused inside the write transaction must prevent the released transition.");
 const mergeController = controller(authority, candidateTask, [], { mergeReceipt: validMergeReceipt });
 const released = mergeController.recordTrustedMerge(candidateTask.id);
 assert.equal(released.ok, true);
@@ -283,10 +427,11 @@ const unsafeValidation = controller(executableTestAuthority, {
   state: "implementing",
 }, [], {
   pullRequestTarget: trustedTargetFor(executableTestAuthority, executableTestRange.baseSha),
-}).runCandidateValidation(executableTestTask.id, executableTestFixture.path, "runner-a", () => {
-  unsafeValidationInvoked = true;
-  return "unsafe";
-});
+  validation: { repositoryPath: executableTestFixture.path, run: () => {
+    unsafeValidationInvoked = true;
+    return { ok: true, detail: "unsafe" };
+  } },
+}).runCandidateValidation(executableTestTask.id, "runner-a");
 assert.equal(unsafeValidation.code, "release_denied", "Unsafe executable tests must be rejected before their validator runs.");
 assert.equal(unsafeValidationInvoked, false, "The controller must not invoke candidate validation after an unsafe-test preflight failure.");
 assert.equal(
@@ -310,10 +455,11 @@ const nestedValidation = controller(executableTestAuthority, {
   state: "implementing",
 }, [], {
   pullRequestTarget: trustedTargetFor(executableTestAuthority, nestedExecutableTestRange.baseSha),
-}).runCandidateValidation(nestedExecutableTestTask.id, nestedExecutableTestFixture.path, "runner-a", () => {
-  nestedValidationInvoked = true;
-  return "nested-unsafe";
-});
+  validation: { repositoryPath: nestedExecutableTestFixture.path, run: () => {
+    nestedValidationInvoked = true;
+    return { ok: true, detail: "nested-unsafe" };
+  } },
+}).runCandidateValidation(nestedExecutableTestTask.id, "runner-a");
 assert.equal(nestedValidation.code, "release_denied", "Nested executable test helpers must be rejected before their validator runs.");
 assert.equal(nestedValidationInvoked, false, "The controller must not execute changed nested test helpers under standing authority.");
 assert.equal(
@@ -381,6 +527,9 @@ const outOfScope = assessFixture(authority, {
   candidate: outOfScopeRange,
 }, outOfScopeFixture);
 assert.equal(outOfScope.pullRequestEligible, false, "Every verified file must be within the authority scope.");
+const broadAuthority = { ...authority, allowedSystems: [...authority.allowedSystems, "events" as const] };
+const taskScopedAssessment = assessFixture(broadAuthority, { ...candidateTask, candidate: outOfScopeRange }, outOfScopeFixture);
+assert.equal(taskScopedAssessment.pullRequestEligible, false, "A UI task cannot prepare an events candidate even when its broader authority permits events.");
 
 const eventsAuthority: StandingAuthority = {
   ...authority,
@@ -473,6 +622,7 @@ runGit(fixture.path, ["remote", "set-url", "origin", scpCredentialRemote]);
 const scpSanitizedRange = inspectGitRange(fixture.path, fixture.baseSha, fixture.headSha);
 assert.equal(scpSanitizedRange.repositoryRemote, "github.com:rafaeldeak-lab/dzn-network.git", "SCP-style remote user credentials must be removed before remote metadata is retained.");
 assert.equal(JSON.stringify(scpSanitizedRange).includes("deploy-secret"), false, "Candidate metadata must never retain SCP-style remote credentials.");
+runGit(fixture.path, ["remote", "set-url", "origin", authority.repositoryRemote]);
 
 const failedEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", [
   ...trustedEvidenceFor(candidateTask, fixture.headSha),
@@ -482,6 +632,19 @@ assert.equal(failedEvidence.pullRequestEligible, false, "A current-head failed v
 
 const untrustedEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha).map((item) => ({ ...item, source: "untrusted-runner" as "authority-controller" })));
 assert.equal(untrustedEvidence.pullRequestEligible, false, "Self-reported evidence must not satisfy controller-owned release evidence requirements.");
+
+const staleBaseEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha)
+  .map((item) => ({ ...item, candidateBase: "0".repeat(40) })));
+assert.equal(staleBaseEvidence.pullRequestEligible, false, "Evidence for the same head against a different base must not be reused.");
+const staleDiffEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha)
+  .map((item) => ({ ...item, candidateDiffSha256: "0".repeat(64) })));
+assert.equal(staleDiffEvidence.pullRequestEligible, false, "Evidence must match the independently verified diff, not just the head.");
+const staleReview = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha)
+  .map((item) => item.kind === "independent-review" ? { ...item, candidateBase: "0".repeat(40) } : item));
+assert.equal(staleReview.pullRequestEligible, false, "Current tests and preview cannot make a stale independent review valid.");
+const legacyEvidence = assessFixture(authority, candidateTask, fixture, "runner-a", trustedEvidenceFor(candidateTask, fixture.headSha)
+  .map((item) => ({ ...item, candidateBase: undefined, candidateDiffSha256: undefined }) as unknown as TrustedEvidenceReceipt));
+assert.equal(legacyEvidence.pullRequestEligible, false, "Old receipts without the full candidate binding must fail closed.");
 
 const unavailableControllerRecord = createAuthorityController(authority.id, {
   getAuthorityRecord: (authorityId) => authorityId === authority.id
@@ -495,12 +658,20 @@ const unavailableControllerRecord = createAuthorityController(authority.id, {
   tryClaimTaskLease: () => ({ ok: false, code: "lease_inactive", message: "unavailable" }),
   tryTransitionTask: () => ({ ok: false, code: "invalid_transition", message: "unavailable" }),
   tryRecordMergedPullRequest: () => ({ ok: false, code: "release_denied", message: "unavailable" }),
-}).assessLowRiskPullRequest(candidateTask.id, fixture.path, "runner-a");
+}, { repositoryPath: fixture.path, run: () => ({ ok: true, detail: "unused" }) }).assessLowRiskPullRequest(candidateTask.id, "runner-a");
 assert.equal(unavailableControllerRecord.pullRequestEligible, false, "An unavailable controller record must fail closed.");
 
-const unavailableTargetProvider = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha))
-  .assessLowRiskPullRequest(candidateTask.id, fixture.path, "runner-a");
+const unavailableTargetProvider = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), { validation: { repositoryPath: fixture.path, run: () => ({ ok: true, detail: "unused" }) } })
+  .assessLowRiskPullRequest(candidateTask.id, "runner-a");
 assert.equal(unavailableTargetProvider.pullRequestEligible, false, "Pull-request eligibility must fail closed when the controller-owned target provider is unavailable.");
+const unavailableRepository = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), { pullRequestTarget: trustedTargetFor(authority, fixture.baseSha) })
+  .assessLowRiskPullRequest(candidateTask.id, "runner-a");
+assert.equal(unavailableRepository.pullRequestEligible, false, "Pull-request eligibility must fail closed without a host-owned repository.");
+const trustedAssessment = controller(authority, candidateTask, trustedEvidenceFor(candidateTask, fixture.headSha), {
+  pullRequestTarget: trustedTargetFor(authority, fixture.baseSha), validation: { repositoryPath: fixture.path, run: () => ({ ok: true, detail: "unused" }) },
+});
+const attemptedRedirect = Reflect.apply(trustedAssessment.assessLowRiskPullRequest, trustedAssessment, [candidateTask.id, "runner-a", "untrusted-path"]);
+assert.equal(attemptedRedirect.pullRequestEligible, true, "Extra runner arguments cannot replace the host-owned assessment repository.");
 
 const unreadableBlobFixture = makeGitFixture("components/games/large-controller-note.tsx", `export const note = \"${"a".repeat(1_100_000)}\";\n`);
 const unreadableBlobRange = inspectGitRange(unreadableBlobFixture.path, unreadableBlobFixture.baseSha, unreadableBlobFixture.headSha);
@@ -663,7 +834,8 @@ function makeAuthGuardRemovalFixture() {
 function assessFixture(authorityArg: StandingAuthority, taskArg: AuthorityTask, fixtureArg: { path: string; baseSha: string }, actingRunnerId = "runner-a", evidence = trustedEvidenceFor(taskArg, taskArg.candidate?.headSha ?? "")) {
   return controller(authorityArg, taskArg, evidence, {
     pullRequestTarget: trustedTargetFor(authorityArg, fixtureArg.baseSha),
-  }).assessLowRiskPullRequest(taskArg.id, fixtureArg.path, actingRunnerId);
+    validation: { repositoryPath: fixtureArg.path, run: () => ({ ok: true, detail: "unused" }) },
+  }).assessLowRiskPullRequest(taskArg.id, actingRunnerId);
 }
 
 function transitionFixture(authorityArg: StandingAuthority, taskArg: AuthorityTask, nextState: AuthorityTaskState = "authorised", runnerId = "runner-a") {
@@ -674,9 +846,9 @@ function controller(
   authorityArg: StandingAuthority,
   taskOrTasks: AuthorityTask | AuthorityTask[],
   evidence: TrustedEvidenceReceipt[],
-  options: { mergeReceipt?: TrustedMergedPullRequestReceipt; pullRequestTarget?: TrustedPullRequestTarget } = {},
+  options: { mergeReceipt?: TrustedMergedPullRequestReceipt; pullRequestTarget?: TrustedPullRequestTarget; validation?: HostValidation } = {},
 ) {
-  return createAuthorityController(authorityArg.id, controllerRecords(authorityArg, taskOrTasks, evidence, options));
+  return createAuthorityController(authorityArg.id, controllerRecords(authorityArg, taskOrTasks, evidence, options), options.validation);
 }
 
 function controllerRecords(
@@ -697,7 +869,7 @@ function controllerRecords(
     getPullRequestTarget: (authorityId) => authorityId === authorityArg.id && options.pullRequestTarget
       ? { ...options.pullRequestTarget }
       : undefined,
-    getEvidenceReceipts: (authorityId, taskId, candidateHeadSha) => authorityId === authorityArg.id && tasks.get(taskId)?.candidate?.headSha === candidateHeadSha
+    getEvidenceReceipts: (authorityId, taskId, candidate) => authorityId === authorityArg.id && tasks.get(taskId)?.candidate?.headSha === candidate.headSha
       ? evidence
       : [],
     tryClaimTaskLease: (authorityId, taskId, runnerId, guard) => {
@@ -763,25 +935,16 @@ function controllerRecords(
       tasks.set(taskId, copyTask(result.task));
       return { source: "authority-controller" as const, recordedAt: result.task.updatedAt, task: copyTask(result.task) };
     },
-    tryRecordMergedPullRequest: (authorityId, taskId) => {
+    tryRecordMergedPullRequest: (authorityId, taskId, guard) => {
       const current = tasks.get(taskId);
       const receipt = options.mergeReceipt;
       if (authorityId !== authorityArg.id || !current || !receipt) {
         return { ok: false, code: "release_denied", message: "No controller-owned provider merge receipt is available." };
       }
-      if (current.state !== "ready-to-release") {
-        return { ok: false, code: "invalid_transition", message: "Only the persisted ready task may be released." };
-      }
-      if (receipt.source !== "pull-request-provider"
-        || receipt.repositoryRemote !== authorityArg.repositoryRemote
-        || receipt.branch !== authorityArg.targetBranch
-        || receipt.candidateHeadSha !== current.candidate?.headSha
-        || !/^[0-9a-f]{7,64}$/i.test(receipt.mergeCommitSha)
-        || !Number.isSafeInteger(receipt.pullRequestNumber)
-        || receipt.pullRequestNumber < 1
-        || !Number.isFinite(new Date(receipt.mergedAt).getTime())) {
-        return { ok: false, code: "release_denied", message: "Provider merge receipt does not match the controller-owned task." };
-      }
+      const guardDecision = guard(copyAuthority(authorityArg), copyTask(current), { ...receipt });
+      if (!guardDecision.ok) return guardDecision;
+      // The fake deliberately relies on the guard for these checks, so tests
+      // fail if the controller stops checking current authority or receipt.
       const released = {
         ...copyTask(current),
         state: "released" as const,
@@ -886,11 +1049,13 @@ function trustedEvidenceFor(taskArg: AuthorityTask, candidateHead: string, indep
   ];
 }
 
-function trustedEvidenceReceipt(taskArg: AuthorityTask, evidence: Omit<TrustedEvidenceReceipt, "authorityId" | "taskId" | "recordedAt" | "source">): TrustedEvidenceReceipt {
+function trustedEvidenceReceipt(taskArg: AuthorityTask, evidence: Omit<TrustedEvidenceReceipt, "authorityId" | "taskId" | "candidateBase" | "candidateDiffSha256" | "recordedAt" | "source">): TrustedEvidenceReceipt {
   return {
     ...evidence,
     authorityId: authority.id,
     taskId: taskArg.id,
+    candidateBase: taskArg.candidate?.baseSha ?? "",
+    candidateDiffSha256: taskArg.candidate?.diffSha256 ?? "",
     recordedAt: now,
     source: "authority-controller",
   };
