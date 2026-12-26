@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "satellite-server-map-preview",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "Explore the Earth on the Server map",
+    summary: "Drag the globe, zoom in or jump to a city to see its coordinates. The preview uses reference cities. Sign in to see linked servers.",
+    href: "/#map",
+  },
+  {
     id: "server-platform-checks",
     publishedAt: "2026-12-26",
     audience: "Server owners",

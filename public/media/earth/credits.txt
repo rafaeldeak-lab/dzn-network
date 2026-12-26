@@ -1,0 +1,48 @@
+DZN | World preview
+
+This is a geographic illustration. Sunlight, cloud movement and routes are
+artistic. Markers identify reference cities only. No network activity, server
+locations, live weather or current time of day are represented.
+
+Day | Blue Marble, NASA Earth Observatory, Reto Stöckli, NASA Goddard
+https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/
+4096 x 2048 JPEG distributed with three-globe (license below), encoded as WebP.
+https://github.com/vasturiano/three-globe/blob/master/example/img/earth-blue-marble.jpg
+Git blob e673a7c5e3da3f299d70c9daf608db4f6f9f2682
+
+Clouds | NASA Goddard, Reto Stöckli and Robert Simmon, Blue Marble
+https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57747/cloud_combined_8192.tif
+Lights | NASA Earth Observatory, Earth at Night 2016, Suomi NPP VIIRS
+https://science.nasa.gov/earth/earth-observatory/earth-at-night/maps/
+From the NASA copies at https://github.com/voltura/voltura-worlds/tree/main/assets/orbit
+earth-clouds.jpg (86d8b2d16dbafbcb1aa5cd996cbab2b0afc9606b) and
+earth-night-2016.jpg (a7806b568ded2cdf757f26a46c1e26dabcacdf5c).
+Grayscale, compressed for the web. DZN adds lighting and colour.
+NASA does not endorse this site.
+
+Cities | Made with Natural Earth. Free vector data at naturalearthdata.com
+1:110m populated places, WGS84 longitude and latitude in decimal degrees.
+https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_populated_places_simple.geojson
+Git blob f89d94fbb541264c8ae5593b71a269dd3ca6ddbd
+
+MIT License
+
+Copyright (c) 2019 Vasco Asturiano
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

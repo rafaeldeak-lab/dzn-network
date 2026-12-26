@@ -2,44 +2,14 @@
 
 import Image from "next/image";
 import dynamic from "next/dynamic";
-import type { DznOperationalGlobeNode } from "./dzn-operational-globe";
 import { ArrowLeft, ArrowUpRight, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
-const DznOperationalGlobe = dynamic(
-  () => import("./dzn-operational-globe").then((module) => module.DznOperationalGlobe),
+const DiscoveryEarth = dynamic(
+  () => import("./discovery-earth").then((module) => module.DiscoveryEarth),
   { ssr: false },
 );
-
-function discoveryCountry(id: string, country: string, region: string, latitude: number, longitude: number): DznOperationalGlobeNode {
-  return {
-    id,
-    name: country + " community",
-    display_name: country,
-    slug: null,
-    mode: "Discovery preview",
-    server_type: "Console",
-    status: "active",
-    sync_status: "active",
-    region,
-    country,
-    location_label: country,
-    x: ((longitude + 180) / 360) * 100,
-    y: ((90 - latitude) / 180) * 100,
-    active: true,
-    approximate: true,
-  };
-}
-
-const DISCOVERY_COUNTRY_NODES: DznOperationalGlobeNode[] = [
-  discoveryCountry("showcase-united-states", "United States", "North America", 39, -98),
-  discoveryCountry("showcase-united-kingdom", "United Kingdom", "Europe", 55, -3),
-  discoveryCountry("showcase-brazil", "Brazil", "South America", -10, -55),
-  discoveryCountry("showcase-japan", "Japan", "Asia", 36, 138),
-  discoveryCountry("showcase-australia", "Australia", "Oceania", -25, 133),
-  discoveryCountry("showcase-south-africa", "South Africa", "Africa", -29, 24),
-];
 
 export type DznFeatureArtworkVariant =
   | "network"
@@ -77,14 +47,7 @@ const motionArt: Record<DznFeatureArtworkVariant, ReactNode> = {
       <path className="dzn-art__trace dzn-art__trace--fine" d="M120 96 H884" />
     </>
   ),
-  discovery: (
-    <>
-      <path className="dzn-art__trace dzn-art__trace--map" d="M131 390 C218 337 235 259 342 260 S469 180 575 205 748 309 876 162" />
-      <circle className="dzn-art__pulse" cx="342" cy="260" r="21" />
-      <circle className="dzn-art__pulse dzn-art__pulse--late" cx="575" cy="205" r="17" />
-      <circle className="dzn-art__pulse dzn-art__pulse--later" cx="876" cy="162" r="20" />
-    </>
-  ),
+  discovery: null,
   "player-hub": (
     <>
       <circle className="dzn-art__orbit" cx="245" cy="274" r="115" />
@@ -442,10 +405,10 @@ export function DznFeatureArtwork({
   return (
     <div
       className={"dzn-feature-artwork dzn-feature-artwork--" + variant}
-      aria-hidden={variant === "player-hub" ? undefined : true}
+      aria-hidden={variant === "player-hub" || variant === "discovery" ? undefined : true}
     >
       {variant === "discovery" ? (
-        <DznOperationalGlobe nodes={DISCOVERY_COUNTRY_NODES} showcase />
+        <DiscoveryEarth />
       ) : variant === "leaderboards" ? (
         <LeaderboardFeaturePreview />
       ) : variant === "player-hub" ? (
