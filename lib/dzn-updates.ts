@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "live-feed-server-rotation",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Servers",
+    title: "Every public server gets a turn in the live feed",
+    summary: "Browse compact server cards on desktop and mobile. Each page stays in place for 12 seconds. Swipe or use the arrows to go back, and select a server to open its profile.",
+    href: "/#feed",
+  },
+  {
     id: "server-map-city-browser",
     publishedAt: "2026-12-26",
     audience: "Everyone",
