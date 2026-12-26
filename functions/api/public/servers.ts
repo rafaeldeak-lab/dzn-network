@@ -373,8 +373,7 @@ export async function getPublicServersPayload(env: Env, slug: string | null, vie
     return getPublicServerProfileFastPayload(env, slug, viewerLoggedIn);
   }
 
-  const [rows, rankedServers] = await Promise.all([queryPublicServers(env), getRankedPublicServers(env, 500)]);
-  const rankingById = new Map(rankedServers.map((server) => [server.server_id, server]));
+  const [rows, rankingById] = await Promise.all([queryPublicServers(env), directoryRankings(env)]);
   const publicRows = slug ? await findPublicServerRowsBySlug(env, rows, slug) : rows;
   const reviewSummaries = await getPublicServerRatingSummaries(env, publicRows.map((row) => row.id));
   const badgeAwardMap = await getPublicBadgeAwardMap(env, publicRows.map((row) => row.id));
@@ -405,8 +404,15 @@ export async function getPublicServersPayload(env: Env, slug: string | null, vie
   return { ok: true, servers, ...buildPublicServerVisibilityGroups(servers), stats: buildPublicStats(servers), access_level: viewerLoggedIn ? "full" : "preview", is_locked: !viewerLoggedIn };
 }
 
+// Resolve global positions once, before applying discovery order or UI filters.
+// The leaderboard orders ties and assigns positions across all game modes.
+async function directoryRankings(env: Env) {
+  const ranked = await getRankedPublicServers(env, 500);
+  return new Map(ranked.map(server => [server.server_id, server]));
+}
+
 async function getPublicServersPreviewPayload(env: Env) {
-  const rows = await queryPublicServersPreview(env);
+  const [rows, rankingById] = await Promise.all([queryPublicServersPreview(env), directoryRankings(env)]);
   const [reviewSummaries, badgeAwardMap] = await Promise.all([
     getPublicServerRatingSummaries(env, rows.map((row) => row.id)),
     getPublicBadgeAwardMap(env, rows.map((row) => row.id)),
@@ -414,6 +420,7 @@ async function getPublicServersPreviewPayload(env: Env) {
   const servers = (await Promise.all(rows.map((row) => toSafePublicServerPreview(
     env,
     row,
+    rankingById.get(row.id)?.rank ?? null,
     reviewSummaries.get(row.id) ?? emptyPublicServerRatingSummary(),
     badgeAwardMap.get(row.id) ?? null,
   ))))
@@ -1299,6 +1306,7 @@ async function toSafePublicServer(
 async function toSafePublicServerPreview(
   env: Env,
   row: PublicServerRow,
+  rank: number | null,
   reviewSummary: PublicServerRatingSummary,
   badgeAwardData: { awards: ServerBadgeAwardRow[]; crownCodes: string[] } | null,
 ): Promise<SafePublicServer | null> {
@@ -1337,7 +1345,7 @@ async function toSafePublicServerPreview(
     longest_kill: 0,
     kd: calculatePublicServerKd(totalKills, numberOrZero(row.ranked_deaths)).value,
     kd_label: calculatePublicServerKd(totalKills, numberOrZero(row.ranked_deaths)).label,
-    rank: null,
+    rank,
     score: 0,
     score_label: readable ? "ADM synced" : "Pending",
   };
