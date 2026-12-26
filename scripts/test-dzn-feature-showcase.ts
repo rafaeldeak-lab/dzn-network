@@ -47,13 +47,23 @@ for (const [feature, artwork] of artworkPairs) {
 }
 assert.match(homeSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
-assert.match(artworkSource, /variant === "events"[\s\S]*?<ServerWarsPreview poster=\{src\}/, "The events card must use the bracket movie with its own poster.");
+assert.match(artworkSource, /variant === "events"[\s\S]*?<FeatureFilm src="\/media\/feature-artwork\/events-bracket\.mp4" poster=\{src\}/, "The events card must use the bracket movie with its own poster.");
+assert.match(homeSource, /<DznFeatureShowcase signedIn=\{isLoggedIn\} checking=\{isAuthLoading\}/);
+assert.match(showcaseSource, /guestRankings = feature\.id === "leaderboards" && !checking && !signedIn/);
+assert.match(showcaseSource, /guestRankings \? \([\s\S]*?rankings-guest\.mp4[\s\S]*?rankings-guest\.webp[\s\S]*?\) : \([\s\S]*?<DznFeatureArtwork/);
+assert.match(artworkSource, /variant === "leaderboards"[\s\S]*?<LeaderboardFeaturePreview/);
+const rankingsFilm = readFileSync("public/media/feature-artwork/rankings-guest.mp4");
+assert.equal(rankingsFilm.toString("ascii", 4, 8), "ftyp");
+assert.ok(rankingsFilm.length < 2_000_000, "Keep the guest reel under 2 MB.");
+assert.ok(rankingsFilm.indexOf("moov") > 0 && rankingsFilm.indexOf("moov") < rankingsFilm.indexOf("mdat"));
+assert.equal(rankingsFilm.includes("soun"), false, "The silent guest preview must not bundle an audio track.");
+assert.equal(readFileSync("public/media/feature-artwork/rankings-guest.webp").toString("ascii", 8, 12), "WEBP");
 const bracketMovie = readFileSync("public/media/feature-artwork/events-bracket.mp4");
 assert.equal(bracketMovie.toString("ascii", 4, 8), "ftyp");
 assert.ok(bracketMovie.length < 1_000_000, "Keep the card preview below 1 MB.");
 assert.ok(bracketMovie.indexOf("moov") > 0 && bracketMovie.indexOf("moov") < bracketMovie.indexOf("mdat"), "Put MP4 metadata first for quick playback.");
 assert.match(artworkSource, /if \(failed \|\| reducedMotion\)[\s\S]*?<Image src=\{poster\}/, "The bracket must remain visible without motion or playback.");
-assert.match(artworkSource, /!visible \|\| document.hidden[\s\S]*?video\.pause\(\)[\s\S]*?events-bracket\.mp4/, "Defer the video until the card is visible.");
+assert.match(artworkSource, /!visible \|\| document.hidden[\s\S]*?video\.pause\(\)[\s\S]*?video\.src = src;[\s\S]*?video\.play\(\)/, "Defer the video until the card is visible.");
 assert.match(artworkSource, /variant === "discovery"[\s\S]*?DznOperationalGlobe nodes=\{DISCOVERY_COUNTRY_NODES\} showcase/, "Server discovery must use the animated geographic globe.");
 assert.match(artworkSource, /"United States"[\s\S]*?"United Kingdom"[\s\S]*?"Brazil"[\s\S]*?"Japan"[\s\S]*?"Australia"[\s\S]*?"South Africa"/, "The discovery globe must show named country pins.");
 assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "The showcase globe must complete a continuous full 360 degree rotation.");
