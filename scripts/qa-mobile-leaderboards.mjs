@@ -258,6 +258,19 @@ if (process.argv.includes("--serve")) {
       assert.equal(await page.getByRole("table", { name: "Top Players", exact: true }).count(), 0, "Failed Survival requests must not show the previous mode's players");
       await page.getByRole("button", { name: "All Modes", exact: true }).click();
       await page.getByRole("table", { name: "Top Players", exact: true }).waitFor();
+      const leaders = [{ ...directoryPlayerRows[0], total_time_alive_seconds: 455685 }];
+      await page.route("**/api/public/leaderboards?mode=survival", route => route.fulfill({
+        json: { ...boards, top_players: leaders, player_leaderboards: { total_survival_time_alive: leaders } },
+      }));
+      await page.getByRole("button", { name: "Official Survival", exact: true }).click();
+      const survival = page.getByRole("table", { name: "Survival Time", exact: true });
+      const time = survival.getByText("126:34:45", { exact: true });
+      await time.waitFor();
+      for (const width of [320, 820]) {
+        await page.setViewportSize({ width, height: 844 });
+        await checkCompactPlayerRow(survival, width === 320 ? 125 : 65);
+        assert.equal(await time.evaluate(el => el.getClientRects().length), 1, "Keep the survival timer on one line.");
+      }
       await context.close();
       results.push({ route: "leaderboards-mode-failure", width: 390, mode: "survival", surfaced: true });
 

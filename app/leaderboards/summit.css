@@ -402,6 +402,12 @@
 @media (min-width: 761px) {
   .summit .leaderboard-ref-area--players .leaderboard-ref-table td { height: 44px; padding-block: 3px !important; }
   .summit .leaderboard-ref-area--players .leaderboard-ref-table td a { min-height: 34px; }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table :is(th, td):nth-child(n+4) {
+    width: 10% !important;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table td:nth-child(n+4) { white-space: nowrap; }
 }
 @media (max-width: 760px) {
   .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row {
@@ -482,6 +488,16 @@
     text-transform: none;
   }
 }
+@media (max-width: 385px) {
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row {
+    grid-template-columns: minmax(0, .72fr) minmax(0, 1.3fr) minmax(0, 1.09fr) minmax(0, .89fr);
+  }
+}
+@media (max-width: 760px) {
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row:has(td[data-label="Time alive"]) {
+    grid-template-columns: minmax(0, 1.27fr) minmax(0, .59fr) minmax(0, 1.08fr) minmax(0, 1.06fr);
+  }
+}
 @media (max-width: 430px) {
   .summit-title { min-height: 216px; padding: 12px; }
   .summit .summit-art { inset: 0 0 214px auto; width: 44%; }
@@ -558,14 +574,3 @@
 }
 @keyframes summit-enter { from { opacity: .25; transform: translateY(7px); } }
 @keyframes summit-mark { from { transform: scale(.75) rotate(-15deg); } 60% { transform: scale(1.15); } }
-@media (max-width: 375px) {
-  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row {
-    grid-template-columns: minmax(0, .72fr) minmax(0, 1.3fr) minmax(0, 1.09fr) minmax(0, .89fr);
-  }
-  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:nth-child(n+4)::before { font-size: 9px; }
-}
-@media (max-width: 760px) {
-  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row:has(td[data-label="Time alive"]) {
-    grid-template-columns: minmax(0, 1.27fr) minmax(0, .59fr) minmax(0, 1.08fr) minmax(0, 1.06fr);
-  }
-}
