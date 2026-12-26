@@ -1850,6 +1850,28 @@ async function run() {
       Date.now = originalNow;
     }
   });
+  await test("advanced labels match the selected category even with stale detected metadata", async ({ db, env }) => {
+    seedPublicMedia(db);
+    const deathmatch = scope.linkedServerId;
+    const survival = "same-guild-other-server";
+    db.sqlite.prepare("UPDATE linked_servers SET server_category = 'pve' WHERE id NOT IN (?, ?)").run(deathmatch, survival);
+    db.sqlite.prepare("UPDATE linked_servers SET server_mode = 'PVP / PVE' WHERE id = ?").run(deathmatch);
+    db.sqlite.prepare("UPDATE linked_servers SET server_category = 'survival', server_mode = 'PVP' WHERE id = ?").run(survival);
+    for (const id of [deathmatch, survival]) {
+      db.sqlite.prepare(`INSERT INTO kill_events (id, linked_server_id, killer_name, victim_name, distance, occurred_at)
+        VALUES (?, ?, 'Synthetic attacker', 'Synthetic victim', 140, '2026-09-19T00:00:00Z')`).run(`mode-${id}`, id);
+    }
+    for (const [mode, id, type] of [["deathmatch", deathmatch, "DEATHMATCH"], ["survival", survival, "SURVIVAL"]] as const) {
+      const payload = await getPublicAdvancedLeaderboardsPayload(env, { mode });
+      const rows = payload.boards.flatMap(board => board.rows);
+      assert.ok(rows.length > 0, `Expected advanced results for ${mode}`);
+      for (const row of rows) {
+        assert.equal(row.serverId, id);
+        assert.equal(row.serverMode, type);
+      }
+      assert.equal((await getServerAdvancedShowcasePayload(env, id))?.server.mode, type);
+    }
+  });
   await test("exact grant highlights only NukeTown without changing global advanced ranks beyond the metadata window", async ({ db, env }) => {
     seedPublicMedia(db);
     for (let index = 0; index < 501; index += 1) {
