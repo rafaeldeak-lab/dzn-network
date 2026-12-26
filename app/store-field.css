@@ -12,6 +12,8 @@
 .dzn-art-dialog .dzn-field-stage { height:78dvh }
 .dzn-field-banner { position:relative; isolation:isolate; color:white; background:linear-gradient(116deg,#070c17 28%,color-mix(in srgb,var(--tint) 20%,#080d16)); border-block:1px solid color-mix(in srgb,var(--tint) 40%,transparent); overflow:hidden; padding:12px 16px; text-align:left }
 .dzn-field-banner::before { content:""; position:absolute; inset:0 0 0 22%; background:var(--portrait) 50% var(--focal)/cover; mask-image:linear-gradient(90deg,transparent 20%,black 68%,#0007); z-index:-1 }
+.dzn-field-banner > .dzn-event-strip { position:absolute; inset:0 0 0 22%; width:78%; height:100%; object-fit:cover; object-position:50% var(--focal); mask-image:linear-gradient(90deg,transparent 16%,black 56%,black 95%,#0007); z-index:-1; pointer-events:none }
+.dzn-field-banner:has(video.dzn-event-strip, canvas.dzn-event-strip[data-drawn])::before { opacity:0 }
 .dzn-field-banner > canvas.dzn-art-motion { z-index:-1; mask-image:linear-gradient(90deg,transparent 12%,black 65%) }
 .dzn-field-banner small,.dzn-field-banner strong { display:block; text-shadow:0 2px 5px #000; overflow-wrap:anywhere }
 .dzn-field-banner small { color:var(--tint); font:700 10px/1.6 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.08em }

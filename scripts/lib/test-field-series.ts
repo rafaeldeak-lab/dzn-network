@@ -2,7 +2,7 @@ import { mock } from "node:test";
 import { drawCrate, reserveCrate, uniqueDelivery } from "../../functions/_lib/crate-packs";
 import { crateMarket, crateReview, crateTerms, crateTiers, editionArt, editionFor, editions, fixedContents, tierPool } from "../../lib/crate-editions";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { fieldSeries, fieldTypes } from "../../lib/store-field-series";
 import { createOrResumeStoreCheckout, listPublishedStore, listStorePurchases, reconcileStoreWebhook, storeRuntime } from "../../functions/_lib/store-commerce";
@@ -87,6 +87,21 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     for (const [i, design] of fieldSeries.entries()) {
       assert.ok(existsSync("public" + design.image));
       if (design.video) assert.ok(existsSync("public" + design.video));
+      if (design.type === "event_presentation_theme") {
+        assert.equal(design.video, design.image.replace(/\.webp$/, ".mp4"));
+        assert.equal(design.previewVideo, design.image.replace(/\.webp$/, "-preview.mp4"));
+        for (const [file, height, budget] of [[design.video, 1200, 6_500_000], [design.previewVideo, 600, 2_000_000]] as const) {
+          const mp4 = readFileSync("public" + file);
+          const table = mp4.indexOf("stsd");
+          const moov = mp4.indexOf("moov"), mdat = mp4.indexOf("mdat");
+          assert.ok(moov > 0 && table > moov && table < mdat);
+          const avc = table + 16;
+          assert.equal(mp4.toString("ascii", avc, avc + 4), "avc1");
+          assert.equal(mp4.subarray(moov, mdat).includes("soun"), false);
+          assert.deepEqual([mp4.readUInt16BE(avc + 28), mp4.readUInt16BE(avc + 30)], [design.aspect * height, height]);
+          assert.ok(mp4.length < budget);
+        }
+      }
       assert.equal(design.price, design.type === "supporter_pack" ? 300 : 200);
       const input = { ...first, fieldKey: design.key, expectedAmount: design.price };
       const released = await publish(ownerContext("publish", input));
