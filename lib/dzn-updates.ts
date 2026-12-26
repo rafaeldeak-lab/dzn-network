@@ -21,7 +21,7 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     audience: "Everyone",
     category: "Community",
     title: "DZN Comms safety checks improved",
-    summary: "DZN Comms allows everyday mild wording, screens displayed chat names, and blocks abusive content, spam, external links, contact details and obvious secrets. Contact support if a harmless message is blocked.",
+    summary: "DZN Comms allows everyday mild wording, screens displayed chat names, and blocks abuse, spam, external links and personal information. Contact support if harmless content is blocked.",
     href: "/community#global-chat",
   },
   {
