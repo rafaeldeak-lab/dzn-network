@@ -2,8 +2,9 @@
 
 import { matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
 import { serverModeLabel } from "@/lib/server-modes";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Eye, RadioTower, Star, Users } from "lucide-react";
+import { RAIL_BLOCK, railPage, railPageSize } from "@/lib/server-rail-pages";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, ChevronLeft, ChevronRight, Eye, Radio, RadioTower, Star, Users } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { formatLifetimeListingViews, preserveLifetimeListingViews, rememberLifetimeListingViews } from "@/lib/listing-view-display";
@@ -32,6 +33,8 @@ type RailItem = {
 type RailResponse = {
   ok: boolean;
   items?: RailItem[];
+  total?: number;
+  block?: number;
   generated_at?: string;
   stale?: boolean;
 };
@@ -68,6 +71,7 @@ export function createRailLoader({
     try {
       const response = await fetchRail(requestController.signal);
       const payload = response.ok ? await response.json() as RailResponse : null;
+      if (disposed) return;
       if (payload?.ok && Array.isArray(payload.items)) onPayload(payload);
       else onUnavailable();
     } catch {
@@ -89,7 +93,13 @@ export function createRailLoader({
   };
 }
 
-export function LiveServerRail({ className = "", filter = "All" }: { className?: string; filter?: PublicServerDirectoryFilter }) {
+type RailProps = { className?: string; filter?: PublicServerDirectoryFilter };
+
+export function LiveServerRail(props: RailProps) {
+  return <ServerRotation key={props.filter ?? "All"} {...props} />;
+}
+
+function ServerRotation({ className = "", filter = "All" }: RailProps) {
   const [items, setItems] = useState<RailItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [responseStale, setResponseStale] = useState(false);
@@ -100,7 +110,53 @@ export function LiveServerRail({ className = "", filter = "All" }: { className?:
   const initialRetryUsesFreshRequestRef = useRef(false);
   const loaderRef = useRef<ReturnType<typeof createRailLoader> | null>(null);
 
+  const container = useRef<HTMLElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState(4);
+  const [total, setTotal] = useState(0);
+  const [index, setIndex] = useState(0);
+  const [request, setRequest] = useState({ block: 0, target: -1, from: 0 });
+  const [changing, setChanging] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const [hover, setHover] = useState(false);
+  const [touching, setTouching] = useState(false);
+  const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
+  const ignoreClickUntil = useRef(0);
+  const focusSlot = useRef<number | null>(null);
+  const impressions = useRef(new Set<string>());
+
   useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    const resize = new ResizeObserver(([entry]) => setSize(railPageSize(entry.contentRect.width)));
+    resize.observe(element);
+    let inView = false;
+    const visibility = () => setVisible(inView && document.visibilityState === "visible");
+    const observer = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      visibility();
+    });
+    observer.observe(element);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      resize.disconnect();
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
+
+  useEffect(() => {
+    let block = request.block;
+    let confirmedBlock = request.from;
+    let target: number | null = request.target;
+    let selectingFirstBlock = false;
+    const keepCurrentBlock = () => {
+      block = confirmedBlock;
+      target = null;
+      setChanging(false);
+      setResponseStale(true);
+    };
     const clearInitialRetry = () => {
       if (initialRetryTimerRef.current !== null) window.clearTimeout(initialRetryTimerRef.current);
       initialRetryTimerRef.current = null;
@@ -117,7 +173,7 @@ export function LiveServerRail({ className = "", filter = "All" }: { className?:
     };
 
     const loader = createRailLoader({
-      fetchRail: (signal) => fetch("/api/public/server-rail", {
+      fetchRail: (signal) => fetch(`/api/public/server-rail?block=${block}${filter === "All" ? "" : `&mode=${encodeURIComponent(filter)}`}`, {
           cache: initialRetryUsesFreshRequestRef.current ? "no-store" : "default",
           headers: { accept: "application/json" },
           signal,
@@ -134,20 +190,41 @@ export function LiveServerRail({ className = "", filter = "All" }: { className?:
           setResponseStale(true);
           return;
         }
+        if (isStaleEmptyRailResponse(payload)) return keepCurrentBlock();
+        const count = payload.total ?? dedupeRailItems(payload.items ?? []).length;
+        const payloadBlock = payload.block ?? 0;
+        // Pick a page uniformly per visit, including a partial final page.
+        // Don't flash or count the first block if a later one was drawn.
+        if (target === -1) {
+          const width = railPageSize(container.current?.clientWidth ?? 0);
+          target = Math.floor(Math.random() * Math.ceil(count / width)) * width;
+          const first = Math.floor(target / RAIL_BLOCK);
+          if (first !== payloadBlock) {
+            selectingFirstBlock = true;
+            setRequest({ block: first, target, from: 0 });
+            return;
+          }
+        }
+        block = confirmedBlock = payloadBlock;
+        const requested = target;
+        setIndex((current) => {
+          const next = requested ?? current;
+          return Math.floor(next / RAIL_BLOCK) === payloadBlock && next < count ? next : payloadBlock * RAIL_BLOCK;
+        });
+        target = null;
+        setTotal(count);
+        setChanging(false);
         hasConfirmedResponseRef.current = true;
         initialFailureCountRef.current = 0;
         initialRetryUsesFreshRequestRef.current = false;
         clearInitialRetry();
         setReconnecting(false);
         const confirmedItems = (payload.items ?? []).map((item) => ({ ...item, viewsAllTime: rememberLifetimeListingViews(item.id, item.viewsAllTime) }));
-        setItems((currentItems) => (
-          payload.stale === true && payload.items?.length === 0 && currentItems.length > 0
-            ? currentItems
-            : mergeRailViewTotals(currentItems, confirmedItems)
-        ));
+        setItems((currentItems) => mergeRailViewTotals(currentItems, confirmedItems));
         setResponseStale(payload.stale === true);
       },
       onUnavailable: () => {
+        if (hasConfirmedResponseRef.current) return keepCurrentBlock();
         if (!hasConfirmedResponseRef.current && initialFailureCountRef.current === 0) {
           initialFailureCountRef.current += 1;
           scheduleInitialRetry();
@@ -157,7 +234,7 @@ export function LiveServerRail({ className = "", filter = "All" }: { className?:
         setReconnecting(false);
         setResponseStale(true);
       },
-      onSettled: () => setLoaded(true),
+      onSettled: () => { if (!selectingFirstBlock) setLoaded(true); },
     });
     loaderRef.current = loader;
 
@@ -176,35 +253,108 @@ export function LiveServerRail({ className = "", filter = "All" }: { className?:
       window.clearInterval(refreshTimer);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, []);
+  }, [request, filter]);
 
   const railItems = useMemo(
     () => dedupeRailItems(items).filter((item) => matchesPublicServerDirectoryMode(item.category, filter)),
     [items, filter],
   );
   const hasItems = railItems.length > 0;
-  if (filter !== "All" && !hasItems) return null;
+  const page = railPage(index, total, size);
+  const shown = railItems.slice(page.offset, page.offset + size);
 
+  useLayoutEffect(() => {
+    const grid = track.current;
+    if (!grid || changing || focusSlot.current === null) return;
+    const slot = focusSlot.current;
+    focusSlot.current = null;
+    if (grid.contains(document.activeElement) || document.activeElement === document.body) {
+      const links = grid.querySelectorAll("a");
+      links[Math.min(slot, links.length - 1)]?.focus({ preventScroll: true });
+    }
+  }, [page.start, changing]);
+
+  function move(step: number, byHand: boolean) {
+    if (changing || page.count < 2) return;
+    const grid = track.current;
+    if (grid && grid.contains(document.activeElement)) {
+      focusSlot.current = Array.from(grid.children).indexOf(document.activeElement!);
+    }
+    const next = railPage(index, total, size, step);
+    setManual(byHand);
+    if (next.block === page.block) {
+      setIndex(next.start);
+    } else {
+      setChanging(true);
+      setRequest({ block: next.block, target: next.start, from: page.block });
+    }
+  }
+
+  const status = !loaded ? "Loading listings" : reconnecting ? "Reconnecting listings" : responseStale ? "Latest data unavailable" : hasItems ? "Latest server data" : "No live listings";
   return (
-    <section className={`dzn-live-server-rail ${className}`} aria-label="Live DZN server rail">
+    <section ref={container} className={`dzn-live-server-rail ${className}`} aria-label="Live DZN server rail"
+      hidden={filter !== "All" && !hasItems}
+      data-hold={!visible || hover || touching || changing}
+      onKeyDown={(event) => {
+        if (page.count < 2 || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          move(event.key === "ArrowLeft" ? -1 : 1, true);
+        }
+      }}>
       <div className="dzn-live-server-rail__header">
-        <div>
-          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-cyan-100">Live DZN Server Rail</p>
-          <h2 className="mt-1 text-xl font-black uppercase text-white">Connected communities moving through the network</h2>
-        </div>
-        <span className="inline-flex items-center gap-2 rounded-lg border border-emerald-300/20 bg-emerald-400/10 px-3 py-2 text-[10px] font-black uppercase text-emerald-100">
-          <span className="h-2 w-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.9)]" aria-hidden="true" />
-          {!loaded ? "Loading listings" : reconnecting ? "Reconnecting listings" : responseStale ? "Latest data unavailable" : hasItems ? "Latest server data" : "No live listings"}
-        </span>
+        <h2><Radio aria-hidden="true" /> Live servers
+          <span className="rail-status" data-live={hasItems && !responseStale} title={status}>
+            <span className="sr-only">{status}</span>
+          </span>
+        </h2>
+        {page.count > 1 && hasItems && (
+          <div className="rail-controls">
+            <span aria-label={`Page ${page.page + 1} of ${page.count}`}>{page.page + 1} / {page.count}</span>
+            <button type="button" aria-label="Previous servers" aria-disabled={changing} onClick={() => move(-1, true)}><ChevronLeft aria-hidden="true" /></button>
+            <button type="button" aria-label="Next servers" aria-disabled={changing} onClick={() => move(1, true)}><ChevronRight aria-hidden="true" /></button>
+          </div>
+        )}
       </div>
       {hasItems ? (
-        <div className="dzn-live-server-rail__viewport" tabIndex={0}>
-          <div className={`dzn-live-server-rail__track ${railItems.length === 1 ? "dzn-live-server-rail__track--single" : ""}`}>
-            {railItems.map((item) => (
-              <RailCard key={railIdentity(item)} item={item} />
-            ))}
+        <>
+          {responseStale && <p className="rail-stale" role="status">Latest data unavailable</p>}
+          <div ref={track} className="dzn-live-server-rail__track" aria-busy={changing}
+            data-multiple={page.count > 1}
+            onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }}
+            onPointerLeave={() => setHover(false)}
+            onPointerDown={(e) => {
+              if (!e.isPrimary || e.pointerType === "mouse") return;
+              swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+              setTouching(true);
+            }}
+            onPointerCancel={() => { swipe.current = null; setTouching(false); }}
+            onPointerUp={(e) => {
+              const start = swipe.current;
+              if (!start || e.pointerId !== start.id) return;
+              swipe.current = null;
+              setTouching(false);
+              const dx = e.clientX - start.x;
+              if (Math.abs(dx) > 45 && Math.abs(dx) > 1.35 * Math.abs(e.clientY - start.y)) {
+                ignoreClickUntil.current = performance.now() + 500;
+                move(dx < 0 ? 1 : -1, true);
+              }
+            }}
+            onClickCapture={(e) => {
+              if (e.detail && performance.now() < ignoreClickUntil.current) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
+            }}>
+            {shown.map((item) => <RailCard key={railIdentity(item)} item={item} seen={impressions} />)}
           </div>
-        </div>
+          {page.count > 1 && !changing && (
+            <div className="rail-progress" aria-hidden="true">
+              <i key={page.start} style={{ animationDelay: manual ? "18s" : "0s" }}
+                onAnimationEnd={() => move(1, false)} />
+            </div>
+          )}
+        </>
       ) : (
         <div className="dzn-live-server-rail__empty" role="status" aria-live="polite">
           <span className="dzn-live-server-rail__empty-icon" aria-hidden="true">
@@ -226,63 +376,59 @@ export function LiveServerRail({ className = "", filter = "All" }: { className?:
   );
 }
 
-function RailCard({ item }: { item: RailItem }) {
+function RailCard({ item, seen }: { item: RailItem; seen: RefObject<Set<string>> }) {
   const displayName = formatPublicServerName(item.name);
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const trackedServerIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const card = cardRef.current;
-    if (!card || trackedServerIdRef.current === item.id || typeof IntersectionObserver === "undefined") return;
+    if (!card || seen.current.has(item.id) || typeof IntersectionObserver === "undefined") return;
 
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((entry) => entry.isIntersecting && entry.intersectionRatio > 0)) return;
-      trackedServerIdRef.current = item.id;
       observer.disconnect();
+      if (seen.current.has(item.id)) return;
+      seen.current.add(item.id);
       trackRailImpression(item.id);
     }, { threshold: 0.15 });
     observer.observe(card);
 
     return () => observer.disconnect();
-  }, [item.id]);
+  }, [item.id, seen]);
 
+  const players = playersLabel(item);
+  const views = item.viewsAllTime;
+  const rating = item.reviewCount > 0 && item.ratingAverage ? item.ratingAverage.toFixed(1) : "New";
+  const viewsTitle = `All-time listing views: ${formatLifetimeListingViews(views)}`;
   const content = (
-    <div ref={cardRef} className={`dzn-live-server-card ${item.isPro ? "dzn-live-server-card--pro" : ""}`} data-rail-card-id={railIdentity(item)}>
-      <div className="dzn-live-server-card__icon">
-        {item.logoUrl ? <Image src={item.logoUrl} alt="" width={48} height={48} unoptimized /> : <RadioTower className="h-5 w-5" aria-hidden="true" />}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
+    <div ref={cardRef} className={`dzn-live-server-card ${item.isPro ? "dzn-live-server-card--pro" : ""}`} data-rail-card-id={railIdentity(item)} title={displayName}>
+      <span className="dzn-live-server-card__icon">
+        {item.logoUrl ? <Image src={item.logoUrl} alt="" width={36} height={36} draggable={false} unoptimized /> : <RadioTower size={18} aria-hidden="true" />}
+      </span>
+      <div className="min-w-0">
+        <div className="rail-name">
           <h3 className="dzn-live-server-card__title">{displayName}</h3>
-          {item.isPro ? <span className="rounded border border-violet-300/30 bg-violet-400/12 px-1.5 py-0.5 text-[9px] font-black uppercase text-violet-100">Pro</span> : null}
+          {item.isPro && <span>PRO</span>}
         </div>
-        <p className="mt-1 truncate text-[11px] font-bold uppercase tracking-[0.08em] text-zinc-400">{serverModeLabel(item.category)}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-bold text-zinc-300">
-          <span className="inline-flex items-center gap-1" aria-label={ratingLabel(item)}>
-            <Star className="h-3.5 w-3.5 fill-amber-300 text-amber-300" aria-hidden="true" />
-            {item.reviewCount > 0 && item.ratingAverage ? `${item.ratingAverage.toFixed(1)} (${item.reviewCount})` : "No reviews yet"}
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <Users className="h-3.5 w-3.5 text-cyan-200" aria-hidden="true" />
-            {playersLabel(item)}
-          </span>
-          <span className="inline-flex items-center gap-1" aria-label={`All-time listing views: ${formatLifetimeListingViews(item.viewsAllTime)}`} title="All-time listing views">
-            <Eye className="h-3.5 w-3.5 text-violet-200" aria-hidden="true" />
-            {item.viewsAllTime == null ? "Views unavailable" : `${formatLifetimeListingViews(item.viewsAllTime)} ${item.viewsAllTime === 1 ? "view" : "views"}`}
-          </span>
-        </div>
+        <p className="rail-mode">{serverModeLabel(item.category)}</p>
       </div>
-      <ArrowRight className="h-4 w-4 shrink-0 text-violet-100/70" aria-hidden="true" />
+      <div className="rail-metrics">
+        <span title={ratingLabel(item)}><Star aria-hidden="true" /><span className="sr-only">{ratingLabel(item)}</span><b aria-hidden="true">{rating}</b></span>
+        <span title={players}><Users aria-hidden="true" /><span className="sr-only">{players === "Players syncing" ? players : `Players: ${players}`}</span><b aria-hidden="true">{players === "Players syncing" ? "Syncing" : players}</b></span>
+        <span title={viewsTitle}><Eye aria-hidden="true" /><span className="sr-only">{viewsTitle}</span><b aria-hidden="true">{views === null ? "—" : compactViews.format(views).toLowerCase()}</b></span>
+      </div>
     </div>
   );
 
   if (!item.slug) return content;
   return (
-    <Link href={`/servers/profile?slug=${encodeURIComponent(item.slug)}`} className="focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200">
+    <Link href={`/servers/profile?slug=${encodeURIComponent(item.slug)}`} prefetch={false}>
       {content}
     </Link>
   );
 }
+
+const compactViews = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 1 });
 
 function playersLabel(item: RailItem) {
   if (item.playerCountStatus && item.playerCountStatus !== "fresh") return "Players syncing";

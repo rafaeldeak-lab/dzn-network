@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRailLoader } from "../components/servers/live-server-rail";
 import { onRequest } from "../functions/api/public/server-rail";
+import { RAIL_BLOCK, railPage, railPageSize } from "../lib/server-rail-pages";
 import { formatPublicServerName, formatPublicServerNameFromCandidates } from "../lib/public-display-text";
 
 void main();
@@ -36,7 +37,7 @@ assert.equal(source.includes('document.addEventListener("visibilitychange"'), tr
 assert.equal(source.includes("requestInFlight"), true, "Timed and visibility refreshes must not overlap requests.");
 assert.equal(source.includes('!hasConfirmedResponseRef.current && initialFailureCountRef.current === 0'), true, "Only the first unresolved rail failure should retry before showing an outage state.");
 assert.equal(source.includes('"Reconnecting live server listings"'), true, "A transient first failure must be described as reconnecting rather than unavailable.");
-assert.match(source, /payload\.stale\s*===\s*true\s*&&\s*payload\.items\?\.length\s*===\s*0\s*&&\s*currentItems\.length\s*>\s*0/, "A stale empty refresh must preserve the last known-good server cards.");
+assert.match(source, /if \(isStaleEmptyRailResponse\(payload\)\) return keepCurrentBlock\(\)/, "A stale empty refresh must preserve the last known-good server cards and page.");
 assert.equal(source.includes("SERVER_RAIL_REQUEST_TIMEOUT_MS = 10_000"), true, "A stalled rail request must be bounded so later refreshes can recover.");
 assert.match(source, /setTimeout\(\(\)\s*=>\s*requestController\.abort\(\),\s*timeoutMs\)/, "Each rail request must abort when its timeout expires.");
 assert.match(source, /clearTimeout\(requestTimeout\)/, "Completed rail requests must clear their timeout.");
@@ -201,6 +202,64 @@ assert.equal(priorityOrderingPayload.items?.length, 24);
 assert.equal(priorityOrderingPayload.items?.some(({ id }) => id === "canonical-free"), false, "A free canonical replacement must not inherit a stale paid row's rail position.");
 assert.equal(priorityOrderingPayload.items?.every(({ id }) => id.startsWith("paid-")), true, "Paid rail priority must be reapplied after canonical selection.");
 
+// The new rotation is distinct from the legacy promotion-ordered first block.
+// Change priority, activity and row order between requests to catch reshuffles.
+const population = Array.from({ length: 503 }, (_, i) => ({
+  ...duplicateRow, id: `public-${i}`, public_slug: `community-${i}`, nitrado_service_id: `rental-${i}`,
+  server_type: i % 2 ? "PvE" : "Deathmatch", plan_key: i % 4 ? "pro" : "free",
+}));
+const seen = new Set<string>();
+async function readBlock(query: string, rows = population) {
+  const response = await invokeRail({ DB: createRailDb(rows) }, query);
+  const body = await response.json() as { block: number; total: number; stale?: boolean; items: Array<{ id: string; isPro: boolean }> };
+  assert.equal(body.stale, undefined);
+  assert.ok(body.items.length <= RAIL_BLOCK);
+  assert.doesNotMatch(JSON.stringify(body), /nitrado_service_id|rental-|subscription_status|discord_guild_id/);
+  return body;
+}
+for (let block = 0; block < Math.ceil(population.length / RAIL_BLOCK); block++) {
+  const rows = block % 2 ? population.slice().reverse().map(row => ({ ...row, plan_key: "free", updated_at: new Date().toISOString() })) : population;
+  const result = await readBlock(`?block=${block}`, rows);
+  assert.equal(result.block, block);
+  assert.equal(result.total, population.length);
+  for (const item of result.items) {
+    assert.ok(!seen.has(item.id));
+    seen.add(item.id);
+  }
+}
+assert.deepEqual(seen, new Set(population.map(row => row.id)));
+const start = await readBlock("?block=0");
+assert.ok(start.items.some(item => item.isPro) && start.items.some(item => !item.isPro));
+assert.deepEqual((await readBlock("?block=99999999")).items, start.items);
+assert.equal((await readBlock("?block=1&mode=PVE")).total, 251);
+const unique = await readBlock("?block=0", [
+  population[0], { ...population[0], id: "former" },
+  { ...population[1], public_slug: "COMMUNITY-0" }, { ...population[2], public_slug: " " },
+]);
+assert.equal(unique.total, 1, "Exclude duplicate services, duplicate profile links and blank slugs before paging.");
+
+for (const [width, size] of [[320, 4], [590, 4], [731, 6], [864, 8], [1270, 12]]) {
+  assert.equal(railPageSize(width), size);
+  assert.equal(RAIL_BLOCK % size, 0);
+  for (const total of [1, 2, 4, 12, 13, 23, 24, 25, 500, 503, 5001]) {
+    const first = railPage(total - 1, total, size);
+    let page = first;
+    const slots = new Set<number>();
+    for (let turn = 0; turn < first.count; turn++) {
+      const slot = page.block * RAIL_BLOCK + page.offset;
+      for (let i = slot; i < Math.min(slot + size, total); i++) {
+        assert.ok(!slots.has(i));
+        slots.add(i);
+      }
+      const next = railPage(page.start, total, size, 1);
+      assert.deepEqual(railPage(next.start, total, size, -1), page);
+      page = next;
+    }
+    assert.deepEqual(page, first);
+    assert.equal(slots.size, total);
+  }
+}
+
 const equalScoreTieResponse = await invokeRail({
   DB: createRailDb([
           {
@@ -231,8 +290,9 @@ const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as { script
 assert.equal(packageJson.scripts?.test?.includes("npm run test:live-server-rail"), true, "The main test suite must enforce the rail regression checks.");
 
 const css = readFileSync("app/globals.css", "utf8");
-assert.match(css, /\.dzn-live-server-rail__track\s*\{[\s\S]*animation:\s*dznLiveServerRail/, "The unique-card rail should retain motion.");
-assert.equal(css.includes("@keyframes dznLiveServerRailSingle"), true, "A single real server should keep subtle movement without cloning.");
+assert.match(css, /animation:\s*dznRailClock 12s linear/, "A full page should stay readable for 12 seconds.");
+assert.match(css, /animation:\s*dznRailFade 260ms/, "Use a short fade between pages.");
+assert.doesNotMatch(css, /@keyframes dznLiveServerRail/, "Cards must not slide away while visitors read them.");
 assert.match(css, /\.dzn-live-server-card__title\s*\{[\s\S]*white-space:\s*nowrap/, "Live rail names must stay on one compact line.");
 
 const dashboardSource = readFileSync("components/onboarding/dashboard.tsx", "utf8");
@@ -251,9 +311,9 @@ assert.equal(dashboardApiSource.includes('return request<{ plans: BillingPlanSum
 console.log("Live server rail truthfulness tests passed.");
 }
 
-function invokeRail(env: object) {
+function invokeRail(env: object, query = "") {
   return onRequest({
-    request: new Request("https://dayz-network.com/api/public/server-rail"),
+    request: new Request("https://dayz-network.com/api/public/server-rail" + query),
     env,
   } as unknown as Parameters<typeof onRequest>[0]);
 }
