@@ -1,3 +1,6 @@
+import {playerServers} from "../functions/_lib/player-server-options";
+import {playerPlatform, serverForCheck} from "../lib/player-server-platform";
+import {onRequest as identities} from "../functions/api/player/game-identities";
 import {testXboxPilot} from "./test-fair-xbox";
 import {Miniflare, Response as EdgeResponse} from "miniflare";
 import {transpileModule,ModuleKind,ScriptTarget} from "typescript";
@@ -179,7 +182,78 @@ async function testAutomaticMatch(){
   } finally {rollback.close()}
 }
 
+async function testPlatformOptions(){
+  const f=fairFixture(), ownerUser=identityTestUser("owner-a","owner-discord");
+  const read=()=>playerServers(f.env,ownerUser);
+  const endpoint=(route: typeof player, signedIn=true)=>route({env:f.env,request:new Request("https://dzn.test/?serverId=other&platform=xbox",
+    {headers:signedIn?{Cookie:"dzn_session=fixture"}:{}}),params:{},data:{},next:async()=>new Response(),waitUntil:()=>{}});
+  try{
+    assert.equal(await read(),null,"Missing storage is not a player-only account");
+    f.sqlite.exec(`
+      ALTER TABLE linked_servers ADD COLUMN created_at TEXT;
+      ALTER TABLE adm_sync_state ADD COLUMN latest_adm_file TEXT;
+      CREATE TABLE owner_billing_accounts(discord_user_id TEXT PRIMARY KEY,plan_key TEXT,plan_status TEXT);
+      INSERT INTO owner_billing_accounts VALUES('owner-discord','starter','trialing'),('other-owner','pro','active');
+      UPDATE linked_servers SET created_at='01', nitrado_service_id='private-rental', server_name='Xbox in name only';
+      INSERT INTO linked_servers(id,user_id,status,game,platform,nitrado_service_id,public_slug,created_at) VALUES
+        ('other','owner-b','live','dayzxb','Xbox','other-secret','other','00'),
+        ('gone','owner-a','live','dayzxb','Xbox','expired','gone','00'),
+        ('merged','owner-a','live','dayzxb','Xbox','merged','merged','00'),
+        ('incomplete','owner-a','pending','dayzxb','Xbox','incomplete','incomplete','00'),
+        ('empty','owner-a','active','dayzxb','Xbox',NULL,'empty','00');
+      UPDATE linked_servers SET lifecycle_status='archived_hidden' WHERE id='gone';
+      UPDATE linked_servers SET merged_into_server_id='server-a' WHERE id='merged';
+    `);
+    f.sqlite.prepare("INSERT INTO sessions VALUES(?,?,'2099-01-01')").run(ownerUser.id,await hmacSha256("fixture","local-test"));
+    assert.deepEqual(await playerServers(f.env,identityTestUser("player-b","discord-b")),[]);
+    assert.deepEqual(await playerServers(f.env,identityTestUser("owner-a","other-owner")),[]);
+    const ps=await read();
+    assert.equal(ps?.length,1);
+    assert.equal(ps?.[0].platform,"PlayStation");
+    assert.equal(ps?.[0].psn,true);
+    for(const route of [player,identities]){
+      assert.equal((await endpoint(route,false)).status,401);
+      const reply=await endpoint(route);
+      assert.equal(reply.status,200);
+      assert.match(reply.headers.get("cache-control")??"",/no-store/);
+      const data=await reply.json() as {servers:unknown;pilot?:unknown;pilotId?:unknown};
+      assert.deepEqual(data.servers,ps);
+      assert.ok(!data.pilot&&!data.pilotId);
+      assert.doesNotMatch(JSON.stringify(data.servers),/private-rental|discord|other-secret|trialing/i);
+    }
+    f.sqlite.exec("UPDATE linked_servers SET game='dayzxb', platform='Xbox One' WHERE id='server-a'");
+    assert.equal((await read())?.[0].platform,"Xbox");
+    for(const route of [player,identities]){
+      const data=await (await endpoint(route)).json() as {pilot?:unknown;pilotId?:unknown};
+      assert.ok(!data.pilot&&!data.pilotId,"Xbox metadata alone must not grant pilot access");
+    }
+    f.sqlite.exec(`INSERT INTO linked_servers(id,user_id,status,game,platform,nitrado_service_id,public_slug,created_at) VALUES
+      ('second','owner-a','live','dayz','PS5','second','slug-two','02'),
+      ('third','owner-a','live','dayzstandalone','Steam','third','slug-three','03'),
+      ('extra','owner-a','live','dayzps',null,'extra','extra','04');`);
+    assert.equal((await read())?.length,1);
+    f.sqlite.exec("UPDATE owner_billing_accounts SET plan_key='pro',plan_status='active' WHERE discord_user_id='owner-discord'");
+    const multi=await read()??[];
+    assert.deepEqual(multi.map(s=>[s.platform,s.psn]),[["Xbox",false],["PlayStation",true],["PC",false]]);
+    assert.equal(serverForCheck(multi,"second")?.platform,"PlayStation");
+    assert.equal(serverForCheck(multi,"other")?.id,"server-a");
+    assert.equal(serverForCheck(multi,"third","Xbox")?.id,"server-a");
+    assert.equal(serverForCheck(multi.slice(0,1),"second","PlayStation")?.platform,"Xbox");
+    f.sqlite.exec("UPDATE linked_servers SET game='dayzps4', platform=NULL WHERE id='third'");
+    assert.deepEqual((await read())?.map(s=>s.platform),["Xbox","PlayStation","PlayStation"]);
+    f.sqlite.exec("UPDATE owner_billing_accounts SET plan_status='cancelled'");
+    assert.equal((await read())?.length,1);
+    assert.equal(playerPlatform("Xbox","dayzps"),"Unconfirmed");
+    assert.equal(playerPlatform(null,"DayZ"),"Unconfirmed");
+    assert.equal(playerPlatform(null,"DayZ","DayZServer_PS4_x64_2026-12-20_01-00-01.adm"),"PlayStation");
+    assert.equal(playerPlatform("PSN"),"PlayStation");
+    assert.equal(playerPlatform("Xbox Series X"),"Xbox");
+    assert.equal(playerPlatform(null,"DayZ PC"),"PC");
+  }finally{f.close()}
+}
+
 export async function testFairPlay(){
+  await testPlatformOptions();
   await testAutomaticMatch();
   await checkEdgeConsent();
   await testXboxPilot();

@@ -1,5 +1,6 @@
 "use client";
 
+import { playerPlatform, serverForCheck, type PlayerServer } from "@/lib/player-server-platform";
 import { serverModeLabel } from "@/lib/server-modes";
 import { AlertTriangle, CheckCircle2, Gamepad2, KeyRound, Loader2, Search, ShieldCheck } from "lucide-react";
 import { useActiveProof } from "./use-active-proof";
@@ -45,6 +46,8 @@ type IdentityClaimRow = {
 type DiscordDeliveryStatus = "queued" | "processing" | "retry" | "delivered" | "failed" | "skipped";
 
 type IdentityPayload = {
+  servers: PlayerServer[] | null;
+  pilotId?: string | null;
   console_name?: string | null;
   ok: true;
   source: "player_game_identity_links" | "unavailable";
@@ -97,7 +100,8 @@ type ServerChoice = {
   meta: string;
   publicSlug: string | null;
   linkedServerId: string | null;
-  mode: "xbox" | "pc" | "standard";
+  mode: "xbox" | "pilot" | "pc" | "standard" | "unconfirmed" | "hidden";
+  ownedId?: string;
 };
 
 type ServerPickerState =
@@ -106,6 +110,7 @@ type ServerPickerState =
   | { status: "error"; options: ServerChoice[]; message: string };
 
 const emptyPayload: IdentityPayload = {
+  servers: null,
   ok: true,
   source: "unavailable",
   private: true,
@@ -149,6 +154,11 @@ export function PlayerGameIdentityLinks() {
       .then((result) => {
         if (!activeRequest) return;
         setIdentityState(result);
+        if (result.status === "ready" && result.data.servers?.length) {
+          const requested = new URL(location.href).searchParams.get("serverId");
+          const server = serverForCheck(result.data.servers, requested);
+          if (server) setSelectedServerRef(server.slug ?? server.id);
+        }
       })
       .catch(() => {
         if (activeRequest) {
@@ -185,7 +195,22 @@ export function PlayerGameIdentityLinks() {
   const pending = claims.filter(claim => claim.status === "pending");
   const history = claims.filter(claim => claim.status !== "pending");
   const hasRows = activeLinks.length > 0 || claims.length > 0;
-  const serverOptions = serverPickerState.options;
+  const serverOptions = useMemo(() => {
+    if (!data?.servers) return [];
+    if (!data.servers.length) return serverPickerState.options;
+    const owned = data.servers.map((server): ServerChoice => ({
+      ref: server.slug ?? server.id, ownedId: server.id,
+      name: formatPublicServerName(server.name), meta: server.platform + " · Your server",
+      publicSlug: server.slug, linkedServerId: server.id,
+      mode: server.platform === "Xbox" ? server.id === data.pilotId ? "pilot" : "xbox"
+        : server.platform === "PC" ? "pc" : !server.psn ? "unconfirmed" : server.slug ? "standard" : "hidden",
+    }));
+    // Keep other compatible public servers searchable for personal game links.
+    const others = serverPickerState.options.filter(option => option.mode === "standard" &&
+      data.servers?.some(server => server.psn) &&
+      !owned.some(server => server.ref === option.ref || server.ownedId === option.linkedServerId));
+    return [...owned, ...others];
+  }, [data, serverPickerState.options]);
   const hasServerOptions = serverOptions.length > 0;
   const normalizedManualServerRef = useMemo(() => manualServerRef.trim(), [manualServerRef]);
   const matchName = data?.console_name ?? "";
@@ -200,7 +225,9 @@ export function PlayerGameIdentityLinks() {
       : serverOptions;
     return options;
   }, [serverOptions, serverSearch]);
-  const mode = selectedServer?.mode ?? "standard";
+  const mode = selectedServer?.mode ?? (!hasServerOptions && data?.servers?.length === 0 && normalizedManualServerRef ? "standard" : "choose");
+  const fairLink = selectedServer?.ownedId ? "/player/fair-play?serverId=" + encodeURIComponent(selectedServer.ownedId) : "/player/fair-play";
+  const psnLink = fairLink + "#psn";
   const canSubmit = Boolean(matchName) && !nameMismatch && mode === "standard" && serverPickerState.status !== "loading" && resolvedServerRef.length > 0 && normalizedPlayerId.length > 0 && submitState.status !== "submitting";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -244,7 +271,7 @@ export function PlayerGameIdentityLinks() {
     <section aria-busy={identityState.status === "loading" || serverPickerState.status === "loading"} className={field.linkStation}>
       <div className={field.flex}>
         <h2><Gamepad2 aria-hidden="true" />Link My Game Stats</h2>
-        <a className={field.textLink} href="/player/fair-play"><ShieldCheck aria-hidden="true" /> Fair Play</a>
+        <a className={field.textLink} href={fairLink}><ShieldCheck aria-hidden="true" /> Fair Play</a>
       </div>
 
       {identityState.status === "loading" ? (
@@ -315,20 +342,27 @@ export function PlayerGameIdentityLinks() {
               </details>}
               </>
             ) : (
-              <p>Link your main once on each server you play on.</p>
+              <p>{mode === "standard" ? "Link your main once on each server you play on." : "Your verified game accounts appear here."}</p>
             )}
 
             <details className={field.fold}>
               <summary>How verification works</summary>
-              <p>Use one main DayZ account per Discord login. A verified PSN and a unique, recent DayZ match link automatically. A reviewer may ask for a message code if more evidence is needed.</p>
+              <p>Use one main DayZ account per Discord login. Choose a server to see the checks available for its platform.</p>
               <p>{friendlyBoundary(data.boundary)}</p>
             </details>
-            <a href="/player/fair-play" className={field.textLink}>Verification, reports and appeals →</a>
+            <a href={fairLink} className={field.textLink}>Verification, reports and appeals →</a>
           </div>
 
           <form onSubmit={handleSubmit} className={field.linkForm}>
-            <h3>Connect a server</h3>
+            <h3>{selectedServer?.ownedId ? "Your server" : "Connect a server"}</h3>
 
+            {!data.servers ? <p role="status" className={field.hint}>Couldn’t check your linked servers. Refresh and try again.</p> :
+            serverPickerState.status === "loading" && !hasServerOptions ? <p role="status" className={field.hint}>Loading servers…</p> :
+            serverOptions.length === 1 && selectedServer?.ownedId ?
+              <div className="mt-3 rounded-lg border border-cyan-200/20 bg-cyan-300/5 px-3 py-3 [overflow-wrap:anywhere]">
+                <strong className="block text-sm text-white">{selectedServer.name}</strong>
+                <span className="text-xs font-medium text-cyan-100">{selectedServer.meta}</span>
+              </div> :
             <div className="mt-4">
               <div className="flex items-center justify-between gap-3">
                 <label className="block text-xs font-black uppercase text-cyan-100" htmlFor={hasServerOptions ? "game-identity-server-search" : "game-identity-server-fallback"}>
@@ -370,6 +404,10 @@ export function PlayerGameIdentityLinks() {
                           disabled={submitState.status === "submitting"}
                           onClick={() => {
                             setSelectedServerRef(server.ref);
+                            const url = new URL(location.href);
+                            if (server.ownedId) url.searchParams.set("serverId", server.ownedId);
+                            else url.searchParams.delete("serverId");
+                            window.history.replaceState(window.history.state, "", url);
                             setSubmitState({ status: "idle", message: null });
                           }}
                           className={`flex w-full items-start justify-between gap-3 rounded-md border px-3 py-2 text-left transition ${
@@ -382,7 +420,7 @@ export function PlayerGameIdentityLinks() {
                             <span className="block text-sm font-black uppercase">{server.name}</span>
                             <span className="mt-1 block text-xs font-semibold text-slate-400">{server.meta}</span>
                           </span>
-                          {server.mode !== "standard" && <b className={field.chip}>{server.mode === "xbox" ? "Xbox test" : "Coming soon"}</b>}
+                          {server.mode !== "standard" && <b className={field.chip}>{{pilot:"Private test", xbox:"In testing", pc:"Coming soon", unconfirmed:"Check service", hidden:"Private"}[server.mode]}</b>}
                           {selectedServerRef === server.ref ? <CheckCircle2 aria-hidden="true" className="h-5 w-5 shrink-0 text-cyan-200" /> : null}
                         </button>
                       ))
@@ -409,17 +447,20 @@ export function PlayerGameIdentityLinks() {
                   </p>
                 </div>
               )}
-            </div>
+            </div>}
 
-            {mode === "xbox" ? (
+            {mode === "choose" ? null : mode === "pilot" ? (
               <div className={field.pilot} role="status">
-                <strong>Xbox in testing</strong>
-                <p>The test server owner can check an Xbox gamertag in Fair Play. Your main stays unchanged.</p>
-                <a href="/player/fair-play#xbox">Open Xbox check →</a>
+                <strong>Xbox test</strong>
+                <p>Check your gamertag on this server without changing your main account.</p>
+                <a href={fairLink}>Open Xbox check →</a>
               </div>
-            ) : mode === "pc" ? <p role="status" className={field.pilot}>PC coming soon</p> : <>
-            <p className={field.hint}>{!matchName ? <><a href="/player/fair-play#psn">Check your PSN in Fair Play →</a> Come back to link your stats.</> :
-              nameMismatch ? <>Your main name doesn’t match the PSN account <strong>{matchName}</strong>. Check your main name or <a href="/player/fair-play#psn">recheck PSN</a>.</> :
+            ) : mode === "xbox" ? <p role="status" className={field.pilot}>Xbox is in testing. New links are paused.</p>
+              : mode === "pc" ? <p role="status" className={field.pilot}>PC coming soon</p>
+              : mode === "unconfirmed" ? <p role="status" className={field.pilot}>This server’s platform is unconfirmed. Check the Nitrado service before linking.</p>
+              : mode === "hidden" ? <p role="status" className={field.pilot}>Game stats linking requires a public server listing.</p> : <>
+            <p className={field.hint}>{!matchName ? <><a href={psnLink}>Check your PSN in Fair Play →</a> Come back to link your stats.</> :
+              nameMismatch ? <>Your main name doesn’t match the PSN account <strong>{matchName}</strong>. Check your main name or <a href={psnLink}>recheck PSN</a>.</> :
               <>PSN confirmed. A unique, recent match links automatically. A reviewer checks other requests.</>}</p>
             <label className="mt-4 block text-xs font-black uppercase text-cyan-100" htmlFor="game-identity-player-id">
               DayZ gamertag on this server
@@ -495,10 +536,11 @@ function toServerChoices(rows: PublicServerOption[]) {
     if (!ref || choices.has(ref)) continue;
 
     const name = formatPublicServerName(safeText(row.server_name ?? row.name));
+    const platform = playerPlatform(row.platform);
     const details = [
       serverModeLabel(safeText(row.server_type), ""),
       row.map_name ? publicMapLabel(row.map_name) : null,
-      safeText(row.platform),
+      platform,
       formatPlayerCount(row.current_players, row.max_players),
     ].filter(Boolean);
     choices.set(ref, {
@@ -507,8 +549,7 @@ function toServerChoices(rows: PublicServerOption[]) {
       meta: details.length > 0 ? details.join(" / ") : "Public DZN server",
       publicSlug,
       linkedServerId,
-      mode: /^(xbox(?:[ _-]?(?:one|series.*))?|xb|x1|dayzxb)$/i.test(row.platform?.trim() ?? "") ? "xbox"
-        : /^(pc|steam|windows|dayzstandalone)$/i.test(row.platform?.trim() ?? "") ? "pc" : "standard",
+      mode: platform === "Xbox" ? "xbox" : platform === "PC" ? "pc" : platform === "PlayStation" ? "standard" : "unconfirmed",
     });
   }
   return Array.from(choices.values()).sort((a, b) => a.name.localeCompare(b.name));

@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, Check, FileText, Flag, Gamepad2, Gift, History, KeyRound, LoaderCircle, LockKeyhole, Monitor, Radio, RefreshCw, Search, ShieldCheck, Signal, X } from "lucide-react";
+import { serverForCheck, type PlayerServer } from "@/lib/player-server-platform";
+import { formatPublicServerName } from "@/lib/public-display-text";
 import { supplies } from "@/lib/vault-supplies";
 import { useActiveProof } from "./use-active-proof";
 import s from "./fair-play-station.module.css";
 
 type Status={tier:"Trusted"|"Verified"|"Explorer"|"Review";days:number;seconds?:number;connected?:number;handle?:string;previous?:string;pending?:number;proofExpires?:string|null;checked_at?:string};
-type Pilot={server:string;players:number;samples:number;latest?:string;synced?:string;failures:number;expires?:number;
+type Pilot={serverId:string;server:string;players:number;samples:number;latest?:string;synced?:string;failures:number;expires?:number;
   match?:{name:string;kills:number;deaths:number;pvp:number;suicides:number;joins:number;observations:number;lastSeen?:string}};
-type Panel={status:Status;pilot?:Pilot;cases:{id:string;kind:string;created_at:string;decision?:string;detail:string;response?:string}[];
+type Panel={servers:PlayerServer[]|null;status:Status;pilot?:Pilot;cases:{id:string;kind:string;created_at:string;decision?:string;detail:string;response?:string}[];
   awards:{kind:string;campaign:string;created_at:string;item:string}[]};
 type Send=(body:Record<string,unknown>,url?:string)=>Promise<boolean>;
 type Section="verify"|"rewards"|"help"|"cases";
@@ -36,7 +38,7 @@ const api="/api/player/fair-play";
 export function FairPlayStation(){
   const [panel,setPanel]=useState<Panel>();
   const [section,sectionTo]=useState<Section>("verify");
-  const [choice,setChoice]=useState<"psn"|"xbox">();
+  const [choice,setChoice]=useState<string>();
   const [notice,notify]=useState("");
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
@@ -53,10 +55,15 @@ export function FairPlayStation(){
       if(initial){
         const url=new URL(location.href);
         const result=url.searchParams.get("result");
-        if(url.hash==="#psn")setChoice("psn");
-        if(url.hash==="#xbox"||result?.startsWith("xbox"))setChoice("xbox");
-        if(result && Object.hasOwn(messages,result))notify(messages[result]);
-        if(result==="connected"||result==="missing"||result==="conflict"||result==="unavailable")setChoice("psn");
+        const returningXbox=result?.startsWith("xbox") || result==="pilot";
+        const returningPSN=!!result && ["connected","missing","conflict","unavailable"].includes(result);
+        const platform=returningXbox?"Xbox":returningPSN?"PlayStation":url.hash==="#xbox"?"Xbox":url.hash==="#psn"?"PlayStation":undefined;
+        const requested=url.searchParams.get("serverId");
+        const selected=serverForCheck(next.servers??[],requested,platform);
+        setChoice(selected?.id);
+        if(result && Object.hasOwn(messages,result) &&
+          (!returningXbox || selected?.platform==="Xbox") &&
+          (!returningPSN || selected?.psn || next.servers?.length===0))notify(messages[result]);
         if(result){url.searchParams.delete("result");window.history.replaceState(window.history.state,"",url)}
         if(sections.some(([key])=>url.hash==="#"+key))sectionTo(url.hash.slice(1) as Section);
       }
@@ -65,9 +72,11 @@ export function FairPlayStation(){
     finally{if(id===seq.current)setLoading(false)}
   },[]);
   useEffect(()=>{const id=setTimeout(()=>void load(true),0);return ()=>clearTimeout(id)},[load]);
-  const pilot=panel?.pilot;
+  const servers=panel?.servers;
+  const selected=serverForCheck(servers??[],choice);
+  const pilot=selected?.platform==="Xbox" && panel?.pilot?.serverId===selected.id ? panel.pilot : null;
   const expires=pilot?.expires;
-  const onXbox=!!pilot && choice!=="psn";
+  const onXbox=!!pilot;
   const pilotVisible=onXbox && section==="verify";
   useEffect(()=>{
     if (!pilotVisible && !expires)return;
@@ -117,10 +126,34 @@ export function FairPlayStation(){
     <div className={s.layout}>
       <article key={section} className={s.active}>
         {section==="verify"&&<>
-          <div className={s.label}><small><Radio/> Console link</small>
-            {pilot?<div className={s.switcher}>{(["xbox","psn"] as const).map(key=><button key={key} aria-pressed={onXbox===(key==="xbox")} onClick={()=>{notify("");setChoice(key)}}>{key==="xbox"?"Xbox":"PlayStation"}</button>)}</div>:<span>Xbox in testing</span>}</div>
-          {onXbox?<Xbox key="xbox" pilot={pilot!}/>:<PlayStation key="psn" status={status} busy={busy} send={send}/>}
-          <footer><Monitor/> PC coming soon <span/><LockKeyhole/> Private</footer>
+          <div className={s.label}>
+            <small><Radio/> {servers && servers.length>1?"Your servers":"Account check"}</small>
+            {servers && servers.length>1 && <span>{servers.length} linked</span>}
+          </div>
+          {servers && servers.length>1 && <div className={s.picker}>
+            <select aria-label="Choose linked server" value={selected?.id} disabled={loading||busy} onChange={e=>{
+              const id=e.target.value;
+              setChoice(id);notify("");
+              const url=new URL(location.href);
+              url.searchParams.set("serverId",id);
+              if(url.hash==="#psn"||url.hash==="#xbox")url.hash="";
+              window.history.replaceState(window.history.state,"",url);
+            }}>
+              {servers.map(server=><option key={server.id} value={server.id}>{server.platform} · {formatPublicServerName(server.name)}</option>)}
+            </select><ChevronDown aria-hidden="true"/>
+          </div>}
+          {selected && servers?.length===1 && !pilot && <p className={s.single}>{formatPublicServerName(selected.name)}</p>}
+          {!servers?<div role="status"><p>Couldn’t check your linked servers.</p><button type="button" className={s.secondary} disabled={loading} onClick={()=>void load()}>Try again</button></div>:
+            pilot?<Xbox key={pilot.serverId} pilot={pilot}/>:
+            !selected || selected.psn?<PlayStation key={selected?.id??"player"} server={selected} status={status} busy={busy} send={send}/>:
+            <div key={selected.id} className={s.enter} role="status">
+              <h2>{selected.platform==="PC"?<Monitor/>:<Gamepad2/>}{selected.platform==="Unconfirmed"?"Platform unconfirmed":selected.platform}</h2>
+              <p>{selected.platform==="Xbox"?"Xbox verification is in testing. This server has no active test access.":
+                selected.platform==="PC"?"PC tracking is coming soon. You don’t need to link an account yet.":
+                "DZN couldn’t confirm this server for verification. Check the Nitrado service in your dashboard."}</p>
+              <Link className={s.secondary} href="/dashboard">Open dashboard <ArrowRight/></Link>
+            </div>}
+          <footer><LockKeyhole/> Private</footer>
         </>}
         {section==="rewards"&&<Rewards panel={panel} busy={busy} send={send}/>}
         {section==="help"&&<Help busy={busy} send={send}/>}
@@ -141,7 +174,7 @@ export function FairPlayStation(){
           <Gauge label="Verified play" value={Math.floor((status.seconds||0)/60)} max={300} unit="min"/>
         </div>
         <details className={s.explain}><summary>How to earn Trusted <ChevronDown/></summary>
-          <p>Verify your main, be a member for 7 days and log 5 hours on a verified server. Gaps and Xbox test activity don’t count.</p>
+          <p>Verify your main, be a member for 7 days and log 5 hours on a verified server. Only verified play counts towards this total.</p>
         </details>
       </aside>
     </div>}
@@ -176,13 +209,14 @@ function Xbox({pilot:p}:{pilot:Pilot}){
   </div>
 }
 
-function PlayStation({status:t,busy,send}:{status:Status;busy:boolean;send:Send}){
+function PlayStation({status:t,busy,send,server}:{status:Status;busy:boolean;send:Send;server?:PlayerServer}){
+  const profile=server?"/player/profile?serverId="+encodeURIComponent(server.id)+"#game-account":"/player/profile#game-account";
   const verified=t.tier==="Verified"||t.tier==="Trusted";
   const hasCode=useActiveProof(t.proofExpires);
   const step=verified?3:!t.connected?0:t.previous||t.pending?2:1;
   if(t.tier==="Review")return <div className={s.enter}><h2><ShieldCheck/>Under review</h2>
     <p>Check My cases or request an appeal in Get help.</p>
-    <Link href="/player/profile#game-account" className={s.secondary}>View linked servers <ArrowRight/></Link>
+    <Link href={profile} className={s.secondary}>View linked servers <ArrowRight/></Link>
     <a className={s.minor} href={oauth("psn")}>Recheck PSN</a></div>;
   return <div className={s.enter}>
     <h2><Gamepad2/> PlayStation</h2>
@@ -190,21 +224,21 @@ function PlayStation({status:t,busy,send}:{status:Status;busy:boolean;send:Send}
     {step===0?<><p>Link your PSN in Discord Settings → Connections, then check it here.</p>
       <a href={oauth("psn")} className={s.cta}><ShieldCheck/> Check PSN with Discord <ArrowRight/></a></>:
       <><p className={s.success}><BadgeCheck/>{t.handle} · {verified?"DayZ stats linked":"PSN confirmed"}</p>
-        {step===1&&<><p>Choose a server you’ve played on. A unique match with recent DayZ activity links automatically.</p>
-          <Link href="/player/profile#game-account" className={s.cta}>Find my server <ArrowRight/></Link></>}
+        {step===1&&<><p>{server?"Open your game account to match your recent DayZ activity on this server.":"Choose a server you’ve played on. A unique match with recent DayZ activity links automatically."}</p>
+          <Link href={profile} className={s.cta}>{server?"Link my stats":"Find my server"} <ArrowRight/></Link></>}
         {step===2&&(!t.previous||!hasCode)&&<>
           <p>{t.previous?"A reviewer needs to check this link. If you haven’t heard from them, open Get help.":"Check your request for updates or retry after the next server sync."}</p>
-          <Link href="/player/profile#game-account" className={s.secondary}>View link requests <ArrowRight/></Link></>}
+          <Link href={profile} className={s.secondary}>View link requests <ArrowRight/></Link></>}
         {step===2&&t.previous&&hasCode&&<form onSubmit={async e=>{e.preventDefault();const target=e.currentTarget;if(await send({claim_id:t.previous,proof_code:new FormData(target).get("code")},"/api/player/game-identities/proof-code"))target.reset()}}>
           <p>A reviewer created a code valid until {stamp(t.proofExpires ?? undefined)}. If it hasn’t arrived in PlayStation messages, open Get help.</p>
           <label>PlayStation message code<input name="code" placeholder="DZN-XXXX-XXXX" required autoComplete="one-time-code" maxLength={20}/></label>
           <button disabled={busy} className={s.cta}><KeyRound/> Confirm code</button></form>}
         {step===3&&<><p>You’re verified. No PlayStation message or code needed.</p>
-          <Link href="/player/profile#game-account" className={s.secondary}>View linked servers <ArrowRight/></Link></>}
+          <Link href={profile} className={s.secondary}>View linked servers <ArrowRight/></Link></>}
         <a className={s.minor} href={oauth("psn")}>Recheck PSN</a></>}
     <details className={s.explain}><summary>How verification works <ChevronDown/></summary>
       <p>DZN checks your verified Discord connection against the DayZ account on your server. Only manual reviews may need a message code. Recheck PSN every 30 days.</p>
-      <Link href="/player/profile#game-account">Open link requests <ArrowRight/></Link>
+      <Link href={profile}>Open link requests <ArrowRight/></Link>
     </details>
   </div>
 }

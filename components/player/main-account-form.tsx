@@ -57,14 +57,14 @@ export function MainAccountForm() {
         {!account && !error && <p role="status">Checking your Discord link…</p>}
         {account && (account.state === "required" || account.state === "declared" ?
           <form onSubmit={save}>
-            <p>Enter your main in-game name to browse DZN. Stat tracking supports PlayStation. Xbox is in testing. PC coming soon.</p>
+            <p>Enter your main in-game name to browse DZN.</p>
             <label htmlFor="main-dayz-name">In-game name</label>
             <input id="main-dayz-name" value={name} onChange={e => { setName(e.target.value); setConfirmed(false); }}
               placeholder="Your exact DayZ name" required maxLength={64} spellCheck={false} autoCapitalize="none" autoComplete="off" />
             <label className={s.confirm}><input type="checkbox" required checked={confirmed} onChange={e => setConfirmed(e.target.checked)}/>
               This is my main account. I won’t link an alt to this Discord login.</label>
             <button disabled={!confirmed || !name.trim() || saving}>{saving ? "Saving…" : "Save and continue"} <ArrowRight size={17}/></button>
-            <p className={s.note}><LockKeyhole size={16}/>Your name stays private. For stats, open Fair Play from your game account. Check PSN, then select a server to match your DayZ activity.</p>
+            <p className={s.note}><LockKeyhole size={16}/>Your name stays private. Open Fair Play from your game account to see the verification options for your server.</p>
           </form> :
           <><p>{account.state === "pending" ? "Your main account is waiting for review." : account.state === "linked" ?
             "Your Discord already has a linked game account." : "You can continue without declaring a main."}</p>
