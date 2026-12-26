@@ -22,7 +22,6 @@ import {
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { PAYMENT_COPY } from "@/lib/billing/payment-copy";
 import {
@@ -369,14 +368,6 @@ function preloadBuildLeaderboardImages() {
     image.src = src;
   }
 }
-
-const DznOperationalGlobe = dynamic(
-  () => import("./dzn-operational-globe").then((module) => module.DznOperationalGlobe),
-  {
-    ssr: false,
-    loading: () => <DznOperationalGlobePlaceholder />,
-  },
-);
 
 function useHomeStats() {
   // Browser cache must wait until after hydration so it cannot disagree with the server shell.
@@ -1090,40 +1081,16 @@ function RecentActivityPanel({ rows, dataPending = false }: { rows: ActivityPane
 }
 
 function LiveMapPanel({ homeStats, dataPending = false }: { homeStats: HomeStats; dataPending?: boolean }) {
-  const nodes = homeStats.map_nodes;
   const totalEventsTracked = Math.max(homeStats.totalEventsTracked, homeStats.totals.totalEventsTracked, homeStats.network_pulse.events, homeStats.totals.recentEventsCount);
 
   return (
-    <div className="dzn-home-panel relative overflow-hidden rounded-xl border border-cyan-300/15 bg-cyan-300/[0.045] p-4 shadow-[0_0_38px_rgba(14,165,233,0.08)]">
-      <div className="absolute inset-0 bg-[linear-gradient(90deg,transparent,rgba(34,211,238,0.08),transparent)] opacity-60" />
-      <div className="relative grid gap-3">
-        <div>
-          <p className="text-[0.66rem] font-black uppercase tracking-[0.18em] text-cyan-200">
-            Live Operational Map
-          </p>
-          <h2 className="mt-1 font-bold text-white">Connected communities</h2>
-        </div>
-        <DznOperationalGlobe nodes={nodes} />
-      </div>
+    <div className="earth-member-map">
+      <NetworkPreview id="discovery" />
       <div className="relative mt-3 grid grid-cols-3 gap-2 text-center">
         <MiniMetric label="Sync Active" value={dataPending ? "Syncing" : formatNumber(homeStats.syncHealth.active)} />
         <MiniMetric label="Pending" value={dataPending ? "Syncing" : formatNumber(homeStats.syncHealth.pending)} />
         <MiniMetric label="Events Tracked" value={dataPending ? "Syncing events" : formatNumber(totalEventsTracked)} />
       </div>
-    </div>
-  );
-}
-
-function DznOperationalGlobePlaceholder() {
-  return (
-    <div
-      className="dzn-operational-globe-stage dzn-operational-globe-stage--placeholder"
-      role="status"
-      aria-live="polite"
-      aria-label="Loading live DZN operational globe"
-    >
-      <span className="dzn-operational-globe-placeholder-sphere" aria-hidden="true" />
-      <span className="dzn-operational-globe-fallback">Loading live globe...</span>
     </div>
   );
 }

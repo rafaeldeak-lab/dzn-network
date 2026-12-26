@@ -1,3 +1,5 @@
+import { currentServer, hostingLocation, type MapServer } from "../lib/server-map";
+import { layoutPins } from "../components/dzn/earth-overlay";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -70,7 +72,7 @@ assert.match(artworkSource, /if \(failed \|\| reducedMotion\)[\s\S]*?<Image src=
 assert.match(artworkSource, /!visible \|\| document.hidden[\s\S]*?video\.pause\(\)[\s\S]*?video\.src = src;[\s\S]*?video\.play\(\)/, "Defer the video until the card is visible.");
 assert.match(artworkSource, /variant === "discovery"[\s\S]*?<DiscoveryEarth \/>/);
 assert.doesNotMatch(artworkSource, /DISCOVERY_COUNTRY_NODES/);
-assert.doesNotMatch(globeSource, /fetch\(|\/api\/|DznOperationalGlobe/, "The guest globe must stay independent of server data.");
+assert.doesNotMatch(globeSource, /fetch\(|\/api\/|DznOperationalGlobe/, "Only the public map hook may load data for the globe.");
 assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "Continuous 360-degree orbit.");
 assert.match(globeSource, /prefers-reduced-motion: reduce/);
 assert.match(globeSource, /IntersectionObserver/);
@@ -78,14 +80,37 @@ assert.match(globeSource, /webglcontextlost/);
 assert.match(globeSource, /flatMap\(ctx, day/);
 assert.match(globeSource, /time \* \.0025/, "The clouds drift independently.");
 assert.match(overlaySource, /lineDashOffset = -time/, "The routes animate as the globe turns.");
-assert.match(overlaySource, /pin\.hidden = z </, "Only front-facing markers can be selected.");
+assert.match(overlaySource, /const hidden = z <[\s\S]*?pin\.hidden = hidden/, "Only front-facing markers can be selected.");
 assert.match(overlaySource, /!labels\.some/, "Avoid overlapping city labels.");
 assert.match(rendererSource, /atan\(world\.y, world\.x\)/);
 assert.match(rendererSource, /textureGrad/, "Preserve detail across the longitude seam.");
 
+assert.deepEqual(cities.map(c => c.name), [
+  "Frankfurt", "London", "Los Angeles", "Miami", "New York", "S\u00e3o Paulo", "Singapore", "Sydney", "Tokyo",
+]);
+assert.match(homeSource, /function LiveMapPanel[\s\S]*?<NetworkPreview id="discovery"/);
+assert.doesNotMatch(showcaseSource, /Sign in to see linked servers on the map/);
+assert.equal(hostingLocation("geoip-consensus", "UK", "London"), "London");
+assert.equal(hostingLocation("ipwhois", "US", "New York City"), "New York");
+assert.equal(hostingLocation("nitrado-rental-country", "GB", "London"), "United Kingdom");
+assert.equal(hostingLocation("ipapi", "Brazil", "London"), "Brazil");
+assert.equal(hostingLocation("geoip-unavailable", "192.0.2.2", "London"), null);
+assert.equal(hostingLocation("geoip-consensus", null, null), null);
+const live: MapServer = { slug: "sample", name: "Sample", location: "London", pro: true,
+  state: "Online", players: 3, capacity: 10, map: "Chernarus", mode: "PvP", platform: "Xbox", statusUntil: 200, playersUntil: 100 };
+assert.equal(currentServer(live, 110).players, null);
+assert.equal(currentServer(live, 110).state, "Online");
+assert.equal(currentServer(live, 201).state, "Unconfirmed");
+assert.equal(currentServer(live, 201).players, null);
+const groups = new Map([[0, [live]], [1, [{ ...live, slug: "second" }]]]);
+const projected = (x: number, z = 1) => ({ x, y: 0, z });
+assert.equal(layoutPins([projected(0), projected(12)], 360, 350, -1, groups)[0].rows.length, 2);
+assert.equal(layoutPins([projected(0), projected(50)], 360, 350, -1, groups).length, 2);
+assert.equal(layoutPins([projected(0), projected(1, -1)], 360, 350, -1, groups)[0].rows.length, 1);
+
 const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-8);
 const countries = new Set<string>(cities.map((city) => city.country));
-for (const country of ["United States", "United Kingdom", "Brazil", "Japan", "Australia", "South Africa"]) {
+for (const country of ["United States", "United Kingdom", "Brazil", "Japan", "Australia", "Germany", "Singapore"]) {
   assert.ok(countries.has(country));
 }
 assert.equal(new Set(cities.map((city) => city.name)).size, cities.length);
