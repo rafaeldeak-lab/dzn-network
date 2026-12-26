@@ -2,7 +2,7 @@ import { getSessionUser, requireDb } from "./db";
 import { json, methodNotAllowed } from "./http";
 import { noStoreForErrorHeaders, privateNoStoreHeaders } from "./performance";
 import { readDznCommsReactionFlags, readDznCommsReactionSummaries } from "./dzn-comms-reactions";
-import { moderateDznCommsBody, readDznCommsOwnerArchiveFlags, readDznCommsPrivateGroupFlags } from "./dzn-comms-live";
+import { moderateDznCommsBody, readDznCommsOwnerArchiveFlags, readDznCommsPrivateGroupFlags, safeDznCommsDisplayName } from "./dzn-comms-live";
 import { readDznCommsTypingFlags } from "./dzn-comms-typing";
 import type { Env, SessionUser } from "./types";
 
@@ -480,7 +480,7 @@ function publicSafeMessage(row: DznCommsMessageRow, reactions: DznCommsReactionS
 
   return {
     id: cleanText(row.id, 120),
-    author_display_name: visible ? cleanText(row.author_display_name, 60) || "DZN Player" : "DZN Safety",
+    author_display_name: visible ? safeDznCommsDisplayName(cleanText(row.author_display_name, 60)) : "DZN Safety",
     author_role_label: visible ? cleanText(row.author_role_label, 24) || "Member" : "System",
     author_avatar_url: visible
       ? publicDiscordAvatarUrl(row.author_public_handle, row.author_public_profile_enabled, row.author_discord_identity_enabled)
