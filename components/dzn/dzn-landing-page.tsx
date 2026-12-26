@@ -751,7 +751,7 @@ export function DznLandingPage() {
               <section key={id} role="tabpanel" aria-labelledby={"tab-" + id} id={"view-" + id}
                 hidden={selected !== id} tabIndex={0} className="dzn-hub-pane">
                 {selected !== id ? null : id === "features" ? (
-                  <DznFeatureShowcase signedIn={isLoggedIn} connected={loggedInContext === "connected_server"} />
+                  <DznFeatureShowcase signedIn={isLoggedIn} checking={isAuthLoading} connected={loggedInContext === "connected_server"} />
                 ) : id === "feed" ? (
                   <>
                     <div className="dzn-hub-feed">

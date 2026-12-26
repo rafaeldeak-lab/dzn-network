@@ -190,7 +190,7 @@ function getReducedMotionPreference() {
   return window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY).matches;
 }
 
-function ServerWarsPreview({ poster, sizes }: { poster: string; sizes: string }) {
+export function FeatureFilm({ src, poster, sizes }: { src: string; poster: string; sizes: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
   const reducedMotion = useSyncExternalStore(subscribeToReducedMotion, getReducedMotionPreference, () => true);
@@ -206,7 +206,7 @@ function ServerWarsPreview({ poster, sizes }: { poster: string; sizes: string })
         video.pause();
         return;
       }
-      if (!video.hasAttribute("src")) video.src = "/media/feature-artwork/events-bracket.mp4";
+      if (!video.hasAttribute("src")) video.src = src;
       video.play().catch((error) => {
         if (error.name !== "AbortError" && video === videoRef.current) setFailed(true);
       });
@@ -222,7 +222,7 @@ function ServerWarsPreview({ poster, sizes }: { poster: string; sizes: string })
       document.removeEventListener("visibilitychange", updatePlayback);
       video.pause();
     };
-  }, [failed, reducedMotion]);
+  }, [failed, reducedMotion, src]);
 
   if (failed || reducedMotion) {
     return <Image src={poster} alt="" sizes={sizes} fill style={{ objectFit: "contain" }} />;
@@ -231,6 +231,7 @@ function ServerWarsPreview({ poster, sizes }: { poster: string; sizes: string })
   return (
     <video
       ref={videoRef}
+      aria-hidden="true"
       muted
       loop
       playsInline
@@ -414,7 +415,7 @@ export function DznFeatureArtwork({
       ) : variant === "player-hub" ? (
         <PlayerHubFeaturePreview />
       ) : variant === "events" ? (
-        <ServerWarsPreview poster={src} sizes={sizes} />
+        <FeatureFilm src="/media/feature-artwork/events-bracket.mp4" poster={src} sizes={sizes} />
       ) : (
         <>
           <Image
