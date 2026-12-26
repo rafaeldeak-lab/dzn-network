@@ -890,6 +890,7 @@ function testPrivateLedgerMigrationRejectsActiveQuotas() {
 
 function testAutomaticLanguageFilter() {
   assert.equal(moderateDznCommsBody("A friendly patrol report").decision, "allow");
+  assert.deepEqual(moderateDznCommsBody("Damn"), { decision: "allow", code: "MESSAGE_ALLOWED", body: "Damn" }, "Everyday mild language must not be blocked.");
   assert.equal(moderateDznCommsBody("Gay pride event details are available in the DZN Updates feed.").decision, "allow", "Identity terms must not be treated as abuse without a hostile context.");
   assert.equal(moderateDznCommsBody("Your gay teammate is welcome.").decision, "allow", "Possessive identity references must not be treated as abuse without hostile context.");
   assert.equal(moderateDznCommsBody("Lesbian, gay, bi, trans and queer members are welcome here.").decision, "allow", "Neutral identity and inclusion language must remain allowed.");
