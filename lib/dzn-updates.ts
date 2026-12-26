@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "store-direct-stripe-checkout",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "Buy store items directly through Stripe",
+    summary: "Choose Buy with Stripe to go straight to checkout. Check the price and confirm digital delivery on Stripe before you pay.",
+    href: "/store",
+  },
+  {
     id: "comms-mild-language",
     publishedAt: "2026-12-26",
     audience: "Everyone",

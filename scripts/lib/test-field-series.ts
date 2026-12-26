@@ -99,24 +99,24 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const bypass = await createOrResumeStoreCheckout(env, request, actor, {
         publicationId: item.publication_id, requestKey: "field-as-crate-" + i, crateOffer: "invalid",
       }, { createCheckout: async () => assert.fail("Crate offers cannot bypass Store consent") });
-      assert.ok(!bypass.ok && bypass.error === "DELIVERY_CONSENT_REQUIRED");
+      assert.ok(!bypass.ok && bypass.error === "INVALID_ORDER_REQUEST");
       const session = "cs_test_field" + i, intent = "pi_field" + i;
       const checkout = await createOrResumeStoreCheckout(env, request, actor, {
-        publicationId: item.publication_id, requestKey: "test-field-order-" + i, digitalDeliveryConsent: true,
+        publicationId: item.publication_id, requestKey: "test-field-order-" + i,
       }, { createCheckout: async params => ({
-        id: session, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
+        id: session, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" },
         livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
         metadata: { dzn_store_order_id: String(params.client_reference_id) },
       }) });
       if (!checkout.ok) throw new Error(checkout.error);
       const metadata = { dzn_store_order_id: checkout.order.id };
       const event = { id: "evt_field" + i, type: "checkout.session.completed", livemode: false,
-        data: { object: { id: session, payment_status: "paid", payment_intent: intent, amount_total: design.price, currency: "gbp", metadata } } };
+        data: { object: { id: session, payment_status: "paid", consent: { terms_of_service: "accepted" }, payment_intent: intent, amount_total: design.price, currency: "gbp", metadata } } };
       await reconcileStoreWebhook(env, event, JSON.stringify(event));
       assert.ok((await reconcileStoreWebhook(env, event, JSON.stringify(event))).duplicate);
       assert.deepEqual((await listStorePurchases(env, actor)).ownedProductKeys, [design.key]);
       const repeat = await createOrResumeStoreCheckout(env, request, actor, {
-        publicationId: item.publication_id, requestKey: "test-second-attempt-" + i, digitalDeliveryConsent: true,
+        publicationId: item.publication_id, requestKey: "test-second-attempt-" + i,
       }, { createCheckout: async () => assert.fail("A second purchase must stop before Stripe") });
       assert.ok(!repeat.ok && repeat.error === "PURCHASE_LIMIT_REACHED");
       const vault = await cabinet();
