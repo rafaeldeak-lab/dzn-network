@@ -85,7 +85,7 @@ const localEnglishTranslations = new Map<string, string>([
 const profanityPattern = /\b(?:arsehole|asshole|bastard|bellend|bitch|bullshit|cunt|dickhead|douche(?:bag)?|fuck(?:er|ing|ed|s)?|knobhead|motherfucker|prick|shit(?:ty|head)?|slut|tosser|twat|wanker|whore)\b/i;
 // Low-intensity everyday wording is allowed. Directed "off" phrases and direct
 // insults remain blocked; severity and context matter more than a raw word list.
-const targetedMildProfanityPattern = /\b(?:(?:bugger|piss|sod)\s+off|(?:you(?:\s+)?re|you\s+are|ur|u\s+r)\s+(?:a\s+)?(?:bugger|sod|bollocks|crap)|(?:you(?:re|\s+are)|ur|u\s+r)\s+(?:talking|speaking)\s+bollocks)\b/i;
+const targetedMildProfanityPattern = /\b(?:(?:bugger|piss|sod)\s+off|(?:you(?:\s+)?re|you\s+are|ur|u\s+r)\s+(?:a\s+)?(?:bugger|sod|bollocks|crap)|(?:you(?:\s+)?re|you\s+are|ur|u\s+r)\s+(?:talking|speaking)\s+bollocks)\b/i;
 const emailAddressPattern = /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]+\.[A-Z]{2,63}\b/i;
 const ukPhoneNumberPattern = /(?:\+44(?:[\s().-]*0)?[\s().-]*|(?<!\d)0)(?:[\s().-]*\d){9,10}(?!\d)/;
 const labelledSecretPattern = /\b(?:password|passcode|api[\s_-]?key|access[\s_-]?token|refresh[\s_-]?token|secret)\s*[:=]\s*[^\s,;]{6,}/i;
