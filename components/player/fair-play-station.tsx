@@ -32,7 +32,8 @@ const messages:Record<string,string>={
   xbox_retry:"Discord couldn’t check Xbox. Try again shortly.",
 };
 const stamp=(value?:string)=>value?value.slice(0,16).replace("T"," ")+" UTC":"Waiting for data";
-const oauth=(platform:"psn"|"xbox")=>"/api/auth/discord/start?returnTo="+encodeURIComponent("/player/fair-play?connect="+platform);
+const oauth=(platform:"psn"|"xbox",serverId?:string)=>"/api/auth/discord/start?returnTo="+encodeURIComponent("/player/fair-play?connect="+platform)
+  +(platform==="psn"&&serverId?"&serverId="+encodeURIComponent(serverId):"");
 const api="/api/player/fair-play";
 
 export function FairPlayStation(){
@@ -58,7 +59,7 @@ export function FairPlayStation(){
         const returningXbox=result?.startsWith("xbox") || result==="pilot";
         const returningPSN=!!result && ["connected","missing","conflict","unavailable"].includes(result);
         const platform=returningXbox?"Xbox":returningPSN?"PlayStation":url.hash==="#xbox"?"Xbox":url.hash==="#psn"?"PlayStation":undefined;
-        const requested=url.searchParams.get("serverId");
+        const requested=returningXbox ? next.pilot?.serverId : url.searchParams.get("serverId");
         const selected=serverForCheck(next.servers??[],requested,platform);
         setChoice(selected?.id);
         if(result && Object.hasOwn(messages,result) &&
@@ -217,12 +218,12 @@ function PlayStation({status:t,busy,send,server}:{status:Status;busy:boolean;sen
   if(t.tier==="Review")return <div className={s.enter}><h2><ShieldCheck/>Under review</h2>
     <p>Check My cases or request an appeal in Get help.</p>
     <Link href={profile} className={s.secondary}>View linked servers <ArrowRight/></Link>
-    <a className={s.minor} href={oauth("psn")}>Recheck PSN</a></div>;
+    <a className={s.minor} href={oauth("psn",server?.id)}>Recheck PSN</a></div>;
   return <div className={s.enter}>
     <h2><Gamepad2/> PlayStation</h2>
     <div className={s.steps}>{["Connect","Find player",verified?"Verified":"Verify"].map((v,i)=><span data-done={step>i} aria-current={step===i?"step":undefined} key={v}><b>{step>i?<Check/>:i+1}</b>{v}</span>)}</div>
     {step===0?<><p>Link your PSN in Discord Settings → Connections, then check it here.</p>
-      <a href={oauth("psn")} className={s.cta}><ShieldCheck/> Check PSN with Discord <ArrowRight/></a></>:
+      <a href={oauth("psn",server?.id)} className={s.cta}><ShieldCheck/> Check PSN with Discord <ArrowRight/></a></>:
       <><p className={s.success}><BadgeCheck/>{t.handle} · {verified?"DayZ stats linked":"PSN confirmed"}</p>
         {step===1&&<><p>{server?"Open your game account to match your recent DayZ activity on this server.":"Choose a server you’ve played on. A unique match with recent DayZ activity links automatically."}</p>
           <Link href={profile} className={s.cta}>{server?"Link my stats":"Find my server"} <ArrowRight/></Link></>}
@@ -235,7 +236,7 @@ function PlayStation({status:t,busy,send,server}:{status:Status;busy:boolean;sen
           <button disabled={busy} className={s.cta}><KeyRound/> Confirm code</button></form>}
         {step===3&&<><p>You’re verified. No PlayStation message or code needed.</p>
           <Link href={profile} className={s.secondary}>View linked servers <ArrowRight/></Link></>}
-        <a className={s.minor} href={oauth("psn")}>Recheck PSN</a></>}
+        <a className={s.minor} href={oauth("psn",server?.id)}>Recheck PSN</a></>}
     <details className={s.explain}><summary>How verification works <ChevronDown/></summary>
       <p>DZN checks your verified Discord connection against the DayZ account on your server. Only manual reviews may need a message code. Recheck PSN every 30 days.</p>
       <Link href={profile}>Open link requests <ArrowRight/></Link>

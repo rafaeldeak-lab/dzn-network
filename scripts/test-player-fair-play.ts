@@ -241,6 +241,38 @@ async function testPlatformOptions(){
     assert.equal(serverForCheck(multi.slice(0,1),"second","PlayStation")?.platform,"Xbox");
     f.sqlite.exec("UPDATE linked_servers SET game='dayzps4', platform=NULL WHERE id='third'");
     assert.deepEqual((await read())?.map(s=>s.platform),["Xbox","PlayStation","PlayStation"]);
+    Object.assign(f.env,{DISCORD_CLIENT_ID:"client",DISCORD_CLIENT_SECRET:"fixture",DISCORD_REDIRECT_URI:"https://dzn.test/api/auth/discord/callback"});
+    const context=(path:string,cookie="")=>({env:f.env,params:{},data:{},next:async()=>new Response(),waitUntil:()=>{},
+      request:new Request("https://dzn.test/api/auth/discord/"+path,{headers:{cookie:"dzn_session=fixture; "+cookie}})});
+    const original=globalThis.fetch;
+    let identity=ownerUser.discord_id;
+    try{
+      globalThis.fetch=async input=>{
+        const url=String(input);
+        if(url.endsWith("/oauth2/token"))return Response.json({access_token:"synthetic"});
+        if(url.endsWith("/users/@me"))return Response.json({id:identity});
+        if(url.endsWith("/users/@me/connections"))return Response.json([]);
+        throw Error("Unexpected request");
+      };
+      async function prepare(id:string){
+        const start=await authStart(context("start?returnTo=%2Fplayer%2Ffair-play%3Fconnect%3Dpsn&serverId="+encodeURIComponent(id)));
+        const url=new URL(start.headers.get("location")!);
+        assert.equal(url.searchParams.get("scope"),"identify connections");
+        assert.ok(!url.searchParams.has("serverId"));
+        const cookies=start.headers.getSetCookie().map(value=>value.split(";")[0]).join("; ");
+        return async()=> (await authCallback(context("callback?code=local&state="+url.searchParams.get("state"),cookies))).headers.get("location");
+      }
+      const back=await prepare("third");
+      assert.equal(await back(),"/player/fair-play?result=missing&serverId=third");
+      for(const id of ["other","server-a","extra","third&next=bad","https://example.invalid"]){
+        assert.equal(await (await prepare(id))(),"/player/fair-play?result=missing");
+      }
+      identity="elsewhere";
+      assert.equal(await back(),"/player/fair-play?result=session");
+      identity=ownerUser.discord_id;
+      f.sqlite.exec("UPDATE linked_servers SET status='deleted' WHERE id='third'");
+      assert.equal(await back(),"/player/fair-play?result=missing");
+    }finally{globalThis.fetch=original}
     f.sqlite.exec("UPDATE owner_billing_accounts SET plan_status='cancelled'");
     assert.equal((await read())?.length,1);
     assert.equal(playerPlatform("Xbox","dayzps"),"Unconfirmed");

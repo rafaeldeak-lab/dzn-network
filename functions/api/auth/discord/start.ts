@@ -47,7 +47,11 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     path: "/api/auth/discord/callback",
     sameSite: "Lax",
   }));
-  headers.append("set-cookie", setCookie(OAUTH_RETURN_COOKIE, returnTo, {
+  // This optional navigation hint stays on DZN. It never changes Discord scopes.
+  const serverId = url.searchParams.get("serverId");
+  const returnPath = returnTo === consoleReturn && serverId && /^[A-Za-z0-9_-]{1,96}$/.test(serverId)
+    ? consoleReturn + "&serverId=" + serverId : returnTo;
+  headers.append("set-cookie", setCookie(OAUTH_RETURN_COOKIE, returnPath, {
     maxAge: 60 * 10,
     httpOnly: true,
     path: "/api/auth/discord/callback",
