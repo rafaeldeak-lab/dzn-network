@@ -312,7 +312,7 @@ export async function testPlayerGameIdentityTransactions() {
         f.env.MOCK_AUTH = mockAuth;
         const before = f.state();
         const result = await reviewPlayerGameIdentityClaim(f.env, identityTestUser("owner-b"), "claim-a", { action });
-        assert.equal(result.status, mockAuth === "true" || mockAuth === "1" ? 200 : 403);
+        assert.equal(result.status, mockAuth === "true" ? 200 : 403);
         if (!result.ok) assert.deepEqual(f.state(), before, "Disabled mock access must preserve real tenant isolation");
       } finally { f.close(); }
     }

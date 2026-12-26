@@ -104,6 +104,7 @@ async function run() {
     const production = unstable_readConfig({ config: "wrangler.toml", env: "production" });
     const preview = unstable_readConfig({ config: "wrangler.toml", env: "preview" });
     assert.deepEqual({ ...production.vars }, {
+      MOCK_AUTH: "false",
       DZN_DISCORD_INTERACTIONS_APP_ID: "1504270029795885178",
       DZN_DISCORD_INTERACTIONS_PUBLIC_KEY: "7776b5b2ef3d7aa5a5d27da597443b6a3e6b6fb3a6dd088525413c07814e1604",
       DZN_GAMES_HUB_ENABLED: "false",
@@ -127,9 +128,11 @@ async function run() {
       DZN_SURVIVAL_COMMAND_FIELD_ORDERS_ENABLED: "true",
       DZN_SERVER_REVIEW_OWNER_REPLIES_ENABLED: "true",
     });
-    assert.deepEqual({ ...preview.vars }, {});
-    assert.deepEqual({ ...base.vars }, {});
-    assert.deepEqual(production.d1_databases, base.d1_databases);
+    assert.deepEqual({ ...preview.vars }, { MOCK_AUTH: "false" });
+    assert.deepEqual({ ...base.vars }, { MOCK_AUTH: "false" });
+    assert.equal(production.d1_databases?.[0]?.database_id, "37515c66-2787-49e4-8568-a461517e975e");
+    assert.equal(base.d1_databases?.[0]?.database_id, "8fea27d9-cf90-4afc-bd23-bbf0b9d43ad2");
+    assert.notDeepEqual(production.d1_databases, base.d1_databases);
     assert.deepEqual(preview.d1_databases, base.d1_databases);
   });
   await test("anonymous access and cross-origin mutations are rejected", async f => {

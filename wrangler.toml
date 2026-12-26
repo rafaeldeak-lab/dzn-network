@@ -2,12 +2,16 @@ name = "dzn-network"
 compatibility_date = "2026-05-13"
 pages_build_output_dir = "./out"
 
+[vars]
+MOCK_AUTH = "false"
+
 [[d1_databases]]
 binding = "DB"
-database_name = "dzn_network_db"
-database_id = "37515c66-2787-49e4-8568-a461517e975e"
+database_name = "dzn_network_db_isolated_preview_20261226"
+database_id = "8fea27d9-cf90-4afc-bd23-bbf0b9d43ad2"
 
 [env.production.vars]
+MOCK_AUTH = "false"
 # Discord application ID and Ed25519 verification key are public, not credentials.
 DZN_DISCORD_INTERACTIONS_APP_ID = "1504270029795885178"
 DZN_DISCORD_INTERACTIONS_PUBLIC_KEY = "7776b5b2ef3d7aa5a5d27da597443b6a3e6b6fb3a6dd088525413c07814e1604"
