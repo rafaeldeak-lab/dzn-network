@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, Check, ChevronRight, CircleHelp, Columns2, Layers } from "lucide-react";
+import { useVisibleFilm } from "@/components/events/CompetitionFilm";
 import styles from "./plans.module.css";
 
 import { startScene, type Scene } from "./scene-motion";
@@ -17,7 +18,7 @@ function SceneArt({ kind, className }: { kind: Scene; className: string }) {
     if (canvas.current) return startScene(canvas.current, kind);
   }, [kind]);
   return <div aria-hidden="true" className={className}>
-    <Image src={"/media/pricing/plans-" + kind + ".webp"} alt="" fill sizes={kind === "breakout" || kind === "stormfront" ? "100vw" : "(min-width: 800px) 50vw, 100vw"} priority={kind === "breakout"} />
+    <Image src={"/media/pricing/plans-" + kind + ".webp"} alt="" fill sizes={kind === "stormfront" ? "100vw" : "(min-width: 800px) 50vw, 100vw"} />
     <canvas ref={canvas} />
   </div>;
 }
@@ -31,7 +32,11 @@ export function PlanWeather({ kind }: { kind: "whiteout" | "airlift" }) {
 }
 
 export function Chase() {
-  return <SceneArt kind="breakout" className={styles.scene} />;
+  const player = useVisibleFilm();
+  return <div aria-hidden="true" className={styles.scene}>
+    <video ref={player} src="/media/pricing/plans-breakout.mp4" poster="/media/pricing/plans-breakout.webp"
+      width={1536} height={340} loop muted playsInline preload="none" disablePictureInPicture />
+  </div>;
 }
 
 const links = [
