@@ -53,6 +53,14 @@ for (const [feature, artwork] of artworkPairs) {
   assert.equal(artworkSource.includes('"'+artwork+'"'), true, "The art renderer must support: " + artwork);
 }
 assert.match(homeSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
+assert.match(artworkSource, /variant === "network" \? \(\s*<FeatureFilm\s+src="\/media\/feature-artwork\/network-hero\.mp4"\s+hdSrc="\/media\/feature-artwork\/network-hero-hd\.mp4"\s+poster=\{src\}[\s\S]*?fit="cover"/);
+for (const [name, budget] of [["network-hero.mp4", 650_000], ["network-hero-hd.mp4", 2_300_000]] as const) {
+  const film = readFileSync("public/media/feature-artwork/" + name);
+  assert.equal(film.toString("ascii", 4, 8), "ftyp");
+  assert.ok(film.length < budget, name + " exceeds its download budget");
+  assert.ok(film.indexOf("moov") > 0 && film.indexOf("moov") < film.indexOf("mdat"), "Keep the map ready for streaming.");
+  assert.equal(film.includes("soun"), false, "The homepage map must be silent.");
+}
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
 assert.match(artworkSource, /variant === "events"[\s\S]*?<FeatureFilm src="\/media\/feature-artwork\/events-bracket\.mp4" poster=\{src\}/, "The events card must use the bracket movie with its own poster.");
 assert.match(homeSource, /<DznFeatureShowcase signedIn=\{isLoggedIn\} checking=\{isAuthLoading\}/);

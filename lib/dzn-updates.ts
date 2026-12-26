@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "animated-network-banner",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "The Network homepage has a new animated map",
+    summary: "Watch signals travel between server towers on the homepage. The animation plays silently and pauses when you scroll past it. If your device prefers reduced motion, you’ll see a still map.",
+    href: "/",
+  },
+  {
     id: "directory-global-server-ranks",
     publishedAt: "2026-12-26",
     audience: "Everyone",
