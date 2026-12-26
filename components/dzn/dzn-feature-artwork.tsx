@@ -30,15 +30,7 @@ type DznFeatureArtworkProps = {
 };
 
 const motionArt: Record<DznFeatureArtworkVariant, ReactNode> = {
-  network: (
-    <>
-      <path className="dzn-art__trace" d="M35 424 C160 390 191 273 309 277 S473 119 612 147 823 264 968 175" />
-      <path className="dzn-art__trace dzn-art__trace--violet" d="M91 128 C226 195 261 367 434 388 S687 305 907 398" />
-      <circle className="dzn-art__pulse" cx="309" cy="277" r="20" />
-      <circle className="dzn-art__pulse" cx="612" cy="147" r="24" />
-      <circle className="dzn-art__pulse" cx="823" cy="264" r="17" />
-    </>
-  ),
+  network: null,
   leaderboards: (
     <>
       <path className="dzn-art__trace dzn-art__trace--orange" d="M97 418 C225 395 287 342 386 364 S561 275 646 291 800 211 924 198" />
@@ -190,11 +182,13 @@ function getReducedMotionPreference() {
   return window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY).matches;
 }
 
-export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes }: {
+export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "contain", priority = false }: {
   src: string;
   hdSrc?: string;
   poster: string;
   sizes: string;
+  fit?: "contain" | "cover";
+  priority?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [retryStandard, setRetryStandard] = useState(false);
@@ -246,7 +240,7 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes }: {
   }, [failed, hdSrc, reducedMotion, retryStandard, standardSrc]);
 
   if (failed || reducedMotion) {
-    return <Image src={poster} alt="" sizes={sizes} fill style={{ objectFit: "contain" }} />;
+    return <Image src={poster} alt="" sizes={sizes} fill priority={priority} style={{ objectFit: fit }} />;
   }
 
   return (
@@ -259,7 +253,7 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes }: {
       playsInline
       preload="none"
       poster={poster}
-      style={{ width: "100%", height: "100%", display: "block", objectFit: "contain" }}
+      style={{ width: "100%", height: "100%", display: "block", objectFit: fit }}
     />
   );
 }
@@ -429,7 +423,16 @@ export function DznFeatureArtwork({
       className={"dzn-feature-artwork dzn-feature-artwork--" + variant}
       aria-hidden={variant === "player-hub" || variant === "discovery" ? undefined : true}
     >
-      {variant === "discovery" ? (
+      {variant === "network" ? (
+        <FeatureFilm
+          src="/media/feature-artwork/network-hero.mp4"
+          hdSrc="/media/feature-artwork/network-hero-hd.mp4"
+          poster={src}
+          sizes={sizes}
+          priority={priority}
+          fit="cover"
+        />
+      ) : variant === "discovery" ? (
         <DiscoveryEarth />
       ) : variant === "leaderboards" ? (
         <LeaderboardFeaturePreview />

@@ -1249,9 +1249,8 @@ body:has(.dzn-header-shell) .dzn-app-content {
   z-index: 2;
 }
 
-.dzn-feature-artwork--network .dzn-feature-artwork__image {
-  animation-name: dzn-feature-art-network;
-  animation-duration: 25s;
+.dzn-feature-artwork--network :is(img, video) {
+  object-position: 78% 46%;
 }
 
 .dzn-feature-artwork--leaderboards .dzn-feature-artwork__image {
@@ -1539,11 +1538,6 @@ body:has(.dzn-header-shell) .dzn-app-content {
 @keyframes dzn-feature-art-drift {
   from { transform: scale(1.035) translate3d(-0.5%, 0.2%, 0); }
   to { transform: scale(1.085) translate3d(0.5%, -0.2%, 0); }
-}
-
-@keyframes dzn-feature-art-network {
-  from { transform: scale(1.045) translate3d(-0.6%, 0.2%, 0); }
-  to { transform: scale(1.09) translate3d(0.4%, -0.5%, 0); }
 }
 
 @keyframes dzn-feature-art-rankings {

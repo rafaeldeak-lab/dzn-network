@@ -175,8 +175,12 @@
   .dzn-guide-list button { font-size: .82rem; gap: .4rem; padding: .5rem; }
 }
 @media (max-width: 700px) {
-  .dzn-hub-panorama { inset: 0 0 auto; height: 65%; mask-image: linear-gradient(180deg, black, transparent),linear-gradient(90deg, transparent, black); mask-composite: intersect; }
-  .dzn-hub-copy { padding: 2.5rem 1rem 1rem; }
+  .dzn-hub-panorama {
+    inset: 0 0 auto;
+    height: min(49vw, 260px);
+    mask-image: linear-gradient(180deg, black 50%, transparent);
+  }
+  .dzn-hub-copy { padding: min(32vw, 170px) 1rem 1rem; }
   .dzn-hub-copy h1 { font-size: clamp(1.7rem, 9.4vw, 3.2rem); margin: .8rem 0; }
   .dzn-hub-copy h1 + p { font-size: .87rem; }
   .dzn-hub-actions { gap: .45rem; margin-top: 1rem; }
