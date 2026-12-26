@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "mobile-network-logo",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "The animated DZN logo is back on mobile",
+    summary: "The DZN logo in the top corner now plays the same silent animation on phones and desktop. It stays still if you’ve enabled reduced motion.",
+    href: "/",
+  },
+  {
     id: "animated-network-banner",
     publishedAt: "2026-12-26",
     audience: "Everyone",
