@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "shorter-server-map",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "Less scrolling below the server map",
+    summary: "We’ve removed the five game mode cards from the Network page. Choose Browse servers on the map to filter the directory by game mode.",
+    href: "/servers",
+  },
+  {
     id: "mobile-network-logo",
     publishedAt: "2026-12-26",
     audience: "Everyone",
