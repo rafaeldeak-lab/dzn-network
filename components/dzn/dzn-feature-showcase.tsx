@@ -214,6 +214,7 @@ function FeatureStage({ feature, signedIn, checking = false, connected, preview 
         {guestRankings ? (
           <FeatureFilm
             src="/media/feature-artwork/rankings-guest.mp4"
+            hdSrc="/media/feature-artwork/rankings-guest-hd.mp4"
             poster="/media/feature-artwork/rankings-guest.webp"
             sizes={sizes}
           />
