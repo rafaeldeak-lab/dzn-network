@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "event-theme-films",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "Three event cards come to life",
+    summary: "See Firebreak, Red Extraction and Vybor Storm in motion in the Store and Player Vault. Equip a theme to bring its scene to your Competition Centre and event headers.",
+    href: "/store",
+  },
+  {
     id: "animated-network-banner",
     publishedAt: "2026-12-26",
     audience: "Everyone",
