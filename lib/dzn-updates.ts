@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "compact-player-rankings",
+    publishedAt: "2026-12-26",
+    audience: "Players",
+    category: "Website",
+    title: "More players fit on screen",
+    summary: "Compare all four stats side by side on your phone in Top Players and player search. In Official Survival, time alive comes first.",
+    href: "/leaderboards",
+  },
+  {
     id: "event-theme-films",
     publishedAt: "2026-12-26",
     audience: "Everyone",
