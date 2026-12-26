@@ -1,5 +1,6 @@
 import { clearForVerification, consoleGate, fresh, recordSwitch, uniqueConsoleProfile } from "./fair-binding";
 import { isDznAdminDiscordId } from "./admin";
+import { isMockAuth } from "./mock";
 import { requireDb } from "./db";
 import { isDiscordNotificationsEnabled } from "./feature-flags";
 import { isPlatformOwnerDiscordId } from "./platform-owner";
@@ -913,7 +914,7 @@ export async function reviewPlayerGameIdentityClaim(
     }
 
     const reviewerIsAdmin = isDznAdminDiscordId(env, actor.discord_id);
-    const reviewerHasGlobalAccess = reviewerIsAdmin || env.MOCK_AUTH === "1" || env.MOCK_AUTH === "true";
+    const reviewerHasGlobalAccess = reviewerIsAdmin || isMockAuth(env.MOCK_AUTH);
     const currentOwnerGuard = `EXISTS (
       SELECT 1 FROM linked_servers s WHERE s.id = player_game_identity_claims.linked_server_id
         AND (? = 1 OR s.user_id = ?)
