@@ -190,14 +190,31 @@ function getReducedMotionPreference() {
   return window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY).matches;
 }
 
-export function FeatureFilm({ src, poster, sizes }: { src: string; poster: string; sizes: string }) {
+export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes }: {
+  src: string;
+  hdSrc?: string;
+  poster: string;
+  sizes: string;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [retryStandard, setRetryStandard] = useState(false);
   const [failed, setFailed] = useState(false);
   const reducedMotion = useSyncExternalStore(subscribeToReducedMotion, getReducedMotionPreference, () => true);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video || failed || reducedMotion || typeof IntersectionObserver === "undefined") return;
+
+    const connection = (navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    }).connection;
+    const limited = connection?.saveData || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType ?? "");
+    const src = hdSrc && !limited && !retryStandard ? hdSrc : standardSrc;
+    function playbackError() {
+      if (video !== videoRef.current) return;
+      if (src !== standardSrc) setRetryStandard(true);
+      else setFailed(true);
+    }
 
     let visible = false;
     function updatePlayback() {
@@ -208,21 +225,25 @@ export function FeatureFilm({ src, poster, sizes }: { src: string; poster: strin
       }
       if (!video.hasAttribute("src")) video.src = src;
       video.play().catch((error) => {
-        if (error.name !== "AbortError" && video === videoRef.current) setFailed(true);
+        if (video !== videoRef.current || error.name === "AbortError") return;
+        if (error.name === "NotAllowedError") setFailed(true);
+        else playbackError();
       });
     }
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting && entry.intersectionRatio >= 0.25;
       updatePlayback();
     }, { threshold: 0.25 });
+    video.addEventListener("error", playbackError);
     observer.observe(video);
     document.addEventListener("visibilitychange", updatePlayback);
     return () => {
       observer.disconnect();
+      video.removeEventListener("error", playbackError);
       document.removeEventListener("visibilitychange", updatePlayback);
       video.pause();
     };
-  }, [failed, reducedMotion, src]);
+  }, [failed, hdSrc, reducedMotion, retryStandard, standardSrc]);
 
   if (failed || reducedMotion) {
     return <Image src={poster} alt="" sizes={sizes} fill style={{ objectFit: "contain" }} />;
@@ -230,6 +251,7 @@ export function FeatureFilm({ src, poster, sizes }: { src: string; poster: strin
 
   return (
     <video
+      key={retryStandard ? "retry" : "primary"}
       ref={videoRef}
       aria-hidden="true"
       muted
@@ -237,7 +259,6 @@ export function FeatureFilm({ src, poster, sizes }: { src: string; poster: strin
       playsInline
       preload="none"
       poster={poster}
-      onError={() => setFailed(true)}
       style={{ width: "100%", height: "100%", display: "block", objectFit: "contain" }}
     />
   );

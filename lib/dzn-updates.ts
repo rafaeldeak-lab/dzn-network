@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "rankings-preview-hd",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Website",
+    title: "A sharper Rankings preview",
+    summary: "When you browse Features while signed out, the Rankings video now plays in HD. If your browser reports a slow connection or Data Saver, DZN loads a smaller version.",
+    href: "/#features",
+  },
+  {
     id: "automatic-hosting-city",
     publishedAt: "2026-12-26",
     audience: "Everyone",
