@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
+import { anchors, arc, camera, cities, paths, project, radians, surface, wrap } from '../components/dzn/earth-geography';
+
 const entryPageSource = readFileSync("app/page.tsx", "utf8");
 const networkPageSource = readFileSync("app/network/page.tsx", "utf8");
 const showcaseSource = readFileSync("components/dzn/dzn-feature-showcase.tsx", "utf8");
 const artworkSource = readFileSync("components/dzn/dzn-feature-artwork.tsx", "utf8");
-const globeSource = readFileSync("components/dzn/dzn-operational-globe.tsx", "utf8");
+const globeSource = readFileSync("components/dzn/discovery-earth.tsx", "utf8");
+const overlaySource = readFileSync('components/dzn/earth-overlay.ts', 'utf8');
+const rendererSource = readFileSync('components/dzn/earth-renderer.ts', 'utf8');
 const headerSource = readFileSync("components/site-header.tsx", "utf8");
 const stylesheetSource = readFileSync("app/dzn-navigation.css", "utf8");
 const packageSource = readFileSync("package.json", "utf8");
@@ -64,12 +68,66 @@ assert.ok(bracketMovie.length < 1_000_000, "Keep the card preview below 1 MB.");
 assert.ok(bracketMovie.indexOf("moov") > 0 && bracketMovie.indexOf("moov") < bracketMovie.indexOf("mdat"), "Put MP4 metadata first for quick playback.");
 assert.match(artworkSource, /if \(failed \|\| reducedMotion\)[\s\S]*?<Image src=\{poster\}/, "The bracket must remain visible without motion or playback.");
 assert.match(artworkSource, /!visible \|\| document.hidden[\s\S]*?video\.pause\(\)[\s\S]*?video\.src = src;[\s\S]*?video\.play\(\)/, "Defer the video until the card is visible.");
-assert.match(artworkSource, /variant === "discovery"[\s\S]*?DznOperationalGlobe nodes=\{DISCOVERY_COUNTRY_NODES\} showcase/, "Server discovery must use the animated geographic globe.");
-assert.match(artworkSource, /"United States"[\s\S]*?"United Kingdom"[\s\S]*?"Brazil"[\s\S]*?"Japan"[\s\S]*?"Australia"[\s\S]*?"South Africa"/, "The discovery globe must show named country pins.");
-assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "The showcase globe must complete a continuous full 360 degree rotation.");
-assert.match(globeSource, /route\.lineDistance\.setX\(index, route\.baseDistances\[index\] \+ dashOffset\)/, "Country route dashes must move around the globe.");
-assert.match(globeSource, /cloudGroup\.rotation\.y \+= delta \* 0\.035/, "The cloud layer must move independently across the globe.");
-assert.match(globeSource, /depthTest: true,[\s\S]*?sizeAttenuation: true/, "Country labels must follow globe depth and scale.");
+assert.match(artworkSource, /variant === "discovery"[\s\S]*?<DiscoveryEarth \/>/);
+assert.doesNotMatch(artworkSource, /DISCOVERY_COUNTRY_NODES/);
+assert.doesNotMatch(globeSource, /fetch\(|\/api\/|DznOperationalGlobe/, "The guest globe must stay independent of server data.");
+assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "Continuous 360-degree orbit.");
+assert.match(globeSource, /prefers-reduced-motion: reduce/);
+assert.match(globeSource, /IntersectionObserver/);
+assert.match(globeSource, /webglcontextlost/);
+assert.match(globeSource, /flatMap\(ctx, day/);
+assert.match(globeSource, /time \* \.0025/, "The clouds drift independently.");
+assert.match(overlaySource, /lineDashOffset = -time/, "The routes animate as the globe turns.");
+assert.match(overlaySource, /pin\.hidden = z </, "Only front-facing markers can be selected.");
+assert.match(overlaySource, /!labels\.some/, "Avoid overlapping city labels.");
+assert.match(rendererSource, /atan\(world\.y, world\.x\)/);
+assert.match(rendererSource, /textureGrad/, "Preserve detail across the longitude seam.");
+
+const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-8);
+const countries = new Set<string>(cities.map((city) => city.country));
+for (const country of ["United States", "United Kingdom", "Brazil", "Japan", "Australia", "South Africa"]) {
+  assert.ok(countries.has(country));
+}
+assert.equal(new Set(cities.map((city) => city.name)).size, cities.length);
+assert.deepEqual(cities.find((c) => c.name === "London"), { name: "London", country: "United Kingdom", lat: 51.501941, lon: -0.118668 });
+for (const city of cities) {
+  assert.ok(Math.abs(city.lat) <= 90 && Math.abs(city.lon) <= 180);
+  const centered = project(surface(city), camera(city));
+  close(centered.x, 0);
+  close(centered.y, 0);
+  close(centered.z, 1);
+  // Invert the pin projection the way the day, cloud and light textures do.
+  for (const lon of [-179, -90, 0, 90, 179]) {
+    const basis = camera({ lon, lat: 27 });
+    const point = project(surface(city), basis);
+    if (point.z <= 0) continue;
+    const world = (axis: "x" | "y" | "z") => point.x * basis.east[axis] - point.y * basis.north[axis] +
+      Math.sqrt(Math.max(0, 1 - point.x ** 2 - point.y ** 2)) * basis.forward[axis];
+    close(Math.atan2(world("y"), world("x")) / radians, city.lon);
+    close(Math.asin(world("z")) / radians, city.lat);
+  }
+}
+const equator = camera({ lat: 0, lon: 0 });
+close(project(surface({ lat: 0, lon: 90 }), equator).x, 1);
+close(project(surface({ lat: 90, lon: 0 }), equator).y, -1);
+close(project(surface({ lat: 0, lon: 180 }), equator).z, -1);
+close(wrap(-358), 2);
+const pacific = arc(surface({ lat: 0, lon: 179 }), surface({ lat: 0, lon: -179 }), .5);
+assert.ok(pacific.x < -1 && Math.abs(pacific.y) < 1e-8, "Cross the date line along the shortest arc.");
+for (const path of paths) {
+  for (const end of [path[0], path[path.length - 1]]) {
+    assert.ok(anchors.some((a) => Math.hypot(a.x - end.x, a.y - end.y, a.z - end.z) < 1e-8), "Every arc ends on a landmark.");
+  }
+}
+let bytes = 0;
+for (const [layer, width] of [["day", 4096], ["clouds", 2048], ["lights", 3600]] as const) {
+  const image = readFileSync("public/media/earth/" + layer + ".webp");
+  assert.equal(image.toString("ascii", 8, 16), "WEBPVP8 ");
+  assert.equal(image.readUInt16LE(26) & 0x3fff, width);
+  assert.equal(image.readUInt16LE(28) & 0x3fff, width / 2);
+  bytes += image.length;
+}
+assert.ok(bytes < 1_500_000, "Keep all three local texture downloads under 1.5 MB combined.");
 assert.match(stylesheetSource, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.dzn-feature-artwork__image[\s\S]*?animation:\s*none/, "Artwork must respect reduced-motion preferences.");
 assert.equal(showcaseSource.includes('status: "preview"'), true, "In-development items must be explicitly marked as previews.");
 assert.match(showcaseSource, /title: "Games Hub rebuild"[\s\S]*?status: "preview"/, "The under-maintenance Games Hub must be shown as a locked development preview.");

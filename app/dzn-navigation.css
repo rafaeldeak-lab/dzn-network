@@ -1259,44 +1259,154 @@ body:has(.dzn-header-shell) .dzn-app-content {
   animation-duration: 20s;
 }
 
-.dzn-feature-artwork--discovery .dzn-feature-artwork__image {
-  animation-name: dzn-feature-art-map;
-  animation-duration: 26s;
-}
-
-.dzn-feature-artwork--discovery .dzn-operational-globe-shell {
+.dzn-feature-artwork--discovery { pointer-events: auto; }
+.dzn-guide-scene:has(.dzn-feature-artwork--discovery) { min-height: clamp(380px, 100vw, 450px); }
+.dzn-guide-preview:has(.dzn-feature-artwork--discovery) { width: min(100%, 61rem); }
+.discovery-earth {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  isolation: isolate;
+  container-type: inline-size;
+  background: radial-gradient(ellipse at 23% 23%, #194a7559, transparent 48%),
+              radial-gradient(ellipse at 85% 90%, #432c8054, transparent 55%), #030611;
+  color: #e0f6ff;
+  user-select: none;
 }
-
-.dzn-feature-artwork--discovery .dzn-operational-globe-stage--showcase {
-  height: 100%;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  background:
-    radial-gradient(circle at 50% 48%, rgba(163, 230, 53, 0.08), transparent 31%),
-    radial-gradient(circle at 50% 50%, rgba(124, 58, 237, 0.18), transparent 54%),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 54px),
-    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 44px),
-    linear-gradient(180deg, #080b12, #080811 72%, #0e0a1a);
-  box-shadow: inset 0 0 58px rgba(124, 58, 237, 0.18);
-  cursor: default;
-  touch-action: auto;
-  pointer-events: none;
-}
-
-.dzn-feature-artwork--discovery .dzn-operational-globe-stage--showcase::before {
+.discovery-earth::before {
   content: "";
   position: absolute;
-  z-index: 1;
-  inset: 12% 20%;
-  border: 1px solid rgba(192, 132, 252, 0.18);
+  inset: 0;
+  background:
+    radial-gradient(circle at 11px 29px, #dff3ffbb .6px, transparent 1px) 0 0 / 127px 93px,
+    radial-gradient(circle at 76px 8px, #d2dfff77 .55px, transparent 1px) 0 0 / 95px 107px,
+    radial-gradient(circle at 15px 21px, #d9d5ff99 .7px, transparent 1px) 0 0 / 143px 173px,
+    radial-gradient(circle at 34px 21px, #91bcf950 .5px, transparent .9px) 0 0 / 59px 51px;
+  transform: rotate(-11deg) scale(1.4);
+}
+.discovery-earth canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.discovery-earth[data-mode="flat"] canvas:first-child { visibility: hidden; }
+.discovery-earth .earth-drag { touch-action: pan-y pinch-zoom; cursor: grab; }
+.discovery-earth[data-drag="yes"] .earth-drag { cursor: grabbing; }
+.discovery-earth :focus-visible { outline: 2px solid #9deaff; outline-offset: -3px; }
+.discovery-earth .earth-pin {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 40px;
+  height: 40px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  touch-action: pan-y pinch-zoom;
+  color: #70ebff;
+}
+.discovery-earth .earth-pin[hidden] { display: none; }
+.discovery-earth .earth-pin::after, .discovery-earth .earth-pin::before {
+  content: "";
+  position: absolute;
+  inset: 15px;
   border-radius: 50%;
-  transform: rotate(-18deg);
-  box-shadow: 0 0 34px rgba(124, 58, 237, 0.14);
+  background: currentColor;
+  box-shadow: 0 0 0 2px #032b44, 0 0 13px 2px currentColor;
+  border: 2px solid #fff;
+}
+.discovery-earth .earth-pin::before {
+  background: none;
+  box-shadow: none;
+  border: 1.5px solid currentColor;
+  animation: earth-signal 2.8s infinite ease-out;
+}
+.discovery-earth .earth-pin[aria-pressed="true"], .discovery-earth .earth-pin:hover { color: #ffcf73; z-index: 1; }
+.discovery-earth .earth-pin span {
+  display: none;
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  line-height: 1.3;
+  font-size: 13px;
+  font-weight: 720;
+  color: #f8fcff;
+  background: #050e20e8;
+  border: 1px solid #91eaff77;
+  border-radius: .46rem;
+  padding: .26rem .55rem;
+  box-shadow: 0 3px 8px #03081470;
   pointer-events: none;
+}
+.discovery-earth .earth-pin[data-label="yes"] span, .discovery-earth .earth-pin:hover span { display: block; }
+.discovery-earth .earth-pin[aria-pressed="true"] span { border-color: #ffcf73; }
+.earth-city, .earth-tools, .earth-hint, .earth-credit, .earth-loading, .earth-retry {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 650;
+  gap: .5rem;
+  text-shadow: 0 1px 5px #020612;
+}
+.earth-city { top: 18px; left: 18px; flex-direction: column; align-items: start; }
+.earth-city p {
+  margin-left: 4px;
+  font: 650 11px/1.2 ui-monospace, monospace;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #9deaff;
+  background: #041225a1;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.earth-tools, .earth-city label, .earth-retry {
+  display: flex;
+  align-items: center;
+  border-radius: .8rem;
+  border: 1px solid #a4c6ff52;
+  background: #091325eb;
+  box-shadow: 0 6px 18px #0003;
+  overflow: hidden;
+}
+.earth-city label { width: 165px; position: relative; }
+.earth-city select {
+  width: 100%;
+  appearance: none;
+  cursor: pointer;
+  background: transparent;
+  color: #f0f8ff;
+  padding: 0 1.8rem 0 2rem;
+  height: 42px;
+  text-overflow: ellipsis;
+  border: 0;
+  font: inherit;
+}
+.earth-city select option { background: #091325; }
+.earth-city svg { position: absolute; left: .65rem; pointer-events: none; color: #87eaff; }
+.earth-city svg:last-child { left: auto; right: .6rem; }
+.earth-tools { right: 18px; bottom: 18px; gap: 0; }
+.earth-tools button, .earth-retry { display: grid; place-items: center; height: 44px; width: 44px; cursor: pointer; }
+.earth-tools button + button { border-left: 1px solid #99c5ff30; }
+.earth-tools button:disabled { opacity: .42; cursor: default; }
+.earth-tools button:enabled:hover, .earth-city label:hover, .earth-retry:hover { background: #203858; color: #98efff; }
+.discovery-earth svg { width: 16px; height: 16px; }
+.earth-hint { bottom: 28px; left: 24px; pointer-events: none; color: #e1edff; padding: 4px; border-radius: 6px; background: #040b1d99; }
+.earth-hint svg { color: #8fdefe; }
+.earth-credit { top: 22px; right: 18px; color: #c8d4eb; font-size: 11px; padding: 6px; border-radius: 6px; background: #040b1d99; }
+.earth-credit:hover { text-decoration: underline; }
+.earth-retry, .earth-loading { top: 50%; left: 50%; transform: translate(-50%, -50%); width: auto; padding: 0 1rem; }
+@keyframes earth-signal { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(3.2); opacity: 0; } }
+@container (max-width: 619px) {
+  .earth-city { top: 9px; left: 9px; gap: .25rem; }
+  .earth-credit { top: auto; bottom: 13px; left: 6px; right: auto; font-size: 10px; }
+  .earth-hint { left: auto; top: 16px; bottom: auto; right: 11px; font-size: 11px; gap: 4px; }
+  .earth-tools { bottom: 8px; right: 8px; }
+  .earth-city label { width: 149px; }
+  .discovery-earth .earth-pin span { font-size: 12px; }
+}
+@container (max-width: 305px) { .earth-hint { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .discovery-earth .earth-pin::before { animation: none; }
 }
 
 .dzn-feature-artwork--player-hub .dzn-feature-artwork__image {
