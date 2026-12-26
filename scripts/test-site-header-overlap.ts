@@ -100,7 +100,11 @@ for (const forbidden of [
 assert.match(siteHeaderSource, /<details ref=\{mobileMenu\}[^>]*>\s*<summary/, "The phone menu must work before hydration and use native expansion semantics.");
 assert.match(siteHeaderSource, /event.key === "Escape"/, "Mobile menu must support dismissal by keyboard.");
 assert.match(globalsSource, /dzn-header-mobile-menu:not\(\[open\]\) ~ :is\(\.dzn-header-links, \.dzn-header-actions\)[^{}]*\{\s*display: none;/, "Closed mobile navigation must not occupy the first viewport.");
-assert.match(siteHeaderSource, /prefers-reduced-motion: reduce\), \(max-width: 720px\)/, "A phone should load the static logo, not the looping video.");
+const logoVideo = sourceBlock(siteHeaderSource, "function HeaderLogoVideo()", "function activeFromPathname");
+assert.match(logoVideo, /matchMedia\("\(prefers-reduced-motion: reduce\)"\)/, "Device motion preference applies at every width.");
+assert.doesNotMatch(logoVideo, /max-width|min-width|innerWidth/, "Phones must use the same animated logo as desktop.");
+assert.match(logoVideo, /<video[\s\S]*?muted\s+loop\s+playsInline/, "The logo must loop silently inline.");
+assert.match(logoVideo, /NotAllowedError[\s\S]*?addEventListener\("click", syncVisibility/, "Retry blocked autoplay on the next tap.");
 
 assert.equal(layoutSource.includes('import "./dzn-navigation.css";'), true, "The persistent navigation styles must load after the existing site styles.");
 assert.equal(layoutSource.includes('<div className="dzn-app-content">'), true, "The shared content wrapper must leave desktop space for the fixed side navigation.");
