@@ -1,7 +1,7 @@
 import { trackingBlock } from "../../_lib/tracking-platform";
 import { isPrivateRental } from "../../_lib/private-xbox";
 import { ensureLinkedServerMetadataColumns, getSessionUser, requireDb } from "../../_lib/db";
-import { geolocateServerIp, normalizeIp } from "../../_lib/geoip";
+import { onboardingLocation, normalizeIp } from "../../_lib/geoip";
 import { json, methodNotAllowed, readJson } from "../../_lib/http";
 import { isMockAuth, isMockNitrado } from "../../_lib/mock";
 import { fetchMockNitradoServices, fetchNitradoServices } from "../../_lib/nitrado";
@@ -106,10 +106,6 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
   if (!publicListing.ok) return json({ error: publicListing.error }, { status: 400 });
   const publicListingUpdatedAt = hasPublicListingValue(publicListing.value) ? new Date().toISOString() : null;
   const serviceRegion = publicRegionForService(service.region, service.ipAddress);
-  const geo = await geolocateServerIp(service.ipAddress ?? null, { regionHint: serviceRegion }).catch((error) => {
-    console.warn("DZN server GeoIP lookup skipped", error instanceof Error ? error.message : "unknown error");
-    return null;
-  });
   const existingSameService = await findActiveLinkedServerByNitradoService(env, service.id);
   if (existingSameService && existingSameService.user_id !== userId) {
     if (tokenContext?.linkedServerId) {
@@ -145,6 +141,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
       error_code: "missing_nitrado_token",
     }, { status: 409 });
   }
+  const geo = await onboardingLocation(db, service, existingSameService?.id);
   const existingDraft = existingSameService ? null : reusableDraft;
   const draftToCleanupAfterSameOwnerReuse = existingSameService ? reusableDraft : null;
 
@@ -225,14 +222,14 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           service.platform ?? null,
           service.ipAddress ?? null,
           service.playerSlots ?? null,
-          geo?.latitude ?? null,
-          geo?.longitude ?? null,
-          geo?.country ?? null,
-          geo?.region ?? null,
-          geo?.city ?? null,
-          geo?.timezone ?? null,
-          geo?.source ?? null,
-          geo ? new Date().toISOString() : null,
+          geo.latitude,
+          geo.longitude,
+          geo.country,
+          geo.region,
+          geo.city,
+          geo.timezone,
+          geo.source,
+          geo.checkedAt,
           publicListing.value.public_short_description,
           publicListing.value.public_description,
           publicListing.value.public_discord_invite,
@@ -245,7 +242,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           linkedServerId,
         )
         .run();
-      if (geo) console.log("DZN SERVER GEO LOCATION UPDATED", { linkedServerId, source: geo.source, approximate: geo.approximate });
+      console.log("DZN SERVER GEO LOCATION UPDATED", { linkedServerId, source: geo.source, approximate: geo.approximate });
     } else {
       linkedServerId = crypto.randomUUID();
       const reservation = await reserveLinkedServerAllowance(env, {
@@ -287,14 +284,14 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           service.platform ?? null,
           service.ipAddress ?? null,
           service.playerSlots ?? null,
-          geo?.latitude ?? null,
-          geo?.longitude ?? null,
-          geo?.country ?? null,
-          geo?.region ?? null,
-          geo?.city ?? null,
-          geo?.timezone ?? null,
-          geo?.source ?? null,
-          geo ? new Date().toISOString() : null,
+          geo.latitude,
+          geo.longitude,
+          geo.country,
+          geo.region,
+          geo.city,
+          geo.timezone,
+          geo.source,
+          geo.checkedAt,
           publicListing.value.public_short_description,
           publicListing.value.public_description,
           publicListing.value.public_discord_invite,
@@ -306,7 +303,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           slug,
         )
         .run();
-      if (geo) console.log("DZN SERVER GEO LOCATION UPDATED", { linkedServerId, source: geo.source, approximate: geo.approximate });
+      console.log("DZN SERVER GEO LOCATION UPDATED", { linkedServerId, source: geo.source, approximate: geo.approximate });
     }
 
     if (tokenContext?.linkedServerId) {
