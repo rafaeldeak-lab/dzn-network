@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "compact-server-directory",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Servers",
+    title: "Compare more servers at a glance",
+    summary: "Smaller server cards keep status, players, rank and rating in view. Open Details for tags and extra stats. A gold frame marks Pro servers, including those outside the spotlight.",
+    href: "/servers",
+  },
+  {
     id: "comms-mild-language",
     publishedAt: "2026-12-26",
     audience: "Everyone",
