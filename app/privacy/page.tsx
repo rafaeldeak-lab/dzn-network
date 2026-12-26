@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { PolicyPage, PolicySection } from "@/components/site/policy-page";
 import { DZN_SUPPORT_EMAIL, DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
-import { DZN_PUBLISHED_SELLER } from "@/lib/published-seller";
 import Link from "next/link";
 
 export const metadata: Metadata = {
@@ -14,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="26 December 2026">
       <PolicySection title="Who is responsible for your data">
-        <p>The data controller is <strong className="text-white">{DZN_PUBLISHED_SELLER.name}</strong>, an individual operating as a sole trader. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>. DZN&apos;s business correspondence address is listed under <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#seller">seller details in the Terms of Service</Link>.</p>
+        <p>The data controller is the sole trader who operates DZN Network. The controller&apos;s published name and business correspondence address are listed under <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#seller">seller details in the Terms of Service</Link>. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
 
       <PolicySection title="Information DZN handles">
