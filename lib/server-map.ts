@@ -24,14 +24,18 @@ export const countries = [
 ];
 
 export const locations = [...cities, ...countries.filter(country => country.name !== "Singapore")];
-export function hostingLocation(source?: string | null, country?: string | null, city?: string | null) {
-  if (!source || !["ipapi", "ipwhois", "geoip-consensus", "nitrado-rental-country", "nitrado"].includes(source)) return null;
+export function hostingCountry(country?: string | null) {
   const code = country?.trim().toLowerCase() ?? "";
-  const region = countries.find(c => c.name.toLowerCase() === code || c.codes.includes(code));
+  return countries.find(c => c.name.toLowerCase() === code || c.codes.includes(code));
+}
+
+export function hostingLocation(source?: string | null, country?: string | null, city?: string | null) {
+  if (!source || !["ipapi", "ipwhois", "geoip-country", "geoip-consensus", "geoip-recheck", "nitrado-rental-country", "nitrado"].includes(source)) return null;
+  const region = hostingCountry(country);
   if (!region) return null;
   const key = city?.trim().toLowerCase().replace(/^frankfurt am main$/, "frankfurt")
     .replace(/^new york city$/, "new york").replace(/^sao paulo$/, "são paulo");
-  const match = source !== "nitrado-rental-country" && cities.find(c => c.country === region.name && c.name.toLowerCase() === key);
+  const match = source !== "nitrado-rental-country" && source !== "geoip-country" && cities.find(c => c.country === region.name && c.name.toLowerCase() === key);
   return match ? match.name : region.name;
 }
 

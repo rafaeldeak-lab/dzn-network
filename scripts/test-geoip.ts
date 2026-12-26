@@ -6,7 +6,8 @@ import {
   sanitizePublicHomeStatsSnapshot,
   type MapNodeRow,
 } from "../functions/api/public/home-stats";
-import { geolocateServerIp } from "../functions/_lib/geoip";
+import { cities, hostingLocation } from "../lib/server-map";
+import { geolocateServerIp, shouldRefreshServerGeo } from "../functions/_lib/geoip";
 
 main().catch((error) => {
   console.error(error);
@@ -18,66 +19,80 @@ async function main() {
   assert.equal(privateLookup.latitude, null);
   assert.equal(privateLookup.longitude, null);
 
-  const providerLookup = await geolocateServerIp("8.8.8.8", {
-    fetcher: async () =>
-      new Response(
-        JSON.stringify({
-          latitude: 51.5074,
-          longitude: -0.1278,
-          country_name: "United Kingdom",
-          region: "England",
-          city: "London",
-          timezone: "Europe/London",
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      ),
-  });
-  assert.equal(providerLookup.latitude, 51.5074);
-  assert.equal(providerLookup.longitude, -0.1278);
-  assert.equal(providerLookup.source, "ipapi");
-
-  let geoProviderCalls = 0;
-  const fallbackProviderLookup = await geolocateServerIp("8.8.8.8", {
-    fetcher: async (input) => {
-      geoProviderCalls += 1;
-      const url = String(input);
-      if (url.includes("ipapi.co")) return new Response(null, { status: 503 });
-      return new Response(
-        JSON.stringify({
-          success: true,
-          latitude: 51.5074,
-          longitude: -0.1278,
-          country: "United Kingdom",
-          region: "England",
-          city: "London",
-          timezone: { id: "Europe/London" },
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      );
+  const host = "8.8.8.8";
+  const london = { ip: host, city: "London", country: "United Kingdom", region: "England",
+    latitude: 51.5074, longitude: -0.1278, timezone: { id: "Europe/London" } };
+  const urls: string[] = [];
+  const providerLookup = await geolocateServerIp(host + ":2302", {
+    fetcher: async (input, options) => {
+      urls.push(String(input));
+      assert.equal(options?.redirect, "error");
+      assert.equal(options?.credentials, "omit");
+      assert.deepEqual(options?.headers, { accept: "application/json" });
+      return Response.json(String(input).includes("geojs") ? { ...london, country: "GB",
+        city: "LONDON", latitude: "51.5", longitude: "-0.11", timezone: "Europe/London" } : london);
     },
   });
-  assert.equal(geoProviderCalls, 2);
-  assert.equal(fallbackProviderLookup.latitude, 51.5074);
-  assert.equal(fallbackProviderLookup.longitude, -0.1278);
-  assert.equal(fallbackProviderLookup.country, "United Kingdom");
-  assert.equal(fallbackProviderLookup.timezone, "Europe/London");
-  assert.equal(fallbackProviderLookup.source, "ipwhois");
-
-  const invalidProviderLookup = await geolocateServerIp("8.8.8.8", {
-    endpoint: "https://example.invalid",
-    fetcher: async () =>
-      new Response(
-        JSON.stringify({
-          latitude: 123.4,
-          longitude: -1.2,
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      ),
+  assert.deepEqual(urls, ["https://ipwho.is/8.8.8.8", "https://get.geojs.io/v1/ip/geo/8.8.8.8.json"]);
+  assert.equal(providerLookup.source, "geoip-consensus");
+  assert.equal(providerLookup.latitude, 51.5074);
+  assert.equal(providerLookup.longitude, -0.1278);
+  assert.equal(providerLookup.timezone, "Europe/London");
+  for (const place of cities) {
+    const found = await geolocateServerIp(host, { fetcher: async () =>
+      Response.json({ ...london, city: place.name, country: place.country, latitude: place.lat, longitude: place.lon }) });
+    assert.equal(found.source, "geoip-consensus");
+    assert.equal(hostingLocation(found.source, found.country, found.city), place.name);
+  }
+  const now = Date.parse("2026-12-26T11:00:00Z");
+  const previous = { ip_address: host, geo_source: "geoip-consensus", geo_country: "United Kingdom",
+    geo_city: "London", geo_latitude: london.latitude, geo_longitude: london.longitude,
+    geo_last_checked_at: new Date(now).toISOString() };
+  const pair = async (second: Record<string, unknown> | null) => geolocateServerIp(host, {
+    fetcher: async input => String(input).includes("ipwho.is") ? Response.json(london)
+      : second ? Response.json({ ...london, ...second }) : new Response(null, { status: 503 }),
+  });
+  for (const fallback of [await pair(null), await pair({ city: "Manchester" }), await pair({ ip: "1.1.1.1" }),
+    await pair({ city: "" }), await pair({ success: false }), await pair({ latitude: 125 })]) {
+    assert.equal(fallback.source, "geoip-country");
+    assert.equal(fallback.approximate, true);
+    assert.equal(fallback.city, null);
+    assert.equal(fallback.latitude, null);
+    assert.equal(fallback.longitude, null);
+    assert.equal(hostingLocation(fallback.source, fallback.country, "London"), "United Kingdom");
+  }
+  const conflict = await pair({ country: "Germany", city: "Frankfurt" });
+  assert.equal(conflict.country, null);
+  assert.equal(conflict.city, null);
+  assert.equal(conflict.source, "geoip-conflict");
+  const down = async () => { throw new Error("provider offline"); };
+  const kept = await geolocateServerIp(host, { previous, fetcher: down });
+  assert.equal(kept.city, "London");
+  assert.equal(kept.source, "geoip-recheck");
+  const changed = await geolocateServerIp("1.1.1.1", { previous, fetcher: down });
+  assert.equal(changed.city, null);
+  assert.equal(changed.country, null);
+  const invalidProviderLookup = await geolocateServerIp(host, {
+    fetcher: async () => Response.json({ ...london, latitude: 123.4 }),
   });
   assert.equal(invalidProviderLookup.latitude, null, "Out-of-range provider coordinates must be discarded rather than clamped.");
   assert.equal(invalidProviderLookup.longitude, null);
   assert.equal(invalidProviderLookup.source, "geoip-unavailable");
   assert.equal(invalidProviderLookup.approximate, true);
+  const hour = 3600000;
+  assert.equal(shouldRefreshServerGeo(previous, host, now + hour), false);
+  assert.equal(shouldRefreshServerGeo(previous, host, now + 168 * hour), true);
+  assert.equal(shouldRefreshServerGeo(previous, "1.1.1.1", now), true);
+  assert.equal(shouldRefreshServerGeo({ ...previous, geo_latitude: null }, host, now + hour), true);
+  assert.equal(shouldRefreshServerGeo({ ...previous, geo_city: null }, host, now + hour), true);
+  assert.equal(shouldRefreshServerGeo({ ...previous, geo_source: "geoip-recheck" }, host, now + hour), true);
+  assert.equal(shouldRefreshServerGeo({ ...previous, geo_city: null }, host, now + 1000), false);
+  let calls = 0;
+  for (const ip of ["", "127.0.0.1", "10.0.0.2", "192.0.2.12", "169.254.169.254", "localhost"]) {
+    const result = await geolocateServerIp(ip, { fetcher: async () => { calls++; return Response.json(london); } });
+    assert.equal(result.city, null);
+  }
+  assert.equal(calls, 0);
 
   const baseRow: MapNodeRow = {
     id: "server-1",
