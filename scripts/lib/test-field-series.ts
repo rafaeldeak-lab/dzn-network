@@ -87,7 +87,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     for (const [i, design] of fieldSeries.entries()) {
       assert.ok(existsSync("public" + design.image));
       if (design.video) assert.ok(existsSync("public" + design.video));
-      if (design.type === "event_presentation_theme") {
+      if (design.type === "event_presentation_theme" || design.type === "group_branding_pack") {
         assert.equal(design.video, design.image.replace(/\.webp$/, ".mp4"));
         assert.equal(design.previewVideo, design.image.replace(/\.webp$/, "-preview.mp4"));
         for (const [file, height, budget] of [[design.video, 1200, 6_500_000], [design.previewVideo, 600, 2_000_000]] as const) {
