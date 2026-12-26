@@ -93,7 +93,7 @@ export async function xboxPanel(env:Env,request:Request,user:SessionUser) {
     WHERE s.id=? AND s.user_id=? AND s.guild_id=? AND s.nitrado_service_id=? AND s.status='live' AND s.lifecycle_status='active_live'`)
     .bind(server.id,user.id,server.guild_id,server.nitrado_service_id).first();
   if(!summary)return null;
-  const panel={...summary,server:server.name,expires:proof?.expires??null};
+  const panel={...summary,serverId:server.id,server:server.name,expires:proof?.expires??null};
   if(!proof)return panel;
 
   // An exact display-name match is useful as a test only. Never infer an

@@ -1,3 +1,5 @@
+import { playerServers } from "../../_lib/player-server-options";
+import { xboxRental } from "../../_lib/fair-xbox";
 import { ensureMockUser, getSessionUser } from "../../_lib/db";
 import { json, methodNotAllowed, readBoundedJson } from "../../_lib/http";
 import { isMockAuth } from "../../_lib/mock";
@@ -34,7 +36,10 @@ async function handleGet(request: Request, env: Env) {
     );
   }
 
-  return json(await readPlayerGameIdentityReadModel(env, user), { headers: privateNoStoreHeaders() });
+  const [identity, servers] = await Promise.all([readPlayerGameIdentityReadModel(env, user), playerServers(env, user)]);
+  const rental = servers?.some(s => s.platform === "Xbox") ? await xboxRental(env, user).catch(() => null) : null;
+  const pilotId = rental && servers?.some(s => s.platform === "Xbox" && s.id === rental.id) ? rental.id : null;
+  return json({ ...identity, servers, pilotId }, { headers: privateNoStoreHeaders() });
 }
 
 async function handlePost(request: Request, env: Env, waitUntil: (promise: Promise<unknown>) => void) {

@@ -1,3 +1,4 @@
+import { playerServers } from "../../../_lib/player-server-options";
 import { clearXboxCheck, compareXbox, xboxReturn } from "../../../_lib/fair-xbox";
 import { scanKills } from "../../../_lib/fair-play";
 import { checkConsole, consoleReturn, loginSignal } from "../../../_lib/fair-binding";
@@ -25,7 +26,11 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const expectedState = readCookie(request, OAUTH_STATE_COOKIE);
-  const returnTo = safeReturnTo(readCookie(request, OAUTH_RETURN_COOKIE));
+  const returnPath = safeReturnTo(readCookie(request, OAUTH_RETURN_COOKIE));
+  const selected = returnPath.startsWith(consoleReturn + "&serverId=")
+    ? returnPath.slice(consoleReturn.length + "&serverId=".length) : "";
+  const serverId = /^[A-Za-z0-9_-]{1,96}$/.test(selected) ? selected : null;
+  const returnTo = serverId ? consoleReturn : returnPath;
 
   if (!code || !isValidOAuthState(state) || !isValidOAuthState(expectedState) || state !== expectedState) {
     const headers = new Headers();
@@ -49,6 +54,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
     if (returnTo === consoleReturn || returnTo === xboxReturn) {
       const current = await getSessionUser(env, request);
       let result = "session";
+      let target = "";
       let pilotCookie = returnTo === xboxReturn ? clearXboxCheck() : undefined;
       if (current && current.discord_id === user.id) {
         if (returnTo === xboxReturn) {
@@ -57,9 +63,14 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           pilotCookie = comparison?.cookie ?? pilotCookie;
         } else {
           result = await checkConsole(env,current,token.access_token).catch(()=>"unavailable");
+          // Check current ownership and plan after the round trip, even for an
+          // existing cookie. The hint has no role in the identity decision.
+          if (serverId && (await playerServers(env, current))?.some(s => s.psn && s.id === serverId)) {
+            target = "&serverId=" + encodeURIComponent(serverId);
+          }
         }
       }
-      const headers = secureHeaders({ location: "/player/fair-play?result=" + result, "cache-control": "no-store" });
+      const headers = secureHeaders({ location: "/player/fair-play?result=" + result + target, "cache-control": "no-store" });
       if (pilotCookie) headers.append("set-cookie",pilotCookie);
       for (const key of [OAUTH_STATE_COOKIE, OAUTH_RETURN_COOKIE]) {
         headers.append("set-cookie", setCookie(key, "", { maxAge: 0, path: "/api/auth/discord/callback" }));
