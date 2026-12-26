@@ -22,6 +22,10 @@ try {
     const reduced = width === 320;
     const page = await browser.newPage({ viewport:{ width, height:940 }, reducedMotion:reduced ? "reduce" : "no-preference", serviceWorkers:"block" });
     const errors = [];
+    const filmRequests = [];
+    page.on("request", request => {
+      if (new URL(request.url()).pathname === "/media/pricing/plans-breakout.mp4") filmRequests.push(request.url());
+    });
     const shot = async name => { if (screenshots) await page.screenshot({ animations:"disabled", path:path.join(screenshots, name + "-" + width + ".png") }); };
     const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "Overflow at " + width);
     page.on("pageerror", error => errors.push(error.message));
@@ -76,6 +80,21 @@ try {
       };
       page.setDefaultTimeout(4000);
       await fits();
+      const film = page.locator("main header video");
+      assert.equal(await film.getAttribute("poster"), "/media/pricing/plans-breakout.webp");
+      assert.ok(await film.evaluate(v => v.muted && v.loop && v.playsInline && !v.controls && v.preload === "none"));
+      if (reduced) {
+        assert.equal(filmRequests.length, 0, "Reduced motion should show the poster without fetching video");
+      } else if (mode === "ready") {
+        await page.waitForFunction(() => {
+          const v = document.querySelector("main header video");
+          return v.videoWidth > 0 && !v.paused && v.currentTime > 0;
+        });
+        await page.emulateMedia({ reducedMotion:"reduce" });
+        await page.waitForFunction(() => document.querySelector("main header video").paused);
+        await page.emulateMedia({ reducedMotion:"no-preference" });
+        await page.waitForFunction(() => !document.querySelector("main header video").paused);
+      }
       if (plan) {
         assert.equal(await plans.getByRole("button", { name:/Choose Starter|Choose Pro/ }).count(), 0);
         assert.equal(management, 0);
@@ -142,10 +161,12 @@ try {
         }
       }
       await jump("Compare");
+      await page.waitForFunction(() => document.querySelector("main header video").paused);
       const rows = page.getByRole("row");
-      for (const [label, count] of [["Servers",4], ["Profiles",8], ["Stats & events",7], ["Promotion & Discord",7]]) {
+      for (const [label, count] of [["Servers",4], ["Profiles",9], ["Stats & events",7], ["Promotion & Discord",7]]) {
         await button(label).click();
         assert.equal(await rows.count(), count + (width >= 640 ? 1 : 0));
+        if (label === "Profiles") assert.equal(await rows.filter({ hasText:"Game modes" }).count(), 1);
         await fits();
       }
       await button("Differences only").click();
