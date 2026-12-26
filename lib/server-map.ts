@@ -35,7 +35,11 @@ export function hostingLocation(source?: string | null, country?: string | null,
   if (!region) return null;
   const key = city?.trim().toLowerCase().replace(/^frankfurt am main$/, "frankfurt")
     .replace(/^new york city$/, "new york").replace(/^sao paulo$/, "são paulo");
-  const match = source !== "nitrado-rental-country" && source !== "geoip-country" && cities.find(c => c.country === region.name && c.name.toLowerCase() === key);
+  // Providers can report the district for the same London host. Do not
+  // treat other UK towns as London, or match a district across countries.
+  const cityKey = region.name === "United Kingdom" && (key === "canary wharf" || key === "city of london") ? "london" : key;
+  const match = source !== "nitrado-rental-country" && source !== "geoip-country" &&
+    cities.find(c => c.country === region.name && c.name.toLowerCase() === cityKey);
   return match ? match.name : region.name;
 }
 

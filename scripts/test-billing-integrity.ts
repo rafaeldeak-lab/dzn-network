@@ -800,7 +800,7 @@ async function assertAutomaticHostingLocation() {
       let count = 0;
       globalThis.fetch = async () => {
         count++;
-        return Response.json({ ip: "8.8.8.8", latitude: "51.5", longitude: "-0.12", country: "GB", city: "London" });
+        return Response.json({ ip: "8.8.8.8", latitude: "51.5", longitude: "-0.12", country: "GB", city: count === 2 ? "Canary Wharf" : "London" });
       };
       const id = await saveLinkedServerNitradoService(env, await draft(), service, "PVP", [], "pvp");
       const location = () => db.sqlite.prepare("SELECT geo_city, geo_source, geo_last_checked_at FROM linked_servers WHERE id = ?").get(id);

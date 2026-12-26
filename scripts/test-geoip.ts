@@ -52,6 +52,10 @@ async function main() {
     fetcher: async input => String(input).includes("ipwho.is") ? Response.json(london)
       : second ? Response.json({ ...london, ...second }) : new Response(null, { status: 503 }),
   });
+  const district = await pair({ city: "Canary Wharf" });
+  assert.equal(district.source, "geoip-consensus");
+  assert.equal(district.city, "London");
+  assert.equal(hostingLocation("geoip-consensus", "US", "Canary Wharf"), "United States");
   for (const fallback of [await pair(null), await pair({ city: "Manchester" }), await pair({ ip: "1.1.1.1" }),
     await pair({ city: "" }), await pair({ success: false }), await pair({ latitude: 125 })]) {
     assert.equal(fallback.source, "geoip-country");
