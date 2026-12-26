@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "comms-mild-language",
+    publishedAt: "2026-12-26",
+    audience: "Everyone",
+    category: "Community",
+    title: "DZN Safety allows mild language",
+    summary: "DZN Comms now allows everyday wording such as “damn” while continuing to block targeted abuse, hate speech, threats and spam.",
+    href: "/community#global-chat",
+  },
+  {
     id: "satellite-server-map-preview",
     publishedAt: "2026-12-26",
     audience: "Everyone",
