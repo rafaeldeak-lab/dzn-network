@@ -13,6 +13,11 @@
   z-index: -1;
   inset: 0 0 0 32%;
   mask-image: linear-gradient(90deg, transparent, black 48%);
+  pointer-events: none;
+}
+
+.dzn-hub-panorama :is(video, img) {
+  object-position: right 47%;
 }
 
 .dzn-hub-copy { padding: clamp(1.5rem, 3vw, 2.8rem); }
@@ -167,7 +172,12 @@
 @media (max-width: 1150px) {
   .dzn-guide-details { align-items: flex-start; flex-direction: column; }
   .dzn-hub-feed { grid-template-columns: minmax(0, 1fr); }
-  .dzn-hub-panorama { mask-image: linear-gradient(90deg, transparent, black 72%); }
+  .dzn-hub-panorama { mask-image: linear-gradient(90deg, transparent 12%, black 69%); }
+}
+@media (min-width: 701px) and (max-width: 1150px) {
+  .dzn-hub-hero { container-type: inline-size; }
+  .dzn-hub-copy h1 { font-size: clamp(2.1rem, 6cqi, 3rem); }
+  .dzn-hub-copy h1 + p { max-width: min(26rem, 46cqi); }
 }
 @media (max-width: 1000px) {
   .dzn-guide { grid-template-columns: minmax(0, 1fr); }
@@ -175,15 +185,20 @@
   .dzn-guide-list button { font-size: .82rem; gap: .4rem; padding: .5rem; }
 }
 @media (max-width: 700px) {
-  .dzn-hub-panorama { inset: 0 0 auto; height: 65%; mask-image: linear-gradient(180deg, black, transparent),linear-gradient(90deg, transparent, black); mask-composite: intersect; }
-  .dzn-hub-copy { padding: 2.5rem 1rem 1rem; }
+  .dzn-hub-hero { --network-height: clamp(152px, 47vw, 295px); }
+  .dzn-hub-panorama {
+    inset: 0 0 auto;
+    height: var(--network-height);
+    mask-image: linear-gradient(180deg, black 76%, transparent);
+  }
+  .dzn-hub-copy { padding: calc(var(--network-height) - 1rem) 1rem 1rem; }
   .dzn-hub-copy h1 { font-size: clamp(1.7rem, 9.4vw, 3.2rem); margin: .8rem 0; }
   .dzn-hub-copy h1 + p { font-size: .87rem; }
   .dzn-hub-actions { gap: .45rem; margin-top: 1rem; }
   .dzn-hub-actions a { padding: .45rem; font-size: .8rem; gap: .35rem; flex: 1 1 9rem; }
   .dzn-hub-actions a:first-child svg:last-child { display: none; }
   .dzn-hub-actions a { text-align: center; }
-  .dzn-hub-updated { top: .45rem; right: .6rem; bottom: auto; padding: .26rem .48rem; font-size: .6rem; }
+  .dzn-hub-updated { top: .45rem; left: .6rem; right: auto; bottom: auto; padding: .26rem .48rem; font-size: .6rem; }
   .dzn-hub-kicker { font-size: .6rem; letter-spacing: .085em; }
   .dzn-hub-stats .dzn-stat-card { gap: .55rem; min-height: 66px; padding: .6rem; border-radius: .8rem; }
   .dzn-hub-stats .dzn-stat-value { font-size: 1.13rem; }
