@@ -82,7 +82,7 @@ const localEnglishTranslations = new Map<string, string>([
 ]);
 // Ordinary profanity, discriminatory slurs, explicit sexual insults, and
 // targeted identity abuse are rejected without retaining the submitted text.
-const profanityPattern = /\b(?:arsehole|asshole|bastard|bellend|bitch|bloody|bollocks|bullshit|bugger|crap|cunt|damn|dickhead|douche(?:bag)?|fuck(?:er|ing|ed|s)?|knobhead|motherfucker|piss(?:ed|ing|off)?|prick|shit(?:ty|head)?|slut|sod(?:\s+off)?|tosser|twat|wanker|whore)\b/i;
+const profanityPattern = /\b(?:arsehole|asshole|bastard|bellend|bitch|bloody|bollocks|bullshit|bugger|crap|cunt|dickhead|douche(?:bag)?|fuck(?:er|ing|ed|s)?|knobhead|motherfucker|piss(?:ed|ing|off)?|prick|shit(?:ty|head)?|slut|sod(?:\s+off)?|tosser|twat|wanker|whore)\b/i;
 const targetedProfanityPattern = /\b(?:(?:you(?:\s+)?re|you\s+are|ur|u\s+r(?:e)?)\s+(?:a\s+)?dick|what\s+a\s+dick|(?:that(?:s|\s+s|\s+is|\s+was)|such)\s+(?:a\s+)?dick\s+move)\b/i;
 const identitySlurPattern = /\b(?:fag(?:got)?|retard(?:ed)?|spastic|trann(?:y|ie))\b/i;
 // High-severity racial slurs are blocked independently from contextual abuse
