@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="25 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="26 December 2026">
       <PolicySection title="About DZN">
         <p>DZN Network is a UK-operated online platform for DayZ players, communities, and server owners. These terms apply when you use the website, connect an account or server, or buy a DZN owner subscription or digital supporter item.</p>
         <p>Player access, including Discord sign-in, Player Hub, and personal profiles, is free. Starter and Pro are optional subscriptions for server-owner tools and presentation features.</p>
@@ -42,7 +42,7 @@ export default function TermsPage() {
         <p>Check the price and the contents or odds before you buy. At Stripe Checkout you confirm your eligibility, request immediate digital delivery and acknowledge the effect on your cancellation rights. Read <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/refunds#supply-crates">supply crate cancellations and refunds</Link> before paying.</p>
       </PolicySection>
 
-      <PolicySection title="Seller details">
+      <PolicySection id="seller" title="Seller details">
         <p>The seller is <strong className="text-white">{DZN_PUBLISHED_SELLER.name}</strong>, an individual operating as a sole trader.</p>
         <address className="not-italic">
           {DZN_PUBLISHED_SELLER.addressLines.map((line) => <p key={line}>{line}</p>)}
@@ -71,14 +71,14 @@ export default function TermsPage() {
       </PolicySection>
 
       <PolicySection title="Acceptable use">
-        <p>You must use an account you are authorised to control, provide accurate setup information, and avoid abuse, fraud, harassment, unauthorised access, service disruption, or attempts to manipulate stats and competition systems. DZN may restrict or remove access needed to protect users, the service, or comply with law.</p>
+        <p>You must use an account you are authorised to control, provide accurate setup information, and avoid abuse, fraud, harassment, unauthorised access, service disruption, or attempts to manipulate stats and competition systems. In DZN Comms, chat in English, do not post abuse, hate, threats, sexual harassment, spam, external links, email addresses, phone numbers, passwords or access tokens, and do not use chat display names to evade these rules. Everyday mild wording such as “damn” is allowed. DZN may restrict or remove access needed to protect users, the service, or comply with law.</p>
       </PolicySection>
 
       <PolicySection id="chat" title="Chat terms and privacy">
-        <p><strong className="text-white">Who can read your messages?</strong> Global Chat is public. Direct messages and private groups are invitation only. Members can forward copies to other chats. New group members can read earlier messages still visible in the group.</p>
-        <p><strong className="text-white">When does someone investigate?</strong> DZN does not routinely read conversations. The platform owner only investigates a chat after someone makes a report. To report a message, open its menu and choose <strong>Report this message</strong>.</p>
-        <p>Only the DZN platform owner can search the full chat archive, including direct messages and private groups. When investigating a report, the owner may look up related messages for context. DZN keeps originals, deleted messages and versions captured when reported for up to 30 days from sending.</p>
-        <p>Automatic checks run even without a report. They can block spam, abuse and messages that break the English-only rule, or temporarily stop someone from posting. See the <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/privacy#chat">Privacy Policy</Link> for more about chat data.</p>
+        <p><strong className="text-white">Who can read your messages?</strong> Global Chat is public. Direct messages and private groups require an accepted invitation, which expires after seven days. Members can forward copies to other chats. New group members can read earlier messages still visible in the group.</p>
+        <p><strong className="text-white">How the safety filter works.</strong> Messages and displayed chat names are checked automatically before they appear. The rule-based filter normalizes case, Unicode and common character substitutions, and checks the current message for abuse, threats, spam, external links, contact details and obvious secrets. It also checks up to two recent visible messages from the same sender within ten minutes to catch attempts to split a phrase across messages. A short built-in list of greetings is translated into English; other chat is English-only. Everyday mild wording such as “damn” is allowed. Certain severe threats trigger a ten-minute posting timeout. The filter can make mistakes; contact support if you think a message or name was blocked incorrectly.</p>
+        <p><strong className="text-white">Reports and archive access.</strong> To report a visible message, open its menu and choose <strong>Report this message</strong>. Only the DZN platform owner can search the retained chat archive, including direct messages and private groups. The current archive search tool does not require a report before a search; it is for safety and moderation investigations and can return related messages for context.</p>
+        <p>DZN keeps original messages, deleted messages and versions captured when reported for up to 30 days from sending. A rejected message’s text is not stored in DZN’s chat database; a keyed digest, receipt key and decision details are kept for up to seven days to process safe retries. See the <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/privacy#chat">Privacy Policy</Link> for more about chat data.</p>
       </PolicySection>
 
       <PolicySection title="Service changes and availability">

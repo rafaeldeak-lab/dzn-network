@@ -35,6 +35,7 @@ import { DznLogo } from "@/components/dzn/dzn-logo";
 import { DznCommsNetworkRail } from "./dzn-comms-network-rail";
 import { DznUpdatesFeed } from "./dzn-updates-feed";
 import { DznLivePresenceCounter } from "./dzn-live-presence-counter";
+import { DZN_SUPPORT_EMAIL, DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
 import { CommsMessageTime } from "./comms-message-time";
 import { mergeDeletionNotices, type DeletionNotice } from "./deletion-notices";
 import {
@@ -906,7 +907,7 @@ export function DznCommsShell() {
             <aside aria-label="Events and connected servers" className={`fixed inset-y-0 right-0 z-[111] flex w-[min(88vw,24rem)] flex-col overflow-y-auto border-l border-white/10 bg-[#070b17] shadow-[-28px_0_80px_rgba(0,0,0,0.55)] transition-transform duration-200 ${rightDrawerOpen ? "translate-x-0" : "invisible translate-x-full"}`}>
               <div className="flex items-center justify-between border-b border-white/8 p-3"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-100">Network activity</p><button type="button" onClick={() => setRightDrawerOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-zinc-300" aria-label="Close event and server panel"><X className="h-4 w-4" aria-hidden="true" /></button></div>
               <DznCommsNetworkRail onNavigate={() => setRightDrawerOpen(false)} />
-              <div className="border-t border-white/8 p-3"><details className="rounded-xl border border-violet-300/16 bg-violet-500/[0.06] p-3"><summary className="cursor-pointer text-xs font-black uppercase tracking-[0.14em] text-violet-200">Community safety</summary><p className="mt-3 text-xs font-semibold leading-5 text-zinc-400">English only. Do not post abuse, invites, secrets, threats or personal information. Report abuse instead of replying to it.</p><ul className="mt-3 space-y-2 text-xs font-semibold leading-5 text-zinc-400">{payload.fairness_boundary.slice(0, 3).map((line) => <li key={line}>{line}</li>)}</ul></details></div>
+              <div className="border-t border-white/8 p-3"><details className="rounded-xl border border-violet-300/16 bg-violet-500/[0.06] p-3"><summary className="cursor-pointer text-xs font-black uppercase tracking-[0.14em] text-violet-200">Community safety</summary><p className="mt-3 text-xs font-semibold leading-5 text-zinc-400">English only. No abuse, invites, external links, email addresses, phone numbers, passwords, tokens or threats. Everyday mild wording such as “damn” is allowed. Report abuse instead of replying to it.</p><ul className="mt-3 space-y-2 text-xs font-semibold leading-5 text-zinc-400">{payload.fairness_boundary.slice(0, 3).map((line) => <li key={line}>{line}</li>)}</ul></details></div>
             </aside>
           </div>
         </div>
@@ -922,7 +923,7 @@ export function DznCommsShell() {
         {tool==="invite" && canChatPrivately && <Conversations group={selectedChannel} inbox={inbox} close={closeTools} open={openRoom}/>}
         {tool==="members" && payload.channel.kind==="private_group" && <RoomDetails key={selectedChannel} slug={selectedChannel} title={payload.channel.name} inbox={inbox} close={closeTools} invite={()=>setTool("invite")} leave={leave}/>}
         {tool==="assist" && <Sheet title="DZN Assist" close={closeTools}><DznAssist /></Sheet>}
-        {tool==="safety" && <Sheet title="Chat safety" close={closeTools}><p>Global Chat is public. Chat in English and keep personal information and passwords out of messages.</p><p>To report abuse, open the message menu and select <strong>Report this message</strong>.</p><ChatPrivacy/></Sheet>}
+        {tool==="safety" && <Sheet title="Chat safety" close={closeTools}><p>Global Chat is public. Direct messages and private groups are visible to their members. DZN checks message text and displayed chat names for abuse, threats, spam, external links, contact details and obvious secrets. A short built-in list of greetings is translated into English. Mild wording such as “damn” is allowed.</p><p>Certain severe threats can pause sending for 10 minutes. A filter can make mistakes. If harmless wording or a chat name is blocked, rephrase it or contact <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p><p>To report abuse, open the message menu and select <strong>Report this message</strong>. Read the <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#chat">chat rules</Link> and <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/privacy#chat">chat privacy details</Link>.</p><ChatPrivacy/></Sheet>}
         {tool==="alerts" && <Sheet title="Notifications" close={closeTools}>
           <FollowUpdates/>
           {hasRelease && <button className={ui.support} onClick={()=>openRoom("dzn-updates")}><Megaphone size={18}/> What’s new in DZN</button>}

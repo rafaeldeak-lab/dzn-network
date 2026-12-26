@@ -12,13 +12,13 @@ const policies = [
   {
     href: "/terms",
     title: "Terms of service",
-    description: "The terms for using DZN Network and its services.",
+    description: "How to use DZN, including community chat rules and safety.",
     Icon: FileText,
   },
   {
     href: "/privacy",
     title: "Privacy policy",
-    description: "How we handle your information and your privacy choices.",
+    description: "How DZN handles your information, chat checks, retention and privacy choices.",
     Icon: ShieldCheck,
   },
   {
