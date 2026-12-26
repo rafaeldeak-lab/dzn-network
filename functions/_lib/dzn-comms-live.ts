@@ -238,7 +238,7 @@ function containsExternalLink(value: string) {
     try {
       const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
       const hostname = url.hostname.toLowerCase().replace(/^www\./, "");
-      if (hostname === "dzn-network.com" || hostname === "dayz-network.com") continue;
+      if (hostname === "dzn-network.com" || hostname === "dayz-network.com" || hostname === "dzn-network.pages.dev") continue;
       return true;
     } catch {
       return true;
@@ -473,7 +473,7 @@ export async function handleDznCommsSelfDelete(request: Request, env: Env, messa
       return error(429, "RATE_LIMITED", "Please wait before editing again.");
     }
     const edit = moderateDznCommsBody(parsed.value.body, { recentBodies: await readRecentVisibleBodies(db, target.channel_id, user.id) });
-    if (edit.decision !== "allow") return error(422, edit.code, rejectedCommsMessage(edit.decision, edit.code));
+    if (edit.decision !== "allow") return error(400, edit.code, rejectedCommsMessage(edit.decision, edit.code));
     const [, changed] = await db.batch([
       archiveSnapshotStatement(db, messageId),
       db.prepare(`UPDATE dzn_comms_messages SET body=?, edited_at=CURRENT_TIMESTAMP
