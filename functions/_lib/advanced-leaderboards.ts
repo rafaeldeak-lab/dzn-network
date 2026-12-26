@@ -1,4 +1,5 @@
-import { leaderboardModeSql, type LeaderboardMode } from "./leaderboard-mode";
+import { listingMode } from "../../lib/server-modes";
+import { leaderboardCategorySql, leaderboardModeSql, type LeaderboardMode } from "./leaderboard-mode";
 import { ensureAdmSyncSchema } from "./adm-sync";
 import { ensureBuildEventSchema } from "./build-events";
 import { requireDb } from "./db";
@@ -93,8 +94,7 @@ type PublicServerMeta = {
   id: string;
   public_slug: string | null;
   server_name: string | null;
-  server_mode: string | null;
-  server_type: string | null;
+  listing_category: string;
   map_name: string | null;
   mission: string | null;
   plan_key: string | null;
@@ -283,7 +283,7 @@ async function buildServerAdvancedShowcasePayload(
       id: server.id,
       slug: server.public_slug,
       name: server.server_name ?? "DZN Server",
-      mode: server.server_mode ?? server.server_type,
+      mode: advancedServerMode(server.listing_category),
       mapName: server.map_name ?? server.mission,
     },
     access,
@@ -471,8 +471,7 @@ async function resolveAdvancedServer(env: Env, serverRef: string, ownerScoped: b
       `SELECT linked_servers.id,
               linked_servers.public_slug,
               COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-              linked_servers.server_mode,
-              linked_servers.server_type,
+              ${leaderboardCategorySql} AS listing_category,
               linked_servers.map_name,
               linked_servers.mission,
               linked_servers.updated_at,
@@ -494,8 +493,7 @@ async function queryPvpServerBoards(env: Env, limit: number, accessByServer: Map
       `SELECT linked_servers.id,
               linked_servers.public_slug,
               COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-              linked_servers.server_mode,
-              linked_servers.server_type,
+              ${leaderboardCategorySql} AS listing_category,
               linked_servers.map_name,
               linked_servers.mission,
               ${subscriptionPlanSql()} AS plan_key,
@@ -555,8 +553,7 @@ async function queryBuildServerBoards(env: Env, limit: number, accessByServer: M
       `SELECT linked_servers.id,
               linked_servers.public_slug,
               COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-              linked_servers.server_mode,
-              linked_servers.server_type,
+              ${leaderboardCategorySql} AS listing_category,
               linked_servers.map_name,
               linked_servers.mission,
               ${subscriptionPlanSql()} AS plan_key,
@@ -597,8 +594,7 @@ async function queryHybridServerBoards(env: Env, limit: number, accessByServer: 
          SELECT linked_servers.id,
                 linked_servers.public_slug,
                 COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-                linked_servers.server_mode,
-                linked_servers.server_type,
+                ${leaderboardCategorySql} AS listing_category,
                 linked_servers.map_name,
                 linked_servers.mission,
                 ${subscriptionPlanSql()} AS plan_key,
@@ -633,8 +629,7 @@ async function queryHybridServerBoards(env: Env, limit: number, accessByServer: 
          SELECT linked_servers.id,
                 linked_servers.public_slug,
                 COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-                linked_servers.server_mode,
-                linked_servers.server_type,
+                ${leaderboardCategorySql} AS listing_category,
                 linked_servers.map_name,
                 linked_servers.mission,
                 ${subscriptionPlanSql()} AS plan_key,
@@ -675,8 +670,7 @@ async function queryBuildMetric(
       `SELECT linked_servers.id,
               linked_servers.public_slug,
               COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-              linked_servers.server_mode,
-              linked_servers.server_type,
+              ${leaderboardCategorySql} AS listing_category,
               linked_servers.map_name,
               linked_servers.mission,
               ${subscriptionPlanSql()} AS plan_key,
@@ -900,8 +894,7 @@ function serverMetricSql(mode: LeaderboardMode, expression: string, joinTable: s
   return `SELECT linked_servers.id,
                  linked_servers.public_slug,
                  COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-                 linked_servers.server_mode,
-                 linked_servers.server_type,
+                 ${leaderboardCategorySql} AS listing_category,
                  linked_servers.map_name,
                  linked_servers.mission,
                  ${subscriptionPlanSql()} AS plan_key,
@@ -915,6 +908,10 @@ function serverMetricSql(mode: LeaderboardMode, expression: string, joinTable: s
           HAVING ${having}
           ORDER BY ${orderBy}, data_freshness DESC
           LIMIT ?`;
+}
+
+function advancedServerMode(category: string) {
+  return listingMode(category)?.type ?? (category || null);
 }
 
 function serverBoard(
@@ -935,7 +932,7 @@ function serverBoard(
       serverId: row.id,
       serverSlug: row.public_slug,
       serverName: row.server_name,
-      serverMode: row.server_mode ?? row.server_type,
+      serverMode: advancedServerMode(row.listing_category),
       mapName: row.map_name ?? row.mission,
       value: numberOrZero(row.value),
       displayValue: formatMetricValue(numberOrZero(row.value), valueType),
