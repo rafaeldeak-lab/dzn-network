@@ -1127,6 +1127,10 @@ function ServerCard({ server, placement }: { server: PublicServer; placement?: D
   const visualCardStyle = server.cardStyle ?? server.visualLoadout?.cardStyle ?? server.planVisualTreatment?.cardTreatment ?? "standard";
   const visualAccent = server.accentColour ?? server.visualLoadout?.accentColour ?? server.profileFrame?.glowColour ?? null;
   const cardAccentStyle: VisualAccentStyle | undefined = visualAccent ? { "--dzn-card-accent": visualAccent } : undefined;
+  // Spotlight rotates. The Pro frame follows the public plan, independently of placement or paid promotion.
+  const pro = server.plan_key === "pro" || (!server.plan_key && (
+    server.visibilityTier === "premium" || server.premium_status === "premium" || placement === "spotlight"
+  ));
   const feature = placement && placementInfo[placement];
   const trackingSource = placement ? `discovery_${placement}` : null;
   const activePromotionId = server.activePromotions?.[0]?.id ?? null;
@@ -1149,14 +1153,19 @@ function ServerCard({ server, placement }: { server: PublicServer; placement?: D
   }, [activePromotionId, server.linked_server_id, trackingSource]);
 
   return (
-    <article ref={impression} data-placement={placement}
+    <article ref={impression} data-placement={placement} data-pro={pro || undefined}
       className={`${dir.card} dzn-server-listing-card ${isAdvertised ? "dzn-server-card--boosted" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
       style={cardAccentStyle}>
       <div className={dir.cover} style={{ backgroundImage: `url("/media/server-directory/${mode.art}.webp")` }}>
         {placement === "spotlight" && <ServerThemeBanner theme={server.themeBanner} overlay className={dir.theme} />}
         <div className={dir.labels}>
-          {feature && <span title={feature.title}><feature.icon size={14} aria-hidden />{feature.label}</span>}
-          {server.advertising?.badge_label && <BoostedBadge server={server} />}
+          {pro && placement !== "spotlight" && (
+            <span className={dir.proLabel} title={publicListingPlanLabel(server.server_access?.source)}>
+              <Crown size={14} aria-hidden />Pro
+            </span>
+          )}
+          {feature && <span className={placement === "spotlight" ? dir.proLabel : undefined} title={feature.title}><feature.icon size={14} aria-hidden />{feature.label}</span>}
+          <div className={dir.status}><StatusPill {...publicServerStatusPresentation(server)} /></div>
         </div>
         <div className={dir.identity}>
           <ServerProfileFrame frame={server.profileFrame} compact>
@@ -1164,7 +1173,7 @@ function ServerCard({ server, placement }: { server: PublicServer; placement?: D
           </ServerProfileFrame>
           <div>
             <p>{server.guild_name && server.guild_name !== server.server_name ? server.guild_name : "DZN Network"}</p>
-            <h2>{server.server_name}</h2>
+            <h2 title={server.server_name}>{server.server_name}</h2>
           </div>
         </div>
       </div>
@@ -1173,7 +1182,6 @@ function ServerCard({ server, placement }: { server: PublicServer; placement?: D
           <span><mode.icon size={16} aria-hidden />{mode.label}</span>
           {platform && <span><Gamepad2 size={16} aria-hidden />{platform}</span>}
           {server.map_name && <span><MapPin size={16} aria-hidden />{publicMapLabel(server.map_name)}</span>}
-          <StatusPill {...publicServerStatusPresentation(server)} />
         </div>
         <dl className={dir.metrics}>
           <div>
@@ -1183,28 +1191,35 @@ function ServerCard({ server, placement }: { server: PublicServer; placement?: D
           <div><dt>Rank</dt><dd>{server.rank ? `#${server.rank}` : "—"}</dd></div>
           <div><dt>Rating</dt><dd><ServerRatingChip server={server} /></dd></div>
         </dl>
-        <ServerCardBadges badges={server.showcaseBadges ?? server.badges} max={placement === "spotlight" ? 8 : 6} className={dir.badges} />
-        {tags.length > 0 && <div className={dir.tags}>{tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
-        {isAdvertised && <p className={dir.disclosure}>Paid visibility · organic rank unchanged</p>}
-        <details className={dir.details}>
-          <summary>Server details <ChevronDown size={16} aria-hidden /></summary>
-          {server.public_short_description && <p>{server.public_short_description}</p>}
-          <div className="flex flex-wrap gap-2">
-            {server.public_region_label && <StatusPill label={server.public_region_label} tone="cyan" />}
-            <StatusPill label={`${formatNumber(server.total_kills)} kills`} tone="zinc" />
-            <span title={scoreBreakdownTitle(server.score_breakdown)}><StatusPill label={`Score ${server.score_label}`} tone="emerald" /></span>
-            {server.reputation && <StatusPill label={`${server.reputation.tier} reputation`} tone="cyan" />}
-            {server.is_locked ? <StatusPill label="Login to view full stats" tone="violet" /> : (
-              <>
-                <StatusPill label={`ADM ${server.adm_status}`} tone="zinc" />
-                <StatusPill label={`Stats sync ${server.stats_sync}`} tone={server.stats_sync === "Active" ? "emerald" : "zinc"} />
-              </>
-            )}
-            <VisibilityLabels server={server} />
+        {(isAdvertised || server.advertising?.badge_label) && (
+          <div className={dir.disclosure}>
+            {server.advertising?.badge_label && <BoostedBadge server={server} />}
+            {isAdvertised && <span>Paid visibility · organic rank unchanged</span>}
           </div>
-          {server.nitrado_service_name && server.nitrado_service_name !== server.server_name && <p>In-game name · {server.nitrado_service_name}</p>}
-          {server.visibilityExplanation?.summary && <p>{formatPublicVisibilitySummary(server.visibilityExplanation?.summary, server.server_access?.source)}</p>}
-        </details>
+        )}
+        <div className={dir.more}>
+          <ServerCardBadges badges={server.showcaseBadges ?? server.badges} max={placement === "spotlight" ? 8 : 6} className={dir.badges} />
+          <details className={dir.details}>
+            <summary><span className="sr-only">Server </span>Details <ChevronDown size={16} aria-hidden /></summary>
+            {tags.length > 0 && <div className={dir.tags}>{tags.map((tag) => <span key={tag}>{tag}</span>)}</div>}
+            {server.public_short_description && <p>{server.public_short_description}</p>}
+            <div className="flex flex-wrap gap-2">
+              {server.public_region_label && <StatusPill label={server.public_region_label} tone="cyan" />}
+              <StatusPill label={`${formatNumber(server.total_kills)} kills`} tone="zinc" />
+              <span title={scoreBreakdownTitle(server.score_breakdown)}><StatusPill label={`Score ${server.score_label}`} tone="emerald" /></span>
+              {server.reputation && <StatusPill label={`${server.reputation.tier} reputation`} tone="cyan" />}
+              {server.is_locked ? <StatusPill label="Login to view full stats" tone="violet" /> : (
+                <>
+                  <StatusPill label={`ADM ${server.adm_status}`} tone="zinc" />
+                  <StatusPill label={`Stats sync ${server.stats_sync}`} tone={server.stats_sync === "Active" ? "emerald" : "zinc"} />
+                </>
+              )}
+              <VisibilityLabels server={server} />
+            </div>
+            {server.nitrado_service_name && server.nitrado_service_name !== server.server_name && <p>In-game name · {server.nitrado_service_name}</p>}
+            {server.visibilityExplanation?.summary && <p>{formatPublicVisibilitySummary(server.visibilityExplanation?.summary, server.server_access?.source)}</p>}
+          </details>
+        </div>
         <div className={dir.actions}>
           <SavedServerButton server={server} />
           <Link href={publicServerProfileHref(server.public_slug)} className={dir.open}
