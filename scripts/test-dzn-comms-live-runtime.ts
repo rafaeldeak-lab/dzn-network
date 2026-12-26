@@ -898,6 +898,7 @@ function testAutomaticLanguageFilter() {
     assert.equal(moderateDznCommsBody(body).decision, "block", `Targeted mild abuse must stay blocked: ${body}`);
   }
   assert.equal(moderateDznCommsBody("Read the rules at https://dayz-network.com/terms").decision, "allow", "First-party DZN links remain usable.");
+  assert.equal(moderateDznCommsBody("Preview the site at https://dzn-network.pages.dev").decision, "allow", "DZN's Pages preview alias remains usable.");
   assert.deepEqual(moderateDznCommsBody("Check this out: https://example.com/news"), { decision: "block", code: "EXTERNAL_LINK_BLOCKED", body: "" }, "External links must be blocked before a user can redirect chat members.");
   assert.deepEqual(moderateDznCommsBody("Join us at discord.gg/example"), { decision: "block", code: "EXTERNAL_LINK_BLOCKED", body: "" }, "Discord invite links remain blocked.");
   assert.deepEqual(moderateDznCommsBody("Email me at player@example.com"), { decision: "block", code: "PERSONAL_INFO_BLOCKED", body: "" }, "Email addresses must not be posted in chat.");
