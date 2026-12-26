@@ -82,7 +82,13 @@ const localEnglishTranslations = new Map<string, string>([
 ]);
 // Ordinary profanity, discriminatory slurs, explicit sexual insults, and
 // targeted identity abuse are rejected without retaining the submitted text.
-const profanityPattern = /\b(?:arsehole|asshole|bastard|bellend|bitch|bloody|bollocks|bullshit|bugger|crap|cunt|dickhead|douche(?:bag)?|fuck(?:er|ing|ed|s)?|knobhead|motherfucker|piss(?:ed|ing|off)?|prick|shit(?:ty|head)?|slut|sod(?:\s+off)?|tosser|twat|wanker|whore)\b/i;
+const profanityPattern = /\b(?:arsehole|asshole|bastard|bellend|bitch|bullshit|cunt|dickhead|douche(?:bag)?|fuck(?:er|ing|ed|s)?|knobhead|motherfucker|prick|shit(?:ty|head)?|slut|tosser|twat|wanker|whore)\b/i;
+// Low-intensity everyday wording is allowed. Directed "off" phrases and direct
+// insults remain blocked; severity and context matter more than a raw word list.
+const targetedMildProfanityPattern = /\b(?:(?:bugger|piss|sod)\s+off|(?:you(?:re|\s+are)|ur|u\s+r)\s+(?:a\s+)?(?:bugger|sod|bollocks|crap)|(?:you(?:re|\s+are)|ur|u\s+r)\s+(?:talking|speaking)\s+bollocks)\b/i;
+const emailAddressPattern = /\b[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]+\.[A-Z]{2,63}\b/i;
+const ukPhoneNumberPattern = /(?:\+44(?:[\s().-]*0)?[\s().-]*|(?<!\d)0)(?:[\s().-]*\d){9,10}(?!\d)/;
+const labelledSecretPattern = /\b(?:password|passcode|api[\s_-]?key|access[\s_-]?token|refresh[\s_-]?token|secret)\s*[:=]\s*[^\s,;]{6,}/i;
 const targetedProfanityPattern = /\b(?:(?:you(?:\s+)?re|you\s+are|ur|u\s+r(?:e)?)\s+(?:a\s+)?dick|what\s+a\s+dick|(?:that(?:s|\s+s|\s+is|\s+was)|such)\s+(?:a\s+)?dick\s+move)\b/i;
 const identitySlurPattern = /\b(?:fag(?:got)?|retard(?:ed)?|spastic|trann(?:y|ie))\b/i;
 // High-severity racial slurs are blocked independently from contextual abuse
@@ -164,21 +170,26 @@ export function moderateDznCommsBody(value: unknown, options: { recentBodies?: r
   const folded = foldForModeration(body);
   const compact = compactForModeration(folded);
   const recentBodies = (options.recentBodies ?? []).filter((item): item is string => typeof item === "string").slice(-RECENT_CONTEXT_MESSAGE_COUNT);
-  const hasRecentContext = recentBodies.length > 0;
-  const contextFolded = hasRecentContext ? foldForModeration(`${recentBodies.join(" ")} ${body}`) : folded;
-  const contextCompact = hasRecentContext ? compactForModeration(contextFolded) : compact;
+  const recentFolded = recentBodies.map(foldForModeration);
+  const recentCompact = recentFolded.map(compactForModeration);
   const hasCurrentNonEnglishPhrase = nonEnglishPhrasePattern.test(compact) || likelyNonEnglishPhrasePattern.test(compact);
-  const hasCrossMessageNonEnglishPhrase = hasRecentContext && recentBodies.some((recentBody) => {
-    const lastWord = compactForModeration(recentBody).trim().split(/\s+/).at(-1);
+  const hasCrossMessageNonEnglishPhrase = recentCompact.some((recent) => {
+    const lastWord = recent.trim().split(/\s+/).at(-1);
     return Boolean(lastWord && (nonEnglishPhrasePattern.test(`${lastWord} ${compact}`) || likelyNonEnglishPhrasePattern.test(`${lastWord} ${compact}`)));
   });
-  if (/mfa\.[a-z0-9_-]{20,}|[a-z0-9_-]{24,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,}/i.test(body)) {
+  if (labelledSecretPattern.test(body) || /mfa\.[a-z0-9_-]{20,}|[a-z0-9_-]{24,}\.[a-z0-9_-]{6}\.[a-z0-9_-]{20,}/i.test(body)) {
     return { decision: "block" as const, code: "SECRET_DETECTED", body: "" };
   }
-  if (/(?:discord\.gg|discord(?:app)?\.com\/invite)\//i.test(body) || /(.)\1{14,}/u.test(body)) {
+  if (containsExternalLink(body)) {
+    return { decision: "block" as const, code: "EXTERNAL_LINK_BLOCKED", body: "" };
+  }
+  if (emailAddressPattern.test(body) || ukPhoneNumberPattern.test(body)) {
+    return { decision: "block" as const, code: "PERSONAL_INFO_BLOCKED", body: "" };
+  }
+  if (/(.)\1{14,}/u.test(body)) {
     return { decision: "block" as const, code: "SPAM_BLOCKED", body: "" };
   }
-  if (severeAbusePattern.test(contextCompact)) {
+  if (matchesCurrentOrSplitMessage(severeAbusePattern, compact, recentCompact)) {
     return { decision: "timeout" as const, code: "SAFETY_TIMEOUT", body: "" };
   }
   const translatedBody = localEnglishTranslations.get(compact.trim().replace(/\s+/g, " ").replace(/[.!?]+$/g, ""));
@@ -189,28 +200,68 @@ export function moderateDznCommsBody(value: unknown, options: { recentBodies?: r
   if ((nonLatinScriptPattern.test(body) && !explainsForeignPhrase) || ((hasCurrentNonEnglishPhrase || hasCrossMessageNonEnglishPhrase) && !explainsForeignPhrase) || nonEnglishGreetingOnlyPattern.test(compact.trim())) {
     return { decision: "block" as const, code: "ENGLISH_ONLY", body: "" };
   }
-  if (
-    profanityPattern.test(contextCompact)
-    || identitySlurPattern.test(contextCompact)
-    || severeHateSpeechPattern.test(contextCompact)
-    || targetedProfanityPattern.test(contextCompact)
-    || targetedIdentityAbusePattern.test(contextCompact)
-    || contextualAmbiguousAbusePattern.test(contextCompact)
-    || possessiveIdentityInsultPattern.test(contextCompact)
-    || homophobicAbusePattern.test(contextCompact)
-    || homophobicAbusePattern.test(contextFolded)
-    || sexualHarassmentPattern.test(contextCompact)
-    || compoundHarassmentPattern.test(contextFolded)
-    || multilingualAbusePattern.test(contextCompact)
-    || obfuscatedProfanityPattern.test(contextFolded)
-    || obfuscatedSevereHateSpeechPattern.test(contextFolded)
-    || obfuscatedHomophobicAbusePattern.test(contextFolded)
-  ) {
+  const blockedLanguage = [
+    matchesCurrentOrSplitMessage(profanityPattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(targetedMildProfanityPattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(identitySlurPattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(severeHateSpeechPattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(targetedProfanityPattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(targetedIdentityAbusePattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(contextualAmbiguousAbusePattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(possessiveIdentityInsultPattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(homophobicAbusePattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(homophobicAbusePattern, folded, recentFolded),
+    matchesCurrentOrSplitMessage(sexualHarassmentPattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(compoundHarassmentPattern, folded, recentFolded),
+    matchesCurrentOrSplitMessage(multilingualAbusePattern, compact, recentCompact),
+    matchesCurrentOrSplitMessage(obfuscatedProfanityPattern, folded, recentFolded),
+    matchesCurrentOrSplitMessage(obfuscatedSevereHateSpeechPattern, folded, recentFolded),
+    matchesCurrentOrSplitMessage(obfuscatedHomophobicAbusePattern, folded, recentFolded),
+  ].some(Boolean);
+  if (blockedLanguage) {
     return { decision: "block" as const, code: "LANGUAGE_FILTERED", body: "" };
   }
   return { decision: "allow" as const, code: "MESSAGE_ALLOWED", body };
 }
 
+export function safeDznCommsDisplayName(value: unknown) {
+  const candidate = clean(value, 60).replace(/[\u0000-\u001f\u007f]/g, "");
+  if (!candidate) return "DZN Player";
+  const moderated = moderateDznCommsBody(candidate);
+  return moderated.decision === "allow" && moderated.code === "MESSAGE_ALLOWED" ? moderated.body : "DZN Player";
+}
+
+function containsExternalLink(value: string) {
+  const candidates = value.match(/(?:https?:\/\/|www\.)[^\s<>{}\[\]]+|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|gg|io|co\.uk)(?:\/[^\s<>{}\[\]]*)?/gi) ?? [];
+  for (const raw of candidates) {
+    const candidate = raw.replace(/[),.!?;:]+$/g, "");
+    try {
+      const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
+      const hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+      if (hostname === "dzn-network.com" || hostname === "dayz-network.com") continue;
+      return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+function matchesCurrentOrSplitMessage(pattern: RegExp, current: string, previous: readonly string[]) {
+  if (pattern.test(current)) return true;
+  const safeFlags = pattern.flags.replace(/[gy]/g, "");
+  return previous.some((left) => {
+    const boundary = left.length + 1;
+    const joined = `${left} ${current}`;
+    const matcher = new RegExp(pattern.source, `${safeFlags}g`);
+    let match: RegExpExecArray | null;
+    while ((match = matcher.exec(joined)) !== null) {
+      if (match.index < boundary && match.index + match[0].length > boundary) return true;
+      if (match[0].length === 0) matcher.lastIndex += 1;
+    }
+    return false;
+  });
+}
 export async function handleDznCommsSend(request: Request, env: Env) {
   if (request.method !== "POST") return methodNotAllowed();
   if (!readDznCommsLiveFlags(env, request).enabled) return unavailable();
@@ -422,7 +473,7 @@ export async function handleDznCommsSelfDelete(request: Request, env: Env, messa
       return error(429, "RATE_LIMITED", "Please wait before editing again.");
     }
     const edit = moderateDznCommsBody(parsed.value.body, { recentBodies: await readRecentVisibleBodies(db, target.channel_id, user.id) });
-    if (edit.decision !== "allow") return error(400, edit.code, "Check the message against the chat rules.");
+    if (edit.decision !== "allow") return error(422, edit.code, rejectedCommsMessage(edit.decision, edit.code));
     const [, changed] = await db.batch([
       archiveSnapshotStatement(db, messageId),
       db.prepare(`UPDATE dzn_comms_messages SET body=?, edited_at=CURRENT_TIMESTAMP
@@ -865,9 +916,14 @@ function receiptResponse(row: { decision: string; response_status: number; reaso
   }, { status: replayed && ok ? 200 : row.response_status, headers: privateNoStoreHeaders() });
 }
 function rejectedCommsMessage(decision: string, reason: string | null) {
-  if (decision === "timeout") return "This account has a short chat timeout for a safety review.";
+  if (decision === "timeout") return "DZN Safety paused posting for 10 minutes after a severe threat. Contact support if you think this is a mistake.";
   if (reason === "ENGLISH_ONLY") return "DZN Comms is English-only. Please resend this message in English.";
-  return "That message was blocked by DZN Safety.";
+  if (reason === "EXTERNAL_LINK_BLOCKED") return "External links and Discord invites are not allowed in DZN Comms.";
+  if (reason === "PERSONAL_INFO_BLOCKED") return "Remove the email address or phone number before sending.";
+  if (reason === "SECRET_DETECTED") return "Remove the password, token or secret before sending.";
+  if (reason === "SPAM_BLOCKED") return "That message looks like spam. Edit it and try again.";
+  if (reason === "LANGUAGE_FILTERED") return "That wording was blocked by DZN Safety. Try rephrasing; contact DZN support from Chat safety if you think it is a mistake.";
+  return "That message could not be sent under the DZN Comms rules. Check it and try again.";
 }
 function unavailable() { return error(404, "DZN_COMMS_LIVE_DISABLED", "Live DZN Comms is not enabled in this environment."); }
 function privateGroupUnavailable() { return error(403, "PRIVATE_GROUP_UNAVAILABLE", "This private DZN Comms group is not available to your account."); }
@@ -881,7 +937,7 @@ function compactForModeration(value: string) {
     .replace(/[0]/g, "o").replace(/[1]/g, "i").replace(/[3]/g, "e").replace(/[4]/g, "a").replace(/[5]/g, "s").replace(/[7]/g, "t")
     .replace(/[^a-z0-9]+/g, " ");
 }
-function safeName(user: SessionUser) { return clean(user.username, 60).replace(/[\u0000-\u001f\u007f]/g, "") || "DZN Player"; }
+function safeName(user: SessionUser) { return safeDznCommsDisplayName(user.username); }
 function exactKeys(value: unknown, keys: string[]) { return Boolean(value && typeof value === "object" && !Array.isArray(value) && Object.keys(value as object).sort().join("|") === [...keys].sort().join("|")); }
 function sameOrigin(request: Request) { const origin = request.headers.get("origin"); if (!origin) return false; try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; } }
 function isLocalRequest(request: Request) { try { const host = new URL(request.url).hostname.toLowerCase(); return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]" || host.endsWith(".localhost"); } catch { return false; } }
