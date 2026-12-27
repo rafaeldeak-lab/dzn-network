@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="26 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="27 December 2026">
       <PolicySection title="About DZN">
         <p>DZN Network is a UK-operated online platform for DayZ players, communities, and server owners. These terms apply when you use the website, connect an account or server, or buy a DZN owner subscription or digital supporter item.</p>
         <p>Player access, including Discord sign-in, Player Hub, and personal profiles, is free. Starter and Pro are optional subscriptions for server-owner tools and presentation features.</p>
@@ -77,7 +77,7 @@ export default function TermsPage() {
       <PolicySection id="chat" title="Chat terms and privacy">
         <p><strong className="text-white">Who can read your messages?</strong> Global Chat is public. Direct messages and private groups require an accepted invitation, which expires after seven days. Members can forward copies to other chats. New group members can read earlier messages still visible in the group.</p>
         <p><strong className="text-white">How the safety filter works.</strong> Messages and displayed chat names are checked automatically before they appear. The rule-based filter normalizes case, Unicode and common character substitutions, and checks the current message for abuse, threats, spam, external links, contact details and obvious secrets. It also checks up to two recent visible messages from the same sender within ten minutes to catch attempts to split a phrase across messages. A short built-in list of greetings is translated into English; other chat is English-only. Everyday mild wording such as “damn” is allowed. Certain severe threats trigger a ten-minute posting timeout. The filter can make mistakes; contact support if you think a message or name was blocked incorrectly.</p>
-        <p><strong className="text-white">Reports and archive access.</strong> To report a visible message, open its menu and choose <strong>Report this message</strong>. Only the DZN platform owner can search the retained chat archive, including direct messages and private groups. The current archive search tool does not require a report before a search; it is for safety and moderation investigations and can return related messages for context.</p>
+        <p><strong className="text-white">Reports and archive access.</strong> To report a visible message, open its menu and choose <strong>Report this message</strong>. Only the DZN platform owner can search the retained chat archive, including direct messages and private groups. The tool can run without a report. DZN limits human review to investigating a report and the messages needed to understand it.</p>
         <p>DZN keeps original messages, deleted messages and versions captured when reported for up to 30 days from sending. A rejected message’s text is not stored in DZN’s chat database; a keyed digest, receipt key and decision details are kept for up to seven days to process safe retries. See the <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/privacy#chat">Privacy Policy</Link> for more about chat data.</p>
       </PolicySection>
 

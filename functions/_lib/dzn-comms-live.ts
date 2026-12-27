@@ -232,13 +232,14 @@ export function safeDznCommsDisplayName(value: unknown) {
 }
 
 function containsExternalLink(value: string) {
-  const candidates = value.match(/(?:https?:\/\/|www\.)[^\s<>{}\[\]]+|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|gg|io|co\.uk)(?:\/[^\s<>{}\[\]]*)?/gi) ?? [];
+  const candidates = value.match(/(?:https?:\/\/|www\.)[^\s<>{}\[\]]+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|gg|io|co\.uk|uk|dev|app|xyz|link|me|info|site|online|tv|co|cc|ru|de|eu|us|live|club|shop)\b(?:\/[^\s<>{}\[\]]*)?/gi) ?? [];
   for (const raw of candidates) {
     const candidate = raw.replace(/[),.!?;:]+$/g, "");
     try {
       const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate) ? candidate : `https://${candidate}`);
       const hostname = url.hostname.toLowerCase().replace(/^www\./, "");
-      if (hostname === "dzn-network.com" || hostname === "dayz-network.com" || hostname === "dzn-network.pages.dev") continue;
+      if (url.username || url.password || url.port) return true;
+      if (hostname === "dayz-network.com" || hostname === "dzn-network.pages.dev") continue;
       return true;
     } catch {
       return true;

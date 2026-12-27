@@ -27,7 +27,7 @@ Accepted messages, quota slots and decision receipts are written in one D1 batch
 
 `POST /api/owner/comms/moderate` requires the platform-owner allowlist. Hide, restore, delete, resolve-report and dismiss-report actions write an append-only moderation audit row in the same D1 batch as their state change. Server ownership, subscriptions and display roles do not grant Comms moderation.
 
-Only the DZN platform owner can search the retained archive, including private groups. The archive search route currently does not require a user report first; it is intended for safety and moderation investigations and can return related messages for context. Archive searches themselves do not create a moderation audit row.
+Only the DZN platform owner can search the retained archive, including private groups. The archive search route does not technically require a report. DZN policy limits human review to investigating reports and reading necessary context. Archive searches themselves do not create a moderation audit row.
 
 ## Retention And Boundaries
 

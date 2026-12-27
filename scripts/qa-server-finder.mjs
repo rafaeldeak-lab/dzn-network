@@ -8,6 +8,10 @@ const output = process.env.DZN_FINDER_QA_OUTPUT;
 if (output) await mkdir(output, { recursive: true });
 const root = path.resolve("out");
 const origin = "https://finder.test";
+const badges = Array.from({ length: 8 }, (_, i) => ({
+  code: "test-" + i, category: "reputation", name: "Community " + i, isPublic: true, rarity: "rare",
+  staticIconUrl: "/store/catalogue/badges/" + ["apex-reputation", "community-signal", "season-crown", "warlord"][i % 4] + "-v1.webp",
+}));
 const base = {
   linked_server_id: "ridge", public_slug: "ridge", server_name: "Ridge Deathmatch", server_type: "deathmatch",
   guild_name: "Coast Network", tags_json: '["KOS","Custom Map","Modded","New Player Friendly"]',
@@ -15,11 +19,13 @@ const base = {
   platform: "PlayStation", map_name: "ChernarusPlus", total_kills: 12800, current_players: 0, max_players: 10,
   is_online: true, is_locked: false, access_level: "full", score_label: "1500", badges: [], rank: 1,
   average_rating: 4.8, review_count: 5, plan_key: "pro", isSpotlightEligible: true, visibilityTier: "premium",
+  showcaseBadges: badges, profileFrame: { key: "gold", imageOverlayUrl: "/frames/gold.svg" },
 };
 const second = {
   ...base, linked_server_id: "bay", public_slug: "bay", server_name: "DZN Network Xbox Testing", server_type: "PVP / PVE",
   guild_name: "DZN Xbox Testing", platform: "Xbox", map_name: "Livonia", tags_json: "[]", current_players: 7, rank: 2,
   average_rating: null, review_count: 0, plan_key: "starter", isSpotlightEligible: false, visibilityTier: "standard",
+  showcaseBadges: badges.slice(0, 3), profileFrame: { key: "bronze", imageOverlayUrl: "/frames/bronze.svg" },
   server_status_confirmed_at: null, metadata_last_checked_at: new Date().toISOString(),
 };
 const browser = await chromium.launch({ headless: true });
@@ -39,6 +45,7 @@ try {
     const platform = page.getByLabel("Platform", { exact: true });
     const sort = page.getByLabel("Sort servers", { exact: true });
     let stress = false;
+    let crowded = false;
     let failProfile = false;
     const check = async name => {
       const clipped = await page.evaluate(() => [...document.querySelectorAll("main article, main input, main button, main select, main summary, main a, main h2")]
@@ -75,7 +82,13 @@ try {
         }
         const extra = { ...second, linked_server_id: "extra", public_slug: "extra", server_type: "survival",
           server_name: "Long".repeat(23), current_players: null, tags_json: '["Forest"]', rank: null };
-        const servers = (stress ? [base, second, extra] : [base, second]).map(server =>
+        const directory = crowded ? Array.from({ length: 24 }, (_, index) => {
+          const sample = index % 4 === 0 ? base : second;
+          return { ...sample, linked_server_id: "listing-" + index, public_slug: "listing-" + index,
+            server_name: sample.server_name + " " + index, rank: index + 1,
+            advertising: index === 5 ? { is_boosted: true, badge_label: "BOOSTED" } : undefined };
+        }) : stress ? [base, second, extra] : [base, second];
+        const servers = directory.map(server =>
           guest ? { ...server, is_locked: true, access_level: "preview" } : server);
         return route.fulfill({ json: {
           ok: true, servers, spotlightServers: [servers[0]], featuredServers: [servers[0]],
@@ -98,6 +111,9 @@ try {
     if (!guest) await button("Saved servers only").waitFor();
     assert.equal(await cards.count(), 2);
     assert.match(await cards.first().innerText(), /Pro spotlight/i);
+    assert.equal(await cards.first().getAttribute("data-pro"), "true");
+    assert.equal(await cards.last().getAttribute("data-pro"), null);
+    assert.equal(await cards.first().getByText("KOS", { exact: true }).isVisible(), false);
     assert.match(await cards.last().innerText(), /status unavailable/i);
     assert.equal(await page.locator("main video[controls]").count(), 0);
     assert.equal(await page.getByRole("button", { name: /^(pause|play) background/i }).count(), 0);
@@ -141,6 +157,7 @@ try {
     await sort.selectOption("rank");
     assert.equal(await cards.first().locator("h2").innerText(), base.server_name);
     await cards.first().locator("summary").click();
+    assert.equal(await cards.first().getByText("KOS", { exact: true }).isVisible(), true);
     await check("details");
     assert.equal(await cards.first().getByRole("link", { name: "View Server" }).getAttribute("href"), "/servers/profile?slug=ridge");
     if (guest) {
@@ -174,6 +191,26 @@ try {
     await platform.selectOption("Xbox");
     assert.equal(await cards.count(), 1);
     assert.equal(await button("Official Survival").getAttribute("aria-pressed"), "true");
+    if ([320, 390, 768, 1440, 1920].includes(width)) {
+      crowded = true;
+      await page.goto(origin + "/servers?qa=large", { waitUntil: "domcontentloaded" });
+      await cards.nth(23).waitFor({ state: "attached" });
+      assert.equal(await cards.count(), 24);
+      assert.equal(await page.locator("main article[data-pro]").count(), 6);
+      assert.equal(await page.locator('main article[data-pro][data-placement="spotlight"]').count(), 1);
+      assert.equal(await page.locator("main article.dzn-server-card--boosted[data-pro]").count(), 0);
+      const rows = await cards.evaluateAll(list => list.map(el => {
+        const rect = el.getBoundingClientRect();
+        const controls = [...el.querySelectorAll("summary, a, button")].filter(e => e.offsetWidth > 0);
+        return { top: rect.top, height: rect.height, minControl: Math.min(...controls.map(e => e.offsetHeight)),
+          border: getComputedStyle(el).borderTopWidth };
+      }));
+      assert.equal(rows.filter(row => Math.abs(row.top - rows[0].top) < 2).length, width >= 1440 ? 3 : width >= 768 ? 2 : 1);
+      assert.ok(rows[0].height <= 340, "Keep listings compact even with eight badges.");
+      assert.ok(rows.every(row => row.minControl >= 44), "Retain touch targets in compact cards.");
+      assert.notEqual(rows[0].border, rows[1].border);
+      await check("crowded");
+    }
     if (guest || width === 1440) {
       // Change only the query string. No full document reload should be needed to clear old actions.
       const visitProfile = async (slug, heading) => {

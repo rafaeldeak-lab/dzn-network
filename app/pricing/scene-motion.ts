@@ -1,7 +1,7 @@
-export type Scene = "stormfront" | "breakout" | "whiteout" | "airlift";
+export type Scene = "stormfront" | "whiteout" | "airlift";
 
 // Simulate particles in the coordinates of the original artwork. Resizing and
-// cropping preserve the positions of the tyres, headlights and rotor hub.
+// cropping preserve the positions of the lights and rotor hub.
 export function startScene(canvas: HTMLCanvasElement, kind: Scene) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -20,7 +20,7 @@ export function startScene(canvas: HTMLCanvasElement, kind: Scene) {
     canvas.width = Math.round(w * density);
     canvas.height = Math.round(h * density);
     const scale = Math.max(canvas.width / width, canvas.height / height);
-    const anchor = backdrop ? .5 : kind === "breakout" ? .83 : .76;
+    const anchor = backdrop ? .5 : .76;
     const dx = (canvas.width - scale * width) * anchor;
     const dy = (canvas.height - scale * height) / 2;
     ctx!.setTransform(scale, 0, 0, scale, dx, dy);
@@ -58,34 +58,6 @@ export function startScene(canvas: HTMLCanvasElement, kind: Scene) {
         const p = (t * .13 + i * .1) % 1;
         light(1525 - p * 132 + Math.sin(9 * p) * 25, 390 - p * 370, 36 + p * 94, "152,108,103", .16 * (1 - p));
       }
-    } else if (kind === "breakout") {
-      for (let i = 0; i < 13; i++) {
-        const p = (t * .8 + i * .17) % 1;
-        light(665 + i * 19 + 25 * Math.sin(9 * p + i), 217 - p * 192, 23 + 54 * p,
-          "255,91,9", heat * (1 - p) * .9);
-      }
-      light(1220, 192, 76, "255,181,95", .36 + .12 * Math.sin(8 * t));
-      light(1442, 171, 72, "255,196,116", .34 + .14 * Math.sin(8 * t));
-      light(770, 277, 98, "235,85,26", heat * .4);
-      c.strokeStyle = "rgba(201,228,255,.28)";
-      c.lineWidth = 1.2;
-      c.beginPath();
-      for (const { x, y, z } of particles) {
-        const phase = (y + t * (1.7 + z)) % 1;
-        const px = x * 1670 - 104 * phase, py = phase * 390 - 30;
-        c.moveTo(px, py);
-        c.lineTo(px - 3 - z * 6, py + 12 + z * 22);
-      }
-      c.stroke();
-      // Short arcs of spray, with different velocities and a shared gravity.
-      for (const { x, y, z, offset } of particles) {
-        const age = (t * 1.44 + offset) % 1;
-        const side = x < .5 ? -1 : 1;
-        const px = (side < 0 ? 1050 : 1450) + side * age * (84 + z * 310);
-        const py = 336 - age * (150 + y * 365) + 480 * age * age;
-        c.fillStyle = "rgba(160,207,228," + (.65 * (1 - age)) + ")";
-        c.fillRect(px, py, 1 + z * 3, 1 + z * 2);
-      }
     } else if (kind === "whiteout") {
       light(1000 + Math.sin(t * .9) * 160, 101, 100, "103,203,255", .23);
       for (const { x, y, z } of particles) {
@@ -120,9 +92,9 @@ export function startScene(canvas: HTMLCanvasElement, kind: Scene) {
     if (kind === "whiteout") return;
     for (const { x, y, z, offset } of particles) {
       const age = (offset + t * (backdrop ? .16 : .35) * (1 + z)) % 1;
-      const source = backdrop ? (x < .5 ? x * 315 : width - 280 * (1 - x)) : kind === "breakout" ? 642 + x * 260 : x * width;
+      const source = backdrop ? (x < .5 ? x * 315 : width - 280 * (1 - x)) : x * width;
       const px = source + (backdrop ? -54 : -142) * age + Math.sin(age * 7 + y * 15) * 16;
-      const py = (backdrop ? 740 : kind === "breakout" ? 224 : 368) - age * height * (.46 + y * .7);
+      const py = (backdrop ? 740 : 368) - age * height * (.46 + y * .7);
       c.fillStyle = "rgba(255,133,31," + Math.sin(Math.PI * age) * .87 + ")";
       c.fillRect(px, py, 1 + z * 2, 1 + z * 4);
     }

@@ -1,4 +1,5 @@
 import { isDznAdminDiscordId } from "./admin";
+import { isMockAuth } from "./mock";
 import { requireDb } from "./db";
 import {
   DiscordChannelFetchError,
@@ -1916,7 +1917,7 @@ async function hashPayload(value: unknown) {
 }
 
 function isMockAuthEnabled(env: Env) {
-  return String(env.MOCK_AUTH ?? "").toLowerCase() === "true" || String(env.MOCK_AUTH ?? "") === "1";
+  return isMockAuth(env.MOCK_AUTH);
 }
 
 function mockEventChannels(): DiscordPostingChannel[] {

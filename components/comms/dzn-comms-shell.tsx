@@ -195,13 +195,20 @@ export function DznCommsShell() {
     function fit(){
       if(!surface.current || !v || v.scale!==1)return;
       const keypad=window.innerHeight-v.height>105;
+      if (window.innerWidth > 900) {
+        const top = surface.current.getBoundingClientRect().top + window.scrollY;
+        surface.current.style.setProperty("--chat-top", top + "px");
+      }
       surface.current.style.setProperty("--visible-chat",v.height+"px");
       surface.current.style.setProperty("--chat-inset",(keypad?v.offsetTop:48)+"px");
       surface.current.toggleAttribute("data-keyboard",keypad);
       if(followLatestMessagesRef.current && messageLogRef.current)messageLogRef.current.scrollTop=messageLogRef.current.scrollHeight;
     }
+    const banner = document.querySelector('aside[aria-label="DZN Network beta status"]');
+    const observer = new ResizeObserver(fit);
+    if (banner) observer.observe(banner);
     fit(); v?.addEventListener("resize",fit);v?.addEventListener("scroll",fit);
-    return ()=>{v?.removeEventListener("resize",fit);v?.removeEventListener("scroll",fit);};
+    return ()=>{observer.disconnect();v?.removeEventListener("resize",fit);v?.removeEventListener("scroll",fit);};
   },[]);
   function bookmark(id:string) {
     const next=saved.includes(id)?saved.filter(s=>s!==id):[id,...saved].slice(0,100);
@@ -215,6 +222,43 @@ export function DznCommsShell() {
   const messageRailByChannelRef = useRef<Record<string, { scrollTop: number; followLatest: boolean }>>({});
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const roomsTrigger = useRef<HTMLButtonElement>(null);
+  const activityTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (tool || (!leftDrawerOpen && !rightDrawerOpen)) return;
+    const trigger = leftDrawerOpen ? roomsTrigger.current : activityTrigger.current;
+    const panel = document.getElementById(leftDrawerOpen ? "comms-rooms" : "comms-activity");
+    const desktop = window.matchMedia("(min-width: 1280px)");
+    function resize() {
+      if (desktop.matches && leftDrawerOpen) setLeftDrawerOpen(false);
+    }
+    function handleKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || !panel) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setLeftDrawerOpen(false);
+        setRightDrawerOpen(false);
+      } else if (event.key === "Tab") {
+        const controls = Array.from(panel.querySelectorAll<HTMLElement>(
+          'a[href],button:enabled,input:enabled,textarea:enabled,select:enabled,summary,[tabindex="0"]'
+        )).filter(item => item.getClientRects().length && item.tabIndex >= 0);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (!first || !last) return;
+        if (!panel.contains(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }
+    }
+    panel?.querySelector("button")?.focus({ preventScroll: true });
+    desktop.addEventListener("change", resize);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      desktop.removeEventListener("change", resize);
+      document.removeEventListener("keydown", handleKey);
+      trigger?.focus({ preventScroll: true });
+    };
+  }, [leftDrawerOpen, rightDrawerOpen, tool]);
   const [messageSearch, setMessageSearch] = useState("");
   const [messageFilter, setMessageFilter] = useState<"all" | "mentions" | "saved">("all");
   const [sending, setSending] = useState(false);
@@ -806,7 +850,7 @@ export function DznCommsShell() {
       <section className="mx-auto flex w-full max-w-[100rem] flex-col gap-4 px-3 sm:px-5 lg:px-7">
         <div ref={surface} id="global-chat" className={`${ui.surface} max-[901px]:scroll-mt-[78px] relative overflow-hidden rounded-2xl border border-violet-300/20 bg-[radial-gradient(circle_at_45%_-18%,rgba(139,92,246,0.18),transparent_34%),linear-gradient(180deg,#070b17,#03050d)] shadow-[0_28px_94px_rgba(0,0,0,0.48)]`}>
           <header className={ui.bar}>
-            <button type="button" onClick={() => setLeftDrawerOpen(true)} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.035] text-violet-100 xl:hidden" aria-label="Open chat rooms"><Menu className="h-5 w-5" aria-hidden="true" />{(inbox.unread.length>0 || !!inbox.data.requests.length || hasRelease) && <i/>}</button>
+            <button type="button" ref={roomsTrigger} aria-controls="comms-rooms" aria-expanded={leftDrawerOpen} onClick={() => setLeftDrawerOpen(true)} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.035] text-violet-100 xl:hidden" aria-label="Open chat rooms"><Menu className="h-5 w-5" aria-hidden="true" />{(inbox.unread.length>0 || !!inbox.data.requests.length || hasRelease) && <i/>}</button>
             <div className={ui.brand}><span className={ui.wave}><MessagesSquare size={21}/></span>DZN <strong>Comms</strong></div>
             <div className={ui.title}>
               {isUpdatesChannel?<Megaphone size={21}/>:payload.channel.kind==="private_group"?<LockKeyhole size={20}/>:<Hash size={22}/>}
@@ -817,13 +861,13 @@ export function DznCommsShell() {
             <div className={ui.presence}>{!isUpdatesChannel ? <DznLivePresenceCounter /> : null}</div>
             {!isUpdatesChannel && <button aria-label="Search messages" aria-pressed={searchOpen} onClick={()=>{setSearchOpen(!searchOpen);setMessageSearch("");setMessageFilter("all");}}><Search size={18}/></button>}
             <button aria-label="Notification settings" onClick={()=>setTool("alerts")}><Bell size={18}/>{(inbox.unread.length+inbox.data.requests.length>0 || hasRelease) && <i/>}</button>
-            <button onClick={()=>setRightDrawerOpen(true)} title="Events and servers" aria-label="Open event and server panel"><PanelRightOpen size={19}/></button>
+            <button type="button" ref={activityTrigger} aria-controls="comms-activity" aria-expanded={rightDrawerOpen} onClick={()=>setRightDrawerOpen(true)} title="Events and servers" aria-label="Open event and server panel"><PanelRightOpen size={19}/></button>
           </header>
 
           {leftDrawerOpen || rightDrawerOpen ? <button type="button" aria-label="Close open chat panel" onClick={() => { setLeftDrawerOpen(false); setRightDrawerOpen(false); }} className="fixed inset-0 z-[110] bg-black/65 backdrop-blur-sm" /> : null}
 
           <div className={ui.workspace}>
-            <aside aria-label="Chat rooms and groups" className={`fixed inset-y-0 left-0 z-[111] flex w-[min(86vw,22rem)] flex-col overflow-y-auto border-r border-white/10 bg-[#070b17] shadow-[28px_0_80px_rgba(0,0,0,0.55)] transition-transform duration-200 xl:static xl:z-auto xl:w-auto xl:translate-x-0 xl:shadow-none ${leftDrawerOpen ? "translate-x-0" : "invisible -translate-x-full xl:visible"}`}>
+            <aside id="comms-rooms" aria-label="Chat rooms and groups" className={`fixed inset-y-0 left-0 z-[111] flex w-[min(86vw,22rem)] flex-col overflow-y-auto border-r border-white/10 bg-[#070b17] shadow-[28px_0_80px_rgba(0,0,0,0.55)] transition-transform duration-200 xl:static xl:z-auto xl:w-auto xl:translate-x-0 xl:shadow-none ${leftDrawerOpen ? "translate-x-0" : "invisible -translate-x-full xl:visible"}`}>
               <div className="flex items-center justify-between border-b border-white/8 p-4 xl:hidden"><DznLogo compact /><button type="button" onClick={() => setLeftDrawerOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-zinc-300" aria-label="Close chat rooms"><X className="h-4 w-4" aria-hidden="true" /></button></div>
               <div className="p-3">
                 <div className="flex items-center justify-between px-2 py-2"><PanelTitle icon={Hash} label="Chat rooms" /><span className="h-2 w-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(110,231,183,0.8)]" aria-label="Chat connection status" /></div>
@@ -850,7 +894,7 @@ export function DznCommsShell() {
             </aside>
 
             <section className={ui.room}>
-              {isUpdatesChannel ? <div className="overflow-y-auto p-3 sm:p-5"><DznUpdatesFeed /></div> : <>
+              {isUpdatesChannel ? <div className={ui.updates} tabIndex={0}><DznUpdatesFeed /></div> : <>
                 <EquippedBanner type={payload.channel.kind === "private_group" ? "group_branding_pack" : "chat_cosmetic_pack"} label={payload.channel.name} />
                 {searchOpen && <div className={ui.searchRow}>
                     <div className="flex shrink-0 rounded-lg border border-white/10 bg-black/25 p-1" role="tablist" aria-label="Message view">
@@ -867,7 +911,7 @@ export function DznCommsShell() {
                 </div>}
                 {(!sendingEnabled || history.message.includes("could not refresh")) && <div role="status" className={ui.status}>{history.message}</div>}
 
-                <div className="relative flex min-h-0 flex-1">
+                <div className={ui.messageWrap}>
                   <div ref={messageLogRef} role="log" aria-live="polite" aria-relevant="additions text" onScroll={handleMessageLogScroll} className={ui.log}>
                     {historyReady && !displayedMessages.length && !payload.page.has_more && !searchOpen && <div className={ui.start}>
                       <span>{payload.channel.kind==="private_group"?<LockKeyhole size={26}/>:<Hash size={29}/>}</span>
@@ -904,7 +948,7 @@ export function DznCommsShell() {
               </>}
             </section>
 
-            <aside aria-label="Events and connected servers" className={`fixed inset-y-0 right-0 z-[111] flex w-[min(88vw,24rem)] flex-col overflow-y-auto border-l border-white/10 bg-[#070b17] shadow-[-28px_0_80px_rgba(0,0,0,0.55)] transition-transform duration-200 ${rightDrawerOpen ? "translate-x-0" : "invisible translate-x-full"}`}>
+            <aside id="comms-activity" aria-label="Events and connected servers" className={`fixed inset-y-0 right-0 z-[111] flex w-[min(88vw,24rem)] flex-col overflow-y-auto border-l border-white/10 bg-[#070b17] shadow-[-28px_0_80px_rgba(0,0,0,0.55)] transition-transform duration-200 ${rightDrawerOpen ? "translate-x-0" : "invisible translate-x-full"}`}>
               <div className="flex items-center justify-between border-b border-white/8 p-3"><p className="text-xs font-black uppercase tracking-[0.16em] text-violet-100">Network activity</p><button type="button" onClick={() => setRightDrawerOpen(false)} className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 text-zinc-300" aria-label="Close event and server panel"><X className="h-4 w-4" aria-hidden="true" /></button></div>
               <DznCommsNetworkRail onNavigate={() => setRightDrawerOpen(false)} />
               <div className="border-t border-white/8 p-3"><details className="rounded-xl border border-violet-300/16 bg-violet-500/[0.06] p-3"><summary className="cursor-pointer text-xs font-black uppercase tracking-[0.14em] text-violet-200">Community safety</summary><p className="mt-3 text-xs font-semibold leading-5 text-zinc-400">English only. No abuse, invites, external links, email addresses, phone numbers, passwords, tokens or threats. Everyday mild wording such as “damn” is allowed. Report abuse instead of replying to it.</p><ul className="mt-3 space-y-2 text-xs font-semibold leading-5 text-zinc-400">{payload.fairness_boundary.slice(0, 3).map((line) => <li key={line}>{line}</li>)}</ul></details></div>

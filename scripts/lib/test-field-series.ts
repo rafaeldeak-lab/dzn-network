@@ -2,7 +2,7 @@ import { mock } from "node:test";
 import { drawCrate, reserveCrate, uniqueDelivery } from "../../functions/_lib/crate-packs";
 import { crateMarket, crateReview, crateTerms, crateTiers, editionArt, editionFor, editions, fixedContents, tierPool } from "../../lib/crate-editions";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { fieldSeries, fieldTypes } from "../../lib/store-field-series";
 import { createOrResumeStoreCheckout, listPublishedStore, listStorePurchases, reconcileStoreWebhook, storeRuntime } from "../../functions/_lib/store-commerce";
@@ -87,6 +87,21 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     for (const [i, design] of fieldSeries.entries()) {
       assert.ok(existsSync("public" + design.image));
       if (design.video) assert.ok(existsSync("public" + design.video));
+      if (design.type === "event_presentation_theme" || design.type === "group_branding_pack") {
+        assert.equal(design.video, design.image.replace(/\.webp$/, ".mp4"));
+        assert.equal(design.previewVideo, design.image.replace(/\.webp$/, "-preview.mp4"));
+        for (const [file, height, budget] of [[design.video, 1200, 6_500_000], [design.previewVideo, 600, 2_000_000]] as const) {
+          const mp4 = readFileSync("public" + file);
+          const table = mp4.indexOf("stsd");
+          const moov = mp4.indexOf("moov"), mdat = mp4.indexOf("mdat");
+          assert.ok(moov > 0 && table > moov && table < mdat);
+          const avc = table + 16;
+          assert.equal(mp4.toString("ascii", avc, avc + 4), "avc1");
+          assert.equal(mp4.subarray(moov, mdat).includes("soun"), false);
+          assert.deepEqual([mp4.readUInt16BE(avc + 28), mp4.readUInt16BE(avc + 30)], [design.aspect * height, height]);
+          assert.ok(mp4.length < budget);
+        }
+      }
       assert.equal(design.price, design.type === "supporter_pack" ? 300 : 200);
       const input = { ...first, fieldKey: design.key, expectedAmount: design.price };
       const released = await publish(ownerContext("publish", input));
@@ -99,24 +114,24 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const bypass = await createOrResumeStoreCheckout(env, request, actor, {
         publicationId: item.publication_id, requestKey: "field-as-crate-" + i, crateOffer: "invalid",
       }, { createCheckout: async () => assert.fail("Crate offers cannot bypass Store consent") });
-      assert.ok(!bypass.ok && bypass.error === "DELIVERY_CONSENT_REQUIRED");
+      assert.ok(!bypass.ok && bypass.error === "INVALID_ORDER_REQUEST");
       const session = "cs_test_field" + i, intent = "pi_field" + i;
       const checkout = await createOrResumeStoreCheckout(env, request, actor, {
-        publicationId: item.publication_id, requestKey: "test-field-order-" + i, digitalDeliveryConsent: true,
+        publicationId: item.publication_id, requestKey: "test-field-order-" + i,
       }, { createCheckout: async params => ({
-        id: session, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment",
+        id: session, url: "https://checkout.stripe.com/c/pay/local", status: "open", mode: "payment", consent_collection: { terms_of_service: "required" },
         livemode: false, client_reference_id: String(params.client_reference_id), expires_at: Number(params.expires_at),
         metadata: { dzn_store_order_id: String(params.client_reference_id) },
       }) });
       if (!checkout.ok) throw new Error(checkout.error);
       const metadata = { dzn_store_order_id: checkout.order.id };
       const event = { id: "evt_field" + i, type: "checkout.session.completed", livemode: false,
-        data: { object: { id: session, payment_status: "paid", payment_intent: intent, amount_total: design.price, currency: "gbp", metadata } } };
+        data: { object: { id: session, payment_status: "paid", consent: { terms_of_service: "accepted" }, payment_intent: intent, amount_total: design.price, currency: "gbp", metadata } } };
       await reconcileStoreWebhook(env, event, JSON.stringify(event));
       assert.ok((await reconcileStoreWebhook(env, event, JSON.stringify(event))).duplicate);
       assert.deepEqual((await listStorePurchases(env, actor)).ownedProductKeys, [design.key]);
       const repeat = await createOrResumeStoreCheckout(env, request, actor, {
-        publicationId: item.publication_id, requestKey: "test-second-attempt-" + i, digitalDeliveryConsent: true,
+        publicationId: item.publication_id, requestKey: "test-second-attempt-" + i,
       }, { createCheckout: async () => assert.fail("A second purchase must stop before Stripe") });
       assert.ok(!repeat.ok && repeat.error === "PURCHASE_LIMIT_REACHED");
       const vault = await cabinet();

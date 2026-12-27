@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="26 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="27 December 2026">
       <PolicySection title="Who is responsible for your data">
         <p>The data controller is the sole trader who operates DZN Network. The controller&apos;s published name and business correspondence address are listed under <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#seller">seller details in the Terms of Service</Link>. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
@@ -33,8 +33,8 @@ export default function PrivacyPage() {
 
       <PolicySection id="chat" title="Chat messages and reports">
         <p>Global Chat is public. Direct messages and private groups require an accepted invitation. Invitations expire after seven days. Members can forward copies elsewhere. New group members can see earlier messages still visible in the group.</p>
-        <p>Before a message appears, rule-based checks normalize its case, Unicode and common character substitutions. They look for abuse, threats, spam, external links, email addresses, UK-format phone numbers and obvious passwords or tokens. The filter also checks up to two recent visible messages from the same sender within ten minutes for phrase-splitting attempts. It is not a generative-AI service. A short built-in list of greetings is translated locally into English; other chat is English-only. The filter can make mistakes, so you can contact DZN if a harmless message or name is blocked. Certain severe threats can trigger a ten-minute posting timeout. Displayed chat names are checked too.</p>
-        <p>Only the DZN platform owner can search the retained archive, including private messages and groups. The archive search tool does not require a user report first and is intended for safety, moderation and report investigations; related messages may be reviewed for context. DZN keeps original messages, deleted messages and versions captured when reported for up to 30 days from the time the message was sent. Deleting a message removes it from the conversation, but the retained archive can remain available to the platform owner during that period. Copies already forwarded may still be visible elsewhere.</p>
+        <p>Before a message appears, rule-based checks normalize its case, Unicode and common character substitutions. They look for abuse, threats, spam, external links, email addresses, UK-format phone numbers and obvious passwords or tokens. The filter also checks up to two recent visible messages from the same sender within ten minutes for phrase-splitting attempts. It is not a generative-AI service. A short built-in list of greetings is translated locally into English. Please use English for other messages. The filter can make mistakes, so you can contact DZN if a harmless message or name is blocked. Certain severe threats can trigger a ten-minute posting timeout. Displayed chat names are checked too.</p>
+        <p>Only the DZN platform owner can search the retained archive, including private messages and groups. We do not routinely read conversations. The search tool can technically run without a report. DZN limits human review to investigating a report and the messages needed to understand it. DZN keeps original messages, deleted messages and versions captured when reported for up to 30 days from the time the message was sent. Deleting a message removes it from the conversation, but the retained archive can remain available to the platform owner during that period. Copies already forwarded may still be visible elsewhere.</p>
         <p>Rejected message text is not stored in DZN&apos;s chat database. A keyed message digest, receipt key and decision details are retained for up to seven days to process safe retries. See <a className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#chat">chat terms and reporting</a>.</p>
       </PolicySection>
 
@@ -44,6 +44,12 @@ export default function PrivacyPage() {
 
       <PolicySection title="Service providers">
         <p>DZN uses service providers needed to run the platform, including Cloudflare for hosting and security, Discord for sign-in and community connections, Nitrado for authorised server connections, and Stripe for payments and billing. Each provider also processes information under its own terms and privacy policy.</p>
+      </PolicySection>
+
+      <PolicySection title="Where providers process information">
+        <p>Our providers may process information outside the UK, including in the European Economic Area and the United States. For example, Discord processes sign-in and community information in the US. Each provider describes its locations and transfer arrangements in its own terms.</p>
+        <p>See the <a className="text-cyan-200 underline" href="https://www.cloudflare.com/cloudflare-customer-dpa/">Cloudflare data processing addendum</a>, <a className="text-cyan-200 underline" href="https://discord.com/privacy">Discord privacy policy</a>, <a className="text-cyan-200 underline" href="https://server.nitrado.net/en-GB/legal/privacy-policy">Nitrado privacy policy</a> and <a className="text-cyan-200 underline" href="https://stripe.com/gb/legal/dta">Stripe data transfers addendum</a>.</p>
+        <p>Depending on the provider and destination, these arrangements can include UK recognition of the destination or participating organisation, or contractual safeguards such as standard clauses with the UK Addendum. To ask where your data was sent, which safeguards apply or how to obtain a copy, contact <a className="text-cyan-200 underline" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
 
       <PolicySection title="Cookies and similar storage">

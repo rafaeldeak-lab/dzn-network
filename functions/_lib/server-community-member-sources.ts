@@ -1,5 +1,6 @@
 import { requireDb } from "./db";
 import { isDznAdminDiscordId } from "./admin";
+import { isMockAuth } from "./mock";
 import { isDznPulseEnabled } from "./feature-flags";
 import type { Env, SessionUser } from "./types";
 
@@ -744,7 +745,7 @@ function conditionalDecisionAuditStatement(db: D1Database, input: { linkedServer
 }
 
 function currentWriteAccessBindings(env: Env, actor: SessionUser, linkedServerId: string): [number, string, string, string, string] {
-  const globalAccess = isDznAdminDiscordId(env, actor.discord_id) || env.MOCK_AUTH === "1" || env.MOCK_AUTH === "true";
+  const globalAccess = isDznAdminDiscordId(env, actor.discord_id) || isMockAuth(env.MOCK_AUTH);
   return [globalAccess ? 1 : 0, actor.id, actor.discord_id, linkedServerId, actor.id];
 }
 

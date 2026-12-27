@@ -1,3 +1,6 @@
+import { currentServer, hostingLocation, type MapServer } from "../lib/server-map";
+import { currentSummary, summarize, directoryPage } from "../lib/server-map-directory";
+import { layoutPins } from "../components/dzn/earth-overlay";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 
@@ -50,6 +53,16 @@ for (const [feature, artwork] of artworkPairs) {
   assert.equal(artworkSource.includes('"'+artwork+'"'), true, "The art renderer must support: " + artwork);
 }
 assert.match(homeSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
+assert.match(artworkSource, /variant === "network" \? \(\s*<FeatureFilm\s+src="\/media\/feature-artwork\/network-hero\.mp4"\s+hdSrc="\/media\/feature-artwork\/network-hero-hd\.mp4"\s+poster=\{src\}[\s\S]*?fit="cover"/);
+assert.match(artworkSource, /fit="cover"\s+posterOnSaveData/);
+assert.match(artworkSource, /posterOnSaveData && connection\?\.saveData[\s\S]*?video\.pause\(\)/);
+for (const [name, budget] of [["network-hero.mp4", 650_000], ["network-hero-hd.mp4", 2_300_000]] as const) {
+  const film = readFileSync("public/media/feature-artwork/" + name);
+  assert.equal(film.toString("ascii", 4, 8), "ftyp");
+  assert.ok(film.length < budget, name + " exceeds its download budget");
+  assert.ok(film.indexOf("moov") > 0 && film.indexOf("moov") < film.indexOf("mdat"), "Keep the map ready for streaming.");
+  assert.equal(film.includes("soun"), false, "The homepage map must be silent.");
+}
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
 assert.match(artworkSource, /variant === "events"[\s\S]*?<FeatureFilm src="\/media\/feature-artwork\/events-bracket\.mp4" poster=\{src\}/, "The events card must use the bracket movie with its own poster.");
 assert.match(homeSource, /<DznFeatureShowcase signedIn=\{isLoggedIn\} checking=\{isAuthLoading\}/);
@@ -61,7 +74,22 @@ assert.equal(rankingsFilm.toString("ascii", 4, 8), "ftyp");
 assert.ok(rankingsFilm.length < 2_000_000, "Keep the guest reel under 2 MB.");
 assert.ok(rankingsFilm.indexOf("moov") > 0 && rankingsFilm.indexOf("moov") < rankingsFilm.indexOf("mdat"));
 assert.equal(rankingsFilm.includes("soun"), false, "The silent guest preview must not bundle an audio track.");
-assert.equal(readFileSync("public/media/feature-artwork/rankings-guest.webp").toString("ascii", 8, 12), "WEBP");
+assert.match(showcaseSource, /hdSrc="\/media\/feature-artwork\/rankings-guest-hd\.mp4"/);
+assert.match(artworkSource, /connection\?\.saveData[\s\S]*?effectiveType[\s\S]*?!limited && !retryStandard \? hdSrc : standardSrc/);
+assert.match(artworkSource, /src !== standardSrc\) setRetryStandard\(true\)/);
+const rankingsHD = readFileSync("public/media/feature-artwork/rankings-guest-hd.mp4");
+assert.equal(rankingsHD.toString("ascii", 4, 8), "ftyp");
+assert.ok(rankingsHD.length < 12_000_000, "Keep HD playback under 12 MB.");
+assert.ok(rankingsHD.indexOf("moov") > 0 && rankingsHD.indexOf("moov") < rankingsHD.indexOf("mdat"));
+assert.equal(rankingsHD.includes("soun"), false);
+// Read the AVC visual sample entry in stsd, skipping the file compatibility brands.
+const avc = rankingsHD.indexOf("avc1", rankingsHD.indexOf("stsd"));
+assert.ok(avc > 0 && avc < rankingsHD.indexOf("mdat"));
+assert.deepEqual([rankingsHD.readUInt16BE(avc + 28), rankingsHD.readUInt16BE(avc + 30)], [1920, 1012]);
+const rankingsPoster = readFileSync("public/media/feature-artwork/rankings-guest.webp");
+assert.equal(rankingsPoster.toString("ascii", 8, 16), "WEBPVP8 ");
+assert.deepEqual([rankingsPoster.readUInt16LE(26), rankingsPoster.readUInt16LE(28)], [1920, 1012]);
+assert.ok(rankingsPoster.length < 300_000);
 const bracketMovie = readFileSync("public/media/feature-artwork/events-bracket.mp4");
 assert.equal(bracketMovie.toString("ascii", 4, 8), "ftyp");
 assert.ok(bracketMovie.length < 1_000_000, "Keep the card preview below 1 MB.");
@@ -70,7 +98,7 @@ assert.match(artworkSource, /if \(failed \|\| reducedMotion\)[\s\S]*?<Image src=
 assert.match(artworkSource, /!visible \|\| document.hidden[\s\S]*?video\.pause\(\)[\s\S]*?video\.src = src;[\s\S]*?video\.play\(\)/, "Defer the video until the card is visible.");
 assert.match(artworkSource, /variant === "discovery"[\s\S]*?<DiscoveryEarth \/>/);
 assert.doesNotMatch(artworkSource, /DISCOVERY_COUNTRY_NODES/);
-assert.doesNotMatch(globeSource, /fetch\(|\/api\/|DznOperationalGlobe/, "The guest globe must stay independent of server data.");
+assert.doesNotMatch(globeSource, /fetch\(|\/api\/|DznOperationalGlobe/, "Only the public map hook may load data for the globe.");
 assert.match(globeSource, /Math\.PI \* 2 \/ 80/, "Continuous 360-degree orbit.");
 assert.match(globeSource, /prefers-reduced-motion: reduce/);
 assert.match(globeSource, /IntersectionObserver/);
@@ -78,14 +106,46 @@ assert.match(globeSource, /webglcontextlost/);
 assert.match(globeSource, /flatMap\(ctx, day/);
 assert.match(globeSource, /time \* \.0025/, "The clouds drift independently.");
 assert.match(overlaySource, /lineDashOffset = -time/, "The routes animate as the globe turns.");
-assert.match(overlaySource, /pin\.hidden = z </, "Only front-facing markers can be selected.");
+assert.match(overlaySource, /const hidden = z <[\s\S]*?pin\.hidden = hidden/, "Only front-facing markers can be selected.");
 assert.match(overlaySource, /!labels\.some/, "Avoid overlapping city labels.");
 assert.match(rendererSource, /atan\(world\.y, world\.x\)/);
 assert.match(rendererSource, /textureGrad/, "Preserve detail across the longitude seam.");
 
+assert.deepEqual(cities.map(c => c.name), [
+  "Frankfurt", "London", "Los Angeles", "Miami", "New York", "S\u00e3o Paulo", "Singapore", "Sydney", "Tokyo",
+]);
+assert.match(homeSource, /function LiveMapPanel[\s\S]*?<NetworkPreview id="discovery"/);
+assert.doesNotMatch(showcaseSource, /Sign in to see linked servers on the map/);
+assert.equal(hostingLocation("geoip-consensus", "UK", "London"), "London");
+assert.equal(hostingLocation("ipwhois", "US", "New York City"), "New York");
+assert.equal(hostingLocation("nitrado-rental-country", "GB", "London"), "United Kingdom");
+assert.equal(hostingLocation("ipapi", "Brazil", "London"), "Brazil");
+assert.equal(hostingLocation("geoip-unavailable", "192.0.2.2", "London"), null);
+assert.equal(hostingLocation("geoip-consensus", null, null), null);
+const live: MapServer = { slug: "sample", name: "Sample", location: "London", pro: true,
+  state: "Online", players: 3, capacity: 10, map: "Chernarus", mode: "PvP", platform: "Xbox", statusUntil: 200, playersUntil: 100 };
+assert.equal(currentServer(live, 110).players, null);
+assert.equal(currentServer(live, 110).state, "Online");
+assert.equal(currentServer(live, 201).state, "Unconfirmed");
+assert.equal(currentServer(live, 201).players, null);
+const sample = { ...live, playersUntil: 3000, statusUntil: 5000 };
+const grouped = summarize([sample, { ...sample, slug: "second", location: "Frankfurt" }], 0);
+const { groups } = currentSummary(grouped, 10);
+const projected = (x: number, z = 1) => ({ x, y: 0, z });
+assert.equal(layoutPins([projected(0), projected(12)], 360, 350, -1, groups)[0].counts.total, 2);
+assert.equal(layoutPins([projected(0), projected(50)], 360, 350, -1, groups).length, 1, "Large rings must not overlap.");
+assert.equal(layoutPins([projected(0), projected(90)], 360, 350, -1, groups).length, 2);
+assert.equal(layoutPins([projected(0), projected(1, -1)], 360, 350, -1, groups)[0].counts.total, 1);
+assert.deepEqual(currentSummary(grouped, 3000).totals, { total:2, pro:2, online:2, offline:0, players:0, unknownPlayers:2 });
+assert.deepEqual(currentSummary(grouped, 5000).totals, { total:2, pro:2, online:0, offline:0, players:0, unknownPlayers:0 });
+const entries: MapServer[] = [{ ...sample, slug: "stopped", state: "Offline", players:null }, { ...sample, slug: "starter", pro:false }, sample];
+assert.deepEqual(directoryPage(entries, new URLSearchParams(), 1000).servers.map(s => s.slug), ["sample", "starter", "stopped"]);
+assert.deepEqual(directoryPage(entries, new URLSearchParams("state=Offline&pro=1"), 1000).servers.map(s => s.slug), ["stopped"]);
+assert.equal(directoryPage(entries, new URLSearchParams("state=Unconfirmed"), 5100).total, 3);
+
 const close = (actual: number, expected: number) => assert.ok(Math.abs(actual - expected) < 1e-8);
 const countries = new Set<string>(cities.map((city) => city.country));
-for (const country of ["United States", "United Kingdom", "Brazil", "Japan", "Australia", "South Africa"]) {
+for (const country of ["United States", "United Kingdom", "Brazil", "Japan", "Australia", "Germany", "Singapore"]) {
   assert.ok(countries.has(country));
 }
 assert.equal(new Set(cities.map((city) => city.name)).size, cities.length);

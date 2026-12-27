@@ -15,14 +15,11 @@ import {
   RefreshCw,
   Server,
   Shield,
-  Skull,
   Swords,
-  Trees,
   Trophy,
   Users,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { PAYMENT_COPY } from "@/lib/billing/payment-copy";
 import {
@@ -132,13 +129,6 @@ type HomeStats = {
     distance?: number | null;
   }>;
   map_nodes: Array<DznOperationalGlobeNode>;
-  gameModes: {
-    pvp: number;
-    pve: number;
-    deathmatch: number;
-    pvpPve: number;
-    survival: number;
-  };
   syncHealth: {
     active: number;
     pending: number;
@@ -303,13 +293,6 @@ const emptyHomeStats: HomeStats = {
   topPlayers: [],
   recentActivity: [],
   map_nodes: [],
-  gameModes: {
-    pvp: 0,
-    pve: 0,
-    deathmatch: 0,
-    pvpPve: 0,
-    survival: 0,
-  },
   syncHealth: {
     active: 0,
     pending: 0,
@@ -369,14 +352,6 @@ function preloadBuildLeaderboardImages() {
     image.src = src;
   }
 }
-
-const DznOperationalGlobe = dynamic(
-  () => import("./dzn-operational-globe").then((module) => module.DznOperationalGlobe),
-  {
-    ssr: false,
-    loading: () => <DznOperationalGlobePlaceholder />,
-  },
-);
 
 function useHomeStats() {
   // Browser cache must wait until after hydration so it cannot disagree with the server shell.
@@ -768,10 +743,7 @@ export function DznLandingPage() {
                   isPreviewMode ? (
                     <NetworkPreview id="discovery" />
                   ) : (
-                    <>
-                      <LiveMapPanel homeStats={displayHomeStats} dataPending={homeStatsPending} />
-                      <GameModeGrid counts={displayHomeStats.gameModes} dataPending={homeStatsPending} />
-                    </>
+                    <LiveMapPanel homeStats={displayHomeStats} dataPending={homeStatsPending} />
                   )
                 ) : isPreviewMode ? (
                   <NetworkPreview id="events" />
@@ -1090,40 +1062,16 @@ function RecentActivityPanel({ rows, dataPending = false }: { rows: ActivityPane
 }
 
 function LiveMapPanel({ homeStats, dataPending = false }: { homeStats: HomeStats; dataPending?: boolean }) {
-  const nodes = homeStats.map_nodes;
   const totalEventsTracked = Math.max(homeStats.totalEventsTracked, homeStats.totals.totalEventsTracked, homeStats.network_pulse.events, homeStats.totals.recentEventsCount);
 
   return (
-    <div className="dzn-home-panel relative overflow-hidden rounded-xl border border-cyan-300/15 bg-cyan-300/[0.045] p-4 shadow-[0_0_38px_rgba(14,165,233,0.08)]">
-      <div className="absolute inset-0 bg-[linear-gradient(90deg,transparent,rgba(34,211,238,0.08),transparent)] opacity-60" />
-      <div className="relative grid gap-3">
-        <div>
-          <p className="text-[0.66rem] font-black uppercase tracking-[0.18em] text-cyan-200">
-            Live Operational Map
-          </p>
-          <h2 className="mt-1 font-bold text-white">Connected communities</h2>
-        </div>
-        <DznOperationalGlobe nodes={nodes} />
-      </div>
+    <div className="earth-member-map">
+      <NetworkPreview id="discovery" />
       <div className="relative mt-3 grid grid-cols-3 gap-2 text-center">
         <MiniMetric label="Sync Active" value={dataPending ? "Syncing" : formatNumber(homeStats.syncHealth.active)} />
         <MiniMetric label="Pending" value={dataPending ? "Syncing" : formatNumber(homeStats.syncHealth.pending)} />
         <MiniMetric label="Events Tracked" value={dataPending ? "Syncing events" : formatNumber(totalEventsTracked)} />
       </div>
-    </div>
-  );
-}
-
-function DznOperationalGlobePlaceholder() {
-  return (
-    <div
-      className="dzn-operational-globe-stage dzn-operational-globe-stage--placeholder"
-      role="status"
-      aria-live="polite"
-      aria-label="Loading live DZN operational globe"
-    >
-      <span className="dzn-operational-globe-placeholder-sphere" aria-hidden="true" />
-      <span className="dzn-operational-globe-fallback">Loading live globe...</span>
     </div>
   );
 }
@@ -1144,90 +1092,6 @@ function PricingUpgradeSection() {
       <Link href="/pricing" className="dzn-hub-action">
         Compare owner plans <ChevronRight aria-hidden="true" className="h-4 w-4" />
       </Link>
-    </motion.section>
-  );
-}
-
-function GameModeGrid({ counts, dataPending }: { counts: HomeStats["gameModes"]; dataPending: boolean }) {
-  const modes = [
-    {
-      title: "PVP",
-      count: counts.pvp,
-      description: "High-risk servers competing on confirmed kills, K/D, and longest shots.",
-      icon: Crosshair,
-      theme: "pvp",
-    },
-    {
-      title: "DEATHMATCH",
-      count: counts.deathmatch,
-      description: "Fast combat communities pushing activity, volume, and clean kill tracking.",
-      icon: Skull,
-      theme: "deathmatch",
-    },
-    {
-      title: "PVE",
-      count: counts.pve,
-      description: "Survival-focused servers building longevity, events, and community reputation.",
-      icon: Shield,
-      theme: "pve",
-    },
-    {
-      title: "PVP / PVE",
-      count: counts.pvpPve,
-      description: "Hybrid worlds where factions, raids, survival, and competition all count.",
-      icon: Swords,
-      theme: "hybrid",
-    },
-    {
-      title: "Official Survival",
-      count: counts.survival,
-      description: "Scavenge for supplies, build shelter and survive other players under official-style rules.",
-      icon: Trees,
-      theme: "survival",
-    },
-  ];
-
-  return (
-    <motion.section variants={fadeUp} className="dzn-home-panel dzn-game-modes-section rounded-xl border border-white/10 bg-[#050914]/66 p-4 backdrop-blur-xl">
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <div>
-          <p className="text-[0.66rem] font-black uppercase tracking-[0.18em] text-violet-200">Game Modes</p>
-          <h2 className="text-xl font-black uppercase text-white">Find your battleground</h2>
-        </div>
-        <Link href="/servers" className="dzn-game-modes-view-all text-[0.68rem] font-black uppercase tracking-[0.14em] text-cyan-200 hover:text-white">
-          View servers <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 sm:[&>a:last-child]:col-span-2 xl:grid-cols-5 xl:[&>a:last-child]:col-span-1">
-        {modes.map((mode) => {
-          const Icon = mode.icon;
-          const count = numberOrZero(mode.count);
-          return (
-            <Link
-              key={mode.title}
-              href={"/servers?mode=" + (mode.theme === "hybrid" ? "pvp_pve" : mode.theme)}
-              className={`dzn-game-mode-card dzn-game-mode-card--${mode.theme} group`}
-            >
-              <div className="relative z-10 flex h-full flex-col">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="dzn-game-mode-icon" aria-hidden="true">
-                    <Icon className="h-6 w-6" />
-                  </span>
-                  <span className="dzn-game-mode-count">
-                    {dataPending ? "Syncing" : formatModeServerCount(count)}
-                  </span>
-                </div>
-                <h3 className="dzn-game-mode-title">{mode.title}</h3>
-                <span className="dzn-game-mode-rule" aria-hidden="true" />
-                <p className="dzn-game-mode-description">{mode.description}</p>
-                <span className="dzn-game-mode-action">
-                  View servers <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-              </div>
-            </Link>
-          );
-        })}
-      </div>
     </motion.section>
   );
 }
@@ -1738,13 +1602,6 @@ function normalizeHomeStats(payload: HomeStatsResponse): HomeStats {
           };
         })
       : [],
-    gameModes: {
-      pvp: numberOrZero(payload.gameModes?.pvp),
-      pve: numberOrZero(payload.gameModes?.pve),
-      deathmatch: numberOrZero(payload.gameModes?.deathmatch),
-      pvpPve: numberOrZero(payload.gameModes?.pvpPve),
-      survival: numberOrZero(payload.gameModes?.survival),
-    },
     syncHealth: {
       active: numberOrZero(payload.syncHealth?.active),
       pending: numberOrZero(payload.syncHealth?.pending),
@@ -2100,11 +1957,6 @@ function formatNumber(value: number) {
 function formatDecimal(value: number) {
   const safe = numberOrZero(value);
   return safe % 1 === 0 ? formatNumber(safe) : safe.toFixed(1);
-}
-
-function formatModeServerCount(value: number) {
-  const count = numberOrZero(value);
-  return `${formatNumber(count)} ${count === 1 ? "SERVER" : "SERVERS"}`;
 }
 
 function formatAgo(value: string | null) {

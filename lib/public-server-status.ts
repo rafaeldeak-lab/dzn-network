@@ -8,7 +8,7 @@ type PublicStatusInput = {
   server_status_confirmed_at?: string | null;
 };
 
-const SERVER_STATUS_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
+export const SERVER_STATUS_EVIDENCE_MAX_AGE_MS = 15 * 60 * 1000;
 
 // Nitrado's game process state is independent of the player query. A server
 // with no players can be running, and an unavailable query is not a stop.

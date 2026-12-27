@@ -26,11 +26,11 @@
   overflow:hidden;
   background:#091222;
 }
-.hero::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#060e1cf5 3%,#071020db 23%,#08132738 48%,transparent 64%),linear-gradient(0deg,#06101fa8,transparent 29%)}
+.hero::after {content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#060e1cf5 3%,#071020db 27%,#08132787 42%,transparent 56%),linear-gradient(0deg,#06101fa8,transparent 29%)}
 .city,.scene,.weather {position:absolute;pointer-events:none;inset:0;overflow:hidden;z-index:-2}
 .city {position:fixed;left:246px;z-index:-1;background:#080e1a}
-.city img,.weather img,.scene img {object-fit:cover}
-.scene img {object-position:83% center}
+.city img,.weather img,.scene video {object-fit:cover}
+.scene video {display:block;width:100%;height:100%;object-position:88% center}
 .weather img {object-position:76% center}
 .city::after {content:"";position:absolute;inset:0;background:linear-gradient(90deg,#02071147, #060c18c4 23%,#060c18c4 77%,#02071147),linear-gradient(0deg,#02081673,transparent)}
 .plans canvas {display:block;position:absolute;inset:0;width:100%;height:100%}
@@ -197,11 +197,15 @@
   .guide button > svg {display:none}
   .support aside a {min-height:44px}
 }
+@media (min-width:640px) and (max-width:790px), (min-width:1024px) and (max-width:1210px) {
+  .hero::after {background:linear-gradient(90deg,#060e1cf5 2%,#071020da 32%,#08132799 44%,transparent 60%),linear-gradient(0deg,#06101fa8,transparent 29%)}
+}
 @media (max-width:639px) {
   .intro {max-width:100%}
-  .hero {padding:139px 18px 15px}
-  .hero::after {background:linear-gradient(0deg,#060f1d 0%,#06101fd4 49%,transparent 68%),linear-gradient(90deg,#07112270,transparent 75%)}
-  .scene {height:185px;mask-image:linear-gradient(#000 64%,transparent)}
+  .hero {--chase-height:clamp(120px,37vw,190px);padding:calc(var(--chase-height) - 4px) 18px 15px}
+  .hero::after {background:linear-gradient(90deg,#07112240,transparent 55%)}
+  .scene {height:var(--chase-height);mask-image:linear-gradient(#000 78%,transparent)}
+  .scene video {object-position:right center}
   .plans .section {padding:12px 7px}
   .plans .consent,.plans .eligibility {padding:11px}
   .plans .card .cover {padding-top:17px}
