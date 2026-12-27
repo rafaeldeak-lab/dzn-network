@@ -18,7 +18,7 @@ function card(id: string, name: string, type: FieldType, edition: string, weathe
     key: `dzn-field-${id}`, name, type, edition, kind: spec.kind, description: spec.use,
     price: type === "supporter_pack" ? 300 : 200,
     weather, colour, x, y, aspect, image: `/store/cards/field/${id}.webp`, video,
-    previewVideo: video && type === "event_presentation_theme" ? `/store/cards/field/${id}-preview.mp4` : undefined,
+    previewVideo: video && (type === "event_presentation_theme" || type === "group_branding_pack") ? `/store/cards/field/${id}-preview.mp4` : undefined,
   };
 }
 
@@ -35,9 +35,9 @@ export const fieldSeries = [
   card("pink-smoke", "Pink Smoke", "chat_cosmetic_pack", "Coast · Open channel", "mist", "#ff518a", 57, 25, 0.5),
   card("bunker-relay", "Bunker Relay", "chat_cosmetic_pack", "Dambog · Relay 09", "signal", "#9990ff", 63, 24, 0.8),
   card("yellow-band", "Yellow Band", "chat_cosmetic_pack", "Radio Zenit · Watch", "gold", "#ffd642", 49, 16, 0.5),
-  card("green-division", "Green Division", "group_branding_pack", "Livonia · Scout company", "gas", "#c5ff5c", 61, 14, 0.8),
-  card("ash-company", "Ash Company", "group_branding_pack", "Kamyshovo · Outriders", "ember", "#ff943c", 64, 23, 0.8),
-  card("icebreakers", "Icebreakers", "group_branding_pack", "Sakhal · Ice patrol", "frost", "#9ce5ff", 38, 22, 0.8),
+  card("green-division", "Green Division", "group_branding_pack", "Livonia · Scout company", "gas", "#c5ff5c", 61, 14, 0.8, "/store/cards/field/green-division.mp4"),
+  card("ash-company", "Ash Company", "group_branding_pack", "Kamyshovo · Outriders", "ember", "#ff943c", 64, 23, 0.8, "/store/cards/field/ash-company.mp4"),
+  card("icebreakers", "Icebreakers", "group_branding_pack", "Sakhal · Ice patrol", "frost", "#9ce5ff", 38, 22, 0.8, "/store/cards/field/icebreakers.mp4"),
   card("vybor-storm", "Vybor Storm", "event_presentation_theme", "Vybor · Long range", "storm", "#ff509d", 57, 18, 0.8, "/store/cards/field/vybor-storm.mp4"),
   card("red-extraction", "Red Extraction", "event_presentation_theme", "Elektro · Evacuation", "ember", "#ff433d", 48, 22, 0.8, "/store/cards/field/red-extraction.mp4"),
   card("firebreak", "Firebreak", "event_presentation_theme", "Balota · Last stand", "ember", "#ff803a", 61, 20, 0.5, "/store/cards/field/firebreak.mp4"),

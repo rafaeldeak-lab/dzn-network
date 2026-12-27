@@ -159,7 +159,7 @@ export function FieldBanner({ design, label, motion = true, source }: {
   design: FieldDesign; label: string; motion?: boolean; source?: HTMLVideoElement | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const film = design.type === "event_presentation_theme" && design.video;
+  const film = design.previewVideo && design.video;
   const active = useArtPlayback(ref, motion && !!film && source === undefined);
   const [failed, setFailed] = useState<string>();
   return <div ref={ref} className="dzn-field-banner" data-motion={motion} style={{ "--tint": design.colour, "--portrait": `url("${design.image}")`,

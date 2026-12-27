@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "group-card-films",
+    publishedAt: "2026-12-27",
+    audience: "Everyone",
+    category: "Website",
+    title: "Three squad cards in motion",
+    summary: "Preview Icebreakers, Ash Company and Green Division in the Store and Player Vault. Equip a pack to see its animated banner in your private Comms groups.",
+    href: "/store",
+  },
+  {
     id: "compact-player-rankings",
     publishedAt: "2026-12-26",
     audience: "Players",
