@@ -674,7 +674,7 @@ const buildLeaderboardBlock = homepageSource.slice(
 );
 const pricingUpgradeBlock = homepageSource.slice(
   homepageSource.indexOf("function PricingUpgradeSection"),
-  homepageSource.indexOf("function GameModeGrid"),
+  homepageSource.indexOf("function NetworkOverview"),
 );
 const loggedOutHeaderBlock = siteHeaderSource.slice(
   siteHeaderSource.indexOf("const loggedOutHeaderLinks"),
@@ -691,7 +691,7 @@ const proHeaderBlock = siteHeaderSource.slice(
 const globalsSource = readFileSync("app/globals.css", "utf8");
 const recentActivityCssBlock = globalsSource.slice(
   globalsSource.indexOf(".dzn-recent-activity-list"),
-  globalsSource.indexOf(".dzn-game-modes-section"),
+  globalsSource.indexOf(".dzn-stats-strip"),
 );
 const homeStatsSource = readFileSync("functions/api/public/home-stats.ts", "utf8");
 const publicDisplayTextSource = readFileSync("lib/public-display-text.ts", "utf8");
@@ -705,7 +705,7 @@ const leaderboardsPageSource = readFileSync("app/leaderboards/page.tsx", "utf8")
 const onboardingApiSource = readFileSync("components/onboarding/api.ts", "utf8");
 const buildLeaderboardCssBlock = globalsSource.slice(
   globalsSource.indexOf(".dzn-build-leaderboard"),
-  globalsSource.indexOf(".dzn-game-modes-section"),
+  globalsSource.indexOf(".dzn-stats-strip"),
 );
 const pricingModalCssBlock = globalsSource.slice(
   globalsSource.indexOf(".dzn-pricing-modal-backdrop"),
@@ -837,8 +837,8 @@ assert.equal(reducedMotionBlock.includes(".dzn-home-hero-airlight"), true);
 assert.equal(landingRenderBlock.includes("isPreviewMode ? ("), true);
 assert.match(landingRenderBlock, /const isLoggedIn = authState\.status === "logged_in";/);
 assert.match(landingRenderBlock, /isPublicHomeStatsPreview\(liveStats\.data\) \? liveStats\.data : emptyHomeStats/);
-assert.match(landingRenderBlock, /<GameModeGrid counts=\{displayHomeStats\.gameModes\} dataPending=\{homeStatsPending\}/);
-assert.match(homepageSource, /dataPending \? "Syncing" : formatModeServerCount\(count\)/);
+assert.doesNotMatch(homepageSource, /GameModeGrid|Find your battleground|dzn-game-mode-card/i);
+assert.match(landingRenderBlock, /<PricingUpgradeSection\s*\/>/);
 assert.match(homepageSource, /if \(typeof window === "undefined" \|\| !isPublicHomeStatsPreview\(value\)\) return;/);
 const initialHomepageHtml = renderToStaticMarkup(createElement(DznLandingPage));
 assert.doesNotMatch(initialHomepageHtml, /Synchronizing server competition telemetry|z-\[90\]/, "SSR must not cover the homepage with a startup splash.");
@@ -853,7 +853,7 @@ assert.match(initialHomepageHtml, /aria-label="Feature explorer"/);
 assert.doesNotMatch(initialHomepageHtml, /dzn-recent-activity-list|dzn-build-leaderboard|dzn-top-server-row|dzn-hub-stats|href="\/(?:setup|dashboard|events|player)"/);
 assert.match(landingRenderBlock, /isLoggedIn && <NetworkOverview/);
 assert.match(landingRenderBlock, /isPreviewMode \? \(\s*<LockedPreviewPanel title="Recent Activity"[\s\S]*?\) : \(\s*<RecentActivityPanel/);
-assert.match(landingRenderBlock, /isPreviewMode \? \(\s*<NetworkPreview id="discovery"[\s\S]*?\) : \(\s*<>\s*<LiveMapPanel/);
+assert.match(landingRenderBlock, /isPreviewMode \? \(\s*<NetworkPreview id="discovery"[\s\S]*?\) : \(\s*<LiveMapPanel/);
 assert.match(landingRenderBlock, /isPreviewMode \? \(\s*<NetworkPreview id="events"[\s\S]*?\) : \(\s*<>\s*<EventLeaderboardPanel/);
 assert.doesNotMatch(initialHomepageHtml, /Loading live DZN operational globe|0 SERVERS|dzn-game-mode-count/i);
 assert.equal(landingRenderBlock.includes("<NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />"), true);

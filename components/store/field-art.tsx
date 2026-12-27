@@ -66,12 +66,10 @@ function paint(ctx: CanvasRenderingContext2D, d: FieldDesign, time: number) {
   }
 }
 
-export function FieldArt({ design, motion = true }: { design: FieldDesign; motion?: boolean }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+function useArtPlayback(ref: React.RefObject<HTMLElement | null>, motion: boolean) {
   const [playing, setPlaying] = useState(false);
-  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    const node = canvas.current;
+    const node = ref.current;
     if (!node || !motion) return;
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     let visible = false;
@@ -85,9 +83,18 @@ export function FieldArt({ design, motion = true }: { design: FieldDesign; motio
       media.removeEventListener("change", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [motion]);
-  const active = motion && playing;
-  const video = active && !failed && design.video;
+  }, [motion, ref]);
+  return motion && playing;
+}
+
+export function FieldArt({ design, motion = true, onVideo }: {
+  design: FieldDesign; motion?: boolean; onVideo?: (video: HTMLVideoElement | null) => void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const active = useArtPlayback(canvas, motion);
+  const [failed, setFailed] = useState<string>();
+  const film = onVideo && design.previewVideo ? design.previewVideo : design.video;
+  const video = active && failed !== film && film;
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
     if (!ctx || !active || video) return;
@@ -101,26 +108,78 @@ export function FieldArt({ design, motion = true }: { design: FieldDesign; motio
   }, [active, design, video]);
   return <span className="dzn-field-art" style={{ "--ratio": design.aspect, "--tint": design.colour } as CSSProperties}>
     <Image src={design.image} alt={design.name} unoptimized fill className="object-contain" />
-    {video ? <video muted playsInline loop autoPlay poster={design.image} src={video} onError={() => setFailed(true)} aria-hidden="true" /> : null}
+    {video ? <video ref={onVideo} key={video} muted playsInline loop autoPlay poster={design.image} src={video} onError={() => setFailed(video)} aria-hidden="true" /> : null}
     <canvas aria-hidden="true" ref={canvas} width={Math.round(design.aspect * 600)} height={600} />
   </span>;
 }
 
-export function FieldBanner({ design, label, motion = true }: { design: FieldDesign; label: string; motion?: boolean }) {
-  return <div className="dzn-field-banner" data-motion={motion} style={{ "--tint": design.colour, "--portrait": `url("${design.image}")`,
+// The store thumbnail and its banner share one decoder. Copy just the visible
+// strip of the current frame, including the operator's eyes, at banner resolution.
+function BannerStrip({ source, focal }: { source: HTMLVideoElement; focal: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const visible = useArtPlayback(ref, true);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext("2d");
+    if (!visible || !canvas || !ctx) return;
+    const supportsFrames = typeof source.requestVideoFrameCallback === "function";
+    let frame = 0;
+    function paintStrip() {
+      if (!canvas || !ctx) return;
+      if (source.readyState >= 2 && source.videoWidth) {
+        const h = Math.min(source.videoHeight, source.videoWidth * canvas.height / canvas.width);
+        const y = Math.max(0, Math.min(source.videoHeight - h, source.videoHeight * focal / 100 - h / 2));
+        ctx.drawImage(source, 0, y, source.videoWidth, h, 0, 0, canvas.width, canvas.height);
+        if (!canvas.hasAttribute("data-drawn")) canvas.setAttribute("data-drawn", "");
+      }
+    }
+    function draw() {
+      paintStrip();
+      frame = supportsFrames ? source.requestVideoFrameCallback(draw) : requestAnimationFrame(draw);
+    }
+    const resize = new ResizeObserver(() => {
+      canvas.width = Math.max(1, Math.round(canvas.clientWidth * 2));
+      canvas.height = Math.max(1, Math.round(canvas.clientHeight * 2));
+      paintStrip();
+    });
+    source.addEventListener("loadeddata", paintStrip);
+    resize.observe(canvas);
+    draw();
+    return () => {
+      resize.disconnect();
+      source.removeEventListener("loadeddata", paintStrip);
+      if (supportsFrames) source.cancelVideoFrameCallback(frame);
+      else cancelAnimationFrame(frame);
+    };
+  }, [source, focal, visible]);
+  return <canvas ref={ref} className="dzn-event-strip" aria-hidden="true" />;
+}
+
+export function FieldBanner({ design, label, motion = true, source }: {
+  design: FieldDesign; label: string; motion?: boolean; source?: HTMLVideoElement | null;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const film = design.type === "event_presentation_theme" && design.video;
+  const active = useArtPlayback(ref, motion && !!film && source === undefined);
+  const [failed, setFailed] = useState<string>();
+  return <div ref={ref} className="dzn-field-banner" data-motion={motion} style={{ "--tint": design.colour, "--portrait": `url("${design.image}")`,
     "--focal": design.y + "%" } as CSSProperties}>
-    {motion && <ArtMotion scene={design.weather}/>}
+    {motion && !film && <ArtMotion scene={design.weather}/>}
+    {motion && film && source && <BannerStrip source={source} focal={design.y} />}
+    {film && active && failed !== film && <video className="dzn-event-strip" key={film}
+      muted autoPlay playsInline loop poster={design.image} src={film} onError={() => setFailed(film)} aria-hidden="true" />}
     <div><small>{design.edition}</small><strong>{label}</strong></div>
   </div>;
 }
 
 export function ProductPreview({ productKey, name }: { productKey: string; name: string }) {
+  const [source, setSource] = useState<HTMLVideoElement | null>(null);
   const [expanded, setExpanded] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const design = fieldDesign(productKey);
   const artwork = supporterCardArtworkUrl(productKey);
   if (!artwork) return <div className="grid min-h-36 place-items-center rounded-lg border border-dashed border-white/15 p-4 text-center text-sm text-zinc-400">No artwork linked to this key. Choose a design to preview it.</div>;
-  const art = (moving: boolean) => design ? <FieldArt design={design} motion={moving} /> :
+  const art = (moving: boolean, preview = false) => design ? <FieldArt design={design} motion={moving} onVideo={preview ? setSource : undefined} /> :
     <Image src={artwork} width={1024} height={1536} alt={name + " artwork"} unoptimized className="h-full w-full object-contain" />;
   const sample = design && ({
     chat_cosmetic_pack: "# General", group_branding_pack: "Your squad", calling_card_pack: "Your callsign",
@@ -128,10 +187,10 @@ export function ProductPreview({ productKey, name }: { productKey: string; name:
   })[design.type];
   return <div className="dzn-field-preview" style={{ "--tint": design?.colour ?? "#bc8fff" } as CSSProperties}>
     <div className="dzn-field-stage">
-      {art(!expanded)}
+      {art(!expanded, true)}
       <div className="dzn-art-tools"><button type="button" aria-label={"Enlarge " + name} onClick={() => { setExpanded(true); dialog.current?.showModal(); }}><Maximize2 /></button></div>
     </div>
-    {design && sample ? <FieldBanner design={design} label={sample} motion={!expanded} /> : null}
+    {design && sample ? <FieldBanner design={design} label={sample} motion={!expanded} source={source} /> : null}
     <dialog className="dzn-art-dialog" ref={dialog} onClose={() => setExpanded(false)} aria-label={name}>
       {expanded && <><div className="dzn-field-stage">{art(true)}</div>
         <div className="dzn-art-tools"><button type="button" aria-label="Close preview" onClick={() => dialog.current?.close()}><X /></button></div>

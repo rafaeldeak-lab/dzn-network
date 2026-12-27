@@ -61,6 +61,10 @@ try {
     await page.locator('.earth-counts').waitFor();
     await page.waitForTimeout(700);
     await shots("home");
+    assert.equal(await page.locator(".dzn-game-modes-section, .dzn-game-mode-card").count(), 0);
+    assert.equal(await page.getByText("Find your battleground", { exact: true }).count(), 0);
+    await page.locator('#pricing').getByRole('heading', { name: 'Server owner plans' }).waitFor();
+    await page.getByRole("link", { name: "Browse servers", exact: true }).and(page.locator('a[href="/servers"]')).waitFor();
     assert.ok((await earth.boundingBox()).width <= width, "Globe must fit narrow screens");
     assert.ok(await page.locator(".earth-tools").evaluate(el => el.getBoundingClientRect().right <= innerWidth));
     console.log(width,member,await earth.getAttribute("data-mode"),await page.locator(".earth-counts").innerText(),errors);

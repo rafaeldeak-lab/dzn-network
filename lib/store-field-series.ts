@@ -18,6 +18,7 @@ function card(id: string, name: string, type: FieldType, edition: string, weathe
     key: `dzn-field-${id}`, name, type, edition, kind: spec.kind, description: spec.use,
     price: type === "supporter_pack" ? 300 : 200,
     weather, colour, x, y, aspect, image: `/store/cards/field/${id}.webp`, video,
+    previewVideo: video && type === "event_presentation_theme" ? `/store/cards/field/${id}-preview.mp4` : undefined,
   };
 }
 
@@ -37,9 +38,9 @@ export const fieldSeries = [
   card("green-division", "Green Division", "group_branding_pack", "Livonia · Scout company", "gas", "#c5ff5c", 61, 14, 0.8),
   card("ash-company", "Ash Company", "group_branding_pack", "Kamyshovo · Outriders", "ember", "#ff943c", 64, 23, 0.8),
   card("icebreakers", "Icebreakers", "group_branding_pack", "Sakhal · Ice patrol", "frost", "#9ce5ff", 38, 22, 0.8),
-  card("vybor-storm", "Vybor Storm", "event_presentation_theme", "Vybor · Long range", "storm", "#ff509d", 57, 18, 0.8),
-  card("red-extraction", "Red Extraction", "event_presentation_theme", "Elektro · Evacuation", "ember", "#ff433d", 48, 22, 0.8),
-  card("firebreak", "Firebreak", "event_presentation_theme", "Balota · Last stand", "ember", "#ff803a", 61, 20, 0.5),
+  card("vybor-storm", "Vybor Storm", "event_presentation_theme", "Vybor · Long range", "storm", "#ff509d", 57, 18, 0.8, "/store/cards/field/vybor-storm.mp4"),
+  card("red-extraction", "Red Extraction", "event_presentation_theme", "Elektro · Evacuation", "ember", "#ff433d", 48, 22, 0.8, "/store/cards/field/red-extraction.mp4"),
+  card("firebreak", "Firebreak", "event_presentation_theme", "Balota · Last stand", "ember", "#ff803a", 61, 20, 0.5, "/store/cards/field/firebreak.mp4"),
 ] as const;
 export type FieldDesign = (typeof fieldSeries)[number];
 

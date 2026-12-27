@@ -53,13 +53,16 @@ for (const [feature, artwork] of artworkPairs) {
   assert.equal(artworkSource.includes('"'+artwork+'"'), true, "The art renderer must support: " + artwork);
 }
 assert.match(homeSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
-assert.match(artworkSource, /variant === "network" \? \(\s*<FeatureFilm src="\/media\/feature-artwork\/network-signals\.mp4" poster=\{src\} sizes=\{sizes\} cover/);
+assert.match(artworkSource, /variant === "network" \? \(\s*<FeatureFilm\s+src="\/media\/feature-artwork\/network-hero\.mp4"\s+hdSrc="\/media\/feature-artwork\/network-hero-hd\.mp4"\s+poster=\{src\}[\s\S]*?fit="cover"/);
+assert.match(artworkSource, /fit="cover"\s+posterOnSaveData/);
 assert.match(artworkSource, /posterOnSaveData && connection\?\.saveData[\s\S]*?video\.pause\(\)/);
-const networkFilm = readFileSync("public/media/feature-artwork/network-signals.mp4");
-assert.equal(networkFilm.toString("ascii", 4, 8), "ftyp");
-assert.ok(networkFilm.length < 2_000_000, "Keep the homepage loop below 2 MB.");
-assert.ok(networkFilm.indexOf("moov") > 0 && networkFilm.indexOf("moov") < networkFilm.indexOf("mdat"));
-assert.equal(networkFilm.includes("soun"), false, "The homepage loop must be silent.");
+for (const [name, budget] of [["network-hero.mp4", 650_000], ["network-hero-hd.mp4", 2_300_000]] as const) {
+  const film = readFileSync("public/media/feature-artwork/" + name);
+  assert.equal(film.toString("ascii", 4, 8), "ftyp");
+  assert.ok(film.length < budget, name + " exceeds its download budget");
+  assert.ok(film.indexOf("moov") > 0 && film.indexOf("moov") < film.indexOf("mdat"), "Keep the map ready for streaming.");
+  assert.equal(film.includes("soun"), false, "The homepage map must be silent.");
+}
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
 assert.match(artworkSource, /variant === "events"[\s\S]*?<FeatureFilm src="\/media\/feature-artwork\/events-bracket\.mp4" poster=\{src\}/, "The events card must use the bracket movie with its own poster.");
 assert.match(homeSource, /<DznFeatureShowcase signedIn=\{isLoggedIn\} checking=\{isAuthLoading\}/);

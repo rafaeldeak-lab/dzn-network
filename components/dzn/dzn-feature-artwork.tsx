@@ -182,14 +182,14 @@ function getReducedMotionPreference() {
   return window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY).matches;
 }
 
-export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, cover = false, priority = false, posterOnSaveData = false }: {
+export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "contain", priority = false, posterOnSaveData = false }: {
   src: string;
   hdSrc?: string;
-  cover?: boolean;
-  priority?: boolean;
   posterOnSaveData?: boolean;
   poster: string;
   sizes: string;
+  fit?: "contain" | "cover";
+  priority?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [retryStandard, setRetryStandard] = useState(false);
@@ -216,6 +216,10 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, cover = fa
       if (!video) return;
       if (!visible || document.hidden || (posterOnSaveData && connection?.saveData)) {
         video.pause();
+        if (posterOnSaveData && connection?.saveData && video.hasAttribute("src")) {
+          video.removeAttribute("src");
+          video.load();
+        }
         return;
       }
       if (!video.hasAttribute("src")) video.src = src;
@@ -242,9 +246,8 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, cover = fa
     };
   }, [failed, hdSrc, posterOnSaveData, reducedMotion, retryStandard, standardSrc]);
 
-  const objectFit = cover ? "cover" : "contain";
   if (failed || reducedMotion) {
-    return <Image src={poster} alt="" sizes={sizes} priority={priority} fill style={{ objectFit }} />;
+    return <Image src={poster} alt="" sizes={sizes} fill priority={priority} style={{ objectFit: fit }} />;
   }
 
   return (
@@ -257,8 +260,8 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, cover = fa
       playsInline
       preload="none"
       poster={poster}
-      disablePictureInPicture={cover}
-      style={{ width: "100%", height: "100%", display: "block", objectFit }}
+      disablePictureInPicture={fit === "cover"}
+      style={{ width: "100%", height: "100%", display: "block", objectFit: fit }}
     />
   );
 }
@@ -429,7 +432,15 @@ export function DznFeatureArtwork({
       aria-hidden={variant === "player-hub" || variant === "discovery" ? undefined : true}
     >
       {variant === "network" ? (
-        <FeatureFilm src="/media/feature-artwork/network-signals.mp4" poster={src} sizes={sizes} cover priority={priority} posterOnSaveData />
+        <FeatureFilm
+          src="/media/feature-artwork/network-hero.mp4"
+          hdSrc="/media/feature-artwork/network-hero-hd.mp4"
+          poster={src}
+          sizes={sizes}
+          priority={priority}
+          fit="cover"
+          posterOnSaveData
+        />
       ) : variant === "discovery" ? (
         <DiscoveryEarth />
       ) : variant === "leaderboards" ? (

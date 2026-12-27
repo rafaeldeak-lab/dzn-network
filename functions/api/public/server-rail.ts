@@ -17,6 +17,8 @@ import {
   serverLifecycleSqlExpression,
 } from "../../../lib/server-lifecycle";
 import { formatPublicServerName } from "../../../lib/public-display-text";
+import { matchesPublicServerDirectoryMode, normalizePublicServerDirectoryMode } from "../../../lib/public-server-directory-modes";
+import { RAIL_BLOCK } from "../../../lib/server-rail-pages";
 
 type RailRow = {
   geo_source?: string | null;
@@ -64,11 +66,29 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   try {
     const rows = await queryServerRail(env);
     const canonicalRows = await hydrateDuplicateCanonicalEvidence(env, rows);
-    const displayRows = dedupeRailRows(canonicalRows).slice(0, 24);
+    const params = new URL(request.url).searchParams;
+    const listings = dedupeRailRows(canonicalRows);
+    // Leave the original priority projection intact for existing clients. The
+    // paged feed must keep its order through bumps, plan changes and refreshes.
+    const mode = normalizePublicServerDirectoryMode(params.get("mode")) ?? "All";
+    const slugs = new Set<string>();
+    const ordered = params.has("block") ? listings
+      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      .filter((row) => {
+        const slug = row.public_slug?.trim().toLowerCase();
+        if (!slug || slugs.has(slug) || !matchesPublicServerDirectoryMode(row.server_type, mode)) return false;
+        slugs.add(slug);
+        return true;
+      }) : listings;
+    const requested = Number(params.get("block"));
+    const block = Number.isSafeInteger(requested) && requested >= 0 && requested * RAIL_BLOCK < ordered.length ? requested : 0;
+    const displayRows = ordered.slice(block * RAIL_BLOCK, (block + 1) * RAIL_BLOCK);
     const viewCounts = await readLifetimeListingViews(env, displayRows.map(({ id }) => id));
     return json({
       ok: true,
       items: displayRows.map((row) => toRailItem(row, viewCounts)),
+      total: ordered.length,
+      block,
       generated_at: new Date().toISOString(),
     }, { headers });
   } catch (error) {
@@ -78,7 +98,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
 };
 
 // Keep map eligibility, listing identity and player counts in sync with the public rail.
-// Return every canonical listing, before promotion and the 24-card display limit.
+// Return every canonical listing, independent of the rail's current page.
 export async function readMapListings(env: Env) {
   const rows = await queryServerRail(env, true);
   return dedupeRailRows(await hydrateDuplicateCanonicalEvidence(env, rows));

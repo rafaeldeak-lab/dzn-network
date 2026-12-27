@@ -4,6 +4,18 @@ import { readFile, mkdir, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
 
+async function checkCompactPlayerRow(table, maxHeight) {
+  const row = table.locator("tbody tr").first();
+  await row.waitFor();
+  const { height, stats } = await row.evaluate(tr => ({
+    height: tr.offsetHeight,
+    stats: Array.from(tr.cells).slice(3).map(cell => cell.getBoundingClientRect().top),
+  }));
+  assert.equal(stats.length, 4);
+  assert.equal(new Set(stats).size, 1, "All four player stats should share one line.");
+  assert.ok(height <= maxHeight, `Player row too tall at ${height}px`);
+}
+
 const root = path.resolve("out");
 const output = path.resolve("artifacts/mobile-leaderboards");
 const port = Number(process.env.DZN_MOBILE_QA_PORT ?? 3106);
@@ -175,7 +187,9 @@ if (process.argv.includes("--serve")) {
         assert.equal(await page.getByRole("table", { name: "Top Servers", exact: true }).locator('td[data-label="Rank"]').innerText(), "#11", "Mode views must preserve global ranks outside the overall top ten");
         await page.getByRole("tab", { name: "Servers", exact: true }).press("ArrowRight");
         assert.equal(await page.getByRole("tab", { name: "Players", exact: true }).getAttribute("aria-selected"), "true");
-        await page.getByRole("table", { name: "Top Players", exact: true }).waitFor();
+        const topPlayers = page.getByRole("table", { name: "Top Players", exact: true });
+        await topPlayers.waitFor();
+        if (width <= 760) await checkCompactPlayerRow(topPlayers, 190);
         await page.getByRole("button", { name: "Find a player" }).click();
         await page.getByRole("heading", { name: "Full Player Ranking", exact: true }).waitFor();
         const fullPlayerTable = page.getByRole("table", { name: "Full Player Ranking", exact: true });
@@ -183,6 +197,7 @@ if (process.argv.includes("--serve")) {
         assert.equal(await fullPlayerTable.locator("tbody tr").count(), 25, "The full player directory should begin with a scannable first page.");
         await page.getByRole("searchbox", { name: "Search ranked players" }).fill("Directory Player 61");
         await page.getByText("Directory Player 61", { exact: true }).waitFor();
+        if (width <= 760) await checkCompactPlayerRow(fullPlayerTable, 125);
         assert.equal(await fullPlayerTable.locator("tbody tr").count(), 1, "Player search should find entries beyond the visible first page.");
         await page.locator('img[src*="/api/public/players/"]').first().scrollIntoViewIfNeeded();
         await page.waitForFunction(() => [...document.querySelectorAll('img[src*="/api/public/players/"]')].some(image => image.naturalWidth > 0));
@@ -232,14 +247,30 @@ if (process.argv.includes("--serve")) {
       const page = await context.newPage();
       await page.goto(`${origin}/leaderboards`, { waitUntil: "networkidle" });
       await page.getByRole("table", { name: "Top Servers", exact: true }).waitFor();
-      await page.getByRole("button", { name: "Survival", exact: true }).click();
-      await page.getByText("Survival rankings could not be loaded right now.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Official Survival", exact: true }).click();
+      await page.getByText("Official Survival rankings could not be loaded right now.", { exact: true }).waitFor();
       assert.equal(await page.getByRole("table", { name: "Top Servers", exact: true }).count(), 0, "An empty_no_cache mode response must not reuse another mode's server table");
-      await page.getByRole("button", { name: "Survival", exact: true }).click();
-      await page.getByText("Survival rankings could not be loaded right now.", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Official Survival", exact: true }).click();
+      await page.getByText("Official Survival rankings could not be loaded right now.", { exact: true }).waitFor();
       assert.equal(await page.locator(".dzn-leaderboard-card .animate-pulse").count(), 0, "Reselecting a failed active mode must not hide its recovery state");
       await page.getByRole("tab", { name: "Players", exact: true }).click();
+      await page.getByText("Official Survival rankings could not be loaded right now.", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("table", { name: "Top Players", exact: true }).count(), 0, "Failed Survival requests must not show the previous mode's players");
+      await page.getByRole("button", { name: "All Modes", exact: true }).click();
       await page.getByRole("table", { name: "Top Players", exact: true }).waitFor();
+      const leaders = [{ ...directoryPlayerRows[0], total_time_alive_seconds: 455685 }];
+      await page.route("**/api/public/leaderboards?mode=survival", route => route.fulfill({
+        json: { ...boards, top_players: leaders, player_leaderboards: { total_survival_time_alive: leaders } },
+      }));
+      await page.getByRole("button", { name: "Official Survival", exact: true }).click();
+      const survival = page.getByRole("table", { name: "Survival Time", exact: true });
+      const time = survival.getByText("126:34:45", { exact: true });
+      await time.waitFor();
+      for (const width of [320, 820]) {
+        await page.setViewportSize({ width, height: 844 });
+        await checkCompactPlayerRow(survival, width === 320 ? 125 : 65);
+        assert.equal(await time.evaluate(el => el.getClientRects().length), 1, "Keep the survival timer on one line.");
+      }
       await context.close();
       results.push({ route: "leaderboards-mode-failure", width: 390, mode: "survival", surfaced: true });
 

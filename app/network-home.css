@@ -16,7 +16,7 @@
   pointer-events: none;
 }
 
-.dzn-hub-panorama :is(video, img) {
+.dzn-hub-panorama .dzn-feature-artwork--network :is(video, img) {
   object-position: right 47%;
 }
 

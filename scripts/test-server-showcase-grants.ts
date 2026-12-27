@@ -19,6 +19,7 @@ import { onRequestGet as visualGet, onRequestPut as visualPut } from "../functio
 import { getAvailableShowcaseBadgesForServer, resolvePublicServerVisualLoadout, resolveServerVisualLoadout, saveServerVisualLoadout, validateServerVisualLoadout } from "../functions/_lib/server-visual-loadouts";
 import { getAvailableFrameVisuals, getAvailableThemeBannerVisuals } from "../lib/badges/visuals";
 import { getPublicServersPayload, onRequest as publicServers, refreshPublicShowcaseSnapshot } from "../functions/api/public/servers";
+import { getPublicLeaderboardsPayload } from "../functions/_lib/public-leaderboards";
 import { formatPublicVisibilitySummary, publicListingPlanLabel, publicVisibilityTierLabel } from "../lib/showcase-labels";
 import { getPublicAdvancedLeaderboardsPayload, getServerAdvancedShowcasePayload, queryPositionSamples } from "../functions/_lib/advanced-leaderboards";
 import { onRequestGet as dashboardAdvancedStats } from "../functions/api/servers/[serverId]/dashboard/advanced-stats";
@@ -773,6 +774,41 @@ async function run() {
     assert.deepEqual(guest.survival_leaderboard, []);
     assert.deepEqual(guest.top_players, []);
     assert.equal(JSON.stringify(guest).includes("Alpine"), false);
+  });
+  await test("both directories use leaderboard positions by server ID even with a shared guild and paid spotlight", async ({ db, env }) => {
+    await grant(env);
+    const ids = ["foreign-owner-server", "same-guild-other-server", "same-owner-other-guild", scope.linkedServerId];
+    const kill = db.sqlite.prepare(`INSERT INTO kill_events (id, linked_server_id, killer_name, victim_name, distance, occurred_at)
+      VALUES (?, ?, 'Synthetic attacker', 'Synthetic victim', 140, '2026-09-19T00:00:00Z')`);
+    for (const [i, id] of ids.entries()) {
+      for (let j = i; j < ids.length; j++) kill.run(randomUUID(), id);
+    }
+    db.sqlite.prepare("UPDATE server_public_cache SET network_rank = 93").run();
+    const checkRanks = async () => {
+      const board = await getPublicLeaderboardsPayload(env, true, { directory: "servers" });
+      const ranks = new Map(board.top_servers.map(s => [s.server_id, s.rank]));
+      assert.equal(ranks.size, 4);
+      for (const loggedIn of [false, true]) {
+        const payload = await getPublicServersPayload(env, null, loggedIn);
+        assert.ok("servers" in payload);
+        assert.equal(payload.servers.length, 4);
+        for (const server of payload.servers) {
+          assert.equal(server.rank, ranks.get(server.linked_server_id));
+          assert.equal(server.stats?.rank, server.rank);
+          if (!loggedIn) {
+            assert.equal(server.is_locked, true);
+            assert.equal(server.score_breakdown, null);
+            assert.equal(server.kd, null);
+            assert.deepEqual(server.top_players, []);
+            assert.equal(server.public_discord_invite, null);
+          }
+        }
+      }
+      return ranks;
+    };
+    assert.equal((await checkRanks()).get(scope.linkedServerId), 4);
+    for (let i = 0; i < 6; i++) kill.run(randomUUID(), scope.linkedServerId);
+    assert.equal((await checkRanks()).get(scope.linkedServerId), 1);
   });
   await test("missing platform uses only the linked console log and never publishes the name", async ({ db, env }) => {
     await grant(env);

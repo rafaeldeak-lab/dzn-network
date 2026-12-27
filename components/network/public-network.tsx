@@ -814,7 +814,11 @@ function ServerBrowser({
   listings.sort((a, b) => {
     if (order === "players") return (b.current_players ?? -1) - (a.current_players ?? -1);
     if (order === "rating") return (b.average_rating ?? -1) - (a.average_rating ?? -1) || b.review_count - a.review_count;
-    if (order === "rank") return (a.rank || Number.MAX_SAFE_INTEGER) - (b.rank || Number.MAX_SAFE_INTEGER);
+    if (order === "rank") {
+      const left = directoryRank(a) ?? Infinity;
+      const right = directoryRank(b) ?? Infinity;
+      return left === right ? a.server_name.localeCompare(b.server_name) : left - right;
+    }
     // Keep promoted order and the supplied spotlight rotation ahead of organic listings.
     if (advertisingRank(a) || advertisingRank(b)) return advertisingRank(b) - advertisingRank(a);
     return (placements.get(a.linked_server_id)?.index ?? Number.MAX_SAFE_INTEGER) - (placements.get(b.linked_server_id)?.index ?? Number.MAX_SAFE_INTEGER);
@@ -1119,7 +1123,12 @@ function SavedServerButton({ server, variant = "card" }: { server: PublicServer;
   );
 }
 
+function directoryRank(server: PublicServer) {
+  return server.rank !== null && Number.isSafeInteger(server.rank) && server.rank > 0 ? server.rank : null;
+}
+
 function ServerCard({ server, placement }: { server: PublicServer; placement?: DirectoryPlacement }) {
+  const rank = directoryRank(server);
   const tags = parseTags(server.tags_json);
   const mode = modeInfo(server.server_type);
   const platform = directoryPlatform(server);
@@ -1188,7 +1197,17 @@ function ServerCard({ server, placement }: { server: PublicServer; placement?: D
             <dt>Players</dt><dd>{server.current_players == null ? "—" : formatPlayers(server)}</dd>
             {occupancy !== null && <span className={dir.bar} aria-hidden><i style={{ width: `${occupancy}%` }} /></span>}
           </div>
-          <div><dt>Rank</dt><dd>{server.rank ? `#${server.rank}` : "—"}</dd></div>
+          <div title="Global server leaderboard">
+            <dt><span className="sr-only">Global </span>Rank</dt>
+            <dd className={dir.rank} data-place={rank ?? undefined}>
+              {rank === null ? <small>Unranked</small> : (
+                <>
+                  {rank <= 3 && <Image src={`/leaderboards/medal-${rank}.webp`} width={24} height={24} alt="" unoptimized />}
+                  #{rank}
+                </>
+              )}
+            </dd>
+          </div>
           <div><dt>Rating</dt><dd><ServerRatingChip server={server} /></dd></div>
         </dl>
         {(isAdvertised || server.advertising?.badge_label) && (

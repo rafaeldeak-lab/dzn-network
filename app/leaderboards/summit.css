@@ -397,6 +397,107 @@
   .summit .leaderboard-ref-table td a { white-space: normal; overflow-wrap: anywhere; }
   .summit .summit-score { min-height: 40px; }
 }
+/* A shared two-line identity above a four-column stat strip. Keep the
+   seven table cells in reading order for both the leaders and search. */
+@media (min-width: 761px) {
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table td { height: 44px; padding-block: 3px !important; }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table td a { min-height: 34px; }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table :is(th, td):nth-child(n+4) {
+    width: 10% !important;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table td:nth-child(n+4) { white-space: nowrap; }
+}
+@media (max-width: 760px) {
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row {
+    --name-inset: 84px;
+    grid-template-columns: minmax(0, .95fr) minmax(0, 1.13fr) minmax(0, 1.06fr) minmax(0, .86fr);
+    gap: 0;
+    padding: 5px 9px 7px;
+    margin-bottom: 5px;
+    background: linear-gradient(115deg, #142c3eeb, #0b1b2be8) !important;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td {
+    grid-column: span 1;
+    padding: 0 !important;
+    line-height: 1.25;
+    height: auto;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:first-child {
+    grid-area: 1 / 1 / 3 / 2;
+    align-self: center;
+    justify-self: start;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:nth-child(2) {
+    grid-area: 1 / 1 / 2 / -1;
+    margin-left: 44px;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-player {
+    display: flex;
+    position: relative;
+    min-height: 24px;
+    padding-left: calc(var(--name-inset) - 44px);
+    width: fit-content;
+    max-width: 100%;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-reference-avatar {
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 32px;
+    height: 32px;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-player-copy small,
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td[data-label="Server"]::before { display: none; }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-player-copy strong {
+    font-size: 14px;
+    line-height: 1.25;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .summit .leaderboard-ref-area--players a.leaderboard-ref-player strong::after {
+    content: " ↗";
+    color: var(--cyan, #8bedff);
+    font-size: 11px;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td[data-label="Server"] {
+    grid-area: 2 / 1 / 3 / -1;
+    margin-left: var(--name-inset);
+    min-height: 24px;
+    line-height: 1.15;
+  }
+  .summit .leaderboard-ref-area--players td[data-label="Server"] a {
+    min-height: 24px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #9be9ff;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:nth-child(n+4) {
+    margin-top: 4px;
+    padding-top: 5px !important;
+    border-top: 1px solid #86b9d329 !important;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:nth-child(n+4)::before {
+    line-height: 1.25;
+    margin-bottom: 2px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+}
+@media (max-width: 385px) {
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row {
+    grid-template-columns: minmax(0, .72fr) minmax(0, 1.3fr) minmax(0, 1.09fr) minmax(0, .89fr);
+  }
+}
+@media (max-width: 760px) {
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row:has(td[data-label="Time alive"]) {
+    grid-template-columns: minmax(0, 1.27fr) minmax(0, .59fr) minmax(0, 1.08fr) minmax(0, 1.06fr);
+  }
+}
 @media (max-width: 430px) {
   .summit-title { min-height: 216px; padding: 12px; }
   .summit .summit-art { inset: 0 0 214px auto; width: 44%; }
