@@ -4,7 +4,7 @@ import { hasRewardModel, RewardModel } from "./reward-reveal";
 import { ArtMotion } from "./art-motion";
 import { SupplyArt } from "./supply-art";
 import { FieldArt } from "@/components/store/field-art";
-import { fieldFromVault } from "@/lib/store-field-series";
+import { fieldFromVault, firstEditionArt } from "@/lib/store-field-series";
 import { Crown, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import type { VaultCatalogItem, VaultEffect } from "@/lib/vault";
@@ -19,10 +19,10 @@ export function collectibleStyle(item: VaultCatalogItem): CSSProperties {
   return { "--item-glow": EFFECT_COLOURS[item.effect] } as CSSProperties;
 }
 
-export function CollectibleArt({ item, motion = false }: { item: VaultCatalogItem; motion?: boolean }) {
+export function CollectibleArt({ item, motion = false, preview = true }: { item: VaultCatalogItem; motion?: boolean; preview?: boolean }) {
   if (item.id.startsWith("login-") || item.id.startsWith("supply-") || item.id.startsWith("dzn-case-")) return <SupplyArt item={item} motion={motion} />;
-  const design = fieldFromVault(item.id);
-  if (design) return <span className="dzn-field-vault"><FieldArt design={design} motion={motion} /></span>;
+  const design = item.id === `supporter:${firstEditionArt.key}` ? firstEditionArt : fieldFromVault(item.id);
+  if (design) return <span className="dzn-field-vault"><FieldArt design={design} motion={motion} preview={preview} /></span>;
   const index = item.artIndex;
   /** Only curated, packaged artwork may become a CSS URL. Catalog metadata never accepts external artwork URLs. */
   const directArtwork = item.artUrl?.match(/^\/(?:vault|store\/cards)\//) ? item.artUrl : null;
@@ -57,7 +57,7 @@ export function CollectibleHero({ item, motion = false, revealing = false }: { i
   return (
     <div className={styles.displayBay} style={collectibleStyle(item)}>
       <div className={`${styles.heroCard} ${revealing && motion ? styles.revealing : ""}`}>
-        <CollectibleArt item={item} motion={motion} />
+        <CollectibleArt item={item} motion={motion} preview={false} />
         {!fieldFromVault(item.id) && <div className={styles.cardCaption}><span>{item.edition}</span><strong>{item.name}</strong></div>}
       </div>
     </div>
