@@ -4,11 +4,11 @@ import { ArtMotion } from "@/components/vault/art-motion";
 import Image from "next/image";
 import { Maximize2, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { fieldDesign, fieldTypes, type FieldDesign } from "@/lib/store-field-series";
+import { fieldDesign, fieldTypes, firstEditionArt, type CardArt, type FieldDesign } from "@/lib/store-field-series";
 import { supporterCardArtworkUrl } from "@/lib/vault";
 
 // Draw over the original art at a bounded resolution. Keep the frame and type stationary.
-function paint(ctx: CanvasRenderingContext2D, d: FieldDesign, time: number) {
+function paint(ctx: CanvasRenderingContext2D, d: CardArt, time: number) {
   const w = ctx.canvas.width, h = ctx.canvas.height;
   const frost = d.weather === "frost", rain = d.weather === "storm";
   const fire = d.weather === "ember" || d.weather === "gold";
@@ -87,13 +87,13 @@ function useArtPlayback(ref: React.RefObject<HTMLElement | null>, motion: boolea
   return motion && playing;
 }
 
-export function FieldArt({ design, motion = true, onVideo }: {
-  design: FieldDesign; motion?: boolean; onVideo?: (video: HTMLVideoElement | null) => void;
+export function FieldArt({ design, motion = true, preview = false, onVideo }: {
+  design: CardArt; motion?: boolean; preview?: boolean; onVideo?: (video: HTMLVideoElement | null) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const active = useArtPlayback(canvas, motion);
   const [failed, setFailed] = useState<string>();
-  const film = onVideo && design.previewVideo ? design.previewVideo : design.video;
+  const film = preview ? design.previewVideo : design.video;
   const video = active && failed !== film && film;
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
@@ -159,14 +159,14 @@ export function FieldBanner({ design, label, motion = true, source }: {
   design: FieldDesign; label: string; motion?: boolean; source?: HTMLVideoElement | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const film = design.previewVideo && design.video;
-  const active = useArtPlayback(ref, motion && !!film && source === undefined);
+  const film = design.video;
+  const active = useArtPlayback(ref, motion && source === undefined);
   const [failed, setFailed] = useState<string>();
   return <div ref={ref} className="dzn-field-banner" data-motion={motion} style={{ "--tint": design.colour, "--portrait": `url("${design.image}")`,
     "--focal": design.y + "%" } as CSSProperties}>
-    {motion && !film && <ArtMotion scene={design.weather}/>}
-    {motion && film && source && <BannerStrip source={source} focal={design.y} />}
-    {film && active && failed !== film && <video className="dzn-event-strip" key={film}
+    {motion && failed === film && <ArtMotion scene={design.weather}/>}
+    {motion && source && <BannerStrip source={source} focal={design.y} />}
+    {active && failed !== film && <video className="dzn-event-strip" key={film}
       muted autoPlay playsInline loop poster={design.image} src={film} onError={() => setFailed(film)} aria-hidden="true" />}
     <div><small>{design.edition}</small><strong>{label}</strong></div>
   </div>;
@@ -177,15 +177,17 @@ export function ProductPreview({ productKey, name }: { productKey: string; name:
   const [expanded, setExpanded] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const design = fieldDesign(productKey);
+  const portrait = productKey === firstEditionArt.key ? firstEditionArt : design;
   const artwork = supporterCardArtworkUrl(productKey);
   if (!artwork) return <div className="grid min-h-36 place-items-center rounded-lg border border-dashed border-white/15 p-4 text-center text-sm text-zinc-400">No artwork linked to this key. Choose a design to preview it.</div>;
-  const art = (moving: boolean, preview = false) => design ? <FieldArt design={design} motion={moving} onVideo={preview ? setSource : undefined} /> :
+  const art = (moving: boolean, preview = false) => portrait ?
+    <FieldArt design={portrait} motion={moving} preview={preview} onVideo={preview && design && design.type !== "supporter_pack" ? setSource : undefined} /> :
     <Image src={artwork} width={1024} height={1536} alt={name + " artwork"} unoptimized className="h-full w-full object-contain" />;
   const sample = design && ({
     chat_cosmetic_pack: "# General", group_branding_pack: "Your squad", calling_card_pack: "Your callsign",
     event_presentation_theme: "Competition Centre", profile_theme: "Your showcase", supporter_pack: "",
   })[design.type];
-  return <div className="dzn-field-preview" style={{ "--tint": design?.colour ?? "#bc8fff" } as CSSProperties}>
+  return <div className="dzn-field-preview" style={{ "--tint": portrait?.colour ?? "#bc8fff" } as CSSProperties}>
     <div className="dzn-field-stage">
       {art(!expanded, true)}
       <div className="dzn-art-tools"><button type="button" aria-label={"Enlarge " + name} onClick={() => { setExpanded(true); dialog.current?.showModal(); }}><Maximize2 /></button></div>

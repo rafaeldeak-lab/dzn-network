@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "store-card-animations",
+    publishedAt: "2026-12-27",
+    audience: "Everyone",
+    category: "Website",
+    title: "All 19 Store cards are in motion",
+    summary: "Watch each card’s own scene in the Store and Player Vault, from the Sakhal avalanche to the First Edition compass. Open any preview to see the full animation.",
+    href: "/store",
+  },
+  {
     id: "group-card-films",
     publishedAt: "2026-12-27",
     audience: "Everyone",

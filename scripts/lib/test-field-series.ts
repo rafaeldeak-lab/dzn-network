@@ -4,7 +4,7 @@ import { crateMarket, crateReview, crateTerms, crateTiers, editionArt, editionFo
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
-import { fieldSeries, fieldTypes } from "../../lib/store-field-series";
+import { fieldDesign, fieldSeries, fieldTypes, firstEditionArt } from "../../lib/store-field-series";
 import { createOrResumeStoreCheckout, listPublishedStore, listStorePurchases, reconcileStoreWebhook, storeRuntime } from "../../functions/_lib/store-commerce";
 import { releaseFieldDesign } from "../../functions/_lib/store-field-release";
 import { handlePrivateVault } from "../../functions/_lib/vault";
@@ -12,7 +12,7 @@ import { onRequestGet as catalogue, onRequestPost as saveDraft } from "../../fun
 import { onRequest as publish } from "../../functions/api/owner/store/publish";
 import { onRequest as publicCatalogue } from "../../functions/api/store/catalog";
 import type { Env, SessionUser } from "../../functions/_lib/types";
-import { emptyVaultSlots, type VaultCabinetResponse } from "../../lib/vault";
+import { emptyVaultSlots, supporterCardArtworkUrl, type VaultCabinetResponse } from "../../lib/vault";
 import { createVaultLocalFixture, VAULT_LOCAL, vaultLocalEnv } from "./vault-local";
 
 export async function testFieldSeries(apply: (db: D1Database, name: string) => Promise<void>) {
@@ -84,24 +84,28 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     assert.equal(fieldSeries.length, 18);
     assert.equal(new Set(fieldSeries.map(item => item.image)).size, 18);
     for (const type of Object.keys(fieldTypes)) assert.equal(fieldSeries.filter(item => item.type === type).length, 3);
-    for (const [i, design] of fieldSeries.entries()) {
+    const artwork = [...fieldSeries, firstEditionArt];
+    assert.equal(fieldDesign(firstEditionArt.key), undefined);
+    assert.equal(supporterCardArtworkUrl(firstEditionArt.key), firstEditionArt.image);
+    assert.equal(new Set(artwork.flatMap(card => [card.video, card.previewVideo])).size, 38);
+    for (const design of artwork) {
       assert.ok(existsSync("public" + design.image));
-      if (design.video) assert.ok(existsSync("public" + design.video));
-      if (design.type === "event_presentation_theme" || design.type === "group_branding_pack") {
-        assert.equal(design.video, design.image.replace(/\.webp$/, ".mp4"));
-        assert.equal(design.previewVideo, design.image.replace(/\.webp$/, "-preview.mp4"));
-        for (const [file, height, budget] of [[design.video, 1200, 6_500_000], [design.previewVideo, 600, 2_000_000]] as const) {
-          const mp4 = readFileSync("public" + file);
-          const table = mp4.indexOf("stsd");
-          const moov = mp4.indexOf("moov"), mdat = mp4.indexOf("mdat");
-          assert.ok(moov > 0 && table > moov && table < mdat);
-          const avc = table + 16;
-          assert.equal(mp4.toString("ascii", avc, avc + 4), "avc1");
-          assert.equal(mp4.subarray(moov, mdat).includes("soun"), false);
-          assert.deepEqual([mp4.readUInt16BE(avc + 28), mp4.readUInt16BE(avc + 30)], [design.aspect * height, height]);
-          assert.ok(mp4.length < budget);
-        }
+      const stem = design === firstEditionArt ? "/store/cards/field/first-edition" : design.image.replace(/\.webp$/, "");
+      assert.equal(design.video, stem + ".mp4");
+      assert.equal(design.previewVideo, stem + "-preview.mp4");
+      for (const [file, height, budget] of [[design.video, 1200, 6_500_000], [design.previewVideo, 600, 2_000_000]] as const) {
+        const mp4 = readFileSync("public" + file);
+        const table = mp4.indexOf("stsd");
+        const moov = mp4.indexOf("moov"), mdat = mp4.indexOf("mdat");
+        assert.ok(moov > 0 && table > moov && table < mdat);
+        const avc = table + 16;
+        assert.equal(mp4.toString("ascii", avc, avc + 4), "avc1");
+        assert.equal(mp4.subarray(moov, mdat).includes("soun"), false);
+        assert.deepEqual([mp4.readUInt16BE(avc + 28), mp4.readUInt16BE(avc + 30)], [design.aspect * height, height]);
+        assert.ok(mp4.length < budget);
       }
+    }
+    for (const [i, design] of fieldSeries.entries()) {
       assert.equal(design.price, design.type === "supporter_pack" ? 300 : 200);
       const input = { ...first, fieldKey: design.key, expectedAmount: design.price };
       const released = await publish(ownerContext("publish", input));
