@@ -94,6 +94,17 @@
 }
 .dzn-locker .dzn-art-stage[data-layout=badge] { aspect-ratio: 1.06; }
 .dzn-art-stage[data-layout=landscape] { aspect-ratio: 16/9; }
+.dzn-art-stage[data-effect=award] .dzn-reward-card__art::after { content: none; }
+.dzn-reward-card__art:is([data-award=diamond],[data-award=warlord]) { height: 160%; }
+.dzn-award-film, .dzn-award-film video {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  pointer-events: none;
+}
+.dzn-award-film video { object-fit: cover; opacity: 0; transition: opacity .16s ease-out; }
+.dzn-award-film video[data-playing] { opacity: 1; }
 .dzn-art-stage[data-layout=profile] { aspect-ratio: 1.8; }
 .dzn-art-stage:is([data-layout=profile],[data-layout=landscape]) {
   background: linear-gradient(0deg,#01030ab0, transparent 68%), var(--scene) center/cover, #0d1524;

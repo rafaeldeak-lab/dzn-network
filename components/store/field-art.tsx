@@ -66,7 +66,7 @@ function paint(ctx: CanvasRenderingContext2D, d: CardArt, time: number) {
   }
 }
 
-function useArtPlayback(ref: React.RefObject<HTMLElement | null>, motion: boolean) {
+export function useArtPlayback(ref: React.RefObject<HTMLElement | null>, motion: boolean) {
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
     const node = ref.current;
