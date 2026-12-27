@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "comms-conversation-layout",
+    publishedAt: "2026-12-27",
+    audience: "Everyone",
+    category: "Community",
+    title: "More room for messages in Comms",
+    summary: "Read conversations and updates in a scrollable panel. Open rooms or events without leaving chat and press Escape to return.",
+    href: "/community",
+  },
+  {
     id: "group-card-films",
     publishedAt: "2026-12-27",
     audience: "Everyone",

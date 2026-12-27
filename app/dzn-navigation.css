@@ -2914,6 +2914,9 @@ body:has(.dzn-header-shell) .dzn-app-content {
   }
 }
 
+@media (min-width:901px) {
+  main[data-dzn-chat] {min-height:0;padding-bottom:0;}
+}
 /* On the conversation screen the site menu replaces the fixed five-link footer. */
 @media (max-width: 900px) {
   body:has(main[data-dzn-chat]) {overflow:hidden;}
