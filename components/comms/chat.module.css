@@ -12,10 +12,15 @@
 .title h1 {font-size:1.1rem;letter-spacing:-.04em;color:#fcfcff;font-weight:800;}
 .title small {font-size:11px;font-weight:700;}
 .live {color:#6be6c4;}
-.workspace {display:grid;grid-template-rows:minmax(0,1fr);height:calc(100dvh - 10rem);min-height:24rem;}
+.workspace {display:grid;grid-template-rows:minmax(0,1fr);flex:1;min-height:0;}
+.workspace > aside {overscroll-behavior:contain;}
+.messageWrap {position:relative;display:flex;flex:1 0 10rem;min-height:10rem;}
+.updates {flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:clamp(.75rem,2vw,1.25rem);}
+.room {overflow-y:auto;overscroll-behavior:contain;}
+.room > :not(.messageWrap) {flex-shrink:0;}
 .room {min-height:0;min-width:0;display:flex;flex-direction:column;background:radial-gradient(ellipse at 75% -30%,#211c40a6,transparent 56%),#0d1020;}
 @media (min-width: 1280px) {
-  .workspace {grid-template-columns:15.5rem minmax(0,1fr);height:calc(100dvh - 9rem);}
+  .workspace {grid-template-columns:15.5rem minmax(0,1fr);}
   .brand {display:flex; width:14.5rem; border-right:1px solid #ffffff15; margin-right:8px;}
 }
 .bar button,.actions button,.reply button,.sheet header button,.composer button[type=button],.notice button {position:relative;min-height:38px; min-width:38px;align-items:center;justify-content:center;border-radius:9px;color:#c9cce2;transition:background .15s,color .15s;}
@@ -101,10 +106,10 @@
   .gif span {display:block;color:#cdbaff;background:#2c2448;padding:.7rem;}
 }
 
-.surface {min-width:0;}
-/* Keep the slide-out navigation above the site's desktop side rail on tablets. */
+.surface {min-width:0;display:flex;flex-direction:column;}
+.surface:has(>button[aria-label="Close open chat panel"]) {z-index:110;}
 @media (min-width:901px) {
-  .surface:has(>button[aria-label="Close open chat panel"]) {z-index:110;}
+  .surface {height:calc(100dvh - var(--chat-top, 4rem) - 1rem);min-height:22rem;}
 }
 .sheet:has(:global(#dzn-assist)) {width:min(90rem,96vw);}
 .sheet:has(:global(#dzn-assist))>div>header {position:sticky;top:0;background:#101428;z-index:2;padding-block:4px;}
@@ -162,8 +167,8 @@
   .title {gap:4px;margin-left:4px;}
   .title h1 {font-size:1rem;}
   .presence,.title small,.title svg,.hint,.actions button:not(:last-child) {display:none;}
-  .workspace {flex:1;min-height:0;height:auto;grid-template-columns:minmax(0,1fr);}
-  .workspace aside {top:48px;max-height:calc(100dvh - 48px);padding-bottom:env(safe-area-inset-bottom);}
+  .workspace {grid-template-columns:minmax(0,1fr);}
+  .workspace > aside {top:var(--chat-inset,48px);max-height:100%;padding-bottom:env(safe-area-inset-bottom);}
   .log {padding:4px 6px;scrollbar-gutter:auto;}
   .start {padding:.65rem .45rem;}
   .start>span {display:none;}
@@ -181,6 +186,7 @@
   .quote {max-width:calc(100% - 36px);margin-left:0;padding-left:4px;padding-right:0;margin-bottom:4px;}
   .footer {padding:4px 8px max(6px,env(safe-area-inset-bottom));}
   .composer {padding:2px 4px;gap:0;border-radius:18px;}
+  .composer button,.composer button[type=button],.composer textarea {min-width:44px;min-height:44px;}
   .composer textarea:placeholder-shown {field-sizing:fixed;}
   .composer button[type=submit] {padding:0 .65rem;border-radius:15px;}
   .sheet {margin:auto auto max(.5rem,env(safe-area-inset-bottom));max-height:90dvh;border-radius:18px;}
@@ -197,7 +203,7 @@
 }
 @media (max-height:540px) {
   .start,.hint {display:none;}
-  .footer {padding:.2rem .5rem;}
+  .footer {padding:.2rem .5rem max(.2rem,env(safe-area-inset-bottom));position:sticky;bottom:0;z-index:2;}
   .composer {padding:2px 4px;}
   .searchRow {padding:.1rem .5rem;}
   .sheet .list {max-height:none;}

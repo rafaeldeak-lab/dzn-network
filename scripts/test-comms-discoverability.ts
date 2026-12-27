@@ -12,6 +12,18 @@ const headerSource = readSource("components/site-header.tsx");
 const launcherSource = readSource("components/comms/dzn-comms-launcher.tsx");
 const navigationStyles = readSource("app/dzn-navigation.css");
 const commsSource = readSource("components/comms/dzn-comms-shell.tsx");
+const chatStyles = readSource("components/comms/chat.module.css");
+for (const drawer of ["rooms", "activity"]) {
+  assert.ok(commsSource.includes('aria-controls="comms-' + drawer + '" aria-expanded={'));
+  assert.ok(commsSource.includes('id="comms-' + drawer + '"'));
+}
+assert.ok(commsSource.includes('event.key === "Escape"') && commsSource.includes('trigger?.focus('));
+assert.match(chatStyles, /\.updates\s*\{[^}]*min-height:0;[^}]*overflow-y:auto/);
+assert.match(chatStyles, /\.messageWrap\s*\{[^}]*min-height:10rem/);
+assert.match(chatStyles, /\.room\s*\{[^}]*overflow-y:auto/);
+assert.match(chatStyles, /\.workspace > aside\s*\{overscroll-behavior:contain/);
+assert.ok(chatStyles.includes("env(safe-area-inset-bottom)"));
+assert.ok(navigationStyles.includes('body:has(main[data-dzn-chat]) .dzn-mobile-quick-nav {display:none;}'));
 const staticPayloadSource = commsSource.slice(
   commsSource.indexOf("const staticPayload"),
   commsSource.indexOf("export function DznCommsShell"),

@@ -21,8 +21,17 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     audience: "Everyone",
     category: "Website",
     title: "All 19 Store cards are in motion",
-    summary: "Watch each card’s own scene in the Store and Player Vault, from the Sakhal avalanche to the First Edition compass. Open any preview to see the full animation.",
+    summary: "Follow a shot across the Vybor skyline or escape through the icy streets of Cherno. Open a card in the Store or Player Vault to watch the full scene, including longer loops for all three Mythic supporter cards.",
     href: "/store",
+  },
+  {
+    id: "comms-conversation-layout",
+    publishedAt: "2026-12-27",
+    audience: "Everyone",
+    category: "Community",
+    title: "More room for messages in Comms",
+    summary: "Read conversations and updates in a scrollable panel. Open rooms or events without leaving chat and press Escape to return.",
+    href: "/community",
   },
   {
     id: "group-card-films",

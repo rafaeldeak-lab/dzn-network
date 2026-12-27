@@ -93,6 +93,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       const stem = design === firstEditionArt ? "/store/cards/field/first-edition" : design.image.replace(/\.webp$/, "");
       assert.equal(design.video, stem + ".mp4");
       assert.equal(design.previewVideo, stem + "-preview.mp4");
+      const durations: number[] = [];
       for (const [file, height, budget] of [[design.video, 1200, 6_500_000], [design.previewVideo, 600, 2_000_000]] as const) {
         const mp4 = readFileSync("public" + file);
         const table = mp4.indexOf("stsd");
@@ -103,7 +104,14 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
         assert.equal(mp4.subarray(moov, mdat).includes("soun"), false);
         assert.deepEqual([mp4.readUInt16BE(avc + 28), mp4.readUInt16BE(avc + 30)], [design.aspect * height, height]);
         assert.ok(mp4.length < budget);
+        const header = mp4.indexOf("mvhd", moov);
+        assert.ok(header > moov && header < mdat);
+        assert.equal(mp4[header + 4], 0);
+        durations.push(mp4.readUInt32BE(header + 20) / mp4.readUInt32BE(header + 16));
       }
+      assert.equal(durations[0], durations[1], design.name);
+      const mythic = fieldDesign(design.key)?.type === "supporter_pack";
+      assert.ok(durations[0] >= (mythic ? 7 : 2) && durations[0] <= 9, design.name);
     }
     for (const [i, design] of fieldSeries.entries()) {
       assert.equal(design.price, design.type === "supporter_pack" ? 300 : 200);
