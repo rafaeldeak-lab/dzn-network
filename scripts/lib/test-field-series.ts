@@ -4,7 +4,7 @@ import { crateMarket, crateReview, crateTerms, crateTiers, editionArt, editionFo
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
-import { fieldDesign, fieldSeries, fieldTypes, firstEditionArt } from "../../lib/store-field-series";
+import { fieldDesign, fieldSeries, fieldTypes, firstEditionArt, originalFieldSeries } from "../../lib/store-field-series";
 import { createOrResumeStoreCheckout, listPublishedStore, listStorePurchases, reconcileStoreWebhook, storeRuntime } from "../../functions/_lib/store-commerce";
 import { releaseFieldDesign } from "../../functions/_lib/store-field-release";
 import { handlePrivateVault } from "../../functions/_lib/vault";
@@ -81,13 +81,24 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal((await releaseFieldDesign(env, request, actor, { ...first, ...invalid })).ok, false);
     }
     assert.equal(prices.size, 0);
-    assert.equal(fieldSeries.length, 18);
-    assert.equal(new Set(fieldSeries.map(item => item.image)).size, 18);
-    for (const type of Object.keys(fieldTypes)) assert.equal(fieldSeries.filter(item => item.type === type).length, 3);
+    assert.equal(originalFieldSeries.length, 18);
+    assert.equal(fieldSeries.length, 30);
+    assert.equal(new Set(fieldSeries.map(item => item.key)).size, 30);
+    const counts = { supporter_pack: 6, profile_theme: 4, calling_card_pack: 6, chat_cosmetic_pack: 4,
+      group_branding_pack: 5, event_presentation_theme: 5 };
+    for (const series of ["Ranked", "Glory", "Aftermath"]) {
+      const cards = fieldSeries.filter(item => item.edition.startsWith(series + " · "));
+      assert.equal(cards.length, 4);
+      assert.equal(cards.filter(item => item.price === 300).length, 1);
+    }
+    assert.equal(new Set(fieldSeries.map(item => item.image)).size, 30);
+    for (const type of Object.keys(fieldTypes) as (keyof typeof fieldTypes)[]) {
+      assert.equal(fieldSeries.filter(item => item.type === type).length, counts[type]);
+    }
     const artwork = [...fieldSeries, firstEditionArt];
     assert.equal(fieldDesign(firstEditionArt.key), undefined);
     assert.equal(supporterCardArtworkUrl(firstEditionArt.key), firstEditionArt.image);
-    assert.equal(new Set(artwork.flatMap(card => [card.video, card.previewVideo])).size, 38);
+    assert.equal(new Set(artwork.flatMap(card => [card.video, card.previewVideo])).size, 62);
     for (const design of artwork) {
       assert.ok(existsSync("public" + design.image));
       const stem = design === firstEditionArt ? "/store/cards/field/first-edition" : design.image.replace(/\.webp$/, "");
@@ -167,11 +178,11 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.deepEqual((await listStorePurchases(env, actor)).ownedProductKeys, []);
       assert.equal((await cabinet()).items.length, 0);
     }
-    assert.equal(prices.size, 18);
+    assert.equal(prices.size, 30);
     const admin = await catalogue(ownerContext("catalog?limit=100"));
     assert.equal(admin.status, 200);
     const payload = await admin.json() as {runtime: typeof runtime};
-    assert.equal(payload.runtime.publications?.filter(p => p.available === 1).length, 18);
+    assert.equal(payload.runtime.publications?.filter(p => p.available === 1).length, 30);
     assert.doesNotMatch(JSON.stringify(payload), /price_test_|whsec_|sk_test_|stripe_price_id/i);
     const disabled = await listPublishedStore({ ...env, DZN_VAULT_ENABLED: "false" } as Env);
     assert.ok(disabled.ok && disabled.products.length === 0);
@@ -242,7 +253,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       if (!list.ok) throw new Error("Missing crate offers");
       const offer = list.crateOffers.find(item => item.product_key === tier.key)!;
       assert.ok(offer);
-      assert.equal(list.products.length, 18);
+      assert.equal(list.products.length, 30);
       const input = { publicationId: offer.publication_id, requestKey: "sealed-order-" + tier.id };
       assert.equal((await createOrResumeStoreCheckout(testEnv, request, actor, input)).ok, false);
       const session = "cs_test_pack" + tier.id, intent = "pi_pack" + tier.id;
@@ -627,7 +638,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     assert.equal(await heldCount(), 1);
     console.log("Live-mode fixtures passed for international checkout, fixed contents, market changes, reversals and final-slot replacement.");
     console.log("972 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
-    console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");
+    console.log("30 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");
   } finally {
     globalThis.fetch = original;
     await mf.dispose();

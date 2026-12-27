@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "ranked-glory-aftermath",
+    publishedAt: "2026-12-27",
+    audience: "Everyone",
+    category: "Website",
+    title: "Ranked, Glory and Aftermath",
+    summary: "Explore 12 animated Store cards, from an axe breach to a motorbike jump. Watch ice, sunlight and lightning travel around three new Mythic frames. All designs are cosmetic and leave your rank unchanged.",
+    href: "/store",
+  },
+  {
     id: "seraph-station-cannon",
     publishedAt: "2026-12-27",
     audience: "Everyone",
