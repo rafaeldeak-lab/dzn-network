@@ -1,3 +1,4 @@
+import {testFairPlay} from "./test-player-fair-play";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { issuePlayerGameIdentityProofCode, redeemPlayerGameIdentityProofCode } from "../functions/_lib/player-game-identity-proof-codes";
@@ -54,4 +55,4 @@ async function main() {
   }
 }
 
-void main();
+void main().then(testFairPlay);

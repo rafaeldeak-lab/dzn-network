@@ -1,3 +1,4 @@
+import { trackingBlock } from "../../_lib/tracking-platform";
 import { getSessionUser } from "../../_lib/db";
 import { json, methodNotAllowed } from "../../_lib/http";
 import { isMockAuth, isMockNitrado } from "../../_lib/mock";
@@ -20,7 +21,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     ? await fetchMockNitradoServices()
     : await fetchNitradoServices(await resolveNitradoTokenForServices(env, request, user.id));
 
-  return json({ services });
+  return json({ services: isMockNitrado(env.MOCK_NITRADO) ? services : services.filter(s => !trackingBlock(s)) });
 };
 
 async function resolveNitradoTokenForServices(env: Parameters<PagesFunction>[0]["env"], request: Request, userId: string) {

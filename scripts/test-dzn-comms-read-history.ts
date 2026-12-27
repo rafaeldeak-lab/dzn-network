@@ -1,3 +1,4 @@
+import "./fixtures/comms-css";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readdirSync, readFileSync } from "node:fs";
@@ -129,7 +130,8 @@ assert.match(historyClient, /credentials: "include"/, "The client should preserv
 assert.match(shell, /NEXT_PUBLIC_DZN_COMMS_LIVE_UI_ENABLED/, "The live composer must retain an explicit public UI switch for development and controlled previews.");
 assert.match(shell, /selfDeleteUiEnabled = historyReady && payload\.feature_flags\.self_delete_enabled/, "Self-delete controls must require the verified server archive safeguard.");
 assert.match(shell, /const canDelete = deleteEnabled && message\.can_delete/, "Message rows must not expose or invoke self-delete outside the server-confirmed capability state.");
-assert.match(shell, /role="log"[\s\S]*max-h-\[46svh\][\s\S]*overflow-y-auto[\s\S]*overscroll-contain/, "The compact message rail must scroll internally so long chat history does not continuously expand the Community page.");
+assert.match(shell, /role="log"[^>]*className=\{ui.log\}/);
+assert.match(readFileSync("components/comms/chat.module.css","utf8"),/\.log \{[^}]*overflow:auto;[^}]*overscroll-behavior:contain/, "The rail must scroll internally.");
 assert.match(shell, /onScroll=\{handleMessageLogScroll\}/, "The message rail must notice when a reader leaves or returns to the latest message.");
 assert.match(shell, /scrollTo\(\{ top: currentLog\.scrollHeight, behavior: "auto" \}\)/, "A newly opened channel or an active reader must be placed on the most recent message.");
 assert.match(shell, /unseenMessageCount > 0[\s\S]*Jump to the latest message/, "Readers who scroll away from the newest messages must receive an explicit catch-up control.");
@@ -729,12 +731,12 @@ class FakeD1PreparedStatement {
       };
       const sqlite = new DatabaseSync(":memory:");
       try {
-        sqlite.exec(`CREATE TABLE dzn_comms_messages (id TEXT, channel_id TEXT, author_user_id TEXT, author_display_name TEXT, author_role_label TEXT, body TEXT, visibility_state TEXT, created_at TEXT, edited_at TEXT, expires_at TEXT);
+        sqlite.exec(`CREATE TABLE dzn_comms_messages (id TEXT, channel_id TEXT, author_user_id TEXT, author_display_name TEXT, author_role_label TEXT, body TEXT, visibility_state TEXT, created_at TEXT, edited_at TEXT, expires_at TEXT, source_label TEXT);
           CREATE TABLE player_public_profiles (user_id TEXT, handle TEXT, status TEXT);
           CREATE TABLE player_profile_privacy_preferences (user_id TEXT, public_profile_enabled INTEGER);
           CREATE TABLE player_public_discord_identity_preferences (user_id TEXT, enabled INTEGER);
           CREATE TABLE dzn_comms_private_group_members (channel_id TEXT, user_id TEXT, role TEXT, membership_state TEXT);`);
-        const insert = sqlite.prepare("INSERT INTO dzn_comms_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        const insert = sqlite.prepare("INSERT INTO dzn_comms_messages VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'authenticated_web_chat')");
         for (const row of this.db.messages) insert.run(row.id, row.channel_id, row.author_user_id, row.author_display_name, row.author_role_label, row.body, row.visibility_state, row.created_at, row.edited_at, row.expires_at);
         const insertPublicProfile = sqlite.prepare("INSERT INTO player_public_profiles VALUES (?, ?, ?)");
         for (const [userId, profile] of this.db.publicProfiles) insertPublicProfile.run(userId, profile.handle, profile.status);

@@ -1,5 +1,7 @@
+import { trackingBlock } from "../../_lib/tracking-platform";
+import { isPrivateRental } from "../../_lib/private-xbox";
 import { ensureLinkedServerMetadataColumns, getSessionUser, requireDb } from "../../_lib/db";
-import { geolocateServerIp, normalizeIp } from "../../_lib/geoip";
+import { onboardingLocation, normalizeIp } from "../../_lib/geoip";
 import { json, methodNotAllowed, readJson } from "../../_lib/http";
 import { isMockAuth, isMockNitrado } from "../../_lib/mock";
 import { fetchMockNitradoServices, fetchNitradoServices } from "../../_lib/nitrado";
@@ -25,7 +27,7 @@ import { validatePublicListingInput, type PublicListingInput } from "../../_lib/
 import { recordDiscordServerAnnouncementEvent } from "../../_lib/discord-server-announcements";
 import { ensureAutomationRowsForLinkedServers } from "../../_lib/automation";
 import { saveBotOnboardingConfig } from "../../_lib/ctf-tournaments";
-import { normalizeServerCategory } from "../../_lib/server-categories";
+import { onboardingCategory } from "../../_lib/server-categories";
 import { canAccessOwnerOnboarding, OWNER_ONBOARDING_PLAN_REQUIRED } from "../../_lib/owner-onboarding-access";
 import type { Env, PagesFunction } from "../../_lib/types";
 
@@ -57,10 +59,8 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
   if (!validateServerType(body.serverType)) {
     return json({ error: "Invalid server type" }, { status: 400 });
   }
-  const serverCategory = typeof body.server_category === "string" && body.server_category.trim()
-    ? normalizeServerCategory(body.server_category)
-    : null;
-  if (body.server_category && !serverCategory) {
+  const { category: serverCategory, valid } = onboardingCategory(body.serverType, body.server_category);
+  if (!valid) {
     return json({ error: "Invalid server category" }, { status: 400 });
   }
 
@@ -97,16 +97,15 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
     : await fetchNitradoServices(tokenContext.token);
   const service = findService(services, body.nitradoServiceId);
   if (!service) return json({ error: "DayZ Nitrado service not found" }, { status: 400 });
+  const blocked = !isMockNitrado(env.MOCK_NITRADO) && trackingBlock(service);
+  if (blocked) return json({error:blocked}, {status:400});
+  if (await isPrivateRental(service.id)) return json({ error: "Private Xbox tests use direct setup only." }, { status: 403 });
 
   const tags = normalizeTags(body.tags);
   const publicListing = validatePublicListingInput(body);
   if (!publicListing.ok) return json({ error: publicListing.error }, { status: 400 });
   const publicListingUpdatedAt = hasPublicListingValue(publicListing.value) ? new Date().toISOString() : null;
   const serviceRegion = publicRegionForService(service.region, service.ipAddress);
-  const geo = await geolocateServerIp(service.ipAddress ?? null, { regionHint: serviceRegion }).catch((error) => {
-    console.warn("DZN server GeoIP lookup skipped", error instanceof Error ? error.message : "unknown error");
-    return null;
-  });
   const existingSameService = await findActiveLinkedServerByNitradoService(env, service.id);
   if (existingSameService && existingSameService.user_id !== userId) {
     if (tokenContext?.linkedServerId) {
@@ -142,6 +141,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
       error_code: "missing_nitrado_token",
     }, { status: 409 });
   }
+  const geo = await onboardingLocation(db, service, existingSameService?.id);
   const existingDraft = existingSameService ? null : reusableDraft;
   const draftToCleanupAfterSameOwnerReuse = existingSameService ? reusableDraft : null;
 
@@ -178,8 +178,8 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
             nitrado_service_id = ?,
             nitrado_service_name = ?,
             server_name = ?,
-            server_type = ?,
-            server_category = COALESCE(?, server_category),
+            server_type = CASE WHEN lower(status) = 'live' THEN server_type ELSE ? END,
+            server_category = CASE WHEN lower(status) = 'live' THEN server_category ELSE COALESCE(?, server_category) END,
             tags_json = ?,
             region = ?,
             game = ?,
@@ -222,14 +222,14 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           service.platform ?? null,
           service.ipAddress ?? null,
           service.playerSlots ?? null,
-          geo?.latitude ?? null,
-          geo?.longitude ?? null,
-          geo?.country ?? null,
-          geo?.region ?? null,
-          geo?.city ?? null,
-          geo?.timezone ?? null,
-          geo?.source ?? null,
-          geo ? new Date().toISOString() : null,
+          geo.latitude,
+          geo.longitude,
+          geo.country,
+          geo.region,
+          geo.city,
+          geo.timezone,
+          geo.source,
+          geo.checkedAt,
           publicListing.value.public_short_description,
           publicListing.value.public_description,
           publicListing.value.public_discord_invite,
@@ -242,7 +242,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           linkedServerId,
         )
         .run();
-      if (geo) console.log("DZN SERVER GEO LOCATION UPDATED", { linkedServerId, source: geo.source, approximate: geo.approximate });
+      console.log("DZN SERVER GEO LOCATION UPDATED", { linkedServerId, source: geo.source, approximate: geo.approximate });
     } else {
       linkedServerId = crypto.randomUUID();
       const reservation = await reserveLinkedServerAllowance(env, {
@@ -284,14 +284,14 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           service.platform ?? null,
           service.ipAddress ?? null,
           service.playerSlots ?? null,
-          geo?.latitude ?? null,
-          geo?.longitude ?? null,
-          geo?.country ?? null,
-          geo?.region ?? null,
-          geo?.city ?? null,
-          geo?.timezone ?? null,
-          geo?.source ?? null,
-          geo ? new Date().toISOString() : null,
+          geo.latitude,
+          geo.longitude,
+          geo.country,
+          geo.region,
+          geo.city,
+          geo.timezone,
+          geo.source,
+          geo.checkedAt,
           publicListing.value.public_short_description,
           publicListing.value.public_description,
           publicListing.value.public_discord_invite,
@@ -303,7 +303,7 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           slug,
         )
         .run();
-      if (geo) console.log("DZN SERVER GEO LOCATION UPDATED", { linkedServerId, source: geo.source, approximate: geo.approximate });
+      console.log("DZN SERVER GEO LOCATION UPDATED", { linkedServerId, source: geo.source, approximate: geo.approximate });
     }
 
     if (tokenContext?.linkedServerId) {

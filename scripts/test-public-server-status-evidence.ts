@@ -49,4 +49,14 @@ assert.deepEqual(
   "Expired provider evidence must not claim a live status.",
 );
 
+for (const [status, expected] of [
+  ["started", "Online"], ["  RUNNING ", "Online"], ["stopped", "Offline"], ["suspended", "Offline"],
+  ["restarting", "Restarting"], ["starting", "Restarting"], ["stopping", "Stopping"],
+  ["failure", "Status unavailable"], [null, "Status unavailable"],
+] as const) {
+  const server = { status: "live", server_status: status, is_online: expected !== "Online",
+    server_status_confirmed_at: confirmedAt, metadata_last_checked_at: confirmedAt };
+  assert.equal(publicServerStatusPresentation(server).label, expected);
+  assert.equal(publicServerStatusPresentation({ ...server, server_status_confirmed_at: null }).label, "Status unavailable");
+}
 console.log("Public server status evidence tests passed.");

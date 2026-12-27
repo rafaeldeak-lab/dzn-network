@@ -150,7 +150,6 @@ export function GamesHub() {
   const [replace, setReplace] = useState(false);
   const [now, setNow] = useState(0);
   const [motionReady, setMotionReady] = useState(false);
-  const [motionPaused, setMotionPaused] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [pageVisible, setPageVisible] = useState(false);
   const lock = useRef(false);
@@ -179,7 +178,6 @@ export function GamesHub() {
     const syncVisibility = () => setPageVisible(document.visibilityState === "visible");
     const initial = window.setTimeout(() => {
       syncHash(); syncMotion(); syncVisibility();
-      try { setMotionPaused(localStorage.getItem("dzn.games.motion") === "paused"); } catch { /* Storage may be disabled. */ }
       setMotionReady(true); void refresh(controller.signal);
     }, 0);
     preference.addEventListener("change", syncMotion);
@@ -254,7 +252,7 @@ export function GamesHub() {
       : { action: "move", gameId: game.id, version: game.version, x, y, tool: selectedTool });
   }
 
-  const motionRunning = motionReady && pageVisible && !motionPaused && !reducedMotion;
+  const motionRunning = motionReady && pageVisible && !reducedMotion;
 
   return <main className={styles.hub} data-motion={motionRunning ? "running" : "paused"}>
     <OutpostBackground />
@@ -405,12 +403,6 @@ export function GamesHub() {
       </div>
     </>}
 
-    <details className={styles.displaySettings}><summary><Settings2 size={15} aria-hidden="true" />Display</summary>
-      <label className={styles.motionSetting}><input type="checkbox" checked={!motionPaused && !reducedMotion} disabled={!motionReady || reducedMotion} onChange={event => {
-        const paused = !event.target.checked; setMotionPaused(paused);
-        try { localStorage.setItem("dzn.games.motion", paused ? "paused" : "running"); } catch { /* The preference still applies for this visit. */ }
-      }} /><span>Animated scenery{reducedMotion && <small>Off in your device motion settings</small>}</span></label>
-    </details>
     {help && <Dialog title="Sector Sweep rules" onClose={() => setHelp(false)}><p>Clear every safe sector without triggering a threat. Numbers count threats in the eight neighbouring sectors. Containment markers flag suspected threats. The first cleared sector is safe.</p><p>Each difficulty includes a limited set of scanner charges after the opening clear. A scan returns only the threat density across its local 3 x 3 area, never exact locations. Keyboard players can press S to scan a focused hidden sector and F to add or remove a containment marker.</p><p>Each difficulty awards XP and parts once per UTC day. Boards expire after 30 minutes. Further wins are practice; rewards cannot be bought, transferred or exchanged for money.</p><button className={styles.primary} onClick={() => setHelp(false)}>Back to mission</button></Dialog>}
     {replace && <Dialog title="Start a new board?" onClose={() => setReplace(false)}><p>The current unfinished board will be replaced. Earned XP and parts are kept.</p><div className={styles.dialogActions}><button onClick={() => setReplace(false)}>Keep playing</button><button className={styles.primary} onClick={start}><RefreshCw size={17} />New board</button></div></Dialog>}
     </div>

@@ -1,3 +1,4 @@
+import { SERVER_MODES } from "../../lib/server-modes";
 import { isDznAdminDiscordId } from "./admin";
 import { ensureLinkedServerMetadataColumns, requireDb } from "./db";
 import { normalizePlanKey } from "./plans";
@@ -5,28 +6,7 @@ import { canUseShowcaseFeature, readServerShowcaseAccess, serializeShowcaseAcces
 import { getServerCategoryLabel, normalizeServerCategory } from "./server-categories";
 import type { Env, SessionUser } from "./types";
 
-export const OWNER_SERVER_CATEGORIES = [
-  {
-    value: "pvp",
-    label: "PvP",
-    description: "Kill-focused competitive servers. Player-vs-player combat is the main focus.",
-  },
-  {
-    value: "deathmatch",
-    label: "Deathmatch",
-    description: "Fast combat and arena-style servers. Non-stop action, high volume, and quick fights.",
-  },
-  {
-    value: "pve",
-    label: "PvE",
-    description: "Survival and co-op focused servers. Environment, progression, and community reputation matter most.",
-  },
-  {
-    value: "pvp_pve",
-    label: "PvP / PvE",
-    description: "Hybrid servers with both PvP and PvE systems. Raids, survival, and combat all count.",
-  },
-] as const;
+export const OWNER_SERVER_CATEGORIES = SERVER_MODES;
 
 export type OwnerServerCategory = typeof OWNER_SERVER_CATEGORIES[number]["value"];
 
@@ -290,7 +270,8 @@ export async function updateServerCategory(env: Env, user: SessionUser | null, l
   const resolvedLinkedServerId = server.id;
 
   const category = normalizeOwnerServerCategory(input.category);
-  if (!category) return { status: 400, payload: { ok: false, error: "CATEGORY_INVALID", message: "Choose PvP, Deathmatch, PvE, or PvP / PvE." } };
+  if (!category) return { status: 400, payload: { ok: false, error: "CATEGORY_INVALID", message: "Choose PvP, Deathmatch, PvE, PvP / PvE or Official Survival." } };
+  const serverType = OWNER_SERVER_CATEGORIES.find((mode) => mode.value === category)!.type;
   const oldCategory = normalizeOwnerServerCategory(server.server_category);
   if (oldCategory === category) {
     return {
@@ -323,6 +304,9 @@ export async function updateServerCategory(env: Env, user: SessionUser | null, l
   await db.prepare(
     `UPDATE linked_servers SET
       server_category = ?,
+      server_type = ?,
+      server_mode = ?,
+      server_mode_source = 'manual',
       category_changed_at = ?,
       category_cooldown_until = ?,
       category_effective_at = ?,
@@ -330,7 +314,7 @@ export async function updateServerCategory(env: Env, user: SessionUser | null, l
       category_first_grace_used_at = CASE WHEN ? = 1 THEN ? ELSE category_first_grace_used_at END,
       updated_at = CURRENT_TIMESTAMP
      WHERE id = ?`,
-  ).bind(category, now, cooldownUntil, effectiveAt, now, check.graceUsed ? 1 : 0, check.graceUsed ? now : null, resolvedLinkedServerId).run();
+  ).bind(category, serverType, serverType, now, cooldownUntil, effectiveAt, now, check.graceUsed ? 1 : 0, check.graceUsed ? now : null, resolvedLinkedServerId).run();
 
   await db.prepare(
     `INSERT INTO server_category_change_events (

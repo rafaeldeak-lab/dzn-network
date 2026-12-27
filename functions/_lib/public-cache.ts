@@ -1,4 +1,5 @@
 import { isDznAdminDiscordId } from "./admin";
+import { isMockAuth } from "./mock";
 import { requireDb } from "./db";
 import { getAdmDiscoveryIntervalMinutes, getAdmPullInterval, getServerStatusInterval, normalizePlanKey, type PlanKey } from "./plans";
 import { upsertServerPublicCache } from "./automation";
@@ -97,7 +98,7 @@ export async function requireServerOwnerOrDznAdmin(env: Env, user: SessionUser |
     .first<{ id: string; user_id: string; guild_id: string | null }>();
 
   if (!server) return { allowed: false, reason: "not_found" };
-  if (server.user_id === user.id || isDznAdminDiscordId(env, user.discord_id) || env.MOCK_AUTH === "1" || env.MOCK_AUTH === "true") {
+  if (server.user_id === user.id || isDznAdminDiscordId(env, user.discord_id) || isMockAuth(env.MOCK_AUTH)) {
     return { allowed: true, server };
   }
   return { allowed: false, reason: "forbidden", server };

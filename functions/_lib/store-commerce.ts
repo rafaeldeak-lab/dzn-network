@@ -1,7 +1,11 @@
+import { crateDeclaration, crateDescription, crateReview, tierFor } from "../../lib/crate-editions";
+import { crateMarketFor, liveCratesEnabled, reserveCrate, testCratesEnabled, uniqueDelivery } from "./crate-packs";
+import { fieldDesign, matchesFieldProduct, type StoreRuntime } from "../../lib/store-field-series";
+import { vaultEnabled, vaultStoreMode } from "./vault";
 import { requireDb } from "./db";
-import { getAppUrl, stripeFormRequest, stripeGetRequest, stripeId, type StripeEvent } from "./stripe";
+import { getAppUrl, isTestStripeModeOnProductionHost, stripeFormRequest, stripeGetRequest, stripeId, type StripeEvent } from "./stripe";
 import type { Env, SessionUser } from "./types";
-import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_RECEIPT_TEXT } from "../../lib/store-purchase-consent";
+import { STORE_DELIVERY_CONSENT_TEXT, STORE_DELIVERY_CONSENT_VERSION, STORE_DELIVERY_RECEIPT_TEXT, STORE_ITEM_CHECKOUT } from "../../lib/store-purchase-consent";
 
 // Store Checkout uses the Endive API's filtered payment methods. Subscription billing keeps its own version.
 const STORE_STRIPE_API_VERSION = "2026-11-18.endive";
@@ -52,6 +56,7 @@ type OrderRow = {
 type CheckoutSession = {
   id: string;
   url: string | null;
+  consent_collection?: { terms_of_service?: string | null } | null;
   status?: string;
   mode?: string;
   livemode?: boolean;
@@ -71,8 +76,8 @@ export type StoreCommerceOptions = {
   createId?: () => string;
 };
 
-type StoreStripePrice = { id: string; active?: boolean; currency?: string; unit_amount?: number | null; livemode?: boolean; type?: string };
-type StorePublishOptions = { retrievePrice?: (priceId: string) => Promise<StoreStripePrice> };
+type StoreStripePrice = { id: string; lookup_key?: string; active?: boolean; currency?: string; unit_amount?: number | null; livemode?: boolean; type?: string };
+type StorePublishOptions = { reviewedFieldKey?: string; retrievePrice?: (priceId: string) => Promise<StoreStripePrice> };
 type StoreStripeReference = { id: string; livemode?: boolean; payment_intent?: unknown; metadata?: Record<string, string | null> | null };
 type StoreWebhookOptions = {
   retrieveCharge?: (chargeId: string) => Promise<StoreStripeReference>;
@@ -102,6 +107,52 @@ export function storeCommerceFlags(env: Env) {
   };
 }
 
+// Read-only. The public catalogue also expires orders and must not be used here.
+export async function storeRuntime(env: Env, request: Request, productIds: string[]): Promise<StoreRuntime> {
+  const flags = storeCommerceFlags(env);
+  const mode = configuredStripeMode(env);
+  const publicCatalogEnabled = flags.store && flags.commerce && flags.publicCatalog;
+  const checkoutEnabled = checkoutAccess(env).ok && !isTestStripeModeOnProductionHost(env, request);
+  let publications: StoreRuntime["publications"] = null;
+  let ledgerReady = false;
+  let vaultReady = false;
+  if (flags.commerce && mode) {
+    try {
+      const db = requireDb(env);
+      const tables = await db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'
+        AND name IN ('store_commerce_events','store_commerce_orders','store_commerce_order_items',
+          'store_commerce_entitlements','store_commerce_fulfilments','store_commerce_receipts',
+          'dzn_vault_grants','dzn_vault_showcases')`).all<{name: string}>();
+      const names = new Set((tables.results ?? []).map(row => row.name));
+      ledgerReady = [...names].filter(name => name.startsWith("store_commerce_")).length === 6;
+      vaultReady = ledgerReady && names.size === 8 && vaultEnabled(env) && vaultStoreMode(env) === mode;
+      publications = productIds.length ? (await db.prepare(`SELECT product_id, price_id, status,
+        CASE WHEN status = 'published' AND active = 1 AND
+          (stock_mode = 'unlimited' OR reserved_quantity + sold_quantity < stock_limit) THEN 1 ELSE 0 END AS available
+        FROM store_catalog_publications WHERE stripe_mode = ? AND product_id IN (SELECT value FROM json_each(?))`)
+        .bind(mode, JSON.stringify(productIds)).all<NonNullable<StoreRuntime["publications"]>[number]>()).results ?? null : [];
+    } catch { publications = null; }
+  } else if (!flags.commerce) publications = [];
+  return { mode, publicCatalogEnabled, checkoutEnabled, paymentsEnabled: checkoutEnabled,
+    fulfilmentEnabled: ledgerReady && checkoutEnabled, vaultReady, publications };
+}
+
+function deliverable(env: Env, row: {product_key: string; product_type: string; fulfilment_kind: string; unit_amount_minor: number}) {
+  const tier = tierFor(row.product_key);
+  if (tier) {
+    const mode = configuredStripeMode(env);
+    return !!mode && vaultEnabled(env) && vaultStoreMode(env) === mode
+      && (mode === "test" ? testCratesEnabled(env) : liveCratesEnabled(env) && checkoutAccess(env).ok)
+      && row.product_type === "calling_card_pack" && row.fulfilment_kind === "cosmetic_entitlement" && row.unit_amount_minor === tier.price;
+  }
+  if (row.product_key.startsWith("dzn-case-")) return false;
+  const design = fieldDesign(row.product_key);
+  if (!design) return !row.product_key.startsWith("dzn-field-") && row.product_type === "supporter_pack" && row.fulfilment_kind === "supporter_card";
+  const mode = configuredStripeMode(env);
+  return matchesFieldProduct(row.product_key, row.product_type, row.fulfilment_kind) && row.unit_amount_minor === design.price
+    && !!mode && vaultEnabled(env) && vaultStoreMode(env) === mode;
+}
+
 export async function publishStoreProduct(
   env: Env,
   actor: SessionUser,
@@ -126,13 +177,14 @@ export async function publishStoreProduct(
   const id = `store_publication_${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   try {
-    const draftPrice = await requireDb(env).prepare(`SELECT pr.currency, pr.unit_amount_minor, p.product_type, p.fulfilment_kind
+    const draftPrice = await requireDb(env).prepare(`SELECT pr.currency, pr.unit_amount_minor, p.product_key, p.product_type, p.fulfilment_kind
       FROM store_prices pr JOIN store_products p ON p.id = pr.product_id
       WHERE pr.id = ? AND pr.product_id = ?`)
-      .bind(priceId, productId).first<{ currency: string; unit_amount_minor: number; product_type: string; fulfilment_kind: string }>();
+      .bind(priceId, productId).first<{ currency: string; unit_amount_minor: number; product_key: string; product_type: string; fulfilment_kind: string }>();
     if (!draftPrice) return failure(404, "DRAFT_NOT_FOUND", "The Store draft price could not be found.");
-    if (draftPrice.product_type !== "supporter_pack" || draftPrice.fulfilment_kind !== "supporter_card") {
-      return failure(422, "FULFILMENT_NOT_AVAILABLE", "Only supporter cards with a proven player-profile delivery path can be published right now.");
+    const design = fieldDesign(draftPrice.product_key) ?? tierFor(draftPrice.product_key);
+    if (!deliverable(env, draftPrice) || (design && (options.reviewedFieldKey !== design.key || lifetimeLimit !== (tierFor(design.key)?.cap ?? 1) || stockLimit !== null))) {
+      return failure(422, "FULFILMENT_NOT_AVAILABLE", "Check the artwork, product type, approved price and Player Vault delivery settings.");
     }
     const retrievePrice = options.retrievePrice ?? ((providerId) => stripeGetRequest<StoreStripePrice>(env, `/prices/${encodeURIComponent(providerId)}`));
     let providerPrice: StoreStripePrice;
@@ -140,7 +192,7 @@ export async function publishStoreProduct(
     catch { return failure(503, "STRIPE_PRICE_UNAVAILABLE", "The Stripe Price could not be verified. Nothing was published."); }
     const key = text((env as unknown as Record<string, unknown>).STRIPE_SECRET_KEY);
     const expectedLive = key?.startsWith("sk_live_") === true;
-    if (providerPrice.id !== stripePriceId || providerPrice.active !== true || providerPrice.currency?.toLowerCase() !== draftPrice.currency ||
+    if ((design && providerPrice.lookup_key !== design.key) || providerPrice.id !== stripePriceId || providerPrice.active !== true || providerPrice.currency?.toLowerCase() !== draftPrice.currency ||
       providerPrice.unit_amount !== draftPrice.unit_amount_minor || providerPrice.type !== "one_time" || providerPrice.livemode !== expectedLive) {
       return failure(422, "STRIPE_PRICE_MISMATCH", "The Stripe Price must be active, one-time, in GBP, and exactly match the reviewed draft and Stripe mode.");
     }
@@ -180,7 +232,7 @@ export async function publishStoreProduct(
   }
 }
 
-export async function listPublishedStore(env: Env) {
+export async function listPublishedStore(env: Env, request?: Request) {
   const flags = storeCommerceFlags(env);
   if (!flags.store || !flags.commerce || !flags.publicCatalog) return failure(404, "STORE_NOT_AVAILABLE", "The Store is not open yet.");
   const db = requireDb(env);
@@ -195,29 +247,49 @@ export async function listPublishedStore(env: Env) {
     JOIN store_prices pr ON pr.id = pub.price_id
     WHERE pub.active = 1 AND pub.status = 'published' AND pub.stripe_mode = ?
       AND (pub.stock_mode = 'unlimited' OR pub.reserved_quantity + pub.sold_quantity < pub.stock_limit)
-    ORDER BY pub.published_at DESC, pub.id DESC`).bind(stripeMode ?? "unconfigured").all();
-  return { ok: true as const, status: 200 as const, products: result.results ?? [], checkoutEnabled: checkoutAccess(env).ok };
+    ORDER BY pub.published_at DESC, pub.id DESC`).bind(stripeMode ?? "unconfigured").all<PublicationRow>();
+  const available = (result.results ?? []).filter(row => deliverable(env, row));
+  const crates = available.filter(row => tierFor(row.product_key));
+  const crateMode = !crates.length ? null : stripeMode === "live" ? crateMarketFor(request) : stripeMode;
+  const crateOffers = crateMode === "restricted" ? [] : crateMode === "fixed"
+    ? crates.map(row => ({ ...row, description: "Fixed cosmetics for your Player Vault. Review the exact editions before payment." }))
+    : crates.map(row => ({ ...row, description: crateDescription(tierFor(row.product_key)!) }));
+  return { ok: true as const, status: 200 as const, products: available.filter(row => !tierFor(row.product_key)),
+    crateMode, crateOffers, checkoutEnabled: checkoutAccess(env).ok };
 }
+
+// A saved offer is not consent. Only a verified, paid Checkout event can confirm delivery.
+const CRATE_CHECKOUT = {
+  version: "stripe-crate-v1",
+  message: crateDeclaration + " I request immediate delivery and understand I lose my right to cancel when delivery starts, where applicable. " +
+    "[Terms](https://dayz-network.com/terms#supply-crates) · [Refunds](https://dayz-network.com/refunds#supply-crates)",
+} as const;
 
 export async function createOrResumeStoreCheckout(
   env: Env,
   request: Request,
   user: SessionUser,
-  input: { publicationId?: unknown; requestKey?: unknown; digitalDeliveryConsent?: unknown },
+  input: { publicationId?: unknown; requestKey?: unknown; digitalDeliveryConsent?: unknown; crateOffer?: unknown; crateConsent?: unknown; crateEligibility?: unknown },
   options: StoreCommerceOptions = {},
 ) {
   const access = checkoutAccess(env);
   if (!access.ok) return access;
+  const market = access.livemode ? crateMarketFor(request) : "test";
   const publicationId = identifier(input.publicationId);
   const requestKey = text(input.requestKey);
   if (!publicationId || !requestKey || !REQUEST_KEY.test(requestKey)) return failure(400, "INVALID_ORDER_REQUEST", "Choose a valid product and retry key.");
-  if (input.digitalDeliveryConsent !== true) return failure(400, "DELIVERY_CONSENT_REQUIRED", "Please confirm the digital delivery terms before checkout.");
+  const crateRequested = typeof input.crateOffer === "string" && input.crateOffer.length > 0;
+  if (input.crateEligibility !== undefined || input.crateConsent !== undefined || (crateRequested && input.digitalDeliveryConsent !== undefined)) {
+    return failure(409, "CRATE_ELIGIBILITY", "Reload the Vault to confirm eligibility at Stripe Checkout.");
+  }
+  if (crateRequested && market === "restricted") return failure(403, "CRATE_REGION", "Paid crates are unavailable for this location.");
+  if (input.digitalDeliveryConsent !== undefined) return failure(400, "REFRESH_STORE", "Refresh the Store to confirm delivery on Stripe.");
   const db = requireDb(env);
   const now = options.now ?? new Date();
   await expireAbandonedStoreOrders(db, now);
   let order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
     .bind(user.id, requestKey).first<OrderRow>();
-  if (order && (order.publication_id !== publicationId || !hasDeliveryConsent(order))) {
+  if (order && (order.publication_id !== publicationId || !canResumeCheckout(order, crateRequested))) {
     return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "This earlier checkout cannot be resumed. Please wait for it to expire before starting again.");
   }
   if (order && order.status !== "checkout_pending" && !(order.status === "checkout_ready" && order.stripe_checkout_session_id)) {
@@ -232,6 +304,7 @@ export async function createOrResumeStoreCheckout(
       if (!order) return failure(404, "PRODUCT_NOT_AVAILABLE", "That Store item is not currently available.");
     }
     if (!order && publication) {
+      if (!deliverable(env, publication)) return failure(409, "PRODUCT_PAUSED", "Delivery is unavailable for this item.");
       if (publication.stripe_mode !== access.mode || Boolean(publication.livemode) !== access.livemode) {
         return failure(409, "PUBLICATION_MODE_CHANGED", "That Store item is not published for the active Stripe mode.");
       }
@@ -249,14 +322,27 @@ export async function createOrResumeStoreCheckout(
         const orderId = `store_order_${createId(options)}`;
         const itemId = `store_item_${createId(options)}`;
         const orderNumber = `DZN-${now.toISOString().slice(0, 10).replaceAll("-", "")}-${createId(options).slice(0, 10).toUpperCase()}`;
-        const snapshot = JSON.stringify({ productKey: publication.product_key, name: publication.name,
+        const tier = tierFor(publication.product_key);
+        if (!tier && crateRequested) return failure(400, "INVALID_ORDER_REQUEST", "Choose this item in the Store.");
+        if (tier && (!crateRequested || isTestStripeModeOnProductionHost(env, request))) {
+          return failure(403, "CRATE_REVIEW_REQUIRED", "Refresh your Vault to see the current offer.");
+        }
+        const pack = tier ? await reserveCrate(db, user.id, tier, access.mode, market === "fixed") : null;
+        if (tier && !pack) return failure(409, "CRATE_UNAVAILABLE", "Finish your earlier checkout or choose another tier.");
+        const review = tier && pack ? crateReview(tier, pack.crate.poolSize, market === "fixed" ? pack.crate.items : undefined) : null;
+        if (tier && (!review || review.consent !== input.crateOffer)) {
+          return failure(409, "CRATE_REVIEW_REQUIRED", "Refresh your Vault and confirm the current offer.");
+        }
+        const snapshot = JSON.stringify({
+          productKey: publication.product_key, name: publication.name,
           productType: publication.product_type, fulfilmentKind: publication.fulfilment_kind,
           publicationId, accountBound: true, noCompetitiveAdvantage: true,
-          digitalDeliveryConsent: { version: STORE_DELIVERY_CONSENT_VERSION, text: STORE_DELIVERY_CONSENT_TEXT,
-            receiptText: STORE_DELIVERY_RECEIPT_TEXT, acceptedAt: now.toISOString() } });
+          ...(pack ? { crate: pack.crate, crateReview: review, crateCheckout: CRATE_CHECKOUT } : { itemCheckout: STORE_ITEM_CHECKOUT }),
+        });
         const checkoutExpiresAt = Math.floor(now.getTime() / 1000) + CHECKOUT_RESERVATION_SECONDS;
         try {
           const writes = await db.batch([
+            ...(pack ? [pack.guard] : []),
             db.prepare(`INSERT INTO store_commerce_orders (id, order_number, purchasing_user_id, publication_id,
               request_key, status, stripe_mode, livemode, subtotal_amount_minor, tax_amount_minor,
               total_amount_minor, immutable_item_snapshot_json, reservation_expires_at, created_at, updated_at)
@@ -276,6 +362,7 @@ export async function createOrResumeStoreCheckout(
           order = await db.prepare("SELECT * FROM store_commerce_orders WHERE purchasing_user_id = ? AND request_key = ? LIMIT 1")
             .bind(user.id, requestKey).first<OrderRow>();
           if (!order) {
+            if (pack && /integer overflow/i.test(message)) return failure(409, "CRATE_REVIEW_REQUIRED", "Your available rewards changed. Refresh and review the current offer.");
             if (/sold out/i.test(message)) return failure(409, "PRODUCT_SOLD_OUT", "That Store item has just sold out.");
             if (/purchase limit/i.test(message)) return failure(409, "PURCHASE_LIMIT_REACHED", "This account has already reached the purchase limit for that item.");
             return failure(503, "ORDER_WRITE_FAILED", "The order could not be safely recorded.");
@@ -286,21 +373,33 @@ export async function createOrResumeStoreCheckout(
     }
   }
   if (!order) return failure(503, "ORDER_UNAVAILABLE", "The order could not be loaded.");
-  if (order.publication_id !== publicationId || !hasDeliveryConsent(order)) {
+  if (order.publication_id !== publicationId || !canResumeCheckout(order, crateRequested)) {
     return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "This earlier checkout cannot be resumed. Please wait for it to expire before starting again.");
   }
   if (order.stripe_mode !== access.mode || Boolean(order.livemode) !== access.livemode) {
     return failure(409, "ORDER_MODE_CHANGED", "This order was prepared for a different Stripe mode and cannot be reused.");
   }
-  if (order.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);
-  if (order.status !== "checkout_pending") {
+  if (order.status !== "checkout_pending" && !(order.stripe_checkout_session_id && order.status === "checkout_ready")) {
     return failure(409, "ORDER_EXPIRED", "That checkout attempt has ended. Start a new checkout for the item.");
   }
   const publication = await readPublication(db, order.publication_id, false);
-  if (!publication) return failure(409, "PRODUCT_PAUSED", "That Store item is no longer available.");
+  if (!publication || !deliverable(env, publication)) return failure(409, "PRODUCT_PAUSED", "That Store item is no longer available.");
   if (publication.stripe_mode !== access.mode || Boolean(publication.livemode) !== access.livemode) {
     return failure(409, "PUBLICATION_MODE_CHANGED", "That Store item is not published for the active Stripe mode.");
   }
+  const orderTier = tierFor(publication.product_key);
+  if (orderTier) {
+    const snapshot = JSON.parse(order.immutable_item_snapshot_json);
+    if ((snapshot.crate?.fixed === true) !== (market === "fixed")) {
+      return failure(409, "ORDER_CONSENT_RESTART_REQUIRED", "The crate format has changed. Wait for the previous checkout to expire and review the new offer.");
+    }
+    const review = crateReview(orderTier, snapshot.crate?.poolSize, market === "fixed" ? snapshot.crate.items : undefined);
+    if (!review || input.crateOffer !== review.consent || snapshot.crateReview?.consent !== review.consent ||
+        snapshot.crateReview?.terms !== review.terms || isTestStripeModeOnProductionHost(env, request)) {
+      return failure(403, "CRATE_REVIEW_REQUIRED", "Refresh your Vault to see the current offer.");
+    }
+  }
+  if (order.stripe_checkout_session_id && order.status === "checkout_ready") return resumeCheckout(env, order, options);
   const appUrl = getAppUrl(env, request);
   const checkoutExpiresAt = Math.floor(new Date(order.reservation_expires_at).getTime() / 1000);
   const params: Record<string, string | number> = {
@@ -308,6 +407,9 @@ export async function createOrResumeStoreCheckout(
     "line_items[0][price]": publication.stripe_price_id,
     "line_items[0][quantity]": 1,
     "allowed_payment_method_types[0]": "card",
+    ...(orderTier && access.livemode ? { "payment_method_options[card][request_three_d_secure]": "any" } : {}),
+    "consent_collection[terms_of_service]": "required",
+    "custom_text[terms_of_service_acceptance][message]": orderTier ? CRATE_CHECKOUT.message : STORE_ITEM_CHECKOUT.message,
     "adaptive_pricing[enabled]": "false",
     client_reference_id: order.id,
     "metadata[dzn_store_order_id]": order.id,
@@ -316,8 +418,9 @@ export async function createOrResumeStoreCheckout(
     "payment_intent_data[metadata][dzn_store_order_id]": order.id,
     "payment_intent_data[metadata][dzn_store_user_id]": user.id,
     expires_at: checkoutExpiresAt,
-    success_url: `${appUrl}/store?store=success&order=${encodeURIComponent(order.id)}`,
-    cancel_url: `${appUrl}/store?store=cancelled&order=${encodeURIComponent(order.id)}`,
+    success_url: tierFor(publication.product_key) ? `${appUrl}/player/cabinet?drop=${encodeURIComponent(order.id)}#crates`
+      : `${appUrl}/store?store=success&order=${encodeURIComponent(order.id)}`,
+    cancel_url: orderTier ? `${appUrl}/player/cabinet#crates` : `${appUrl}/store?store=cancelled&order=${encodeURIComponent(order.id)}`,
   };
   const createCheckout = options.createCheckout ?? ((body, key) => stripeFormRequest<CheckoutSession>(env, "/checkout/sessions", body, { idempotencyKey: key, apiVersion: STORE_STRIPE_API_VERSION }));
   let session: CheckoutSession;
@@ -332,11 +435,20 @@ export async function createOrResumeStoreCheckout(
   return checkoutSuccess(order, session);
 }
 
-function hasDeliveryConsent(order: OrderRow) {
+function canResumeCheckout(order: OrderRow, crateRequested: boolean) {
   try {
-    const snapshot = JSON.parse(order.immutable_item_snapshot_json) as { digitalDeliveryConsent?: { version?: unknown; text?: unknown; receiptText?: unknown; acceptedAt?: unknown } };
+    const snapshot = JSON.parse(order.immutable_item_snapshot_json);
+    if (crateRequested || snapshot.crate || snapshot.crateCheckout) {
+      return crateRequested && !!snapshot.crate && !!tierFor(snapshot.productKey)
+        && snapshot.crateCheckout?.version === CRATE_CHECKOUT.version && snapshot.crateCheckout.message === CRATE_CHECKOUT.message;
+    }
+    if (snapshot.itemCheckout) {
+      return !tierFor(snapshot.productKey) && snapshot.itemCheckout.version === STORE_ITEM_CHECKOUT.version
+        && snapshot.itemCheckout.message === STORE_ITEM_CHECKOUT.message && snapshot.itemCheckout.receiptText === STORE_ITEM_CHECKOUT.receiptText;
+    }
+    // Honour previously accepted orders only if their original Stripe session already exists.
     const consent = snapshot.digitalDeliveryConsent;
-    return consent?.version === STORE_DELIVERY_CONSENT_VERSION && consent.text === STORE_DELIVERY_CONSENT_TEXT && consent.receiptText === STORE_DELIVERY_RECEIPT_TEXT
+    return !!order.stripe_checkout_session_id && consent?.version === STORE_DELIVERY_CONSENT_VERSION && consent.text === STORE_DELIVERY_CONSENT_TEXT && consent.receiptText === STORE_DELIVERY_RECEIPT_TEXT
       && typeof consent.acceptedAt === "string" && Number.isFinite(Date.parse(consent.acceptedAt));
   } catch {
     return false;
@@ -367,6 +479,11 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
         ? await db.prepare("SELECT * FROM store_commerce_orders WHERE stripe_payment_intent_id = ?").bind(paymentIntentId).first<OrderRow>()
         : null;
   }
+  // Existing sessions from before hosted confirmation retain their original delivery agreement.
+  const snapshot = order && JSON.parse(order.immutable_item_snapshot_json);
+  const hostedCheckout = snapshot?.crateCheckout ?? snapshot?.itemCheckout;
+  const confirmationKey = snapshot?.crateCheckout ? "crateConfirmation" : "itemConfirmation";
+  let confirmed = false;
   const eventLive = event.livemode === true;
   const disputeId = event.type.startsWith("charge.dispute.") ? stripeId(object.id) : null;
   const disputeOutcome = event.type === "charge.dispute.closed" ? text(object.status) : null;
@@ -379,6 +496,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
     : false;
   let processingStatus: "processed" | "ignored" | "manual_review" = "ignored";
   const statements = [] as D1PreparedStatement[];
+  let checkingCrate = false;
   const now = new Date().toISOString();
   const eventId = `store_event_${crypto.randomUUID()}`;
   if (order && Boolean(order.livemode) !== eventLive) {
@@ -392,11 +510,14 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
       .bind(paidPaymentIntent, paymentStatus, now, now, order.id));
   }
   else if (order && event.type === "checkout.session.completed"
-    && (["checkout_ready", "expired"].includes(order.status) || completionAfterFavorableClose)) {
+    && (["checkout_ready", "expired"].includes(order.status) || completionAfterFavorableClose
+      || (hostedCheckout && order.status === "disputed"))) {
     const amount = Number(object.amount_total);
     const paymentStatus = text(object.payment_status);
     const sessionId = stripeId(object.id);
-    if (sessionId !== order.stripe_checkout_session_id || paymentStatus !== "paid" || amount !== order.total_amount_minor || text(object.currency)?.toLowerCase() !== "gbp") {
+    if (!sessionId || (hostedCheckout && (record(object.consent).terms_of_service !== "accepted"
+      || !paymentIntentId || (order.stripe_payment_intent_id && order.stripe_payment_intent_id !== paymentIntentId)))
+      || sessionId !== order.stripe_checkout_session_id || paymentStatus !== "paid" || amount !== order.total_amount_minor || text(object.currency)?.toLowerCase() !== "gbp") {
       processingStatus = "manual_review";
       const paidPaymentIntent = paymentStatus === "paid" ? stripeId(object.payment_intent) : null;
       statements.push(db.prepare(`UPDATE store_commerce_orders
@@ -404,7 +525,12 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
           paid_at = CASE WHEN ? = 'paid' THEN COALESCE(paid_at, ?) ELSE paid_at END, updated_at = ?
         WHERE id = ? AND status IN ('checkout_ready','expired')`)
         .bind(paidPaymentIntent, paymentStatus, now, now, order.id));
+    } else if (order.status === "disputed") {
+      // Record the verified payment in this event, but defer any grant to a favourable close.
+      confirmed = true;
+      processingStatus = "processed";
     } else {
+      confirmed = Boolean(hostedCheckout);
       const publication = await db.prepare(`SELECT stock_mode, stock_limit, reserved_quantity, sold_quantity
         FROM store_catalog_publications WHERE id = ?`).bind(order.publication_id).first<{
           stock_mode: string; stock_limit: number | null; reserved_quantity: number; sold_quantity: number;
@@ -420,7 +546,12 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
         processingStatus = "processed";
         const paymentIntent = stripeId(object.payment_intent);
         const fulfilmentId = `store_fulfilment_${crypto.randomUUID()}`;
-        const entitlementKey = `dzn_store_${await orderProductKey(db, order.id)}_${order.id}`;
+        const productKey = await orderProductKey(db, order.id);
+        const entitlementKey = `dzn_store_${productKey}_${order.id}`;
+        if (tierFor(productKey)) {
+          checkingCrate = true;
+          statements.push(uniqueDelivery(db, order.purchasing_user_id, productKey, order.id, order.stripe_mode));
+        }
         statements.push(
           db.prepare(`UPDATE store_commerce_orders SET status = 'fulfilled', stripe_payment_intent_id = ?, paid_at = ?, fulfilled_at = ?, updated_at = ?
             WHERE id = ? AND (status IN ('checkout_ready','expired') OR (status = 'manual_review'
@@ -453,13 +584,26 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
     statements.push(
       db.prepare("UPDATE store_commerce_orders SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('checkout_pending','checkout_ready')").bind(now, order.id),
     );
+  } else if (order && event.type === "charge.dispute.closed" && favorableDisputeClose && hostedCheckout &&
+    !await db.prepare(`SELECT 1 FROM store_commerce_events WHERE order_id = ? AND event_type = 'checkout.session.completed'
+      AND livemode = ? AND json_extract(safe_summary_json, ?) = ? AND json_extract(safe_summary_json, ?) = 1 LIMIT 1`)
+      .bind(order.id, order.livemode, `$.${confirmationKey}.version`, hostedCheckout.version, `$.${confirmationKey}.accepted`).first()) {
+    // A dispute can arrive before Checkout. Wait for the matching signed completion.
+    processingStatus = "manual_review";
+    statements.push(db.prepare(`UPDATE store_commerce_orders SET status = 'manual_review', updated_at = ?
+      WHERE id = ? AND status IN ('checkout_pending','checkout_ready','paid','fulfilment_pending','expired','disputed')`).bind(now, order.id));
   } else if (order && event.type === "charge.dispute.closed" && favorableDisputeClose) {
     const existingFulfilment = await db.prepare("SELECT id FROM store_commerce_fulfilments WHERE order_id = ?")
       .bind(order.id).first<{ id: string }>();
     processingStatus = ["disputed", "fulfilled"].includes(order.status) ? "processed" : "manual_review";
       const paymentIntent = stripeId(object.payment_intent) ?? order.stripe_payment_intent_id;
       const fulfilmentId = existingFulfilment?.id ?? `store_fulfilment_${crypto.randomUUID()}`;
-      const entitlementKey = `dzn_store_${await orderProductKey(db, order.id)}_${order.id}`;
+      const productKey = await orderProductKey(db, order.id);
+      const entitlementKey = `dzn_store_${productKey}_${order.id}`;
+      if (tierFor(productKey)) {
+        checkingCrate = true;
+        statements.push(uniqueDelivery(db, order.purchasing_user_id, productKey, order.id, order.stripe_mode));
+      }
       statements.push(
         db.prepare(`UPDATE store_commerce_orders SET status = 'fulfilled', stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, ?),
           paid_at = COALESCE(paid_at, ?), fulfilled_at = COALESCE(fulfilled_at, ?), updated_at = ?
@@ -540,6 +684,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
     }
   }
   const safeSummary = JSON.stringify({ eventType: event.type, orderLinked: Boolean(order), livemode: eventLive,
+    ...(confirmed ? { [confirmationKey]: { version: hostedCheckout.version, source: "stripe_checkout", accepted: true } } : {}),
     dispute: disputeId ? { id: disputeId, outcome: disputeOutcome } : null,
     providerReferences: { session: Boolean(stripeId(object.id)), paymentIntent: Boolean(paymentIntentId) } });
   statements.unshift(db.prepare(`INSERT INTO store_commerce_events (id, stripe_event_id, order_id, event_type, livemode,
@@ -549,6 +694,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
   try {
     results = await db.batch(statements);
   } catch (error) {
+    const overlap = checkingCrate && /integer overflow/i.test(String(error));
     const wonDisputeWithoutFulfilment = order?.status === "disputed" && event.type === "charge.dispute.closed"
       && favorableDisputeClose
       && !(await db.prepare("SELECT id FROM store_commerce_fulfilments WHERE order_id = ?").bind(order.id).first());
@@ -561,7 +707,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
     const restorationCapacityWasTaken = restorationPublication?.stock_mode === "finite"
       && Number(restorationPublication.reserved_quantity) + Number(restorationPublication.sold_quantity)
         >= Number(restorationPublication.stock_limit);
-    if (wonDisputeWithoutFulfilment && restorationCapacityWasTaken) {
+    if (wonDisputeWithoutFulfilment && (restorationCapacityWasTaken || overlap)) {
       processingStatus = "manual_review";
       const fallback = await db.batch([
         db.prepare(`INSERT INTO store_commerce_events (id, stripe_event_id, order_id, event_type, livemode,
@@ -582,7 +728,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
       : null;
     const capacityWasTaken = publication?.stock_mode === "finite"
       && Number(publication.reserved_quantity) + Number(publication.sold_quantity) >= Number(publication.stock_limit);
-    if (!latePaidSession || !capacityWasTaken) throw error;
+    if (!(latePaidSession && capacityWasTaken) && !(overlap && event.type === "checkout.session.completed")) throw error;
     processingStatus = "manual_review";
     const fallback = await db.batch([
       db.prepare(`INSERT INTO store_commerce_events (id, stripe_event_id, order_id, event_type, livemode,
@@ -590,7 +736,7 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
         .bind(eventId, event.id, order!.id, event.type, eventLive ? 1 : 0, await sha256(rawBody), processingStatus, safeSummary, now, now),
       db.prepare(`UPDATE store_commerce_orders
         SET status = 'manual_review', stripe_payment_intent_id = ?, paid_at = ?, updated_at = ?
-        WHERE id = ? AND status = 'expired'`).bind(stripeId(object.payment_intent), now, now, order!.id),
+        WHERE id = ? AND status IN ('expired','checkout_ready')`).bind(stripeId(object.payment_intent), now, now, order!.id),
     ]);
     if (fallback.some((result) => !result.success)) throw error;
     return { duplicate: false, processingStatus };
@@ -600,15 +746,26 @@ export async function reconcileStoreWebhook(env: Env, event: StripeEvent, rawBod
 }
 
 export async function listStorePurchases(env: Env, user: SessionUser) {
-  const result = await requireDb(env).prepare(`SELECT o.id, o.order_number, o.status, o.currency, o.total_amount_minor,
+  const db = requireDb(env);
+  const mode = configuredStripeMode(env);
+  const history = db.prepare(`SELECT o.id, o.order_number, o.status, o.currency, o.total_amount_minor,
     o.created_at, o.paid_at, o.fulfilled_at, i.product_name, i.fulfilment_kind,
     r.receipt_number, r.status AS receipt_status, r.issued_at,
     e.entitlement_key, e.status AS entitlement_status, e.granted_at AS entitlement_granted_at
     FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id = o.id
     LEFT JOIN store_commerce_receipts r ON r.order_id = o.id
     LEFT JOIN store_commerce_entitlements e ON e.order_id = o.id
-    WHERE o.purchasing_user_id = ? ORDER BY o.created_at DESC LIMIT 100`).bind(user.id).all();
-  return { ok: true as const, purchases: result.results ?? [] };
+    WHERE o.purchasing_user_id = ? ORDER BY o.created_at DESC LIMIT 100`).bind(user.id);
+  // A permanent unlock can be older than the latest 100 checkout attempts.
+  const ownership = db.prepare(`SELECT DISTINCT e.product_key
+    FROM store_commerce_entitlements e
+    JOIN store_commerce_orders o ON o.id = e.order_id AND o.purchasing_user_id = e.purchasing_user_id
+    WHERE e.purchasing_user_id = ? AND e.status = 'active' AND e.reversed_at IS NULL
+      AND o.status = 'fulfilled' AND o.stripe_mode = ? AND o.livemode = ?`)
+    .bind(user.id, mode, mode === "live" ? 1 : 0);
+  const [result, owned] = await db.batch<Record<string, unknown>>([history, ownership]);
+  return { ok: true as const, purchases: result.results ?? [],
+    ownedProductKeys: (owned.results ?? []).map(row => row.product_key).filter(key => typeof key === "string") };
 }
 
 async function expireAbandonedStoreOrders(db: D1Database, now: Date) {
@@ -698,8 +855,11 @@ async function resumeCheckout(env: Env, order: OrderRow, options: StoreCommerceO
 function validateCheckoutSession(session: CheckoutSession, order: OrderRow, livemode: boolean, expectedExpiresAt?: number) {
   let url: URL;
   try { url = new URL(session.url ?? ""); } catch { return failure(503, "INVALID_CHECKOUT_SESSION", "Stripe returned an invalid checkout session."); }
+  const snapshot = JSON.parse(order.immutable_item_snapshot_json);
   if (!STRIPE_SESSION.test(session.id) || session.mode !== "payment" || session.status !== "open" || session.livemode !== livemode ||
     session.client_reference_id !== order.id || session.metadata?.dzn_store_order_id !== order.id ||
+    (order.stripe_checkout_session_id && order.stripe_checkout_session_id !== session.id) ||
+    ((snapshot.crateCheckout || snapshot.itemCheckout) && session.consent_collection?.terms_of_service !== "required") ||
     url.protocol !== "https:" || url.hostname !== "checkout.stripe.com" || url.username || url.password || url.port ||
     !Number.isSafeInteger(session.expires_at) || Number(session.expires_at) <= Math.floor(Date.now() / 1000) ||
     (expectedExpiresAt !== undefined && session.expires_at !== expectedExpiresAt)) {

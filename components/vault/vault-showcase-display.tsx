@@ -1,5 +1,13 @@
 "use client";
 
+import { CardPortrait } from "@/components/player/survivor-card";
+import cardStyles from "@/components/player/survivor-card.module.css";
+import { starter } from "@/lib/survivor";
+import { SurvivorPanel } from "./survivor";
+import { ArtMotion } from "./art-motion";
+import { VaultInitials } from "./supply-art";
+import { FieldBanner } from "@/components/store/field-art";
+import { fieldFromVault } from "@/lib/store-field-series";
 import { Check, Scan, ShieldCheck } from "lucide-react";
 import type { PublicVaultShowcase, VaultCatalogItem, VaultScope } from "@/lib/vault";
 import { CollectibleArt, CollectibleHero, collectibleStyle } from "./collectible-art";
@@ -13,14 +21,26 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
   onInspect: (item: VaultCatalogItem) => void;
 }) {
   const { hero, supporting, scene } = showcase.slots;
+  const theme = fieldFromVault(scene?.id);
+  const finish = showcase.card?.finish ?? "glacier";
+  const callingCard = fieldFromVault(hero?.id);
   return (
     <>
+      {scope === "player" && (showcase.survivor || showcase.card) &&
+        <SurvivorPanel outfit={showcase.survivor ?? starter<VaultCatalogItem>()} onInspect={onInspect}>
+          <div className={cardStyles.card} data-finish={finish}>
+            <CardPortrait name={displayName} caption={showcase.survivor?.showcase === "weapon" ? "Weapon showcase" : "Survivor"} showcase={showcase} finish={finish}/>
+          </div>
+        </SurvivorPanel>}
+      {theme && <FieldBanner design={theme} label={displayName} motion={motion} />}
       {hero ? (
-        <section className={styles.stage} data-scene={scene?.effect ?? "none"} style={collectibleStyle(hero)} aria-label="Featured collectible">
+        <section className={styles.stage} data-scene={scene?.effect ?? "none"} style={{ ...collectibleStyle(hero), ...(theme ? { background: `linear-gradient(90deg,#07091290,#070912f2), url("${theme.image}") center 22% / cover` } : {}) }} aria-label="Featured collectible">
+          {theme && <ArtMotion scene={theme.weather}/>}
           <CollectibleHero item={hero} motion={motion} />
           <div className={styles.inspection}>
+            {callingCard?.type === "calling_card_pack" && <FieldBanner design={callingCard} label={displayName} motion={motion} />}
             <div className={styles.identity}>
-              <div className={styles.avatar} aria-hidden="true">{displayName.trim().slice(0, 2).toUpperCase()}</div>
+              <VaultInitials name={displayName} items={[showcase.survivor?.showcase === "weapon" ? showcase.survivor.benchFrame : showcase.survivor?.frame, hero, ...supporting]} className={styles.avatar} />
               <div><strong>{displayName}</strong><small>{scope === "server" ? "Server showcase" : "Player showcase"}</small></div>
               <span className={styles.ownedTag}><Check aria-hidden="true" />Owned</span>
             </div>
@@ -38,6 +58,7 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
             <CollectibleArt item={item} motion={motion} />
             <span className={styles.rarity}>{item.rarity}</span><span className={styles.inspectLabel}><Scan aria-hidden="true" />Inspect</span>
           </button>
+          {fieldFromVault(item.id)?.type === "calling_card_pack" && <FieldBanner design={fieldFromVault(item.id)!} label={displayName} motion={motion} />}
           <div className={styles.itemInfo}><h3>{item.name}</h3><p>{item.edition}</p></div>
         </article> : null)}
       </div> : null}

@@ -433,6 +433,25 @@ async function runNitradoReadFallbackTests() {
   ].join("\n");
   const originalFetch = globalThis.fetch;
   try {
+    const xboxName = latestAdm.replace("_PS4_", "_X1_");
+    const xboxPath = "dayzxb/config/" + xboxName;
+    const dirs = new Set<string>();
+    const xboxFetch = mockNitradoFetch({ game: "dayzxb", logFiles: [xboxPath], seekFails: true,
+      acceptedDownloadPath: xboxPath, downloadSucceeds: true, directDownloadText: true, admText, adminLogsPayload: admText });
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname.endsWith("/file_server/list")) dirs.add(url.searchParams.get("dir") ?? "");
+      return xboxFetch(input, init);
+    };
+    const xbox = await fetchReadableNitradoAdmFiles("unit-token", "12345", {
+      mode: "sample", maxFiles: 1, maxListDirs: 1, maxListSearches: 1, maxPathVariants: 1,
+      preferredAdmPath: xboxPath, directPreferredFirst: false, broadLogFallback: false,
+    });
+    assert.deepEqual([...dirs], ["dayzxb/config"]);
+    assert.equal(xbox.newestAdmFileName, xboxName);
+    assert.equal(xbox.files[0]?.name, xboxName);
+    assert.ok(xbox.files[0]?.lines.some(line => line.includes("is connected")));
+
     globalThis.fetch = mockNitradoFetch({
       logFiles: [`dayzps/config/${oldAdm}`, admPath],
       seekFails: true,
@@ -631,6 +650,7 @@ async function runNitradoReadFallbackTests() {
 }
 
 function mockNitradoFetch(options: {
+  game?: string;
   logFiles: string[];
   seekFails: boolean;
   seekSucceedsWithoutRaw?: boolean;
@@ -659,7 +679,7 @@ function mockNitradoFetch(options: {
         data: {
           gameserver: {
             username: "gameserver-unit",
-            game: "dayzps",
+            game: options.game ?? "dayzps",
             name: "Pandora Test",
             game_specific: {
               log_files: options.logFiles,

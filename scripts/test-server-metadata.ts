@@ -7,6 +7,8 @@ assert.equal(detectServerModeFromText(["NukeTown DEATHMATCH"]), "DEATHMATCH");
 assert.equal(detectServerModeFromText(["Weekend raids KOS faction wars"]), "PVP");
 assert.equal(detectServerModeFromText(["No KOS roleplay survival"]), "PVE");
 assert.equal(detectServerModeFromText(["PvP weekdays and PvE safe zones"]), "PVP / PVE");
+assert.equal(detectServerModeFromText(["Official Survival", "KOS"]), "SURVIVAL");
+assert.equal(detectServerModeFromText(["Survival"]), "SURVIVAL");
 assert.equal(detectServerModeFromText(["quiet community server"]), "SURVIVAL");
 assert.equal(detectPlatform("dayzps"), "PlayStation", "Nitrado's DayZ PlayStation game code must populate the public platform label.");
 assert.equal(detectPlatform("dayzxb"), "Xbox", "Nitrado's DayZ Xbox game code must populate the public platform label.");
@@ -175,7 +177,7 @@ assert.equal(dashboardSource.includes("void onRefreshRef.current()"), true);
 const homepageSource = readFileSync("components/dzn/dzn-landing-page.tsx", "utf8");
 const networkOverviewBlock = homepageSource.slice(
   homepageSource.indexOf("function NetworkOverview"),
-  homepageSource.indexOf("function NetworkPulse"),
+  homepageSource.indexOf("function EventLeaderboardPanel"),
 );
 assert.equal(homepageSource.includes("value: dataPending ? \"Syncing\" : formatNumber(playersOnline)"), true);
 assert.equal(homepageSource.includes("Awaiting ADM data"), false);

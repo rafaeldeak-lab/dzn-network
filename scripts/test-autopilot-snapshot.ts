@@ -11,8 +11,10 @@ async function main() {
   try {
     const db = await mf.getD1Database("DB");
     await db.prepare(readFileSync("migrations/0118_autopilot_status.sql", "utf8").replace(/^--.*$/gm, "")).run();
-    await db.prepare("CREATE TABLE autopilot_owner_authorizations (id TEXT, state TEXT, base_sha TEXT, head_sha TEXT, expires_at TEXT)").run();
-    await db.prepare(readFileSync("migrations/0120_autopilot_owner_decision_lookup.sql", "utf8").replace(/^--.*$/gm, "")).run();
+    for (const file of ["0123_autopilot_owner_authorizations.sql", "0124_autopilot_owner_decision_lookup.sql"]) {
+      const sql = readFileSync("migrations/" + file, "utf8").replace(/^--.*$/gm, "");
+      for (const statement of sql.split(";").filter(part => part.trim())) await db.prepare(statement).run();
+    }
     const costs: Array<{ rowsRead: number; rowsWritten: number }> = [];
     const probeCosts: Array<{ rowsRead: number; rowsWritten: number }> = [];
     let statements = 0;
@@ -91,11 +93,14 @@ async function main() {
     assert.equal((await post(probe, broker, broker)).status, 401);
     assert.equal(statements, beforeProbe, "An unauthenticated probe cannot write status or query decisions.");
     assert.deepEqual(await (await post(probe, broker, ownerSecret)).json(), { ok: true, ownerDecisionAvailable: false });
-    await db.prepare("INSERT INTO autopilot_owner_authorizations VALUES (?, 'authorized', ?, ?, ?)")
-      .bind("first", baseSha, headSha, new Date(now + 60_000).toISOString()).run();
+    const insertDecision = (id: string, pr: number) => db.prepare(
+      "INSERT INTO autopilot_owner_authorizations (id,owner_discord_id,pull_request_number,state,base_sha,head_sha,created_at,expires_at) VALUES (?, 'fixture', ?, 'authorized', ?, ?, ?, ?)"
+    ).bind(id, pr, baseSha, headSha, new Date(now).toISOString(), new Date(now + 60_000).toISOString()).run();
+    await insertDecision("first", 101);
     assert.deepEqual(await (await post(probe, broker, ownerSecret)).json(), { ok: true, ownerDecisionAvailable: true });
-    await db.prepare("INSERT INTO autopilot_owner_authorizations VALUES (?, 'authorized', ?, ?, ?)")
-      .bind("duplicate", baseSha, headSha, new Date(now + 60_000).toISOString()).run();
+    await assert.rejects(insertDecision("duplicate", 101), /UNIQUE/i);
+    // Separate PRs can share a commit pair. The pair-only probe must refuse ambiguity.
+    await insertDecision("second", 102);
     assert.equal((await post(probe, broker, ownerSecret)).status, 503, "Ambiguous decisions fail closed.");
     env.DZN_AUTOPILOT_OWNER_AUTH_ENABLED = "false";
     assert.equal((await post(probe, broker, ownerSecret)).status, 401);

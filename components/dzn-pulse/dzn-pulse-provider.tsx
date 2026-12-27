@@ -1,5 +1,9 @@
 "use client";
 
+import { FollowUpdates, useFollowedRelease, markReleaseRead } from "../comms/release-alerts";
+import { DZN_OFFICIAL_UPDATES } from "@/lib/dzn-updates";
+import { PriceCopy } from "../billing/local-price";
+
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -421,18 +425,27 @@ export function DznPulseProvider({
 
 export function DznPulseBell({ className = "" }: { className?: string }) {
   const pulse = usePulseContextOptional();
+  const newRelease=useFollowedRelease();
   if (!pulse?.enabled) return null;
-  const visibleCount = pulse.unreadCount > 99 ? "99+" : String(pulse.unreadCount);
+  const count=pulse.unreadCount+Number(newRelease);
+  const visibleCount=count>99?"99+":String(count);
   return (
     <button
       type="button"
       data-dzn-pulse-bell
-      onClick={pulse.openDrawer}
-      aria-label={pulse.unreadCount > 0 ? `Open DZN Pulse notifications, ${visibleCount} unread` : "Open DZN Pulse notifications"}
+      onClick={(event) => {
+        const menu = event.currentTarget.closest("nav")?.querySelector<HTMLDetailsElement>("details.dzn-header-mobile-menu[open]");
+        if (menu) {
+          menu.open = false;
+          menu.querySelector("summary")?.focus();
+        }
+        pulse.openDrawer();
+      }}
+      aria-label={count > 0 ? `Open DZN Pulse notifications, ${visibleCount} unread` : "Open DZN Pulse notifications"}
       className={`relative grid h-9 w-9 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-200 transition hover:border-violet-300/35 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300/60 ${className}`}
     >
       <Bell className="h-4 w-4" />
-      {pulse.unreadCount > 0 ? (
+      {count > 0 ? (
         <span className="absolute -right-1 -top-1 min-w-5 rounded-full border border-red-100 bg-red-600 px-1.5 py-0.5 text-[9px] font-black leading-none text-white shadow-[0_0_18px_rgba(239,29,40,0.85)]">
           {visibleCount}
         </span>
@@ -482,7 +495,7 @@ function DznPulseDrawer() {
   if (!drawerOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[80] flex justify-end bg-black/58 backdrop-blur-sm" onMouseDown={(event) => {
+    <div className="fixed inset-0 z-[130] flex justify-end bg-black/58 backdrop-blur-sm" onMouseDown={(event) => {
       if (event.target === event.currentTarget) closeDrawer();
     }}>
       <aside
@@ -508,6 +521,13 @@ function DznPulseDrawer() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div className="mb-4 rounded-xl border border-violet-300/20 bg-violet-500/[.07] p-3">
+            <a className="block text-xs font-bold text-violet-200" href="/community#dzn-updates" onClick={closeDrawer}>
+              DZN Updates <ChevronRight className="inline size-4"/>
+              <span className="my-2 block text-sm text-white">{DZN_OFFICIAL_UPDATES[0].title}</span>
+            </a>
+            <FollowUpdates/>
+          </div>
           {pulse.notificationsLoading && !pulse.notifications.length ? <NotificationSkeleton /> : null}
           {pulse.notificationsError ? <NotificationErrorState message={pulse.notificationsError} onRetry={pulse.refreshNotifications} /> : null}
           {!pulse.notificationsLoading && !pulse.notificationsError && !pulse.notifications.length ? <NotificationEmptyState /> : null}
@@ -519,7 +539,7 @@ function DznPulseDrawer() {
         </div>
 
         <div className="sticky bottom-0 grid gap-2 border-t border-white/10 bg-[#050812]/98 p-4 backdrop-blur-xl sm:grid-cols-[1fr_auto]">
-          <button type="button" onClick={() => void pulse.markAllRead()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-4 text-xs font-black uppercase text-zinc-100 transition hover:border-violet-300/35 hover:bg-violet-500/14">
+          <button type="button" onClick={() => {markReleaseRead();void pulse.markAllRead();}} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-4 text-xs font-black uppercase text-zinc-100 transition hover:border-violet-300/35 hover:bg-violet-500/14">
             <Check className="h-4 w-4" />
             Mark all as read
           </button>
@@ -587,7 +607,7 @@ function NotificationCard({ notification, onClick }: { notification: PulseNotifi
             <span className={`text-[10px] font-black uppercase ${tone.label}`}>{notification.category_label}</span>
           </span>
           <span className="mt-1 block text-sm font-black uppercase leading-5 text-white">{notification.title}</span>
-          <span className="mt-1 block text-xs font-bold leading-5 text-zinc-300">{notification.body}</span>
+          <span className="mt-1 block text-xs font-bold leading-5 text-zinc-300">{notification.type === "billing_payment_setup" && notification.body ? <PriceCopy>{notification.body}</PriceCopy> : notification.body}</span>
           <span className="mt-3 flex items-center gap-2 text-[10px] font-bold uppercase text-zinc-500">
             <Clock className="h-3.5 w-3.5" />
             {formatTimeAgo(notification.created_at)}

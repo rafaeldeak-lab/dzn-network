@@ -4,7 +4,6 @@ import { Check, ChevronRight, Gift, LockKeyhole, Sparkles } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import type { VaultCatalogItem, VaultScope } from "@/lib/vault";
-import { VAULT_REWARD_ART_ROADMAP_SUMMARY } from "@/lib/vault-reward-roadmap";
 import { CollectibleHero, collectibleStyle } from "./collectible-art";
 import styles from "./vault-cabinet.module.css";
 
@@ -97,7 +96,7 @@ export function VaultOpeningExperience({
     <div className={styles.openingBackdrop} aria-hidden="true"><span /><span /><span /></div>
     <header className={styles.openingHeader}>
       <div><p className={styles.eyebrow}>DZN Vault / First unlock</p><h2 id="vault-opening-title">Open your first cache</h2><p>{scope === "player" ? "A private reward journey, then your Player Vault." : "A private reward journey, then your Server Vault."}</p></div>
-      <div className={styles.openingBadges}><span className={styles.openingGuarantee}><LockKeyhole aria-hidden="true" />Cosmetic only · no competitive advantage</span><span>{VAULT_REWARD_ART_ROADMAP_SUMMARY.collections} lines · {VAULT_REWARD_ART_ROADMAP_SUMMARY.plannedEditions} future editions</span></div>
+      <div className={styles.openingBadges}><span className={styles.openingGuarantee}><LockKeyhole aria-hidden="true" />Cosmetic only · no competitive advantage</span></div>
     </header>
 
     {visibleStage === "select" ? <>

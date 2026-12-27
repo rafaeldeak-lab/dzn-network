@@ -72,9 +72,13 @@ async function readRecentAdmSyncEvents(
   if (!linkedServer) throw new Error("No linked server found");
 
   const includeMock = isMockNitrado(env.MOCK_NITRADO) ? 1 : 0;
+  // Resolve evidence only for the owner's limited result. A stats row can precede
+  // "bled out" in Xbox ADM. Require the same timestamp and entire player block.
+  // No source text, player identifiers, positions or filenames leave this query.
   const result = await db
     .prepare(
-      `SELECT source, event_type, player_name, killer_name, victim_name, weapon, distance, occurred_at, created_at
+      `WITH recent AS MATERIALIZED (
+       SELECT source, event_type, player_name, killer_name, victim_name, weapon, distance, occurred_at, created_at, death_id, event_priority, sort_time
        FROM (
          SELECT
            'kill' AS source,
@@ -86,6 +90,7 @@ async function readRecentAdmSyncEvents(
            distance,
            occurred_at,
            created_at,
+           NULL AS death_id,
            0 AS event_priority,
            COALESCE(occurred_at, created_at) AS sort_time
          FROM kill_events
@@ -114,6 +119,7 @@ async function readRecentAdmSyncEvents(
            NULL AS distance,
            occurred_at,
            created_at,
+           CASE WHEN event_type IN ('player_died_stats', 'player_killed_environment') THEN id END AS death_id,
            CASE
              WHEN event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats') THEN 1
              WHEN event_type IN ('player_connected', 'player_disconnected', 'playerlist_snapshot') THEN 2
@@ -144,6 +150,7 @@ async function readRecentAdmSyncEvents(
            NULL AS distance,
            occurred_at,
            created_at,
+           NULL AS death_id,
            4 AS event_priority,
            COALESCE(occurred_at, created_at) AS sort_time
          FROM build_events
@@ -158,7 +165,26 @@ async function readRecentAdmSyncEvents(
            )
        )
        ORDER BY event_priority ASC, sort_time DESC, created_at DESC
-       LIMIT ?`,
+       LIMIT ?
+       )
+       SELECT source, recent.event_type, recent.player_name, killer_name, victim_name, weapon, distance,
+              recent.occurred_at, recent.created_at,
+              CASE
+                WHEN recent.event_type = 'player_suicide' THEN 'Suicide'
+                WHEN recent.event_type = 'player_killed_environment' AND lower(rtrim(p.raw_line, ' .')) LIKE '%) bled out' THEN 'Blood loss'
+                WHEN recent.event_type = 'player_killed_environment' AND lower(trim(p.raw_line)) LIKE '%) killed by infected' THEN 'Infected'
+                WHEN recent.event_type = 'player_died_stats' AND instr(p.raw_line, ') died. Stats>') > 0 AND EXISTS (
+                  SELECT 1 FROM adm_raw_events AS evidence
+                  WHERE evidence.source_service_id = p.source_service_id
+                    AND evidence.source_adm_file = p.source_adm_file
+                    AND evidence.source_line_number = p.source_line_number + 1
+                    AND evidence.linked_server_id = p.linked_server_id
+                    AND rtrim(evidence.raw_line, ' .') = substr(p.raw_line, 1, instr(p.raw_line, ') died. Stats>')) || ' bled out'
+                ) THEN 'Blood loss'
+              END AS cause
+       FROM recent
+       LEFT JOIN player_events AS p ON p.id = recent.death_id
+       ORDER BY recent.event_priority ASC, recent.sort_time DESC, recent.created_at DESC`,
     )
     .bind(
       linkedServer.id,
@@ -179,9 +205,15 @@ async function readRecentAdmSyncEvents(
       distance: number | null;
       occurred_at: string | null;
       created_at: string | null;
+      cause: "Blood loss" | "Infected" | "Suicide" | null;
     }>();
 
-  return result.results ?? [];
+  return (result.results ?? []).map(event => {
+    if (event.cause === "Blood loss") return { ...event, event_label: "Bled out" };
+    if (event.cause === "Infected") return { ...event, event_label: "Killed by infected" };
+    if (event.cause === "Suicide") return { ...event, event_label: "Suicide" };
+    return event;
+  });
 }
 
 function privateRecentEventsHeaders() {

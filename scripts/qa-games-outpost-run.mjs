@@ -137,7 +137,10 @@ try {
   await pausedPage.goto(`${origin}/__local-login`, { waitUntil: "networkidle" });
   await pausedPage.locator('[data-game="outpost-run"]').click();
   await pausedPage.getByRole("grid", { name: "Outpost Run fog grid" }).waitFor();
-  await pausedPage.waitForFunction(() => document.querySelector('main[data-motion="paused"]') !== null);
+  await pausedPage.waitForFunction(() => document.querySelector('main[data-motion="running"]') !== null);
+  assert.match(await readSweep(pausedPage, "animation-name"), /outpost-run-sweep/);
+  await pausedPage.emulateMedia({ reducedMotion: "reduce" });
+  await pausedPage.locator('main[data-motion="paused"]').waitFor();
   assert.equal(await readSweep(pausedPage, "animation-name"), "none");
   await pausedContext.close();
   console.log("DZN Outpost Run desktop and phone rendered QA passed.");

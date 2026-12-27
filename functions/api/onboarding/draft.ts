@@ -2,7 +2,7 @@ import { getSessionUser, requireDb } from "../../_lib/db";
 import { json, methodNotAllowed, readJson } from "../../_lib/http";
 import { normalizeTags, validateServerType } from "../../_lib/onboarding";
 import { validatePublicListingInput, type PublicListingInput } from "../../_lib/review-moderation";
-import { normalizeServerCategory } from "../../_lib/server-categories";
+import { onboardingCategory } from "../../_lib/server-categories";
 import { canAccessOwnerOnboarding, OWNER_ONBOARDING_PLAN_REQUIRED } from "../../_lib/owner-onboarding-access";
 import type { Env, PagesFunction } from "../../_lib/types";
 
@@ -74,12 +74,10 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   const linkedServerId = optionalIdentifier(body.linkedServerId, 80);
   const nitradoServiceId = optionalIdentifier(body.nitradoServiceId, 80);
   const serverType = typeof body.serverType === "string" && validateServerType(body.serverType) ? body.serverType : null;
-  const serverCategory = typeof body.server_category === "string" && body.server_category.trim()
-    ? normalizeServerCategory(body.server_category)
-    : null;
+  const { category: serverCategory, valid } = onboardingCategory(serverType, body.server_category);
   const listing = validatePublicListingInput(body);
   if (!listing.ok) return json({ error: listing.error }, { status: 400, headers: privateHeaders() });
-  if (body.server_category && !serverCategory) {
+  if (!valid) {
     return json({ error: "Invalid server category" }, { status: 400, headers: privateHeaders() });
   }
 

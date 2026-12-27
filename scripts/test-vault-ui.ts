@@ -1,5 +1,25 @@
+import { isProtectedAppPagePath } from "../functions/_middleware";
+import { fittingKit, fittingSamples, sampleCrate, tryReward } from "../lib/fitting-room";
+import { weaponSkin } from "../lib/armoury";
+import { editions, crateTiers, tierPool } from "../lib/crate-editions";
+import { supplyCases } from "../lib/vault-supplies";
+import { benchSlots, gearSlot, gearSlots, streakGear } from "../lib/survivor";
+import { cardProgress, cardStyle, compareScores, defaultCard, parsePlayer, scores } from "../lib/player-card";
+import { modelNames, isModel, weaponModels } from "../lib/weapon-models";
+import { byRarity, displayOutfit, projectSurvivor, starter } from "../lib/survivor";
+import { supplies, supplyResetAt } from "../lib/vault-supplies";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { frameTile, SupplyArt } from "../components/vault/supply-art";
+import { frameTiles } from "../components/vault/motion/frames";
+import { FlatKit } from "../components/vault/survivor";
+import { looseReward, requiredModels, rewardAsset } from "../components/vault/tide-rig";
+import { bindReactions } from "../components/vault/tide-effects";
+import { reactiveFinish } from "../components/vault/reactive-finish";
+import * as T from "three";
+import sharp from "sharp";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   VAULT_CATALOG, emptyVaultSlots, legacySupporterCatalog,
   type VaultCabinetResponse, type VaultOwnedItem, type VaultShowcase,
@@ -9,8 +29,202 @@ import {
   ownedShowcaseProjection, removeVaultItem,
 } from "../components/vault/vault-state";
 
+assert.equal(isProtectedAppPagePath("/player/compare"), true);
+assert.deepEqual(benchSlots, ["weapon", "attachment", "light", "benchFrame", "benchBackdrop"]);
+const assets = new Set(readdirSync("public/vault/tide/"));
+const samples = fittingSamples();
+const previewById = new Map(samples.map(({ id, catalog }) => [id, catalog]));
+for (const item of [...supplies, ...editions]) {
+  const asset = rewardAsset(item);
+  assert.equal(!!asset, item.kind !== "card" && item.kind !== "frame", item.id);
+  if (asset && asset !== "armband" && !asset.startsWith("badge-")) {
+    assert.ok(assets.has(asset + ".glb"), item.id + " is missing its reveal model");
+  }
+  const equipped = projectSurvivor(tryReward(item), previewById);
+  assert.equal(equipped[gearSlot(item)!]?.id, item.id, "Cannot try " + item.id);
+  if (item.kind === "weapon") {
+    const fx = reactiveFinish(equipped.weapon);
+    assert.equal(!!fx?.signature, item.rarity === "mythic");
+    assert.equal(!!fx, item.rarity === "mythic" || item.rarity === "epic");
+  }
+}
+// Exercise the same loose socket geometry as a real opening, without a GPU.
+for (const item of [...supplies, ...tierPool(crateTiers[2]).slice(0, 36)]) {
+  const asset = rewardAsset(item);
+  if (!asset) continue;
+  const base = new T.Group();
+  base.add(new T.Mesh(new T.BoxGeometry(1, 0.6, 0.2), new T.MeshStandardMaterial()));
+  const reward = looseReward(new Map([[asset, base]]), item);
+  const bounds = new T.Box3().setFromObject(reward);
+  assert.ok(bounds.getCenter(new T.Vector3()).length() < 1e-6);
+  assert.ok(Math.abs(Math.max(...bounds.getSize(new T.Vector3()).toArray()) - 1) < 1e-6);
+  reward.traverse(part => {
+    if (part.userData.finishItem) assert.equal(part.userData.finishItem.id, item.id);
+  });
+  const skin = weaponSkin(item);
+  const animate = bindReactions(reward, undefined, skin?.texture ? new T.Texture() : undefined);
+  const jewel = reward.getObjectByName("dzn-inspect-jewel");
+  assert.equal(!!jewel, skin?.series === "mythic");
+  if (jewel) {
+    animate?.(2.5, false);
+    const rest = jewel.rotation.z;
+    animate?.(2.51, true);
+    assert.ok(jewel.rotation.z - rest > 0.3);
+  }
+  assert.equal(!!animate, !!reactiveFinish(item), item.id);
+  animate?.(1.2, true);
+  assert.equal(base.children.length, 1);
+}
+assert.equal(rewardAsset({ ...supplies[0], id: "unknown" }), undefined);
+assert.equal(bindReactions(new T.Group()), undefined);
+assert.equal(reactiveFinish(projectSurvivor(fittingKit("ashfall"), new Map()).weapon), undefined);
+for (const box of [...supplyCases, ...crateTiers]) {
+  const pool = "key" in box ? tierPool(box) : supplies.filter(item => item.id.startsWith("supply-" + box.id + "-"));
+  const count = pool.length;
+  for (const sample of [0, .49, .5, .999]) {
+    const draw = sampleCrate(box, () => sample);
+    assert.equal(draw.length, box.id === "mythic" && sample < .5 ? 4 : 3);
+    assert.equal(new Set(draw).size, draw.length);
+    assert.ok(draw.every(item => pool.some(known => known.id === item.id)));
+    assert.equal(pool.length, count);
+  }
+}
+assert.equal(previewById.size, samples.length);
+assert.ok(samples.every(item => item.id.startsWith("fit:")));
+for (const item of [...supplies, ...editions, ...streakGear]) {
+  assert.equal(previewById.get("fit:" + item.id), item);
+}
+for (const box of supplyCases) {
+  const kit = fittingKit(box.id);
+  const projected = projectSurvivor(kit, previewById);
+  const original = requiredModels(projected, true);
+  assert.ok(original.length > 0);
+  assert.equal(projected.weapon?.name, box.names[0]);
+  assert.ok(projected.backdrop?.artUrl && projected.helmet && projected.vest && projected.frame);
+  assert.ok(projected.benchBackdrop?.artUrl && projected.benchFrame);
+  assert.equal(reactiveFinish(projected.weapon)?.signature, box.id);
+  for(const slot of ["helmet", "vest", "attachment", "light", "eyes"] as const){
+    if(projected[slot]) assert.ok(reactiveFinish(projected[slot])?.power);
+  }
+  for (const model of [undefined,...Object.keys(weaponModels[box.id])]) {
+    const assembly = new T.Group(), host = new T.Group();
+    host.userData.finishItem = projected.weapon;
+    host.add(new T.Mesh(new T.BoxGeometry(1,.25,.2),new T.MeshStandardMaterial()));
+    assembly.add(host);
+    const bounds = new T.Box3().setFromObject(assembly);
+    const animate = bindReactions(assembly, isModel(model) ? model : undefined);
+    assert.ok(animate);
+    const lights = assembly.children.filter(node=>node.name==="relic-light");
+    assert.ok(lights.length>=2);
+    assert.ok(bounds.equals(new T.Box3().setFromObject(assembly)), "Emissions must not alter camera framing");
+    const shader = (lights[0] as T.Mesh<T.BufferGeometry,T.ShaderMaterial>).material;
+    animate(2.8,false);
+    assert.equal(shader.uniforms.time.value,2.8);
+    assert.ok(shader.uniforms.charge.value < .5);
+    animate(2.81,true);
+    assert.equal(shader.uniforms.charge.value,1);
+    const beams = lights.filter(light => light instanceof T.Mesh && light.material.uniforms.startPoint);
+    assert.equal(beams.length, model==="hydra" ? 3 : box.id==="rescue" ? 0 : box.id==="quarantine" || model==="furnace" ? 2 : 1);
+  }
+  for (const key of Object.keys(modelNames)) {
+    assert.ok(isModel(key));
+    const current = displayOutfit(projectSurvivor({ ...kit, weaponModel:key, showcase:"weapon" }, previewById));
+    assert.equal(current.weaponModel, Object.hasOwn(weaponModels[box.id], key) ? key : undefined);
+    const expected = original.map(id => current.weaponModel === "sunspike" && id === "permafrost" ? "sunspike"
+      : current.weaponModel === "nightfall" && id === "firewatch" ? "nightfall" : id);
+    assert.deepEqual(requiredModels(current, true), expected, key + " must retain fitted parts and use the right master");
+    if (current.weaponModel === "sunspike" || current.weaponModel === "nightfall") {
+      assert.ok(assets.has(current.weaponModel + ".glb"));
+    }
+    assert.equal(current.helmet, null);
+    assert.equal(current.frame, null);
+    assert.equal(current.benchFrame?.name, box.names[3]);
+    assert.equal(current.benchBackdrop, projected.benchBackdrop);
+    const markup = renderToStaticMarkup(createElement(FlatKit, {outfit: current, bench:true}));
+    assert.match(markup, /tide-print/);
+    assert.ok(markup.includes('data-source="'+box.id+'"'));
+    assert.doesNotMatch(markup, /survivor-body/);
+  }
+  for (const slot of gearSlots) if (kit[slot]) assert.ok(projected[slot], box.id + " " + slot);
+}
+assert.equal(Object.keys(modelNames).length, 22);
+assert.deepEqual([...new Set(samples.map(it => it.catalog).sort(byRarity).map(it => it.rarity))],
+  ["mythic", "legendary", "epic", "rare", "origin"]);
+assert.equal(isProtectedAppPagePath("/survivor-cards"), false);
+assert.match(readFileSync("components/player/player-matchup.tsx", "utf8"), /const path = "\/survivor-cards"/);
+assert.match(readFileSync("components/player/public-player-profile.tsx", "utf8"), /\/survivor-cards\?a=/);
+const prefs = { ...defaultCard, share: true };
+const styled = { slots: { ...emptyVaultSlots(), card: prefs }, version: 1, published: true, updatedAt: null };
+const styleDraft = draftFromShowcase(styled);
+assert.equal(isVaultDraftChanged(styleDraft, styled), false);
+styleDraft.slots.card!.share = false;
+assert.equal(prefs.share, true);
+assert.equal(isVaultDraftChanged(styleDraft, styled), true);
+assert.deepEqual(cardStyle({ ...prefs, finish: "aurora" }, 11), { finish: "glacier", tracker: "kills" });
+assert.equal(cardStyle({ ...prefs, finish: "aurora" }, 12).finish, "aurora");
+assert.equal(parsePlayer(" https://dayz-network.com/players/track-12?utm_source=chat "), "track-12");
+assert.equal(parsePlayer("@Coast-12"), "coast-12");
+for (const bad of ["me", "../owner", "a--b", "https://other.test/players/real", "abc#123", "a".repeat(49)]) {
+  assert.equal(parsePlayer(bad), null);
+}
+const row = { linked_public_servers: 1, kills: 4, deaths: 3, longest_kill_distance: 122.2 };
+const rank = scores(row, { xp: 0, earned: 9, elite: 2 });
+assert.equal(rank.ratio, 1.33);
+assert.equal(scores({ ...row, deaths: 0 }, null).ratio, null);
+assert.equal(scores({ ...row, linked_public_servers: 0 }, null).kills, null);
+assert.equal(compareScores(rank, scores(null, null), "xp"), null);
+assert.equal(compareScores(rank, scores({ ...row, longest_kill_distance: 122.4 }, null), "distance")?.winner, "draw");
+assert.deepEqual(compareScores(rank, scores({ ...row, kills: 3 }, null), "kills"), { winner: "left", gap: 1 });
+assert.deepEqual(compareScores(rank, scores(null, { xp: 25, earned: 5, elite: 0 }), "xp"), { winner: "right", gap: 25 });
+const earned: VaultOwnedItem = { id: "grant:1", source: "earned", acquiredAt: "", catalog: {
+  ...VAULT_CATALOG[0], availability: "earned", rarity: "mythic",
+} };
+assert.deepEqual(cardProgress([earned, earned, { ...earned, source: "purchase", catalog: { ...earned.catalog, id: "shop" } },
+  { ...earned, source: "welcome", catalog: { ...earned.catalog, id: "free" } }], 25), { xp: 25, earned: 1, elite: 1 });
+
+const survivorStyles = readFileSync("app/survivor.css", "utf8");
+const fallback = projectSurvivor({
+  ...starter(), weapon: "supply-whiteout-weapon", eyes: "supply-quarantine-attachment",
+  attachment: "supply-rescue-attachment", light: "supply-ashfall-attachment",
+}, new Map(supplies.map(item => [item.id, item])));
+const fallbackBody = renderToStaticMarkup(createElement(FlatKit, { outfit: fallback, bench: false }));
+assert.ok(fallbackBody.includes("survivor-tool survivor-eyes"));
+for (const part of ["attachment","light"]) assert.ok(fallbackBody.includes('data-socket="'+part+'"'));
+assert.equal(fallbackBody.match(/tide-mounted/g)?.length, 2, "Render each part once, mounted on the sling");
+const fallbackBench = renderToStaticMarkup(createElement(FlatKit, { outfit: fallback, bench: true }));
+assert.match(fallbackBench, /Redline/);
+assert.match(fallbackBench, /Wick/);
+assert.equal(fallbackBench.match(/tide-mounted/g)?.length, 2);
+assert.doesNotMatch(fallbackBench, /Night Shift/);
+const bodies = survivorStyles.match(/\.survivor-body\s*\{[^}]*\}/g) ?? [];
+assert.ok(bodies.length);
+for (const body of bodies) {
+  assert.doesNotMatch(body, /\bcqh\b|\dcqh/, "A saved survivor can have a zero container query height.");
+}
+const dressed = { slots: { ...emptyVaultSlots(), survivor: starter() }, version: 1, published: false, updatedAt: null };
+const oldBuild = { ...starter(), backdrop: "grant:scene", benchBackdrop: "grant:old", benchFrame: "grant:rim" };
+const previous: VaultShowcase = { ...dressed, slots: { ...dressed.slots, survivor: oldBuild } };
+const currentDraft = draftFromShowcase(previous);
+assert.deepEqual({ ...currentDraft.slots.survivor }, oldBuild);
+assert.equal(isVaultDraftChanged(currentDraft, previous), false);
+currentDraft.slots.survivor!.benchBackdrop = null;
+assert.equal(oldBuild.benchBackdrop, "grant:old");
+assert.equal(isVaultDraftChanged(currentDraft, previous), true);
+const kitDraft = draftFromShowcase(dressed);
+assert.equal(isVaultDraftChanged(kitDraft, dressed), false);
+kitDraft.slots.survivor!.base = "scout";
+assert.equal(isVaultDraftChanged(kitDraft, dressed), true);
+assert.equal(removeVaultItem(kitDraft.slots, "grant:sample").survivor?.base, "scout");
+assert.equal(ownedShowcaseProjection([], kitDraft.slots).survivor?.base, "scout");
 const card = VAULT_CATALOG.find((item) => item.id === "void-revenant-origin")!;
 const scene = VAULT_CATALOG.find((item) => item.id === "nebula-chamber")!;
+for (const [finish, count] of [["wildfire",3], ["phantom",6], ["aurora",12]] as const) {
+  assert.equal(cardStyle({ ...prefs, finish }, count-1).finish, "glacier");
+  assert.equal(cardStyle({ ...prefs, finish }, count).finish, finish);
+}
+const welcome: VaultOwnedItem = { id:"grant:welcome", catalog:scene, acquiredAt:"", source:"welcome" };
+assert.equal(cardStyle({ ...prefs, finish:"phantom" }, 0, [welcome]).finish, "phantom");
+assert.equal(cardStyle({ ...prefs, finish:"phantom" }, 0, [{ ...welcome, source:"purchase" }]).finish, "glacier");
 assert.equal(scene.artUrl, "/vault/scenes/nebula-chamber-v1.png", "The welcome scene must use its curated packaged artwork.");
 const items: VaultOwnedItem[] = Array.from({ length: 6 }, (_, index) => ({
   id: `grant:owned-${index}`, catalog: { ...card, id: `catalog-${index}`, name: `Collectible ${index}` },
@@ -100,6 +314,110 @@ for (const source of [publicComponent, readFileSync("components/vault/vault-cabi
   assert.match(source, /const motion = useVaultMotion\(\)/);
 }
 const preference = readFileSync("components/vault/use-vault-motion.ts", "utf8");
+const rooms = ["supply-room", "tier-room", "collectible-art", "../store/field-art"]
+  .map(name => readFileSync("components/vault/" + name + ".tsx", "utf8")).join("\n");
+assert.doesNotMatch(rooms, /dzn-case-orbit|Play reveal|Skip reveal|Skip animation|Pause animation|Play animation|setMotion/);
+assert.doesNotMatch(readFileSync("app/vault-supplies.css", "utf8"), /dzn-case-orbit/);
+assert.match(rooms, /role="timer" aria-live="off"/);
+assert.match(rooms, /<CollectibleHero item=\{item\} motion=\{motion\} revealing \/>/);
+const tiers = readFileSync("components/vault/tier-room.tsx", "utf8");
+const catalogue = tiers.slice(tiers.indexOf('<div className="case-bay">'), tiers.indexOf("{paid.length > 0"));
+assert.match(catalogue, /review\.odds/);
+assert.match(catalogue, /disabled=\{checking\} onClick=\{\(\) => void buy\(\)\}[\s\S]*Buy with Stripe/);
+assert.doesNotMatch(catalogue, /type="checkbox"|review\.terms|#supply-crates/);
+assert.doesNotMatch(tiers, /<dialog|showModal|Review purchase|tier-consent|crateDeclaration|digitalDeliveryConsent|crateEligibility/);
+assert.match(tiers, /crateOffer: review\.consent/);
+for (const route of ["terms", "refunds"]) {
+  assert.match(readFileSync("app/" + route + "/page.tsx", "utf8"), /<PolicySection id="supply-crates"/);
+}
+assert.doesNotMatch(tiers, /type="checkbox"|ownedOnly|Previously drawn|[0-9]+ editions\b|\/ 72 owned|\{available\}<\/b> remaining/i);
+assert.match(tiers, /unlocked = data\.items\.filter/);
+assert.match(tiers, /visible = unlocked\.filter/);
+assert.match(tiers, /new Set\(unlocked\.map/);
+const daily = readFileSync("components/vault/supply-room.tsx", "utf8");
+assert.match(daily, /unlocked = pool\.filter\(item => data\.items\.some/);
+assert.match(daily, /unlocked\.map\(item => <button/);
+assert.doesNotMatch(daily, /pool\.map\(item => <button|\{collected\} \/ \{supplies.length\}/);
+const midnight = Date.parse("2027-01-01T00:00:00Z");
+const snapshot = { day: "2026-12-31", serverTime: midnight - 900, collected: [], history: [] };
+for (const clock of [midnight, midnight - 6 * 3600000, midnight + 3 * 3600000]) {
+  const deadline = supplyResetAt(snapshot, clock);
+  assert.equal(deadline - clock, 900);
+  assert.equal(supplyResetAt({ ...snapshot, day: "2027-01-01", serverTime: midnight }, clock) - clock, 86400000);
+}
 assert.match(preference, /!window\.matchMedia\(query\)\.matches/);
 assert.match(preference, /prefers-reduced-motion: reduce/);
-console.log("DZN Vault UI state and public request boundary tests passed.");
+const frames = [...supplies, ...editions, ...streakGear].filter(item => item.kind === "frame");
+const activeTiles = new Set(frames.map(frameTile));
+assert.deepEqual(Array.from(activeTiles).sort((a,b) => a-b), Array.from({length:16},(_,i) => i));
+const profileKeys = Object.keys(JSON.parse(readFileSync("public/frames/frame-assets.json","utf8")));
+assert.deepEqual(Object.keys(frameTiles).sort(),profileKeys.sort());
+for (const tile of Object.values(frameTiles)) assert.ok(activeTiles.has(tile));
+for (const item of frames) {
+  const markup = renderToStaticMarkup(createElement(SupplyArt, { item, motion: true }));
+  assert.ok(markup.includes('data-rim="' + frameTile(item) + '"'),item.name);
+}
+for (const file of ["truebearing","deadair"]) {
+  const asset = readFileSync("public/vault/motion/" + file + ".webp");
+  assert.equal(asset.toString("ascii",8,12),"WEBP");
+  assert.ok(asset.length < 220_000);
+}
+// Catch missing material maps, low-resolution substitutions and accidental
+// placeholder geometry across the entire wardrobe, including future assets.
+async function checkStationArt() {
+  const weapons = editions.filter(item => item.kind === "weapon");
+  const tiles = new Set<string>();
+  for (const item of weapons) {
+    const skin = weaponSkin(item);
+    assert.ok(skin, item.id);
+    tiles.add([skin.series, skin.family, skin.variant].join("/"));
+    const art = renderToStaticMarkup(createElement(SupplyArt, { item, motion: false }));
+    assert.match(art, /armoury-index.webp/);
+    assert.ok(art.includes('data-skin="' + skin.series + '"'));
+    const display = renderToStaticMarkup(createElement(SupplyArt, { item, motion: true }));
+    assert.ok(display.includes("skin-" + skin.series + "-" + skin.family + ".webp"));
+  }
+  assert.equal(tiles.size, 108);
+  assert.equal(new Set(weapons.map(item => weaponSkin(item)?.motif)).size, 27);
+  const index = await sharp("public/vault/armoury-index.webp").metadata();
+  assert.deepEqual([index.width, index.height, index.hasAlpha], [896, 3024, true]);
+  for (const series of crateTiers) {
+    for (const family of supplyCases) {
+      const meta = await sharp("public/vault/skin-" + series.id + "-" + family.id + ".webp").metadata();
+      assert.deepEqual([meta.width, meta.height, meta.hasAlpha], [448 * (1 + Object.keys(weaponModels[family.id]).length), 2016, true]);
+    }
+  }
+  for(const family of supplyCases){
+    const file=readFileSync("public/vault/motion/"+family.id+"-fx.webp");
+    const meta=await sharp(file,{animated:true}).metadata();
+    assert.ok(file.length < 750000 && meta.hasAlpha && (meta.pages??0)>=20);
+    assert.equal(meta.pageHeight, 180*(Object.keys(weaponModels[family.id]).length+1));
+  }
+  const folder = "public/vault/tide/";
+  const files = readdirSync(folder).filter(file => file.endsWith(".glb"));
+  for (const box of supplyCases) {
+    const outfit = projectSurvivor(fittingKit(box.id), previewById);
+    for (const name of requiredModels(outfit, false)) {
+      if (!name.startsWith("badge-")) assert.ok(files.includes(name + ".glb"), name);
+    }
+  }
+  for (const file of files) {
+    const bytes = readFileSync(folder + file);
+    const end = 20 + bytes.readUInt32LE(12);
+    const gltf = JSON.parse(bytes.toString("utf8", 20, end));
+    const prim = gltf.meshes[0].primitives[0];
+    const material = gltf.materials[prim.material ?? 0];
+    const pbr = material.pbrMetallicRoughness;
+    assert.ok(gltf.accessors[prim.attributes.POSITION].count >= 20000, file);
+    assert.ok(pbr.baseColorTexture && material.normalTexture && pbr.metallicRoughnessTexture, file);
+    const image = gltf.images[gltf.textures[pbr.baseColorTexture.index].source];
+    const view = gltf.bufferViews[image.bufferView];
+    const offset = end + 8 + (view.byteOffset ?? 0);
+    const info = await sharp(bytes.subarray(offset, offset + view.byteLength)).metadata();
+    assert.ok(Math.min(info.width, info.height) >= 1280, file);
+  }
+  const atlas = await sharp("public/vault/weapon-models.webp").metadata();
+  assert.ok(atlas.width >= 7 * 768 && atlas.height >= supplyCases.length * 384);
+  console.log("DZN Vault UI, public boundaries and HD model checks passed.");
+}
+checkStationArt().catch(error => { console.error(error); process.exitCode = 1; });

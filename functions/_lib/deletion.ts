@@ -403,6 +403,12 @@ async function directUserCleanupStatements(db: D1Database, userId: string) {
     ["player_discord_community_memberships", "user_id"],
     ["player_profile_privacy_preferences", "user_id"],
     ["player_public_profiles", "user_id"],
+    ["player_main_accounts", "user_id"],
+    ["dzn_fair_signals", "user_id"],
+    ["dzn_fair_cases", "reporter_id"],
+    ["dzn_fair_cases", "user_id"],
+    ["dzn_fair_awards", "user_id"],
+    ["dzn_fair_accounts", "user_id"],
     ["player_game_identity_claims", "user_id"],
     ["player_game_identity_links", "user_id"],
     ["player_game_identity_audit_log", "user_id"],
@@ -429,6 +435,9 @@ async function directUserCleanupStatements(db: D1Database, userId: string) {
   // ownership, saved selections and their audit history must all disappear
   // during account deletion. Server collections can outlive an individual
   // owner, so their selections and audit trail remain but lose the actor ID.
+  if (await tableExists(db, "dzn_survivor_streaks")) {
+    statements.push(db.prepare("DELETE FROM dzn_survivor_streaks WHERE user_id = ?").bind(userId));
+  }
   if (await tableExists(db, "dzn_vault_showcases")) {
     statements.push(db.prepare("DELETE FROM dzn_vault_showcases WHERE scope_type = 'player' AND scope_id = ?").bind(userId));
     statements.push(db.prepare("UPDATE dzn_vault_showcases SET updated_by_user_id = NULL WHERE scope_type = 'server' AND updated_by_user_id = ?").bind(userId));

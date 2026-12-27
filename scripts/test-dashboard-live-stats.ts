@@ -85,6 +85,8 @@ class MemoryD1 {
       return {
         kills: server?.kills ?? 0,
         deaths: server?.deaths ?? 0,
+        ranked_deaths: (server?.kills ?? 0) + (serverId === 'nuketown' ? 5 : 0),
+        ranked_joins: (server?.joins ?? 0) - (serverId === 'pandora' ? 1 : 0),
         joins: server?.joins ?? 0,
         disconnects: server?.disconnects ?? 0,
         player_events: (server?.joins ?? 0) + (server?.disconnects ?? 0),
@@ -190,7 +192,7 @@ class MemoryD1Statement {
 
 function score(server: ServerFixture) {
   const syncBonus = server.kills || server.joins || server.uniquePlayers ? 25 : 0;
-  return Math.max(0, (server.kills * 10) + (server.uniquePlayers * 5) + (server.joins * 2) + Math.round(server.longestKill) + syncBonus - (server.deaths * 2));
+  return Math.max(0, (server.kills * 10) + (server.uniquePlayers * 5) + ((server.joins - (server.id === 'pandora' ? 1 : 0)) * 2) + Math.round(server.longestKill) + syncBonus - ((server.kills + (server.id === 'nuketown' ? 5 : 0)) * 2));
 }
 
 function rankFixtures() {

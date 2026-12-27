@@ -15,7 +15,7 @@ async function readGame(db: D1Database, userId: string) {
   return db.prepare("SELECT * FROM dzn_game_sessions WHERE user_id = ?").bind(userId).first<GameRow>();
 }
 
-async function availableGameSchemas(db: D1Database) {
+export async function availableGameSchemas(db: D1Database) {
   const rows = await db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'
     AND name IN ('dzn_trivia_sessions', 'dzn_trivia_reward_ledger', 'dzn_word_chain_rounds', 'dzn_word_chain_entries', 'dzn_word_chain_reward_ledger',
       'dzn_hide_seek_sessions', 'dzn_hide_seek_reward_ledger', 'dzn_relay_rush_sessions', 'dzn_relay_rush_reward_ledger',

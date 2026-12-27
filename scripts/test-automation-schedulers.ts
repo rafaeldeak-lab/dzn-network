@@ -237,7 +237,8 @@ assert.equal(autoUpdateWorker.includes("/api/sync/adm/run"), false, "Auto-update
 assert.equal(autoUpdateWorker.includes("TOKEN_ENCRYPTION_KEY"), false, "Auto-update Worker must not handle Nitrado token decryption.");
 assert.equal(serverMetadata.includes("UPDATE server_public_cache SET"), true, "Fresh metadata refresh should directly update the public cache row.");
 assert.equal(serverMetadata.includes("WHERE guild_id = ?"), true, "Public cache sync must target the existing guild row.");
-assert.equal(serverMetadata.includes("refreshNitradoServerPlayerCountOnly"), true, "Cron metadata refresh must use the lightweight live-count path.");
+assert.match(serverMetadata, /await refreshNitradoServerLiveSnapshot\(env, row,[\s\S]*?await recordStatusCheckResult/, "Cron must refresh count and provider state before recording the result.");
+assert.match(serverMetadata, /Promise\.all\(\[\s*fetchNitradoOnlinePlayerCount[^\n]+\n\s*fetchNitradoMetadataSnapshot/, "Both live checks must fit one timeout budget.");
 assert.equal(serverMetadata.includes("fetchNitradoOnlinePlayerCount"), true, "Cron metadata refresh must use the dedicated Nitrado player-count endpoint.");
 assert.equal(serverMetadata.includes("DZN PLAYER COUNT ADM PLAYERLIST FALLBACK"), true, "Cron metadata refresh must fall back to fresh ADM PlayerList snapshots before marking live count unavailable.");
 assert.equal(serverMetadata.includes("adm_playerlist_fallback"), true, "Scheduler diagnostics should identify ADM PlayerList fallback separately from live Nitrado success.");

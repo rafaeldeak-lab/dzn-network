@@ -31,6 +31,7 @@ type DznCommsAvailableChannelRow = {
 
 type DznCommsMessageRow = {
   id: string;
+  source_label: string;
   author_user_id: string | null;
   author_display_name: string | null;
   author_role_label: string | null;
@@ -424,7 +425,7 @@ async function readMessages(
          public_profile.handle AS author_public_handle,
          profile_privacy.public_profile_enabled AS author_public_profile_enabled,
          discord_identity.enabled AS author_discord_identity_enabled,
-        messages.body, messages.visibility_state, messages.created_at, messages.edited_at, messages.expires_at
+        messages.source_label, messages.body, messages.visibility_state, messages.created_at, messages.edited_at, messages.expires_at
        FROM dzn_comms_messages AS messages
         LEFT JOIN player_public_profiles AS public_profile
           ON public_profile.user_id = messages.author_user_id
@@ -493,6 +494,8 @@ function publicSafeMessage(row: DznCommsMessageRow, reactions: DznCommsReactionS
     edited_at: cleanNullableText(row.edited_at, 40),
     public_safe: true,
     read_only: true,
+    ...(visible && /^reply:[\w-]{1,120}$/.test(row.source_label) ? { reply_to: row.source_label.slice(6) } : {}),
+    ...(visible && row.source_label === "forwarded" ? { forwarded: true } : {}),
     can_delete: visible && selfDeleteEnabled && currentUserId !== null && row.author_user_id === currentUserId,
     ...(visible && reactions ? { reactions } : {}),
   };

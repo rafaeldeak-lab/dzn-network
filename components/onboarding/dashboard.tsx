@@ -1,4 +1,8 @@
-﻿"use client";
+"use client";
+
+import { nitradoStatusLabel, publicServerStatusEvidence } from "@/lib/public-server-status";
+import { serverModeLabel } from "@/lib/server-modes";
+import { CurrencyNote, PriceCopy } from "../billing/local-price";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { StarterCheckoutButton } from "./starter-checkout-button";
@@ -1565,7 +1569,7 @@ function ServerDashboard({
     [server.display_name, server.hostname, server.server_name, server.nitrado_service_name],
     "DZN server",
   );
-  const effectiveServerMode = server.server_mode ?? server.server_type;
+  const effectiveServerMode = serverModeLabel(normalizedServerCategory ?? server.server_mode ?? server.server_type);
   const admState = getAdmState(server);
   const effectiveDiscordPostingChannels = discordPostingChannels.length ? discordPostingChannels : discordChannelCache?.channels ?? [];
   const discordEvidence = discordSetupEvidence(discordChannelsResponse, discordChannelCache, server.id, server.guild_id, Boolean(discordChannelFetchFailure));
@@ -1650,16 +1654,8 @@ function ServerDashboard({
   const recentFeedStatus = getRecentFeedStatus(effectiveSyncData, effectiveSyncStatus, effectiveRecentEvents.length);
   const recentFeedBadge = getRecentFeedBadge(recentEventsAreMock, effectiveSyncStatus);
   const overviewAdmSyncStatus = getOverviewAdmSyncStatus(effectiveSyncStatus, Boolean(syncStatusActiveAdmImportJob), statsSyncActive);
-  const gameServerStatus = formatNitradoServerStatus(
-    server.server_status,
-    server.is_online,
-    server.metadata_last_checked_at,
-  );
-  const gameServerStatusTone = getGameServerStatusTone(
-    server.server_status,
-    server.is_online,
-    server.metadata_last_checked_at,
-  );
+  const gameServerStatus = formatNitradoServerStatus(server);
+  const gameServerStatusTone = getGameServerStatusTone(gameServerStatus);
   const syncHealthPercent = syncHealth.status === "error" ? 72 : effectiveSyncStatus === "read_pending" ? 76 : 100;
   const processedPercent = getProcessedPercent(effectiveSyncData);
   const nextScheduledSync = getNextScheduledSync(effectiveSyncData?.last_scheduled_sync_at ?? null);
@@ -3766,6 +3762,10 @@ function ServerDashboard({
                       <ExternalLink className="h-3.5 w-3.5" />
                     </Link>
                   ) : null}
+                  <Link href={`/dashboard/community?serverId=${encodeURIComponent(server.id)}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase text-violet-100">
+                    Manage members
+                    <Users className="h-4 w-4" />
+                  </Link>
                   <Link href={serverSettingsHref(server.id)} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-100">
                     Server Settings
                     <Settings className="h-3.5 w-3.5" />
@@ -4006,7 +4006,7 @@ function ServerDashboard({
                 <CompactRow label="Server Type" value={effectiveServerMode} />
                 <CompactRow label="Game" value={server.game ?? "DayZ"} />
                 <CompactRow label="Player Slots" value={playerSlotsLabel} />
-                <CompactRow label="Server Status" value={formatNitradoServerStatus(server.server_status, server.is_online, server.metadata_last_checked_at)} />
+                <CompactRow label="Server Status" value={formatNitradoServerStatus(server)} />
                 <CompactRow label="Player Count Freshness" value={`${playerCountStatusLabel} · ${playerCountCheckedLabel}`} />
                 <CompactRow label="Live Count Detail" value={playerCountFreshnessDetail} />
                 <CompactRow label="Metadata Last Checked" value={server.metadata_last_checked_at ? formatRelativeTime(String(server.metadata_last_checked_at)) : "Not checked"} />
@@ -4119,7 +4119,7 @@ function ServerDashboard({
                     className="min-h-10 w-full rounded-lg border border-white/10 bg-black/35 px-3 py-2 text-xs font-bold text-zinc-100 outline-none transition placeholder:text-zinc-600 focus:border-emerald-300/55"
                   />
                   <span className="text-[11px] font-semibold leading-5 text-zinc-500">
-                    Enter a filename or dayzps/config path. DZN will never use this as an external URL.
+                    Enter an ADM filename or a path under dayzps/config or dayzxb/config.
                   </span>
                 </label>
               </div>
@@ -4545,7 +4545,7 @@ function DashboardPackageGuide({
       <div className="mt-3 grid gap-2">
         {packageState.included.map((item) => (
           <p key={item} className="rounded border border-white/10 bg-black/24 px-2.5 py-2 text-[11px] font-bold leading-4 text-zinc-300">
-            {item}
+            <PriceCopy>{item}</PriceCopy>
           </p>
         ))}
       </div>
@@ -4958,16 +4958,16 @@ function buildAdmAutoSyncTargetPayload(value: string): {
   if (!raw) return {};
   const normalized = raw.replace(/\\/g, "/");
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(normalized) || normalized.includes("..") || /[\u0000-\u001f]/.test(normalized)) {
-    return { error: "Enter a filename or dayzps/config path, not a URL or traversal path." };
+    return { error: "Enter a filename or a local DayZ config path." };
   }
   const parts = normalized.replace(/^\/+/, "").split("/");
   if (parts.some((part) => !part)) return { error: "ADM file path contains an empty path segment." };
   const fileName = parts.at(-1) ?? "";
   if (!/^DayZServer_[A-Za-z0-9_-]+\.ADM$/i.test(fileName)) return { error: "Enter a valid DayZServer .ADM filename." };
-  const expectedPath = `dayzps/config/${fileName}`;
+  const expectedPath = /^dayzserver_(?:xb|xbox|x1_)/i.test(fileName) ? `dayzxb/config/${fileName}` : `dayzps/config/${fileName}`;
   const path = parts.length === 1 ? expectedPath : parts.join("/");
   if (path.toLowerCase() !== expectedPath.toLowerCase()) {
-    return { error: "ADM file path must be the filename or dayzps/config/<filename>." };
+    return { error: expectedPath.startsWith("dayzxb/") ? "ADM file path must be the filename or dayzxb/config/<filename>." : "ADM file path must be the filename or dayzps/config/<filename>." };
   }
   return {
     payload: {
@@ -5705,10 +5705,11 @@ function BillingPlanPanel({ billing, plans, readiness, message, onRefresh }: { b
       </div>
 
       <BillingReadinessWarning readiness={readiness} plans={plans} />
+      <CurrencyNote />
       <div className="mt-4 space-y-2 text-sm leading-6 text-zinc-300">
-        <p>{PAYMENT_COPY.starterTerms}</p>
-        <p>{PAYMENT_COPY.returningStarter}</p>
-        <p>{PAYMENT_COPY.proTerms}</p>
+        <p><PriceCopy>{PAYMENT_COPY.starterTerms}</PriceCopy></p>
+        <p><PriceCopy>{PAYMENT_COPY.returningStarter}</PriceCopy></p>
+        <p><PriceCopy>{PAYMENT_COPY.proTerms}</PriceCopy></p>
         <p>{PAYMENT_COPY.cancellation}</p>
         <p>{PAYMENT_COPY.recovery}</p>
         <a href="/pricing" className="inline-flex min-h-10 items-center text-cyan-200 underline">All payment and trial details</a>
@@ -5721,7 +5722,7 @@ function BillingPlanPanel({ billing, plans, readiness, message, onRefresh }: { b
             <div key={plan.plan_key} className="rounded-lg border border-white/10 bg-black/24 p-3">
               <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
                 <div className="min-w-0">
-                  <p className="text-sm font-black uppercase text-white">{billingPlanDisplayName(plan)} <span className="text-violet-200">{billingPlanDisplayPrice(plan)}</span></p>
+                  <p className="text-sm font-black uppercase text-white">{billingPlanDisplayName(plan)} <span className="text-violet-200"><PriceCopy>{billingPlanDisplayPrice(plan)}</PriceCopy></span></p>
                   <p className="mt-1 text-xs leading-5 text-zinc-400">
                     {billingPlanListingSummary(plan)}
                   </p>
@@ -8504,7 +8505,7 @@ function ServerOverviewAutoCard({
         <MiniInfo label="Service ID" value={server.nitrado_service_id ?? "Not linked"} />
         <MiniInfo label="Server Type" value={serverCategoryLabel !== "Not set" ? serverCategoryLabel : formatStatusLabel(String(effectiveServerMode ?? "Unknown"))} />
         <MiniInfo label="Game" value={server.game ?? "dayzps"} />
-        <MiniInfo label="Server Status" value={formatNitradoServerStatus(server.server_status, server.is_online, server.metadata_last_checked_at)} />
+        <MiniInfo label="Server Status" value={formatNitradoServerStatus(server)} />
         <MiniInfo label="Player Slots" value={playerSlotsLabel} />
         <MiniInfo label="Player Count Freshness" value={`${playerCountStatusLabel} / ${playerCountCheckedLabel}`} />
         <MiniInfo label="Latest Server Check" value={server.metadata_last_checked_at ? formatRelativeTime(String(server.metadata_last_checked_at)) : "Waiting for first check"} />
@@ -9485,6 +9486,7 @@ function metadataPatchFromRefreshResult(result: Awaited<ReturnType<typeof refres
   if ("server_mode" in metadata) patch.server_mode = stringOrNull(metadata.server_mode);
   if ("server_mode_source" in metadata) patch.server_mode_source = stringOrNull(metadata.server_mode_source);
   if ("server_status" in metadata) patch.server_status = stringOrNull(metadata.server_status);
+  if ("server_status_confirmed_at" in metadata) patch.server_status_confirmed_at = stringOrNull(metadata.server_status_confirmed_at);
   if ("game" in metadata) patch.game = stringOrNull(metadata.game);
   if ("platform" in metadata) patch.platform = stringOrNull(metadata.platform);
   if ("map_name" in metadata) patch.map_name = stringOrNull(metadata.map_name);
@@ -9889,26 +9891,14 @@ function formatPlayerSlots(current: number | null | undefined, max: number | nul
   return "Unknown";
 }
 
-function formatNitradoServerStatus(
-  status: string | null | undefined,
-  online: boolean | number | null | undefined,
-  metadataLastCheckedAt: string | null | undefined,
-) {
-  if (typeof status === "string" && status.trim()) return status.trim();
-  if (!metadataLastCheckedAt) return "Unknown";
-  if (online === true || online === 1) return "Online";
-  if (online === false || online === 0) return "Offline";
-  return "Unknown";
+function formatNitradoServerStatus(server: Pick<LinkedServer, "server_status" | "server_status_confirmed_at">) {
+  if (!publicServerStatusEvidence(server.server_status_confirmed_at)?.isFresh) return "Unknown";
+  return nitradoStatusLabel(server.server_status) ?? "Unknown";
 }
 
-function getGameServerStatusTone(
-  status: string | null | undefined,
-  online: boolean | number | null | undefined,
-  metadataLastCheckedAt: string | null | undefined,
-): "emerald" | "violet" | "amber" | "cyan" {
-  if (!metadataLastCheckedAt && !(typeof status === "string" && status.trim())) return "cyan";
-  if (online === true || online === 1 || /^(online|started|running|active)$/i.test(String(status ?? "").trim())) return "emerald";
-  if (online === false || online === 0 || /update|restart|start|stop|offline|maintenance|unavailable|unknown/i.test(String(status ?? ""))) return "amber";
+function getGameServerStatusTone(status: string): "emerald" | "amber" | "cyan" {
+  if (status === "Online") return "emerald";
+  if (status !== "Unknown") return "amber";
   return "cyan";
 }
 
@@ -11224,7 +11214,7 @@ function scoreBreakdownTitle(breakdown: LinkedServer["score_breakdown"]) {
     `Joins: ${breakdown.joins_points}`,
     `Longest kill: ${breakdown.longest_kill_points}`,
     `Sync bonus: ${breakdown.sync_bonus}`,
-    `Death penalty: -${breakdown.death_penalty}`,
+    `PvP and suicide penalty: -${breakdown.death_penalty}`,
     `Final score: ${breakdown.final_score}`,
   ].join("\n");
 }

@@ -1,3 +1,4 @@
+import { listingMode } from "../../../../lib/server-modes";
 import { getPublicAdvancedLeaderboardsPayload } from "../../../_lib/advanced-leaderboards";
 import { json, methodNotAllowed } from "../../../_lib/http";
 import { isPublicViewerLoggedIn, publicAccessCacheHeaders } from "../../../_lib/public-auth";
@@ -21,11 +22,12 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
 
   const viewerLoggedIn = await isPublicViewerLoggedIn(request, env);
   const url = new URL(request.url);
+  const mode = listingMode(url.searchParams.get("mode"))?.value ?? "all";
   const limit = numberParam(url.searchParams.get("limit"), 8);
 
   try {
     const payload = await withRouteBudget(
-      getPublicAdvancedLeaderboardsPayload(env, { limit }),
+      getPublicAdvancedLeaderboardsPayload(env, { limit, mode }),
       PUBLIC_ADVANCED_ROUTE_TIMEOUT_MS,
     );
     return json(payload, { headers: publicAccessCacheHeaders(viewerLoggedIn) });
@@ -36,6 +38,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
 };
 
 function numberParam(value: string | null, fallback: number) {
+  if (!value?.trim()) return fallback;
   const parsed = Math.trunc(Number(value));
   return Number.isFinite(parsed) ? Math.max(1, Math.min(parsed, 20)) : fallback;
 }

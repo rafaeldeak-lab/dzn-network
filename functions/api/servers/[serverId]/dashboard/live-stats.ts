@@ -35,8 +35,8 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
     const stats = await getCanonicalServerLiveStats(db, linkedServerId);
     const scoreBreakdown = calculateServerScoreBreakdown({
       kills: stats.kills,
-      deaths: stats.deaths,
-      joins: stats.joins,
+      deaths: stats.rankedDeaths,
+      joins: stats.rankedJoins,
       uniquePlayers: stats.uniquePlayers,
       longestKill: stats.longestKill,
       statsSyncActive: stats.statsSyncActive,

@@ -837,12 +837,6 @@
 .dialog { margin: auto; max-width: 480px; width: calc(100% - 36px); max-height: calc(100dvh - 40px); padding: 26px; background: #171f21; color: #eaf1f3; border: 1px solid #536566; border-radius: 8px; }
 .dialog::backdrop { background: #06090cdf; }
 .dialog p { font-size: 14px; line-height: 1.7; color: #b6c1c5; margin: 18px 0; }
-.displaySettings { margin-top: 28px; padding-top: 16px; border-top: 1px solid #394547; color: var(--muted); }
-.displaySettings summary { display: flex; align-items: center; gap: 8px; width: fit-content; min-height: 36px; cursor: pointer; font-size: 12px; }
-.displaySettings summary:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
-.motionSetting { display: flex; align-items: center; gap: 12px; padding: 16px 0; font-size: 14px; }
-.motionSetting input { width: 18px; height: 18px; accent-color: var(--cyan); flex-shrink: 0; }
-.motionSetting small { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; }
 .dialogActions { justify-content: flex-end; flex-wrap: wrap; }
 .dialogActions > button:not(.primary) { background: transparent; color: #c5d3d5; border: 0; padding: 10px; font-size: 13px; }
 .spinner { animation: spin 1s linear infinite; }

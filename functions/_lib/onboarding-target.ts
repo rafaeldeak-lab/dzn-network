@@ -3,7 +3,7 @@ import { json, readBoundedJson } from "./http";
 import type { Env } from "./types";
 
 export async function resolveOnboardingTarget(env: Env, userId: string, request: Request) {
-  const parsed = await readBoundedJson<{ linked_server_id?: unknown; path?: unknown }>(request, 2048);
+  const parsed = await readBoundedJson<{ linked_server_id?: unknown; path?: unknown; publishReview?: unknown }>(request, 2048);
   if (!parsed.ok) return { response: json({ error: parsed.message }, { status: parsed.status }) } as const;
   const body = parsed.value;
   if (!body || typeof body !== "object" || Array.isArray(body)) {

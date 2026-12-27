@@ -219,12 +219,72 @@ const forbiddenOwner = await invoke(ownerDirectory, new Request("https://dzn.tes
 }), env, { serverId: "server" });
 assert.equal(forbiddenOwner.status, 403, "A different server owner must not manage this directory.");
 
+// Exercise the actual owner endpoint with two servers and distinct privacy settings.
+db.sqlite.exec(`
+  ALTER TABLE player_profile_privacy_preferences ADD COLUMN show_gameplay_summary INTEGER DEFAULT 1;
+  CREATE TABLE player_profiles (id TEXT PRIMARY KEY, player_id TEXT, linked_server_id TEXT, discord_id TEXT, player_name TEXT);
+  CREATE TABLE player_game_identity_links (user_id TEXT, discord_id TEXT, linked_server_id TEXT, player_profile_id TEXT, player_id TEXT, status TEXT, revoked_at TEXT);
+  INSERT INTO player_profiles VALUES
+    ('west', 'game-west', 'server', NULL, 'CoastScout'),
+    ('east', 'game-east', 'second-server', '100000000000000003', 'OtherServerOnly'),
+    ('old', 'game-old', 'server', '100000000000000003', 'RevokedName'),
+    ('clash', 'game-clash', 'server', '100000000000000002', 'ConflictingName');
+  INSERT INTO player_game_identity_links VALUES
+    ('player','100000000000000003','server','west','game-west','active',NULL),
+    ('player','100000000000000003','server','old','game-old','revoked','2026-11-01'),
+    ('player','100000000000000003','server','clash','game-clash','active',NULL);
+`);
+const picker = (query = "", token: string | null = ownerSession.token) =>
+  invoke(ownerDirectory, new Request("https://dzn.test/api/servers/server/community-members?picker=1&" + query, {
+    headers: token ? cookie(token) : {},
+  }), env, { serverId: "server" });
+async function options(query = "") {
+  const response = await picker(query);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+  return response.json() as Promise<{ players: Array<{ handle: string; gamertags: string | null; saved: boolean }>; more: boolean }>;
+}
+assert.equal((await picker("", null)).status, 401);
+assert.equal((await picker("", otherSession.token)).status, 403);
+assert.equal((await picker("page=-1")).status, 400);
+assert.equal((await picker("q=" + "x".repeat(65))).status, 400);
+assert.deepEqual((await options("q=coast")).players, [
+  { handle: "hidden-player", display_name: null, gamertags: "CoastScout", saved: false },
+]);
+for (const name of ["Private Name", "OtherServerOnly", "RevokedName", "ConflictingName", "%", "_"]) {
+  assert.deepEqual((await options("q=" + encodeURIComponent(name))).players, []);
+}
+db.sqlite.exec("UPDATE player_profile_privacy_preferences SET show_gameplay_summary = 0");
+assert.deepEqual((await options("q=coast")).players, []);
+assert.equal((await options("q=%40hidden-player")).players[0].gamertags, null);
+db.sqlite.exec("UPDATE player_profile_privacy_preferences SET show_gameplay_summary = 1, public_profile_enabled = 0");
+assert.deepEqual((await options()).players, []);
+db.sqlite.exec("UPDATE player_profile_privacy_preferences SET public_profile_enabled = 1; UPDATE player_public_profiles SET status = 'disabled'");
+assert.deepEqual((await options()).players, []);
+db.sqlite.exec("UPDATE player_public_profiles SET status = 'active'");
+for (let i = 0; i < 27; i++) {
+  seed("INSERT INTO users (id, discord_id, username) VALUES (?, ?, ?)").run("member-" + i, "discord-" + i, "Survivor " + i);
+  seed("INSERT INTO player_public_profiles VALUES (?, ?, 'active')").run("member-" + i, "alpha-" + i);
+  seed("INSERT INTO player_profile_privacy_preferences VALUES (?, 1, 1, 1)").run("member-" + i);
+}
+db.sqlite.exec("INSERT INTO player_profiles VALUES ('direct', 'game-direct', 'server', 'discord-5', 'DirectTag')");
+const first = await options();
+const second = await options("page=1");
+assert.equal(first.more, true);
+assert.equal(second.more, false);
+assert.equal(new Set([...first.players, ...second.players].map(row => row.handle)).size, 28);
+assert.deepEqual(first.players.slice(0, 2).map(row => row.gamertags), ["DirectTag", "CoastScout"]);
+assert.equal((await options("q=survivor%2026")).players[0].handle, "alpha-26");
+assert.equal((await options("q=directtag")).players[0].handle, "alpha-5");
+
 const addResponse = await invoke(ownerDirectory, new Request("https://dzn.test/api/servers/server/community-members", {
   method: "POST",
   headers: { ...cookie(ownerSession.token), "content-type": "application/json", origin: "https://dzn.test" },
   body: JSON.stringify({ handle: "hidden-player", role_label: "Community member", publish: true }),
 }), env, { serverId: "server" });
 assert.equal(addResponse.status, 201, "The owning account must be able to add a published-profile candidate.");
+
+assert.equal((await options("q=CoastScout")).players[0].saved, true);
 
 const editResponse = await invoke(ownerDirectory, new Request("https://dzn.test/api/servers/server/community-members", {
   method: "POST",

@@ -419,6 +419,7 @@ export type LinkedServer = {
   map_name?: string | null;
   mission?: string | null;
   server_status?: string | null;
+  server_status_confirmed_at?: string | null;
   is_online?: number | boolean | null;
   server_mode?: string | null;
   server_mode_source?: string | null;

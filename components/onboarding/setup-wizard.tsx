@@ -1,5 +1,6 @@
 "use client";
 
+import { listingMode, serverModeLabel } from "@/lib/server-modes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -45,6 +46,7 @@ import {
   testAdmPath,
   testOnboarding,
   validateNitradoToken,
+  type XboxCheck,
 } from "./api";
 import type { AdmApiDebug, DiscordBotStatusResponse, DiscordGuild, LinkedServer, NitradoService, OnboardingChecks } from "./types";
 import { DznLogo } from "@/components/dzn/dzn-logo";
@@ -56,7 +58,6 @@ import { DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
 import { canStartOwnerSetup } from "./owner-setup-access";
 import { getOnboardingStepLabel, onboardingStepLabels as steps } from "@/lib/onboarding-steps";
 
-const serverTypes = ["PVP", "DEATHMATCH", "PVE", "PVP / PVE"];
 const tags = [
   "Raid Focused",
   "Factions",
@@ -145,7 +146,7 @@ export function SetupWizard() {
   const [services, setServices] = useState<NitradoService[]>([]);
   const [selectedGuild, setSelectedGuild] = useState("");
   const [serverType, setServerType] = useState("PVP");
-  const [serverCategory, setServerCategory] = useState("");
+  const [serverCategory, setServerCategory] = useState("pvp");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [publicListing, setPublicListing] = useState<PublicListingForm>(() => emptyPublicListing());
   const [tokenInput, setTokenInput] = useState("");
@@ -158,7 +159,12 @@ export function SetupWizard() {
   const [selectedService, setSelectedService] = useState("");
   const [validatedLinkedServerId, setValidatedLinkedServerId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<SetupOperation | null>(null);
+  const busy = operation !== null;
+  const alertRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (message && !busy) alertRef.current?.scrollIntoView({ block: "nearest" });
+  }, [message, busy]);
   const [checks, setChecks] = useState<OnboardingChecks | null>(null);
   const [publishedServer, setPublishedServer] = useState<LinkedServer | null>(null);
   const [publicationComplete, setPublicationComplete] = useState(false);
@@ -241,8 +247,9 @@ export function SetupWizard() {
             playerSlots: linkedServer.player_slots ?? undefined,
             status: linkedServer.status,
           };
-          setServerType(linkedServer.server_type || "PVP");
-          setServerCategory(linkedServer.server_category ?? "");
+          const mode = listingMode(linkedServer.server_category) ?? listingMode(linkedServer.server_type);
+          setServerType(mode?.type ?? "PVP");
+          setServerCategory(linkedServer.server_category || mode?.value || "");
           setSelectedTags(parseLinkedServerTags(linkedServer.tags_json));
           setPublicListing(publicListingFromLinkedServer(linkedServer));
           setServices([existingService]);
@@ -253,8 +260,9 @@ export function SetupWizard() {
           setDirectServiceValidated(true);
           setStep(5);
         } else if (draftResult.available && draft) {
-          setServerType(draft.serverType || "PVP");
-          setServerCategory(draft.serverCategory ?? "");
+          const mode = listingMode(draft.serverCategory) ?? listingMode(draft.serverType);
+          setServerType(mode?.type ?? "PVP");
+          setServerCategory(mode?.value ?? "pvp");
           setSelectedTags(draft.tags);
           setPublicListing(draft.publicListing);
           setValidatedLinkedServerId(draft.linkedServerId);
@@ -456,7 +464,7 @@ export function SetupWizard() {
   }, [authenticated, selectedGuild, checkDiscordBot]);
 
   async function validateTokenWithServiceId() {
-    setBusy(true);
+    setOperation("access");
     setMessage("");
     try {
       const normalizedServiceId = serviceIdInput.trim();
@@ -487,12 +495,12 @@ export function SetupWizard() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Nitrado token validation failed");
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
 
   async function findServicesInstead() {
-    setBusy(true);
+    setOperation("token");
     setMessage("");
     try {
       const result = await validateNitradoToken({
@@ -512,6 +520,7 @@ export function SetupWizard() {
       }));
       setDirectServiceValidated(false);
       setValidatedService(null);
+      setOperation("services");
       const serviceResult = await getNitradoServices(result.linkedServerId);
       setServices(serviceResult.services);
       if (serviceResult.services[0]) setSelectedService(serviceResult.services[0].id);
@@ -519,17 +528,18 @@ export function SetupWizard() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Nitrado service discovery failed");
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
 
   async function saveAndReview() {
-    setBusy(true);
+    setOperation("save");
     setMessage("");
     try {
       const saved = await saveOnboarding({
         discordGuildId: selectedGuild,
         serverType,
+        server_category: serverCategory || null,
         tags: selectedTags,
         ...publicListing,
         nitradoServiceId: selectedService,
@@ -542,12 +552,13 @@ export function SetupWizard() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to save onboarding");
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
 
   async function runTest() {
-    setBusy(true);
+    setOperation("discord");
+    setChecks(null);
     setMessage("");
     const startedAt = new Date().toISOString();
     setVerificationProgress({
@@ -573,7 +584,8 @@ export function SetupWizard() {
         completedCount: Math.max(current.completedCount, 4),
       }));
       if (!validatedLinkedServerId) throw new Error("Save the selected server before running checks.");
-      const result = await testOnboarding(validatedLinkedServerId);
+      setOperation("logs");
+      const result = await testOnboarding(validatedLinkedServerId, true);
       const mergedChecks = mergeChecksWithBotStatus(result.checks, latestBotStatus, selectedGuild);
       setChecks(mergedChecks);
       setVerificationProgress({
@@ -592,12 +604,12 @@ export function SetupWizard() {
         lastCheckedAt: new Date().toISOString(),
       }));
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
 
   async function runManualAdmPathTest(path: string) {
-    setBusy(true);
+    setOperation("path");
     setMessage("");
     try {
       if (!validatedLinkedServerId) throw new Error("Save the selected server before running checks.");
@@ -610,18 +622,19 @@ export function SetupWizard() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "ADM path test failed");
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
 
   async function publish() {
-    setBusy(true);
+    setOperation("publish");
     setMessage("");
     setPublishError("");
     setDraftCleanupWarning("");
     try {
       if (!validatedLinkedServerId) throw new Error("Save the selected server before publishing.");
       await goLive(validatedLinkedServerId);
+      setOperation("finish");
       draftFlushSuppressedRef.current = true;
       setPublicationComplete(true);
       if (draftAutosaveTimerRef.current !== null) {
@@ -657,7 +670,7 @@ export function SetupWizard() {
       setPublishError(error instanceof Error ? error.message : "Go-live failed");
       setStep(6);
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   }
 
@@ -688,7 +701,7 @@ export function SetupWizard() {
       setStep(0);
       setSelectedGuild(guilds[0]?.guild_id ?? "");
       setServerType("PVP");
-      setServerCategory("");
+      setServerCategory("pvp");
       setSelectedTags([]);
       setPublicListing(emptyPublicListing());
       setTokenInput("");
@@ -763,6 +776,8 @@ export function SetupWizard() {
 
   return (
     <SetupFrame onLogout={signOut}>
+      {operation && <SetupActivity operation={operation} />}
+      {!operation && (guildRefreshing || (step === 1 && botChecking)) && <SetupActivity operation={guildRefreshing ? "guilds" : "discord"} />}
       <SetupProgressBand
         percent={setupCompletionPercent(step, publicationComplete)}
         saveStatus={draftStatus}
@@ -788,7 +803,8 @@ export function SetupWizard() {
                         ? "border-emerald-300/25 bg-emerald-400/8 text-emerald-100"
                         : "border-white/10 bg-white/[0.03] text-zinc-400"
                   }`}
-                  onClick={() => index < step && setStep(index)}
+                  disabled={busy}
+                  onClick={() => { if (index < step) { setMessage(""); setStep(index); } }}
                   type="button"
                 >
                   <span className="grid h-7 w-7 place-items-center rounded-md border border-white/10 bg-black/20 text-xs">
@@ -856,6 +872,10 @@ export function SetupWizard() {
                     <ServiceStep services={services} selectedService={selectedService} setSelectedService={setSelectedService} onNext={saveAndReview} busy={busy} />
                   )
                 ) : null}
+                {step === 5 && validatedLinkedServerId && selectedServiceData &&
+                  /dayzxb|xbox|^xb|^x1\b/i.test([selectedServiceData.platform, selectedServiceData.game].join(" ")) ? (
+                  <PrivateXboxReview key={validatedLinkedServerId} id={validatedLinkedServerId} name={selectedServiceData.name} />
+                ) : null}
                 {step === 5 ? (
                   <ReviewStep
                     guild={selectedGuildData}
@@ -890,8 +910,11 @@ export function SetupWizard() {
               </motion.div>
             </AnimatePresence>
             {message ? (
-              <p className="mt-5 rounded-lg border border-red-300/20 bg-red-400/10 px-4 py-3 text-sm font-bold text-red-100">
-                {message}
+              <div ref={alertRef} role="alert" className="mt-5 scroll-m-6 rounded-lg border border-amber-300/30 bg-amber-400/10 px-4 py-3 text-sm font-bold text-amber-100">
+                {message.startsWith("Xbox tracking is in testing") ? (
+                  <><p>Xbox tracking is in testing. New links are paused.</p>
+                    <p className="mt-2 font-normal">DZN recognised an Xbox rental. Only the approved pilot server can connect while we verify Xbox tracking. A replacement token or a different plan won’t change this.</p></>
+                ) : message}
                 {/current plan allows/i.test(message) ? (
                   <Link
                     href="/dashboard"
@@ -900,12 +923,79 @@ export function SetupWizard() {
                     Upgrade Plan
                   </Link>
                 ) : null}
-              </p>
+              </div>
             ) : null}
           </div>
         </section>
       </div>
     </SetupFrame>
+  );
+}
+
+function PrivateXboxReview({ id, name }: { id: string; name: string }) {
+  const [result, setResult] = useState<XboxCheck | null>(null);
+  const [failure, setFailure] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    function checkWhenVisible() {
+      if (!active) return;
+      if (document.visibilityState !== "visible") {
+        document.addEventListener("visibilitychange", checkWhenVisible);
+        return;
+      }
+      document.removeEventListener("visibilitychange", checkWhenVisible);
+      void check();
+    }
+    async function check() {
+      setChecking(true);
+      try {
+        const response = await testOnboarding(id);
+        if (!active) return;
+        if (!response.privateXbox) throw new Error("Private Xbox check unavailable.");
+        setResult(response.privateXbox);
+        setFailure("");
+        if (!response.privateXbox.summary?.sessions) {
+          timer = window.setTimeout(checkWhenVisible, 60000);
+        }
+      } catch (error) {
+        if (active) {
+          setFailure(error instanceof Error ? error.message : "Unable to read the Xbox log.");
+          setResult(null);
+        }
+      } finally {
+        if (active) setChecking(false);
+      }
+    }
+    timer = window.setTimeout(() => void check(), 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkWhenVisible);
+    };
+  }, [id, revision]);
+
+  const stats = result?.summary;
+  return (
+    <section aria-label="Xbox session check" className="mb-6 space-y-3 rounded-xl border border-cyan-300/25 bg-cyan-950/20 p-5">
+      <p className="text-xs font-bold uppercase tracking-widest text-cyan-300">Xbox pilot · Session check</p>
+      <h2 className="break-words text-2xl font-black">{name}</h2>
+      <p className="text-sm text-slate-300">This checks sessions in the latest admin log. Use Run test below to verify the server, then Go live to publish its profile and stats. The game password stays private.</p>
+      <div className="rounded-xl border border-cyan-300/25 bg-cyan-500/5 p-4" role="status">
+        {checking && <p className="mb-2 flex items-center gap-2 text-sm text-cyan-200"><Loader2 className="h-4 w-4 motion-safe:animate-spin" />Checking Xbox access and matching joins with logouts in the latest admin log…</p>}
+        <p className="font-bold">{failure || (!result ? "" : !stats ? "Waiting for a readable admin log" :
+          stats.sessions ? "Matched a join and logout for the same player" :
+            stats.joins ? "Join detected. Log out to finish the check." : "Log readable. Join the Xbox server to start.")}</p>
+        {stats && <p className="mt-2 text-sm">Joins {stats.joins} · Logouts {stats.leaves} · Player lists {stats.snapshots} · Complete sessions {stats.sessions}</p>}
+        {stats?.lastSessionSeconds != null && <p className="mt-2 text-sm">Last session lasted {Math.floor(stats.lastSessionSeconds / 60)}m {stats.lastSessionSeconds % 60}s.</p>}
+        {result && <p className="mt-2 text-xs text-slate-300">Last checked at {new Date(result.checkedAt).toLocaleTimeString()}</p>}
+      </div>
+      <button type="button" disabled={checking} onClick={() => setRevision(n => n + 1)}
+        className="rounded-lg bg-violet-600 px-4 py-3 text-sm font-bold disabled:opacity-60">{checking ? "Checking…" : "Check Xbox log again"}</button>
+    </section>
   );
 }
 
@@ -1007,10 +1097,51 @@ function SetupFrame({ children, onLogout }: { children: React.ReactNode; onLogou
   );
 }
 
+const setupActivity = {
+  guilds: ["Refreshing Discord servers", "Finding communities you own or manage."],
+  discord: ["Checking Discord", "Looking for the DZN bot and channels where it can post updates."],
+  access: ["Checking Nitrado access", "Verifying that your token can read this service ID and checking its DayZ platform."],
+  token: ["Validating your token", "Checking whether Nitrado accepts the service permission."],
+  services: ["Finding DayZ servers", "Reading the rentals available to this token and filtering for supported platforms."],
+  save: ["Saving your link", "Matching the rental to your Discord community and checking your plan’s available slots."],
+  logs: ["Checking DayZ and its logs", "DZN verifies the rental, reads its server details and looks for a readable admin log. If available, the first stats import can start."],
+  path: ["Testing the log path", "Checking whether Nitrado can open the selected ADM file and read player activity."],
+  publish: ["Publishing your server", "Confirming the verified link still belongs to you before listing the server."],
+  finish: ["Finishing setup", "Refreshing your server details and closing the saved draft."],
+} as const;
+type SetupOperation = keyof typeof setupActivity;
+
+function SetupActivity({ operation }: { operation: SetupOperation }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const [title, description] = setupActivity[operation];
+  return (
+    <div className="pointer-events-none fixed inset-x-3 bottom-5 z-[90] mx-auto max-w-xl rounded-xl border border-cyan-300/35 bg-[#090d20] p-4 text-white shadow-2xl shadow-black/80 sm:bottom-8">
+      <div className="flex items-start gap-3">
+        <Loader2 aria-hidden className="mt-1 h-5 w-5 shrink-0 text-cyan-300 motion-safe:animate-spin" />
+        <div role="status" aria-atomic="true" className="min-w-0 flex-1">
+          <p className="font-black">{title}</p>
+          <p className="mt-1 text-sm leading-5 text-slate-200">{description}</p>
+          {seconds >= 12 && <p className="mt-2 text-xs text-cyan-200">Still waiting for a response. Keep this page open. There’s no need to submit again.</p>}
+        </div>
+        <span aria-hidden className="rounded-md bg-cyan-300/10 px-2 py-1 font-mono text-xs text-cyan-200">{seconds}s</span>
+      </div>
+    </div>
+  );
+}
+
 function LoadingState() {
   return (
     <div className="grid min-h-[60vh] place-items-center">
-      <Loader2 className="h-10 w-10 animate-spin text-violet-200" />
+      <div className="text-center" role="status">
+        <Loader2 className="mx-auto h-10 w-10 motion-safe:animate-spin text-violet-200" />
+        <p className="mt-4 font-bold">Opening server setup</p>
+        <p className="mt-1 text-sm text-zinc-300">Checking owner access, Discord communities and your saved progress…</p>
+      </div>
     </div>
   );
 }
@@ -1222,43 +1353,25 @@ function TypeStep({
 
   return (
     <Step title="Server Type & Categories" icon={Tags} description="Choose the primary mode and up to five tags that describe your server.">
-      <div className="grid gap-3 sm:grid-cols-4">
-        {serverTypes.map((type) => (
-          <button key={type} type="button" onClick={() => setServerType(type)} className={`rounded-lg border p-4 text-sm font-black uppercase transition ${serverType === type ? "border-violet-300/50 bg-violet-500/20 text-white" : "border-white/10 bg-white/[0.03] text-zinc-300"}`}>
-            {type}
+      <div role="group" aria-label="Server Category" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        {SERVER_CATEGORY_OPTIONS.map((mode) => (
+          <button
+            key={mode.value}
+            type="button"
+            aria-pressed={serverType === mode.type}
+            onClick={() => {
+              setServerType(mode.type);
+              setServerCategory(mode.value);
+            }}
+            className={`min-h-14 rounded-lg border px-2 py-3 text-sm font-black uppercase transition last:col-span-2 lg:last:col-span-1 ${serverType === mode.type ? "border-violet-300/50 bg-violet-500/20 text-white" : "border-white/10 bg-white/[0.03] text-zinc-300"}`}
+          >
+            {mode.label}
           </button>
         ))}
       </div>
-      <div className="mt-6 rounded-xl border border-amber-300/20 bg-amber-400/10 p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-100">Server Category</p>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-zinc-300">
-              Required for DZN Events and matchmaking. Same-category rules keep Deathmatch, PvP, PvE, Roleplay, Hardcore, and other event brackets separated.
-            </p>
-          </div>
-          <span className="rounded-md border border-amber-300/25 bg-amber-300/10 px-2 py-1 text-[10px] font-black uppercase text-amber-100">
-            Events Ready
-          </span>
-        </div>
-        <label className="mt-4 block">
-          <span className="text-[10px] font-black uppercase tracking-[0.12em] text-zinc-400">Canonical Category</span>
-          <select
-            value={serverCategory}
-            onChange={(event) => setServerCategory(event.target.value)}
-            className="mt-2 h-11 w-full rounded-lg border border-white/10 bg-black/28 px-3 text-sm font-bold text-white outline-none transition focus:border-amber-300/45 focus:bg-amber-300/[0.04]"
-          >
-            <option value="" className="bg-zinc-950 text-white">Choose category</option>
-            {SERVER_CATEGORY_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value} className="bg-zinc-950 text-white">{option.label}</option>
-            ))}
-          </select>
-        </label>
-        {!serverCategory ? (
-          <p className="mt-3 text-xs font-bold leading-5 text-amber-100">
-            You can finish setup without this, but the dashboard will keep reminding you until a category is set.
-          </p>
-        ) : null}
+      <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-400/10 p-4 text-sm leading-6 text-zinc-300" aria-live="polite">
+        <p className="font-bold text-amber-100">{getServerCategoryOption(serverCategory)?.description}</p>
+        <p>Your selection sets your public listing and your category for DZN events and matchmaking.</p>
       </div>
       <div className="mt-6 rounded-xl border border-violet-300/20 bg-[radial-gradient(circle_at_20%_0%,rgba(139,92,246,0.18),transparent_34%),rgba(5,10,24,0.68)] p-4 shadow-[0_0_36px_rgba(139,92,246,0.12)]">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -1418,15 +1531,19 @@ function TokenStep({
     <Step
       title="Connect Your Nitrado Server"
       icon={KeyRound}
-      description="To verify ownership and read DayZ server logs, DZN needs a Nitrado Long-Life Token and your Nitrado Service ID."
+      description="PlayStation servers can connect now. PC support is coming soon. DZN uses your Nitrado Long-Life Token and Service ID to verify ownership and read DayZ server logs."
     >
+      <div className="mb-5 rounded-lg border border-amber-300/25 bg-amber-300/[0.06] p-4 text-sm text-amber-100">
+        <p className="font-bold">Xbox tracking is in testing. New links are paused.</p>
+        <p className="mt-1">This applies to Xbox only. Unless you’re in the Xbox pilot, wait for Xbox support before creating a token. Approved testers can use Method A.</p>
+      </div>
       <div className="grid gap-5 xl:grid-cols-[1fr_330px]">
         <div className="space-y-5">
           <GuideSection title="1. Create Your Nitrado Token">
             <div className="flex flex-col gap-3 sm:flex-row">
               <a
                 className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 text-xs font-black uppercase text-white shadow-[0_0_24px_rgba(139,92,246,0.35)] transition hover:bg-violet-400"
-                href="https://server.nitrado.net/eng/account_api"
+                href="https://server.nitrado.net/eng/developer/tokens"
                 rel="noreferrer"
                 target="_blank"
               >
@@ -1804,15 +1921,15 @@ function ReviewStep({
 }) {
   const [manualAdmPath, setManualAdmPath] = useState("");
   const setupReview = getSetupReviewState({ guild, service, checks, botStatus, verificationProgress });
-  const canGoLive = setupReview.requiredPassed;
-  const categoryLabel = getServerCategoryOption(serverCategory)?.label ?? "Not set";
+  const xboxPilot = /dayzxb|xbox|^xb|^x1\b/i.test([service?.platform, service?.game].join(" "));
+  const canGoLive = setupReview.requiredPassed && (!xboxPilot || Boolean(checks?.admLogsFound));
+  const categoryLabel = getServerCategoryOption(serverCategory)?.label;
   return (
     <Step title="Review & Test" icon={ShieldCheck} description="Confirm details and run the owner verification checks before publishing.">
       <div className="grid gap-3 md:grid-cols-2">
         <Summary label="Discord guild" value={guild?.name ?? "Not selected"} />
         <Summary label="Nitrado service" value={service?.name ?? "Not selected"} />
-        <Summary label="Server type" value={serverType} />
-        <Summary label="Server category" value={categoryLabel} />
+        <Summary label="Game mode" value={categoryLabel ?? serverModeLabel(serverType)} />
         <Summary label="Tags" value={tags.length ? tags.join(", ") : "No optional tags"} />
       </div>
       <SetupResultBanner review={setupReview} busy={busy} progress={verificationProgress} />
@@ -1850,7 +1967,7 @@ function ReviewStep({
       </div>
       {!canGoLive ? (
         <p className="mt-4 rounded-lg border border-white/10 bg-black/24 px-4 py-3 text-sm font-bold leading-6 text-zinc-300">
-          Run the test and pass the required Discord server, DZN bot, Nitrado, DayZ service, and metadata checks before publishing. ADM read pending is a warning, not a hard block.
+          Run the test and pass the required Discord server, DZN bot, Nitrado, DayZ service, and metadata checks before publishing. {xboxPilot ? "The Xbox pilot also needs a readable admin log." : "You can publish while the admin log check is pending."}
         </p>
       ) : null}
       <AdvancedDiagnostics
@@ -2112,8 +2229,7 @@ function SetupResultBanner({ review, busy, progress }: { review: SetupReviewStat
     orange: "border-orange-300/25 bg-orange-400/10 text-orange-50",
     violet: "border-violet-300/20 bg-violet-400/10 text-violet-50",
   }[tone];
-  const percent = getVerificationPercent(progress);
-  const activeStage = progress.running ? VERIFICATION_STAGES[progress.activeIndex] : null;
+  const phase = progress.activeIndex < 4 ? setupActivity.discord : setupActivity.logs;
   return (
     <div className={`mt-5 rounded-lg border p-4 ${className}`}>
       <div className="flex items-start gap-3">
@@ -2122,17 +2238,9 @@ function SetupResultBanner({ review, busy, progress }: { review: SetupReviewStat
           <p className="text-xs font-black uppercase opacity-75">{busy ? "Verification running" : review.title}</p>
           <p className="mt-1 text-sm font-bold leading-6 text-white">{busy ? "Running setup checks..." : review.message}</p>
           {progress.running ? (
-            <div className="mt-4">
-              <div className="flex items-center justify-between gap-3 text-xs font-black uppercase text-white/75">
-                <span>{activeStage ? `Current step: ${activeStage.label}` : "Starting verification"}</span>
-                <span>{percent}%</span>
-              </div>
-              <div className="mt-2 h-2 overflow-hidden rounded-full bg-black/35">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-violet-300 via-cyan-200 to-emerald-200 transition-[width] duration-300"
-                  style={{ width: `${percent}%` }}
-                />
-              </div>
+            <div className="mt-4 text-sm">
+              <p className="font-bold">Current step: {phase[0]}</p>
+              <p className="mt-1">{phase[1]}</p>
             </div>
           ) : progress.lastCheckedAt ? (
             <p className="mt-3 text-xs font-bold uppercase tracking-[0.12em] opacity-70">
@@ -2639,14 +2747,6 @@ function formatDraftSavedAt(value: string) {
 function setupCompletionPercent(step: number, published: boolean) {
   if (published) return 100;
   return step === 6 ? 86 : Math.max(0, Math.min(86, Math.round((step / 7) * 100)));
-}
-
-function getVerificationPercent(progress: VerificationProgress) {
-  if (!progress.running) {
-    return progress.completedCount >= VERIFICATION_STAGES.length ? 100 : 0;
-  }
-  const startedSteps = Math.max(progress.completedCount, progress.activeIndex + 1, 1);
-  return Math.min(98, Math.max(5, Math.round((startedSteps / VERIFICATION_STAGES.length) * 100)));
 }
 
 function mergeChecksWithBotStatus(

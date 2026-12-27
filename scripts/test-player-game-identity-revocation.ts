@@ -27,6 +27,8 @@ export async function testPlayerGameIdentityRevocation() {
       ALTER TABLE player_profiles ADD COLUMN deaths INTEGER DEFAULT 2;
       ALTER TABLE player_profiles ADD COLUMN suicides INTEGER DEFAULT 0;
       ALTER TABLE player_profiles ADD COLUMN longest_kill_distance REAL DEFAULT 80;
+      CREATE TABLE player_events (linked_server_id TEXT, player_id TEXT, event_type TEXT);
+      INSERT INTO player_events VALUES ('server-a','game-a','player_suicide'),('server-a','game-a','player_killed_environment');
       CREATE TABLE kill_events (id TEXT, linked_server_id TEXT, killer_id TEXT, victim_id TEXT, distance REAL, occurred_at TEXT, created_at TEXT);
       INSERT INTO player_profiles (id,linked_server_id,player_id,player_name,discord_id) VALUES ('legacy-independent','server-a','other-game','Other','discord-b');
       INSERT INTO player_game_identity_claims (id,user_id,discord_id,linked_server_id,player_profile_id,player_id)
@@ -36,6 +38,7 @@ export async function testPlayerGameIdentityRevocation() {
           'player-link-review:claim-stale:owner-a','{"claim_id":"claim-stale"}');`);
     const before = f.state();
     assert.equal((await readTrustedPlayerGameplayAggregate(f.env.DB, player.discord_id))?.total_kills, 7);
+    assert.equal((await readTrustedPlayerGameplayAggregate(f.env.DB, player.discord_id))?.ranked_deaths, 1);
     const ownerList = await readManagedGameIdentityLinks(f.env, owner, new URLSearchParams());
     assert.ok(ownerList.ok && ownerList.items.length === 1 && ownerList.items[0].legacy_conflict === 0);
     const result = await revokePlayerGameIdentityLink(f.env, owner, f.linkId, input);
@@ -50,6 +53,7 @@ export async function testPlayerGameIdentityRevocation() {
     assert.equal((await reviewPlayerGameIdentityClaim(f.env, owner, "claim-stale", { action: "approve" })).status, 409);
     assert.equal((await readTrustedPlayerGameplayAggregate(f.env.DB, player.discord_id))?.linked_game_profiles, 0);
     assert.equal((await readTrustedPlayerGameplayAggregate(f.env.DB, "discord-b"))?.total_kills, 7);
+    assert.equal((await readTrustedPlayerGameplayAggregate(f.env.DB, "discord-b"))?.ranked_deaths, 0);
     const personal = await readPlayerGameIdentityReadModel(f.env, player);
     assert.equal(personal.active_links.length, 0);
     assert.equal(personal.revoked_links[0].reason, input.reason);

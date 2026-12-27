@@ -24,12 +24,13 @@ export class DiscordRequestError extends Error {
   }
 }
 
-export function buildDiscordAuthorizeUrl(env: Env, state: string) {
+export function buildDiscordAuthorizeUrl(env: Env, state: string, consoleCheck = false) {
   const url = new URL(DISCORD_AUTHORIZE_URL);
   url.searchParams.set("client_id", required(env.DISCORD_CLIENT_ID, "DISCORD_CLIENT_ID"));
   url.searchParams.set("redirect_uri", validateDiscordRedirectUri(required(env.DISCORD_REDIRECT_URI, "DISCORD_REDIRECT_URI")));
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", "identify guilds");
+  if (consoleCheck) url.searchParams.set("scope", "identify connections");
+  else url.searchParams.set("scope", "identify guilds");
   url.searchParams.set("state", state);
   url.searchParams.set("prompt", "consent");
 

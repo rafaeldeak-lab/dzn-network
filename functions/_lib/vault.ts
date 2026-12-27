@@ -1,3 +1,11 @@
+import { cardStyle, cardProgress, isCardPreference } from "../../lib/player-card";
+import { privateCardGameplay, readCardXp, showProgress } from "./player-card";
+import { isModel, fitsModel } from "../../lib/weapon-models";
+import { alignSlots, gearFamily, displayOutfit, gearSlots, originalSlots, stationSlots, fitsSlot, fitsWeapon, starter, projectSurvivor, streakGear, type LoginStreak } from "../../lib/survivor";
+import { crateTerms, editionFor, tierFor, type CrateReceipt } from "../../lib/crate-editions";
+import { sampleUnique, testCratesEnabled } from "./crate-packs";
+import { casePool, supplies, supplyCases, type SupplyState } from "../../lib/vault-supplies";
+import { fieldSeries } from "../../lib/store-field-series";
 import {
   emptyVaultSlots, getVaultCatalogItem, legacySupporterCatalog, VAULT_WELCOME_ITEMS,
   type PublicVaultResponse, type VaultCabinetResponse, type VaultCatalogItem,
@@ -6,6 +14,7 @@ import {
 import { SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES, serverLifecycleInSql, serverLifecycleSqlExpression } from "../../lib/server-lifecycle";
 import { hmacSha256 } from "./crypto";
 import { getSessionUser, SESSION_COOKIE } from "./db";
+import { isPlatformOwnerDiscordId, parsePlatformOwnerDiscordIds } from "./platform-owner";
 import { json, readBoundedJson, readCookie } from "./http";
 import { noStoreForErrorHeaders, privateNoStoreHeaders } from "./performance";
 import type { Env, SessionUser } from "./types";
@@ -31,6 +40,9 @@ const PUBLIC_SERVER_SQL = `${serverLifecycleSqlExpression("linked_servers")} IN 
 
 // The purchase adapter only reads the established commerce ledger. It never
 // enables checkout or copies financial records into Vault ownership.
+// Only internally defined product/kind pairs can enter a display slot. No request values enter this SQL.
+const fieldPairs = fieldSeries.map(item =>
+  `(e.product_key = '${item.key}' AND e.fulfilment_kind = '${item.kind}')`).join(" OR ");
 const PURCHASE_FROM = `FROM store_commerce_entitlements e
   JOIN store_commerce_orders o ON o.id = e.order_id AND o.purchasing_user_id = e.purchasing_user_id
   JOIN store_commerce_order_items i ON i.order_id = e.order_id AND i.product_key = e.product_key
@@ -40,7 +52,10 @@ const PURCHASE_FROM = `FROM store_commerce_entitlements e
   JOIN store_commerce_receipts r ON r.order_id = e.order_id
     AND r.purchasing_user_id = e.purchasing_user_id AND r.status = 'issued'
   WHERE e.purchasing_user_id = ? AND e.status = 'active' AND e.reversed_at IS NULL
-    AND e.fulfilment_kind = 'supporter_card' AND o.status = 'fulfilled'
+    AND ((e.fulfilment_kind = 'supporter_card' AND e.product_key NOT LIKE 'dzn-field-%' AND e.product_key NOT LIKE 'dzn-case-%')
+      OR (e.product_key IN ('dzn-case-origin-v1','dzn-case-elite-v1','dzn-case-mythic-v1') AND e.fulfilment_kind='cosmetic_entitlement')
+      OR ${fieldPairs})
+    AND o.status = 'fulfilled'
     AND o.livemode = ? AND o.stripe_mode = ?`;
 
 class VaultError extends Error {
@@ -69,8 +84,13 @@ export async function handlePrivateVault(request: Request, env: Env, scope: Vaul
     const owner = await authenticatedOwner(env, request, scope, serverId);
     if (request.method === "GET") {
       const cabinet = await readCabinet(env, owner);
-      await authenticatedOwner(env, request, scope, serverId);
-      return privateReply(cabinet);
+      if (scope === "player" && new URL(request.url).searchParams.get("card") === "1") {
+        const [gameplay, xp, xpVisible] = await Promise.all([
+          privateCardGameplay(env.DB, owner.user.discord_id), readCardXp(env.DB, owner.id), showProgress(env.DB, owner.id),
+        ]);
+        cabinet.cardRead = { gameplay, progress: cardProgress(cabinet.items, xp), xpVisible };
+      }
+      return privateCabinetReply(env, await authenticatedOwner(env, request, scope, serverId), cabinet);
     }
     if (!sameOrigin(request)) throw new VaultError(403, "FORBIDDEN", "This action must come from the DZN website.");
     if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
@@ -79,10 +99,20 @@ export async function handlePrivateVault(request: Request, env: Env, scope: Vaul
     const body = await readBoundedJson<unknown>(request, MAX_BODY_BYTES);
     if (!body.ok) throw new VaultError(body.status, body.error, body.message);
     if (request.method === "POST") {
-      if (!record(body.value) || !exactKeys(body.value, ["action"]) || body.value.action !== "claim_welcome") {
-        throw new VaultError(400, "INVALID_ACTION", "Choose the welcome collection action.");
+      if (record(body.value) && exactKeys(body.value, ["action"]) && body.value.action === "check_in" && scope === "player") {
+        await checkIn(env.DB, owner);
+        const supply = await supplyState(env.DB, owner);
+        const login = await loginStatus(env.DB, owner, supply);
+        await authenticatedOwner(env, request, scope, serverId);
+        return privateReply({ ok: true, login });
       }
-      await claimWelcome(env, owner);
+      if (record(body.value) && exactKeys(body.value, ["action"]) && body.value.action === "claim_welcome") {
+        await claimWelcome(env, owner);
+      } else if (record(body.value) && exactKeys(body.value, ["action", "crate", "day"]) && body.value.action === "open_supply") {
+        await openSupply(env, owner, body.value.crate, body.value.day);
+      } else {
+        throw new VaultError(400, "INVALID_ACTION", "Choose a valid Vault action.");
+      }
     } else {
       await saveShowcase(env, owner, parseSaveInput(body.value));
     }
@@ -90,8 +120,7 @@ export async function handlePrivateVault(request: Request, env: Env, scope: Vaul
     // private collection if ownership changes immediately after the transaction.
     const currentOwner = await authenticatedOwner(env, request, scope, serverId);
     const cabinet = await readCabinet(env, currentOwner);
-    await authenticatedOwner(env, request, scope, serverId);
-    return privateReply(cabinet);
+    return privateCabinetReply(env, await authenticatedOwner(env, request, scope, serverId), cabinet);
   } catch (error) {
     return failure(error, true);
   }
@@ -108,7 +137,10 @@ export async function handlePublicPlayerVault(request: Request, env: Env, rawHan
       WHERE p.handle = ? AND p.status = 'active' AND prefs.public_profile_enabled = 1 LIMIT 1`)
       .bind(handle).first<{ id: string }>();
     if (!owner) throw notFound();
-    const result = await readPublicShowcase(env, { scope: "player", id: owner.id, displayName: "" });
+    const cardMode = new URL(request.url).searchParams.get("card");
+    const result = await readPublicShowcase(env, { scope: "player", id: owner.id, displayName: "" },
+      cardMode === "1" ? "full" : cardMode === "style" ? "style" : "none");
+    if (result.showcase?.progress && !await showProgress(env.DB, owner.id)) delete result.showcase.progress;
     // Independent Vault publication is its consent. Legacy show_calling_cards
     // does not override it; the entire public profile's privacy still does.
     const stillPublic = await env.DB.prepare(`SELECT p.user_id FROM player_public_profiles p
@@ -154,19 +186,25 @@ async function authenticatedOwner(env: Env, request: Request, scope: VaultScope,
   return { scope, id: server.id, displayName: server.server_name || "DZN Server", user, sessionHash };
 }
 
-async function readCabinet(env: Env, owner: ScopeOwner): Promise<VaultCabinetResponse> {
-  const [grants, purchaseRead, saved, claimed, profile] = await Promise.all([
+async function readCabinet(env: Env, owner: ScopeOwner, alignForDisplay = true): Promise<VaultCabinetResponse> {
+  const [grants, purchaseRead, saved, claimed, profile, supply] = await Promise.all([
     readNativeItems(env.DB, owner), readPurchases(env, owner), readShowcase(env.DB, owner),
     env.DB.prepare(`SELECT item_id FROM dzn_vault_grants WHERE scope_type = ? AND scope_id = ? AND source_type = 'welcome'`)
       .bind(owner.scope, owner.id).all<{ item_id: string }>(),
-    publicProfileLocation(env.DB, owner),
+    publicProfileLocation(env.DB, owner), supplyState(env.DB, owner),
   ]);
   const claimedItems = new Set((claimed.results ?? []).map((item) => item.item_id));
+  const items = [...grants, ...purchaseRead.items];
+  if (alignForDisplay && saved.slots.survivor) {
+    saved.slots.survivor = alignSlots(saved.slots.survivor, new Map(items.map(item => [item.id, item.catalog])));
+  }
   return {
     ok: true, scope: owner.scope, displayName: owner.displayName,
-    items: [...grants, ...purchaseRead.items], showcase: saved,
+    items, showcase: saved,
     welcomeAvailable: VAULT_WELCOME_ITEMS[owner.scope].some((id) => !claimedItems.has(id)),
-    purchaseSource: purchaseRead.source, ...profile,
+    login: await loginStatus(env.DB, owner, supply),
+    purchaseSource: purchaseRead.source, supply, paidCrates: purchaseRead.packs, drawnEditions: purchaseRead.drawn,
+    deliveredCrates: purchaseRead.delivered, fixedMythics: purchaseRead.fixedMythics, ...profile,
   };
 }
 
@@ -184,7 +222,8 @@ async function readNativeItems(db: D1Database, owner: ScopeOwner, selected?: str
 }
 
 async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): Promise<{
-  items: VaultOwnedItem[]; source: VaultCabinetResponse["purchaseSource"];
+  items: VaultOwnedItem[]; source: VaultCabinetResponse["purchaseSource"]; packs?: CrateReceipt[]; drawn?: string[];
+  delivered?: Record<string, number>; fixedMythics?: number;
 }> {
   if (owner.scope === "server") return { items: [], source: "not_applicable" };
   const mode = vaultStoreMode(env);
@@ -192,14 +231,66 @@ async function readPurchases(env: Env, owner: ScopeOwner, selected?: string[]): 
   try {
     const filter = selected ? ` AND e.id IN (${selected.length ? selected.map(() => "?").join(",") : "NULL"})` : "";
     const rows = await env.DB.prepare(`SELECT e.id, e.product_key, i.product_name, e.granted_at ${PURCHASE_FROM}${filter}
-      ORDER BY e.granted_at, e.id`).bind(owner.id, mode === "live" ? 1 : 0, mode, ...(selected ?? [])).all<PurchaseRow>();
-    return {
-      source: "ready",
-      items: (rows.results ?? []).map((row) => ({
-        id: `store:${row.id}`, catalog: legacySupporterCatalog(row.product_key, row.product_name),
-        acquiredAt: row.granted_at, source: "purchase",
-      })),
-    };
+      ORDER BY e.granted_at, e.id`).bind(owner.id, mode === "live" ? 1 : 0, mode, ...(selected ?? []).map(id => id.replace(/_pick[0-3]$/, ""))).all<PurchaseRow>();
+    const items: VaultOwnedItem[] = [], packs: CrateReceipt[] = [];
+    const crates = (rows.results ?? []).filter(row => tierFor(row.product_key));
+    for (const row of rows.results ?? []) {
+      if (tierFor(row.product_key)) continue;
+      items.push({ id: `store:${row.id}`, catalog: legacySupporterCatalog(row.product_key, row.product_name),
+        acquiredAt: row.granted_at, source: "purchase" });
+    }
+    // Keep confirmed purchases available when new sales are paused. Both
+    // queries must match this account, the configured mode and the live bit.
+    if (crates.length) {
+      const verified = await env.DB.prepare(`SELECT e.id, e.product_key, e.granted_at, o.id AS order_id,
+        json_extract(o.immutable_item_snapshot_json, '$.crate') AS pack ${PURCHASE_FROM}
+        AND e.id IN (SELECT value FROM json_each(?)) ORDER BY e.granted_at, o.id`)
+        .bind(owner.id, Number(mode === "live"), mode, JSON.stringify(crates.map(row => row.id)))
+        .all<PurchaseRow & {order_id: string; pack: string}>();
+      for (const row of verified.results ?? []) {
+        const pack = JSON.parse(row.pack);
+        const tier = tierFor(row.product_key);
+        if (!tier || pack?.version !== crateTerms || pack.key !== tier.key || !Array.isArray(pack.items)
+          || typeof pack.extra !== "boolean" || (pack.extra && tier.id !== "mythic")
+          || pack.items.length !== (tier.id === "mythic" && pack.extra === true ? 4 : 3)
+          || new Set(pack.items).size !== pack.items.length) throw new Error("Invalid crate");
+        for (const [slot, id] of pack.items.entries()) {
+          const catalog = editionFor(id);
+          if (!catalog || !catalog.id.startsWith(tier.key + "-")) throw new Error("Invalid edition");
+          const ref = row.id + "_pick" + slot;
+          if (!selected || selected.includes(ref)) items.push({ id: "store:" + ref, catalog, acquiredAt: row.granted_at, source: "purchase" });
+        }
+        packs.push({ id: row.order_id, key: tier.key, date: row.granted_at, items: pack.items });
+      }
+    }
+    // Private only. A reversal restores neither a previously drawn edition
+    // nor the corresponding place in the series limit.
+    let drawn: string[] | undefined;
+    let delivered: Record<string, number> | undefined;
+    let fixedMythics: number | undefined;
+    if (!selected && (mode === "live" || crates.length || testCratesEnabled(env))) {
+      const history = await env.DB.prepare(`SELECT i.product_key, json_extract(o.immutable_item_snapshot_json, '$.crate.items') AS picks,
+          json_extract(o.immutable_item_snapshot_json, '$.crate.fixed') AS fixed
+        FROM store_commerce_orders o JOIN store_commerce_order_items i ON i.order_id = o.id
+        WHERE o.purchasing_user_id=? AND o.stripe_mode=? AND o.livemode=? AND o.fulfilled_at IS NOT NULL
+          AND i.product_key LIKE 'dzn-case-%'`)
+        .bind(owner.id, mode, Number(mode === "live")).all<{product_key: string; picks: string; fixed: number | null}>();
+      drawn = [];
+      delivered = {};
+      fixedMythics = 0;
+      if (!history.success || !history.results) throw new Error("Crate history unavailable");
+      for (const row of history.results) {
+        if (!tierFor(row.product_key)) continue;
+        const picks: unknown = JSON.parse(row.picks);
+        if (!Array.isArray(picks) || !picks.every(id => typeof id === "string" && id.startsWith(row.product_key + "-") && editionFor(id))) {
+          throw new Error("Invalid crate history");
+        }
+        drawn.push(...picks);
+        if (row.fixed === 1 && tierFor(row.product_key)?.id === "mythic") fixedMythics++;
+        delivered[row.product_key] = (delivered[row.product_key] ?? 0) + 1;
+      }
+    }
+    return { source: "ready", items, packs, drawn, delivered, fixedMythics };
   } catch {
     // A missing or temporarily failed paid ledger must not look like no purchases.
     return { items: [], source: "unavailable" };
@@ -233,12 +324,13 @@ async function publicServer(db: D1Database, id: string) {
     .bind(id).first<{ public_slug: string }>();
 }
 
-async function readPublicShowcase(env: Env, owner: ScopeOwner): Promise<PublicVaultResponse> {
+async function readPublicShowcase(env: Env, owner: ScopeOwner, cardMode: "full" | "style" | "none" = "none"): Promise<PublicVaultResponse> {
   const saved = await readShowcase(env.DB, owner);
   if (!saved.published) return { ok: true, showcase: null };
+  const withCard = cardMode !== "none";
   const references = selectedReferences(saved.slots);
   const [grants, purchases] = await Promise.all([
-    readNativeItems(env.DB, owner, references.filter((id) => id.startsWith("grant:")).map((id) => id.slice(6))),
+    readNativeItems(env.DB, owner, withCard && saved.slots.card ? undefined : references.filter((id) => id.startsWith("grant:")).map((id) => id.slice(6))),
     readPurchases(env, owner, references.filter((id) => id.startsWith("store:")).map((id) => id.slice(6))),
   ]);
   const available = new Map([...grants, ...purchases.items].map((item) => [item.id, item.catalog]));
@@ -246,16 +338,115 @@ async function readPublicShowcase(env: Env, owner: ScopeOwner): Promise<PublicVa
     const item = id ? available.get(id) : undefined;
     return item && (scene ? item.kind === "scene" : item.kind !== "scene") ? item : null;
   };
+  const prefs = withCard ? saved.slots.card : undefined;
+  const share = cardMode === "full" && prefs?.share && await showProgress(env.DB, owner.id);
+  const progress = cardProgress(grants, share ? await readCardXp(env.DB, owner.id) : null);
   // Recheck publication after ownership reads. An unpublish or replacement
   // during this request cannot return the prior public selection.
   const current = await env.DB.prepare(`SELECT version, published FROM dzn_vault_showcases
     WHERE scope_type = ? AND scope_id = ?`).bind(owner.scope, owner.id).first<{ version: number; published: number }>();
   if (!current || current.published !== 1 || current.version !== saved.version) return { ok: true, showcase: null };
-  return { ok: true, showcase: { slots: {
+  const survivor = owner.scope === "player" && saved.slots.survivor ? displayOutfit(projectSurvivor(saved.slots.survivor, available)) : undefined;
+  return { ok: true, showcase: {
+    ...(prefs ? { card: cardStyle(prefs, progress.earned, grants) } : {}),
+    ...(share ? { progress } : {}),
+    ...(survivor ? { survivor } : {}), slots: {
     hero: itemFor(saved.slots.hero),
     supporting: saved.slots.supporting.map((id) => itemFor(id)) as [VaultCatalogItem | null, VaultCatalogItem | null, VaultCatalogItem | null, VaultCatalogItem | null],
     scene: itemFor(saved.slots.scene, true),
   } } };
+}
+
+async function streakRow(db: D1Database, id: string) {
+  return db.prepare(`SELECT last_day, streak,
+    EXISTS(SELECT 1 FROM dzn_vault_grants g
+      WHERE g.scope_type = 'player' AND g.scope_id = s.user_id AND g.status = 'active'
+        AND g.source_key = 'login-v1:' || s.streak AND date(g.granted_at) = s.last_day) AS new_gift
+    FROM dzn_survivor_streaks s WHERE user_id = ?`).bind(id)
+    .first<{ last_day: string; streak: number; new_gift: number }>();
+}
+
+async function loginStatus(db: D1Database, owner: ScopeOwner, supply: SupplyState): Promise<LoginStreak | undefined> {
+  if (owner.scope !== "player") return;
+  try {
+    const row = await streakRow(db, owner.id);
+    if (!row || row.last_day !== supply.day) return;
+    const available = !supply.history.some(entry => entry.day === supply.day) &&
+      supplyCases.some(box => casePool(box).filter(item => !supply.collected.includes(item.id)).length >= 3);
+    return { day: supply.day, streak: row.streak, available, gift: row.new_gift ? streakGear[row.streak - 1]?.name : undefined };
+  } catch (error) {
+    // Preserve existing collections while the optional login migration is pending.
+    if (!/no such table: .*dzn_survivor_streaks/i.test(String(error))) throw error;
+  }
+}
+
+async function checkIn(db: D1Database, owner: AuthenticatedOwner) {
+  const today = new Date().toISOString().slice(0, 10);
+  if ((await streakRow(db, owner.id))?.last_day === today) return;
+  const guard = ownerGuard(owner);
+  await guardedBatch(db, [
+    assertion(db, guard),
+    db.prepare(`INSERT INTO dzn_survivor_streaks(user_id, last_day, streak) VALUES (?, date('now'), 1)
+      ON CONFLICT(user_id) DO UPDATE SET
+      streak = CASE WHEN last_day = date('now','-1 day') THEN streak + 1 ELSE 1 END,
+      last_day = excluded.last_day WHERE last_day < excluded.last_day`).bind(owner.id),
+    db.prepare(`INSERT INTO dzn_vault_grants (id, scope_type, scope_id, item_id, source_type, source_key, status, granted_at)
+      SELECT ?, 'player', s.user_id, rewards.value, 'earned', 'login-v1:' || s.streak, 'active', ?
+        FROM dzn_survivor_streaks s JOIN json_each(?) rewards ON rewards.key = s.streak - 1
+        WHERE s.user_id = ? AND s.last_day = date('now')
+      ON CONFLICT(scope_type, scope_id, item_id) DO NOTHING`)
+      .bind(crypto.randomUUID(), new Date().toISOString(), JSON.stringify(streakGear.map(item => item.id)), owner.id),
+    assertion(db, guard),
+  ]);
+}
+
+// The existing grants ledger has two unique keys per scope: item and source.
+// A day always uses the same three source keys across all case choices.
+async function supplyState(db: D1Database, owner: ScopeOwner): Promise<SupplyState> {
+  const serverTime = Date.now();
+  const day = new Date(serverTime).toISOString().slice(0, 10);
+  const rows = await db.prepare(`SELECT source_key, item_id, status FROM dzn_vault_grants
+    WHERE scope_type = ? AND scope_id = ? AND (item_id GLOB 'supply-*' OR source_key GLOB 'supply-v1:*')
+    ORDER BY source_key DESC`).bind(owner.scope, owner.id).all<{source_key: string; item_id: string; status: string}>();
+  const history = new Map<string, string[]>();
+  const collected: string[] = [];
+  for (const row of rows.results ?? []) {
+    if (supplies.some(item => item.id === row.item_id)) collected.push(row.item_id);
+    if (!row.source_key.startsWith("supply-v1:")) continue;
+    const key = row.source_key.split(":")[1];
+    const ids = history.get(key) ?? [];
+    // Reversed rewards consume their original draw but never appear in replays.
+    if (row.status === "active") ids.unshift(row.item_id);
+    history.set(key, ids);
+  }
+  return { day, serverTime, history: Array.from(history, ([day, items]) => ({ day, items })), collected };
+}
+
+async function openSupply(env: Env, owner: AuthenticatedOwner, crate: unknown, day: unknown) {
+  if (owner.scope !== "player") throw new VaultError(403, "PLAYER_ONLY", "Daily crates belong to your Player Vault.");
+  const box = supplyCases.find(option => option.id === crate);
+  if (!box) throw new VaultError(400, "UNKNOWN_CRATE", "Choose a supply crate.");
+  const state = await supplyState(env.DB, owner);
+  if (day !== state.day) throw new VaultError(409, "DAY_CHANGED", "Refresh your Vault for the new daily opening.");
+  if (state.history.some(entry => entry.day === day)) return;
+  const pool = casePool(box).filter(item => !state.collected.includes(item.id));
+  if (pool.length < 3) throw new VaultError(409, "SET_COMPLETE", "This set is complete. Choose another crate.");
+  const guard = ownerGuard(owner);
+  const now = new Date().toISOString();
+  const statements = [assertion(env.DB, guard)];
+  for (const [slot, reward] of sampleUnique(pool, 3).entries()) {
+    statements.push(env.DB.prepare(`INSERT INTO dzn_vault_grants
+      (id, scope_type, scope_id, item_id, source_type, source_key, status, granted_at)
+      VALUES (?, ?, ?, ?, 'earned', ?, 'active', ?)`)
+      .bind(crypto.randomUUID(), owner.scope, owner.id, reward.id, `supply-v1:${day}:${slot}`, now));
+  }
+  statements.push(assertion(env.DB, guard));
+  try { await guardedBatch(env.DB, statements); }
+  catch (error) {
+    // A concurrent request may already have committed the entire daily drop.
+    if (!/UNIQUE constraint failed: dzn_vault_grants/i.test(String(error)) ||
+      !(await supplyState(env.DB, owner)).history.some(entry => entry.day === day)) throw error;
+  }
 }
 
 async function claimWelcome(env: Env, owner: AuthenticatedOwner) {
@@ -284,13 +475,28 @@ async function claimWelcome(env: Env, owner: AuthenticatedOwner) {
   await guardedBatch(env.DB, statements);
 }
 
+// A displayed legacy save can move one attachment to its dedicated slot.
+// Compare with the stored reference even after revocation or a Store outage.
+// On this path we persist only the stored slots, never the submitted placement.
+function unchangedDisplay(submitted: VaultSlots, stored: VaultSlots): boolean {
+  const original = JSON.stringify(stored);
+  if (JSON.stringify(submitted) === original) return true;
+  const before = stored.survivor;
+  const after = submitted.survivor;
+  if (!before?.attachment || !after || after.attachment !== null) return false;
+  return (["eyes", "light"] as const).some(slot => before[slot] === null &&
+    after[slot] === before.attachment && JSON.stringify({ ...submitted,
+      survivor: { ...after, attachment: before.attachment, [slot]: null },
+    }) === original);
+}
+
 async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInput) {
-  const cabinet = await readCabinet(env, owner);
+  const cabinet = await readCabinet(env, owner, false);
   if (cabinet.showcase.version !== input.expectedVersion) throw conflict();
   const references = selectedReferences(input.slots);
   // Privacy-reducing unpublication keeps all saved references unchanged and must
   // remain possible during an ownership-source outage or after a reversal.
-  const unpublishOnly = !input.published && JSON.stringify(input.slots) === JSON.stringify(cabinet.showcase.slots);
+  const unpublishOnly = !input.published && unchangedDisplay(input.slots, cabinet.showcase.slots);
   if (!unpublishOnly && cabinet.purchaseSource === "unavailable" && [...references, ...selectedReferences(cabinet.showcase.slots)].some((id) => id.startsWith("store:"))) {
     throw new VaultError(503, "PURCHASE_SOURCE_UNAVAILABLE", "Your purchased collection is temporarily unavailable. Your saved showcase has been kept.");
   }
@@ -303,6 +509,21 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
     || (input.slots.scene && owned.get(input.slots.scene)?.catalog.kind !== "scene"))) {
     throw new VaultError(400, "INVALID_SLOT", "Scenes belong in the scene slot; other collectibles belong in display slots.");
   }
+  if (input.slots.card && (owner.scope !== "player" ||
+    cardStyle(input.slots.card, cardProgress(cabinet.items, null).earned, cabinet.items).finish !== input.slots.card.finish
+      && input.slots.card.finish !== cabinet.showcase.slots.card?.finish)) {
+    throw new VaultError(400, "INVALID_CARD", "Choose an unlocked player card finish.");
+  }
+  const build = input.slots.survivor;
+  if (!unpublishOnly && build?.weaponModel && !fitsModel(gearFamily(owned.get(build.weapon ?? "")?.catalog), build.weaponModel)) {
+    throw new VaultError(400, "INVALID_GEAR", "Choose a model for your unlocked weapon.");
+  }
+  if (build && (owner.scope !== "player" || (!unpublishOnly && gearSlots.some(slot => {
+    const id = build[slot];
+    const item = id && owned.get(id)?.catalog;
+    return id && (!item || !fitsSlot(item, slot) ||
+      ((slot === "light" || slot === "attachment") && !fitsWeapon(owned.get(build.weapon ?? "")?.catalog, item)));
+  })))) throw new VaultError(400, "INVALID_GEAR", "Select owned gear for the matching survivor slot.");
   const access = ownerGuard(owner);
   const entitlementGuard = ownershipGuard(owner, unpublishOnly ? [] : references, vaultStoreMode(env));
   const guard = combineGuards(access, entitlementGuard, {
@@ -313,7 +534,8 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
   });
   const nextVersion = input.expectedVersion + 1;
   const now = new Date().toISOString();
-  const slotsJson = JSON.stringify(input.slots);
+  const savedSlots = unpublishOnly ? cabinet.showcase.slots : input.slots;
+  const slotsJson = JSON.stringify(savedSlots);
   await guardedBatch(env.DB, [
     assertion(env.DB, guard),
     env.DB.prepare(`INSERT INTO dzn_vault_showcases (scope_type, scope_id, version, published, slots_json, updated_by_user_id, updated_at)
@@ -325,7 +547,7 @@ async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInpu
       (id, scope_type, scope_id, actor_user_id, action, previous_version, next_version, detail_json, created_at)
       VALUES (?, ?, ?, ?, 'showcase_saved', ?, ?, ?, ?)`)
       .bind(crypto.randomUUID(), owner.scope, owner.id, owner.user.id, input.expectedVersion, nextVersion,
-        JSON.stringify({ published: input.published, slots: input.slots }), now),
+        JSON.stringify({ published: input.published, slots: savedSlots }), now),
     assertion(env.DB, combineGuards(access, entitlementGuard)),
   ]);
 }
@@ -350,7 +572,7 @@ function ownershipGuard(owner: ScopeOwner, references: string[], mode: "live" | 
       values: [reference.slice(6), owner.scope, owner.id],
     };
     if (owner.scope !== "player" || !mode) return { sql: "0", values: [] };
-    return { sql: `EXISTS (SELECT 1 ${PURCHASE_FROM} AND e.id = ?)`, values: [owner.id, mode === "live" ? 1 : 0, mode, reference.slice(6)] };
+    return { sql: `EXISTS (SELECT 1 ${PURCHASE_FROM} AND e.id = ?)`, values: [owner.id, mode === "live" ? 1 : 0, mode, reference.slice(6).replace(/_pick[0-3]$/, "")] };
   }));
 }
 
@@ -381,7 +603,7 @@ function parseSaveInput(value: unknown): SaveInput {
 }
 
 function parseSlots(value: unknown): VaultSlots {
-  if (!record(value) || !exactKeys(value, ["hero", "supporting", "scene"])
+  if (!record(value) || !exactKeys(value, ["hero", "supporting", "scene", ...(Object.hasOwn(value, "survivor") ? ["survivor"] : []), ...(Object.hasOwn(value, "card") ? ["card"] : [])])
     || !Array.isArray(value.supporting) || value.supporting.length !== 4) {
     throw new VaultError(400, "INVALID_SLOTS", "Use one hero, four supporting slots and one scene.");
   }
@@ -391,16 +613,56 @@ function parseSlots(value: unknown): VaultSlots {
   }
   const selected = all.filter((id): id is string => typeof id === "string");
   if (new Set(selected).size !== selected.length) throw new VaultError(400, "DUPLICATE_ITEM", "Each collectible can appear once in a showcase.");
-  return { hero: value.hero as string | null, supporting: [...value.supporting] as VaultSlots["supporting"], scene: value.scene as string | null };
+  const slots: VaultSlots = { hero: value.hero as string | null, supporting: [...value.supporting] as VaultSlots["supporting"], scene: value.scene as string | null };
+  if (Object.hasOwn(value, "survivor")) {
+    const raw = value.survivor;
+    const extras = record(raw) ? ["showcase", "weaponModel"].filter(key => Object.hasOwn(raw, key)) : [];
+    const shape = record(raw) && (extras.length ? [gearSlots] : [gearSlots, stationSlots, originalSlots])
+      .find(keys => exactKeys(raw, ["base", ...keys, ...extras]));
+    if (!shape || !record(raw) || (raw.base !== "ranger" && raw.base !== "scout")) {
+      throw new VaultError(400, "INVALID_GEAR", "Choose a valid survivor.");
+    }
+    const build = starter();
+    build.base = raw.base;
+    for (const slot of shape) {
+      const id = raw[slot];
+      if (id !== null && (typeof id !== "string" || !REFERENCE.test(id))) throw new VaultError(400, "INVALID_GEAR", "Invalid gear reference.");
+      build[slot] = id;
+    }
+    if (extras.includes("showcase")) {
+      if (raw.showcase !== "weapon" || !build.weapon) throw new VaultError(400, "INVALID_GEAR", "Select a weapon to showcase.");
+      build.showcase = raw.showcase;
+    }
+    if (extras.includes("weaponModel")) {
+      if (!isModel(raw.weaponModel) || !build.weapon) throw new VaultError(400, "INVALID_GEAR", "Select a valid weapon model.");
+      build.weaponModel = raw.weaponModel;
+    }
+    slots.survivor = build;
+  }
+  if (Object.hasOwn(value, "card")) {
+    if (!isCardPreference(value.card)) throw new VaultError(400, "INVALID_CARD", "Invalid player card settings.");
+    const { finish, tracker, share } = value.card;
+    slots.card = { finish, tracker, share };
+  }
+  return slots;
 }
 
-function selectedReferences(slots: VaultSlots): string[] { return [slots.hero, ...slots.supporting, slots.scene].filter((id): id is string => id !== null); }
+function selectedReferences(slots: VaultSlots): string[] { return [...new Set([slots.hero, ...slots.supporting, slots.scene, ...gearSlots.map(slot => slots.survivor?.[slot] ?? null)].filter((id): id is string => id !== null))]; }
 function record(value: unknown): value is Record<string, unknown> { return Boolean(value && typeof value === "object" && !Array.isArray(value)); }
 function exactKeys(value: Record<string, unknown>, allowed: string[]) { const keys = Object.keys(value); return keys.length === allowed.length && keys.every((key) => allowed.includes(key)); }
 function validId(value: unknown) { return typeof value === "string" && ID.test(value) ? value : null; }
 function sameOrigin(request: Request) { const origin = request.headers.get("origin"); if (!origin) return false; try { return new URL(origin).origin === new URL(request.url).origin; } catch { return false; } }
 function notFound() { return new VaultError(404, "VAULT_NOT_FOUND", "This public Vault or server is not available."); }
 function conflict() { return new VaultError(409, "VAULT_CONFLICT", "The showcase, ownership or session changed. Refresh before saving again."); }
+function privateCabinetReply(env: Env, owner: AuthenticatedOwner, cabinet: VaultCabinetResponse) {
+  // Fail closed if ownership is shared. Never mix fitting samples into the ledger,
+  // save validation, public projections, XP, or the list of real items.
+  if (owner.scope === "player" && isPlatformOwnerDiscordId(env, owner.user.discord_id)
+    && new Set(parsePlatformOwnerDiscordIds(env.DZN_PLATFORM_OWNER_DISCORD_IDS)).size === 1) {
+    cabinet.ownerFitting = true;
+  }
+  return privateReply(cabinet);
+}
 function privateReply(data: unknown, status = 200) { return json(data, { status, headers: privateNoStoreHeaders() }); }
 function publicReply(data: unknown, status = 200) { return json(data, { status, headers: noStoreForErrorHeaders() }); }
 function publicReadGuard(request: Request, env: Env) {

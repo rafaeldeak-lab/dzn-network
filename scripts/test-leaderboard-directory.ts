@@ -28,7 +28,7 @@ assert.match(apiRoute, /normalizePublicLeaderboardDirectory/, "The public route 
 assert.match(apiRoute, /directory:\$\{leaderboardOptions\.directory\}/, "Directory snapshots must not collide with the Top 10 cache.");
 assert.match(library, /getPublicLeaderboardDirectoryPayload/, "Directory data must bypass unrelated advanced-board work.");
 assert.match(library, /getRankedPublicServers\(env, PUBLIC_LEADERBOARD_DIRECTORY_CAP, options\.mode\)/, "Server directory ranks must use the canonical ranking source.");
-assert.match(library, /getTopPlayers\(env, PUBLIC_LEADERBOARD_DIRECTORY_CAP\)/, "Player directory ranks must use the canonical ranking source.");
+assert.match(library, /getTopPlayers\(env, PUBLIC_LEADERBOARD_DIRECTORY_CAP, undefined, 0, options\.mode\)/, "Player directory ranks must use the canonical ranking source.");
 assert.match(page, /directory,\s*\n\s*full: "true"/, "The browser must request the bounded directory scope.");
 assert.match(page, /!directoryBaseReady \|\| payload\.is_locked/, "Locked leaderboard previews must not fetch the private directory.");
 assert.match(page, /const directoryBaseReady = loadState !== "loading_initial" && !initialError;/, "The directory needs a stable base-load readiness gate.");

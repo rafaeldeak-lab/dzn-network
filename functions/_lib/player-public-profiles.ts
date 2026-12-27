@@ -63,6 +63,7 @@ export type PublicPlayerProfilePayload = {
       totals: {
         kills: number;
         deaths: number;
+        ranked_deaths: number;
         suicides: number;
         longest_kill_distance: number;
         linked_public_servers: number;
@@ -147,6 +148,7 @@ type PublicPlayerAggregateRow = {
   linked_public_servers: number | null;
   kills: number | null;
   deaths: number | null;
+  ranked_deaths: number | null;
   suicides: number | null;
   longest_kill_distance: number | null;
   last_seen_at: string | null;
@@ -423,6 +425,7 @@ export async function readPublicPlayerProfileByHandle(env: Env, rawHandle: unkno
         totals: preferences.show_gameplay_summary ? {
           kills: numberOrZero(aggregate?.kills),
           deaths: numberOrZero(aggregate?.deaths),
+          ranked_deaths: numberOrZero(aggregate?.ranked_deaths),
           suicides: numberOrZero(aggregate?.suicides),
           longest_kill_distance: numberOrZero(aggregate?.longest_kill_distance),
           linked_public_servers: numberOrZero(aggregate?.linked_public_servers),
@@ -544,6 +547,7 @@ async function readPublicPlayerAggregate(db: D1Database, discordId: string) {
     linked_public_servers: result.linked_public_servers,
     kills: result.total_kills,
     deaths: result.total_deaths,
+    ranked_deaths: result.ranked_deaths ?? 0,
     suicides: result.total_suicides,
     longest_kill_distance: result.longest_kill_distance,
     last_seen_at: result.last_seen_at,

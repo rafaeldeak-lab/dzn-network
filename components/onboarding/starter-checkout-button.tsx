@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalPrice } from "../billing/local-price";
+
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowRight, CreditCard, X } from "lucide-react";
 import { ApiRequestError, createCheckoutSession } from "./api";
@@ -55,7 +57,7 @@ export function StarterCheckoutButton({ disabled = false, label = "Choose Starte
       </div>
       <p className="mt-3 text-xs font-bold uppercase text-cyan-200">DZN Starter</p>
       <h2 id={`${id}-title`} className="mt-1 text-2xl font-black">Return to Starter</h2>
-      <p className="mt-4 text-3xl font-black">&#163;2<span className="text-base font-semibold text-zinc-300"> / month</span></p>
+      <p className="mt-4 text-3xl font-black"><LocalPrice pence={200} monthly>£2/month</LocalPrice></p>
       <div id={`${id}-terms`} className="mt-3 space-y-2 text-sm leading-6 text-zinc-200">
         <p>Your free trial has already been used. There is no new free trial.</p>
         <p><strong>&#163;2 is due when you confirm payment in Stripe.</strong> After that, Starter renews at &#163;2/month until you cancel through Manage Billing.</p>

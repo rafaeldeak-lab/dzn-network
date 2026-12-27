@@ -1,31 +1,39 @@
 import Link from "next/link";
+import { CalendarDays, Crown, LayoutGrid, Lightbulb, Radio, Swords, Target, Trophy } from "lucide-react";
+import type { ReactNode } from "react";
 
-import { cn } from "./event-format";
+import styles from "./competition.module.css";
 
 const tabs = [
-  { label: "Overview", href: "/events" },
-  { label: "Tournaments", href: "/events/tournaments" },
-  { label: "Upcoming", href: "/events/tournaments?status=upcoming" },
-  { label: "Live", href: "/events/tournaments?status=active" },
-  { label: "Challenges", href: "/events/challenges" },
-  { label: "Seasons", href: "/seasons" },
-];
+  ["Overview", "/events", LayoutGrid],
+  ["Tournaments", "/events/tournaments", Trophy],
+  ["Server Wars", "/events/server-wars", Swords],
+  ["Challenges", "/events/challenges", Target],
+  ["Seasons", "/seasons", Crown],
+  ["Ideas", "/events/suggest", Lightbulb],
+] as const;
 
-export function EventTabs({ active = "Overview" }: { active?: string }) {
+export function EventTabs({ active = "Overview", tools }: { active?: string; tools?: ReactNode }) {
   return (
-    <nav className="flex flex-wrap gap-2 rounded-lg border border-white/8 bg-black/24 p-1">
-      {tabs.map((tab) => (
-        <Link
-          key={tab.href}
-          href={tab.href}
-          className={cn(
-            "rounded-md px-3 py-2 text-[10px] font-black uppercase text-zinc-400 transition hover:text-white",
-            active === tab.label && "bg-violet-500/22 text-violet-50 shadow-[0_0_18px_rgba(124,58,237,0.22)]",
-          )}
-        >
-          {tab.label}
-        </Link>
-      ))}
+    <div className={styles.bar}>
+      <nav className={styles.tabs} aria-label="Competition">
+        {tabs.map(([label, href, Icon]) => (
+          <Link key={href} href={href} aria-current={active === label ? "page" : undefined}>
+            <Icon size={16} aria-hidden="true" />{label}
+          </Link>
+        ))}
+      </nav>
+      {tools}
+    </div>
+  );
+}
+
+export function ScheduleLinks() {
+  return (
+    <nav className={styles.schedule} aria-label="Tournament schedule">
+      <Link href="/events/tournaments?status=active"><Radio size={16} />Live</Link>
+      <Link href="/events/tournaments?status=upcoming"><CalendarDays size={16} />Upcoming</Link>
+      <Link href="/events/tournaments?status=completed"><Trophy size={16} />Results</Link>
     </nav>
   );
 }

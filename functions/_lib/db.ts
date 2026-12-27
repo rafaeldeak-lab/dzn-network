@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { hmacSha256, randomToken } from "./crypto";
 import { mockGuilds, mockUser } from "./mock";
 import { rankServers } from "./server-ranking";
@@ -261,6 +262,7 @@ export async function getLinkedServersForUserSummary(env: Env, userId: string) {
         linked_servers.map_name,
         linked_servers.mission,
         linked_servers.server_status,
+        (SELECT server_status_confirmed_at FROM dzn_server_status_evidence WHERE server_id = linked_servers.id) AS server_status_confirmed_at,
         linked_servers.is_online,
         linked_servers.server_mode,
         linked_servers.server_mode_source,
@@ -343,6 +345,7 @@ export async function getLinkedServersForUser(env: Env, userId: string, options:
     .prepare(
       `SELECT
         linked_servers.*,
+        (SELECT server_status_confirmed_at FROM dzn_server_status_evidence WHERE server_id = linked_servers.id) AS server_status_confirmed_at,
         discord_guilds.name AS guild_name,
         discord_guilds.icon_url AS guild_icon_url,
         server_log_config.adm_path AS adm_path,
@@ -445,9 +448,9 @@ async function getGlobalServerRankingMap(env: Env) {
       `SELECT
         linked_servers.id,
         (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id) AS kills,
-        (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL) AS deaths,
+        ${RANKED_DEATHS_SQL} AS deaths,
         COALESCE(server_stats.unique_players, (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id), 0) AS unique_players,
-        COALESCE(server_stats.total_joins, 0) AS total_joins,
+        ${RANKED_JOINS_SQL} AS total_joins,
         COALESCE((SELECT MAX(distance) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id), 0) AS longest_kill,
         CASE
           WHEN COALESCE(server_stats.total_joins, 0) > 0

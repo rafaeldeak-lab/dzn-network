@@ -86,7 +86,7 @@ function publicProfile(): PublicPlayerProfilePayload {
     updated_at: "2026-10-03T12:00:00.000Z",
     sections: {
       display_name: { visible: true, value: "Tara & <W>" },
-      gameplay_summary: { visible: true, totals: { kills: 128, deaths: 32, suicides: 2, longest_kill_distance: 412, linked_public_servers: 1 }, last_seen_at: "2026-10-03T12:00:00.000Z" },
+      gameplay_summary: { visible: true, totals: { kills: 128, deaths: 32, ranked_deaths: 28, suicides: 2, longest_kill_distance: 412, linked_public_servers: 1 }, last_seen_at: "2026-10-03T12:00:00.000Z" },
       featured_server: { visible: true, server: { public_slug: "nuketown", href: "/servers/profile?slug=nuketown", server_name: "NukeTown Deathmatch", server_type: "DEATHMATCH", platform: "PlayStation", map_name: "Chernarus", kills: 128, deaths: 32, longest_kill_distance: 412, last_seen_at: "2026-10-03T12:00:00.000Z" } },
       xp_progress: { visible: false, status: "hidden", message: "secret-value" },
       challenge_progress: { visible: false, status: "hidden", message: "raw-player-id" },

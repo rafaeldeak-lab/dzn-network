@@ -96,6 +96,9 @@ for (const snippet of [
 assert.equal(/DROP\s+|DELETE\s+FROM|TRUNCATE|CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?player_stats|ALTER\s+TABLE\s+player_profiles|ALTER\s+TABLE\s+kill_events|ALTER\s+TABLE\s+player_events|ALTER\s+TABLE\s+leaderboards/i.test(migration), false, "Lifecycle migration must be additive and avoid protected historical/stat tables.");
 
 const automationSource = readFileSync("functions/_lib/automation.ts", "utf8");
+const rankSnapshotSql = automationSource.slice(automationSource.indexOf("async function readNetworkRankSnapshot("), automationSource.indexOf("export async function queueDiscordPostUpdatesForGuild("));
+assert.match(rankSnapshotSql, /serverLifecycleSqlExpression\("linked_servers"\).*serverLifecycleInSql\(SERVER_LIFECYCLE_PUBLIC_LIVE_STATUSES\)/,
+  "Cached ranks must exclude the same offline and archived servers as public rankings.");
 for (const snippet of [
   "SERVER_LIFECYCLE_ACTIVE_ADM_STATUSES",
   "SERVER_LIFECYCLE_ACTIVE_METADATA_STATUSES",

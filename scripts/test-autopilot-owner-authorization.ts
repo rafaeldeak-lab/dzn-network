@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -20,8 +20,14 @@ async function main() {
     } };
   };
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(readFileSync("migrations/0119_autopilot_owner_authorizations.sql", "utf8"));
-  sqlite.exec(readFileSync("migrations/0120_autopilot_owner_decision_lookup.sql", "utf8"));
+  const migrations = readdirSync("migrations").filter(name => name.endsWith(".sql")).sort();
+  const ownerMigrations = ["0123_autopilot_owner_authorizations.sql", "0124_autopilot_owner_decision_lookup.sql"];
+  for (const migration of ownerMigrations) {
+    const prefix = migration.slice(0, 5);
+    assert.deepEqual(migrations.filter(name => name.startsWith(prefix)), [migration], "Autopilot needs an unused migration number");
+    assert.ok(migration > "0122_comms_invitations.sql");
+    sqlite.exec(readFileSync("migrations/" + migration, "utf8"));
+  }
   const lookupPlan = sqlite.prepare(`EXPLAIN QUERY PLAN SELECT id, owner_discord_id, pull_request_number, base_sha, head_sha, created_at, expires_at
     FROM autopilot_owner_authorizations WHERE state = 'authorized' AND base_sha = ? AND head_sha = ? AND expires_at > ? LIMIT 2`)
     .all("a".repeat(40), "b".repeat(40), new Date().toISOString());

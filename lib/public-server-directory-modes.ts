@@ -1,17 +1,11 @@
-export const PUBLIC_SERVER_DIRECTORY_MODES = ["PVP", "DEATHMATCH", "PVE", "PVP / PVE"] as const;
-export type PublicServerDirectoryMode = (typeof PUBLIC_SERVER_DIRECTORY_MODES)[number];
+import { listingMode, SERVER_MODES, type ListingType } from "./server-modes";
+
+export const PUBLIC_SERVER_DIRECTORY_MODES = SERVER_MODES.map((mode) => mode.type);
+export type PublicServerDirectoryMode = ListingType;
 export type PublicServerDirectoryFilter = "All" | PublicServerDirectoryMode;
 
-/** Compatibility for legacy listing values, not a change to rules or stored server types. */
 export function normalizePublicServerDirectoryMode(value: unknown): PublicServerDirectoryMode | null {
-  if (typeof value !== "string") return null;
-  switch (value.trim().toUpperCase().replace(/\s*\/\s*/g, " / ")) {
-    case "PVP": return "PVP";
-    case "DEATHMATCH": return "DEATHMATCH";
-    case "PVE": return "PVE";
-    case "PVP / PVE": return "PVP / PVE";
-    default: return null;
-  }
+  return listingMode(value)?.type ?? null;
 }
 
 export function matchesPublicServerDirectoryMode(value: unknown, filter: PublicServerDirectoryFilter) {
@@ -19,12 +13,14 @@ export function matchesPublicServerDirectoryMode(value: unknown, filter: PublicS
 }
 
 export function countPublicServerDirectoryModes(servers: readonly { server_type: unknown }[]) {
-  const counts = { pvpServers: 0, pveServers: 0, deathmatchServers: 0 };
+  const counts = { pvpServers: 0, pveServers: 0, deathmatchServers: 0, pvpPveServers: 0, survivalServers: 0 };
   for (const server of servers) {
     switch (normalizePublicServerDirectoryMode(server.server_type)) {
       case "PVP": counts.pvpServers++; break;
       case "PVE": counts.pveServers++; break;
       case "DEATHMATCH": counts.deathmatchServers++; break;
+      case "PVP / PVE": counts.pvpPveServers++; break;
+      case "SURVIVAL": counts.survivalServers++; break;
     }
   }
   return counts;

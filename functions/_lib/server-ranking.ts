@@ -1,8 +1,10 @@
 export type ServerScoreInput = {
   kills: number | null;
   deaths: number | null;
+  rankedDeaths?: number;
   uniquePlayers: number | null;
   joins?: number | null;
+  rankedJoins?: number;
   totalJoins?: number | null;
   longestKill: number | null;
   statsSyncActive?: boolean | null;
@@ -31,13 +33,13 @@ export type RankedServer<T extends ServerRankInput> = T & {
   stats_sync_active: boolean;
 };
 
-export const SERVER_SCORE_TOOLTIP = "Score is based on confirmed kills, unique players, joins, longest kill, deaths, and sync health.";
+export const SERVER_SCORE_TOOLTIP = "Score is based on confirmed kills, unique players, joins, longest kill, PvP deaths, suicides and sync health. Natural deaths carry no penalty.";
 
 export function calculateServerScoreBreakdown(input: ServerScoreInput): ServerScoreBreakdown {
   const kills = numberOrZero(input.kills);
-  const deaths = numberOrZero(input.deaths);
+  const deaths = numberOrZero(input.rankedDeaths ?? input.deaths);
   const uniquePlayers = numberOrZero(input.uniquePlayers);
-  const joins = numberOrZero(input.joins ?? input.totalJoins);
+  const joins = numberOrZero(input.rankedJoins ?? input.joins ?? input.totalJoins);
   const longestKill = Math.round(numberOrZero(input.longestKill));
   const syncBonus = input.statsSyncActive ? 25 : 0;
   const deathPenalty = deaths * 2;
@@ -60,9 +62,9 @@ export function calculateServerScore(input: ServerScoreInput) {
 
 export function hasServerScoreData(input: ServerScoreInput) {
   return numberOrZero(input.kills) > 0 ||
-    numberOrZero(input.deaths) > 0 ||
+    numberOrZero(input.rankedDeaths ?? input.deaths) > 0 ||
     numberOrZero(input.uniquePlayers) > 0 ||
-    numberOrZero(input.joins ?? input.totalJoins) > 0 ||
+    numberOrZero(input.rankedJoins ?? input.joins ?? input.totalJoins) > 0 ||
     numberOrZero(input.longestKill) > 0 ||
     Boolean(input.statsSyncActive);
 }
@@ -94,7 +96,7 @@ export function formatScoreBreakdownTitle(breakdown: ServerScoreBreakdown) {
     `Joins: ${breakdown.joins_points}`,
     `Longest kill: ${breakdown.longest_kill_points}`,
     `Sync bonus: ${breakdown.sync_bonus}`,
-    `Death penalty: -${breakdown.death_penalty}`,
+    `PvP and suicide penalty: -${breakdown.death_penalty}`,
     `Final score: ${breakdown.final_score}`,
   ].join("\n");
 }
@@ -123,7 +125,7 @@ function compareRankedServers<T extends RankedServer<ServerRankInput>>(a: T, b: 
 
 function kdRankValue(input: ServerScoreInput) {
   const kills = numberOrZero(input.kills);
-  const deaths = numberOrZero(input.deaths);
+  const deaths = numberOrZero(input.rankedDeaths ?? input.deaths);
   if (kills === 0 && deaths === 0) return -1;
   if (kills > 0 && deaths === 0) return kills;
   return deaths > 0 ? kills / deaths : 0;

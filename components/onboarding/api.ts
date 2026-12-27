@@ -193,6 +193,10 @@ export async function updateServerSettings(linkedServerId: string, data: {
   });
 }
 
+export async function getPlanSchedule(signal: AbortSignal) {
+  return request<import("../../lib/billing/plan-schedule").PlanSnapshot>("/api/billing/plan-schedule", { cache: "no-store", signal });
+}
+
 export async function getBillingStatus() {
   return request<BillingStatus>("/api/billing/status");
 }
@@ -242,11 +246,17 @@ export async function getServerBadgeStatus(linkedServerId: string) {
   return request<ServerBadgeStatusResponse>(`/api/servers/${encodeURIComponent(linkedServerId)}/badges/status`, { cache: "no-store" });
 }
 
-export async function testOnboarding(linkedServerId: string) {
+export type XboxCheck = {
+  checkedAt: string;
+  summary: { joins: number; leaves: number; snapshots: number; sessions: number; lastSessionSeconds: number | null } | null;
+};
+
+export async function testOnboarding(linkedServerId: string, publishReview = false) {
   return request<{
     ok: boolean;
     checks: OnboardingChecks;
-  }>("/api/onboarding/test", { method: "POST", body: JSON.stringify({ linked_server_id: linkedServerId }) });
+    privateXbox?: XboxCheck;
+  }>("/api/onboarding/test", { method: "POST", body: JSON.stringify({ linked_server_id: linkedServerId, publishReview }) });
 }
 
 export async function testAdmPath(path: string, linkedServerId: string) {
