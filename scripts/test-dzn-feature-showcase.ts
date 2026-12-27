@@ -54,6 +54,8 @@ for (const [feature, artwork] of artworkPairs) {
 }
 assert.match(homeSource, /DznFeatureArtwork[\s\S]*?variant="network"/, "The network entry hero needs its own artwork.");
 assert.match(artworkSource, /variant === "network" \? \(\s*<FeatureFilm\s+src="\/media\/feature-artwork\/network-hero\.mp4"\s+hdSrc="\/media\/feature-artwork\/network-hero-hd\.mp4"\s+poster=\{src\}[\s\S]*?fit="cover"/);
+assert.match(artworkSource, /fit="cover"\s+posterOnSaveData/);
+assert.match(artworkSource, /posterOnSaveData && connection\?\.saveData[\s\S]*?video\.pause\(\)/);
 for (const [name, budget] of [["network-hero.mp4", 650_000], ["network-hero-hd.mp4", 2_300_000]] as const) {
   const film = readFileSync("public/media/feature-artwork/" + name);
   assert.equal(film.toString("ascii", 4, 8), "ftyp");

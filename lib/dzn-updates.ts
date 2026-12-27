@@ -17,7 +17,7 @@ export type DznOfficialUpdate = {
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
     id: "group-card-films",
-    publishedAt: "2026-12-26",
+    publishedAt: "2026-12-27",
     audience: "Everyone",
     category: "Website",
     title: "Three squad cards in motion",
