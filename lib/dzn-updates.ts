@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "server-awards-in-motion",
+    publishedAt: "2026-12-27",
+    audience: "Everyone",
+    category: "Website",
+    title: "Server awards in motion",
+    summary: "Open any of the 16 live awards in the Store for a closer look at its animation. Watch the Winter Champion trophy break through the ice, or preview six future designs that remain concept only.",
+    href: "/store#rewards",
+  },
+  {
     id: "ranked-glory-aftermath",
     publishedAt: "2026-12-27",
     audience: "Everyone",

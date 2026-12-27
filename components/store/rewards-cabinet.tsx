@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, Crown, Server, ShieldCheck, Sparkles } from "lucide-react";
 
+import { useArtPlayback } from "./field-art";
 import { ArtworkPreview } from "./artwork-preview";
 import { BADGE_RULE_BY_CODE, type BadgeRule } from "@/lib/badges/rules";
 import { getBadgeCabinetArtworkUrl, getBadgeVisualConfig } from "@/lib/badges/visuals";
@@ -36,6 +37,7 @@ const FUTURE_REWARD_CODES = [
 ] as const;
 
 export function RewardsCabinet() {
+  const [inspecting, setInspecting] = useState(false);
   const [future, setFuture] = useState(false);
   const serverRewards = SERVER_REWARD_CODES.map((code) => BADGE_RULE_BY_CODE[code]).filter(Boolean);
   const futureRewards = FUTURE_REWARD_CODES.map((code) => BADGE_RULE_BY_CODE[code]).filter(Boolean);
@@ -64,7 +66,8 @@ export function RewardsCabinet() {
         </section> : null}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {(future ? futureRewards : serverRewards).map((rule) => (
-            <RewardCard key={rule.badgeCode} rule={rule} statusOverride={future ? "Concept only" : undefined} />
+            <RewardCard key={rule.badgeCode} rule={rule} inspecting={inspecting} onOpenChange={setInspecting}
+              statusOverride={future ? "Concept only" : undefined} />
           ))}
         </div>
 
@@ -90,20 +93,43 @@ export function RewardsCabinet() {
   );
 }
 
-function RewardCard({ rule, statusOverride }: { rule: BadgeRule; statusOverride?: string }) {
+function AwardFilm({ code, expanded }: { code: string; expanded: boolean }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const playing = useArtPlayback(frame, true);
+  const [failed, setFailed] = useState(false);
+
+  // Keep the original badge visible until a moving frame is actually available.
+  return (
+    <span ref={frame} className="dzn-award-film">
+      {playing && !failed ? (
+        <video src={`/rewards/motion/${code}${expanded ? "" : "-preview"}.mp4`}
+          autoPlay muted loop playsInline disablePictureInPicture
+          onPlaying={(event) => { event.currentTarget.dataset.playing = "true"; }}
+          onError={() => setFailed(true)} />
+      ) : null}
+    </span>
+  );
+}
+
+function RewardCard({ rule, statusOverride, inspecting, onOpenChange }: {
+  rule: BadgeRule;
+  statusOverride?: string;
+  inspecting: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const cabinetArtwork = getBadgeCabinetArtworkUrl(rule.badgeCode, rule.category, rule.name);
 
   const visual = getBadgeVisualConfig(rule.badgeCode, rule.category, rule.name);
   const status = statusOverride ?? rewardStatus(rule);
-  const effect = rule.badgeCode === "headhunter" || rule.badgeCode === "long_shot_legend" ? "target"
-    : rule.badgeCode === "active_server" ? "signal" : visual.animationType;
 
   return (
     <article className="dzn-reward-card">
       {cabinetArtwork ? (
         <ArtworkPreview title={rule.name} label={status} detail={rule.requirementDescription}
-          style={{ "--tone": visual.glowColour, "--cutout": `url(${cabinetArtwork})` }} effect={effect}>
-          <span className="dzn-reward-card__art">
+          style={{ "--tone": visual.glowColour }} effect="award" onOpenChange={onOpenChange}
+          renderMotion={(expanded) => expanded || !inspecting
+            ? <AwardFilm code={rule.badgeCode} expanded={expanded} /> : null}>
+          <span className="dzn-reward-card__art" data-award={rule.badgeCode}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={cabinetArtwork} alt="" width={384} height={384} loading="lazy" decoding="async" />
           </span>
