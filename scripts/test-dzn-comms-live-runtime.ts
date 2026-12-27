@@ -911,6 +911,10 @@ function testAutomaticLanguageFilter() {
   assert.equal(safeDznCommsDisplayName("Damn"), "Damn", "Mild language in a chat name should remain intact.");
   assert.equal(safeDznCommsDisplayName("f.u.c.k"), "DZN Player", "Unsafe display names must be replaced with a neutral label.");
   assert.equal(moderateDznCommsBody("Sorry about that.", { recentBodies: ["fuck"] }).decision, "allow", "A past blocked word must not keep blocking later harmless messages.");
+  assert.equal(moderateDznCommsBody("ck", { recentBodies: ["f", "u"] }).decision, "block", "Check all three fragments in order.");
+  assert.equal(moderateDznCommsBody("pussy", { recentBodies: ["you", "are a"] }).decision, "block", "Check a directed insult spread over three messages.");
+  assert.equal(moderateDznCommsBody("Thanks for the help.", { recentBodies: ["fu", "ck"] }).decision, "allow", "A match confined to older fragments cannot block new text.");
+  assert.equal(moderateDznCommsBody("uck", { recentBodies: ["f", "back at spawn"] }).decision, "allow", "Do not join fragments across an intervening message.");
   assert.equal(moderateDznCommsBody("Gay pride event details are available in the DZN Updates feed.").decision, "allow", "Identity terms must not be treated as abuse without a hostile context.");
   assert.equal(moderateDznCommsBody("Your gay teammate is welcome.").decision, "allow", "Possessive identity references must not be treated as abuse without hostile context.");
   assert.equal(moderateDznCommsBody("Lesbian, gay, bi, trans and queer members are welcome here.").decision, "allow", "Neutral identity and inclusion language must remain allowed.");

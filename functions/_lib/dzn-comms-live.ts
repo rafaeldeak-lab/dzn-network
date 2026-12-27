@@ -173,7 +173,7 @@ export function moderateDznCommsBody(value: unknown, options: { recentBodies?: r
   const recentFolded = recentBodies.map(foldForModeration);
   const recentCompact = recentFolded.map(compactForModeration);
   const hasCurrentNonEnglishPhrase = nonEnglishPhrasePattern.test(compact) || likelyNonEnglishPhrasePattern.test(compact);
-  const hasCrossMessageNonEnglishPhrase = recentCompact.some((recent) => {
+  const hasCrossMessageNonEnglishPhrase = recentCompact.slice(-1).some((recent) => {
     const lastWord = recent.trim().split(/\s+/).at(-1);
     return Boolean(lastWord && (nonEnglishPhrasePattern.test(`${lastWord} ${compact}`) || likelyNonEnglishPhrasePattern.test(`${lastWord} ${compact}`)));
   });
@@ -250,18 +250,22 @@ function containsExternalLink(value: string) {
 
 function matchesCurrentOrSplitMessage(pattern: RegExp, current: string, previous: readonly string[]) {
   if (pattern.test(current)) return true;
+  if (!previous.length) return false;
+  // Messages are in send order. Keep the whole contiguous window, but only
+  // act on a match that includes text from this message.
+  const history = previous.join(" ");
+  const boundary = history.length + 1;
+  const joined = `${history} ${current}`;
   const safeFlags = pattern.flags.replace(/[gy]/g, "");
-  return previous.some((left) => {
-    const boundary = left.length + 1;
-    const joined = `${left} ${current}`;
-    const matcher = new RegExp(pattern.source, `${safeFlags}g`);
-    let match: RegExpExecArray | null;
-    while ((match = matcher.exec(joined)) !== null) {
-      if (match.index < boundary && match.index + match[0].length > boundary) return true;
-      if (match[0].length === 0) matcher.lastIndex += 1;
-    }
-    return false;
-  });
+  const matcher = new RegExp(pattern.source, `${safeFlags}g`);
+  let match: RegExpExecArray | null;
+  while ((match = matcher.exec(joined)) !== null) {
+    if (match.index >= boundary) break;
+    if (match.index + match[0].length > boundary) return true;
+    // A match wholly in history can overlap the start of a new one.
+    matcher.lastIndex = match.index + 1;
+  }
+  return false;
 }
 export async function handleDznCommsSend(request: Request, env: Env) {
   if (request.method !== "POST") return methodNotAllowed();
