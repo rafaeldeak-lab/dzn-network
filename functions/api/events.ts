@@ -11,6 +11,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   const url = new URL(request.url);
   const fullRequested = url.searchParams.get("full")?.trim().toLowerCase() === "true";
   const payload = await getEventsListPayload(env, viewer, {
+    search: url.searchParams.get("q"),
     status: url.searchParams.get("status"),
     category: url.searchParams.get("category"),
     type: url.searchParams.get("type"),

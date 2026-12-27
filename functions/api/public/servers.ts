@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "../../_lib/ranked-deaths";
 import { advertisingSortScore, publicAdvertisingFromState, type PublicAdvertising } from "../../_lib/advertising";
 import { requireDb } from "../../_lib/db";
 import { json, methodNotAllowed } from "../../_lib/http";
@@ -22,7 +23,7 @@ import {
   PUBLIC_PLAYER_COUNT_STATUS_SQL,
 } from "../../_lib/player-counts";
 import { getPublicBadgeAwardMap, type ServerBadgeAwardRow } from "../../_lib/badge-awards";
-import { getPublicServerLeaderboardById, getRankedPublicServers, type PublicLeaderboardPlayer, type PublicLeaderboardServer } from "../../_lib/public-leaderboards";
+import { getPublicServerLeaderboardById, getServerSurvivalLeaderboard, getRankedPublicServers, type PublicLeaderboardPlayer, type PublicLeaderboardServer } from "../../_lib/public-leaderboards";
 import { buildAchievementShowcase, buildServerReputationSummary, type AchievementShowcase, type ReputationSummary } from "../../_lib/reputation";
 import { resolvePublicServerVisualLoadout, type PublicServerVisualLoadout } from "../../_lib/server-visual-loadouts";
 import { NUKETOWN_SHOWCASE_SCOPE, readServerShowcaseAccess } from "../../_lib/server-showcase-access";
@@ -33,6 +34,8 @@ import { getPlanVisualTreatment, getServerVisualShowcase, type PlanVisualTreatme
 import { buildServerBadgeCollection, type PublicLockedBadge, type ServerBadgeCollection } from "../../../lib/badges/rules";
 import { normalizeListingPlanKey } from "../../../lib/billing/plans";
 import { formatPublicServerName } from "../../../lib/public-display-text";
+import { listingMode } from "../../../lib/server-modes";
+import { publicServerPlatform } from "../../../lib/public-server-platform";
 import { countPublicServerDirectoryModes } from "../../../lib/public-server-directory-modes";
 import {
   SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES,
@@ -76,12 +79,15 @@ type PublicServerRow = {
   adm_logs_found: number | null;
   adm_last_checked_at: string | null;
   adm_sync_latest_file: string | null;
+  last_processed_file: string | null;
   adm_sync_latest_path: string | null;
   adm_sync_status: string | null;
   adm_sync_message: string | null;
   adm_sync_at: string | null;
   total_kills: number | null;
   total_deaths: number | null;
+  ranked_deaths?: number | null;
+  ranked_joins?: number | null;
   total_joins: number | null;
   total_disconnects: number | null;
   unique_players: number | null;
@@ -255,6 +261,7 @@ type SafePublicServer = {
   recent_events: PublicRecentEvent[];
   top_players?: PublicLeaderboardPlayer[];
   pvp_leaderboard?: PublicLeaderboardPlayer[];
+  survival_leaderboard?: PublicLeaderboardPlayer[];
   tags?: string[];
   stats?: {
     total_kills: number;
@@ -366,8 +373,7 @@ export async function getPublicServersPayload(env: Env, slug: string | null, vie
     return getPublicServerProfileFastPayload(env, slug, viewerLoggedIn);
   }
 
-  const [rows, rankedServers] = await Promise.all([queryPublicServers(env), getRankedPublicServers(env, 500)]);
-  const rankingById = new Map(rankedServers.map((server) => [server.server_id, server]));
+  const [rows, rankingById] = await Promise.all([queryPublicServers(env), directoryRankings(env)]);
   const publicRows = slug ? await findPublicServerRowsBySlug(env, rows, slug) : rows;
   const reviewSummaries = await getPublicServerRatingSummaries(env, publicRows.map((row) => row.id));
   const badgeAwardMap = await getPublicBadgeAwardMap(env, publicRows.map((row) => row.id));
@@ -398,8 +404,15 @@ export async function getPublicServersPayload(env: Env, slug: string | null, vie
   return { ok: true, servers, ...buildPublicServerVisibilityGroups(servers), stats: buildPublicStats(servers), access_level: viewerLoggedIn ? "full" : "preview", is_locked: !viewerLoggedIn };
 }
 
+// Resolve global positions once, before applying discovery order or UI filters.
+// The leaderboard orders ties and assigns positions across all game modes.
+async function directoryRankings(env: Env) {
+  const ranked = await getRankedPublicServers(env, 500);
+  return new Map(ranked.map(server => [server.server_id, server]));
+}
+
 async function getPublicServersPreviewPayload(env: Env) {
-  const rows = await queryPublicServersPreview(env);
+  const [rows, rankingById] = await Promise.all([queryPublicServersPreview(env), directoryRankings(env)]);
   const [reviewSummaries, badgeAwardMap] = await Promise.all([
     getPublicServerRatingSummaries(env, rows.map((row) => row.id)),
     getPublicBadgeAwardMap(env, rows.map((row) => row.id)),
@@ -407,6 +420,7 @@ async function getPublicServersPreviewPayload(env: Env) {
   const servers = (await Promise.all(rows.map((row) => toSafePublicServerPreview(
     env,
     row,
+    rankingById.get(row.id)?.rank ?? null,
     reviewSummaries.get(row.id) ?? emptyPublicServerRatingSummary(),
     badgeAwardMap.get(row.id) ?? null,
   ))))
@@ -528,6 +542,7 @@ async function querySinglePublicServer(env: Env, whereClause: string, value: str
         onboarding_checks.adm_logs_found AS adm_logs_found,
         onboarding_checks.last_tested_at AS adm_last_checked_at,
         adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+        adm_sync_state.last_processed_file,
         adm_sync_state.latest_adm_path AS adm_sync_latest_path,
         adm_sync_state.last_sync_status AS adm_sync_status,
         adm_sync_state.last_sync_message AS adm_sync_message,
@@ -537,6 +552,8 @@ async function querySinglePublicServer(env: Env, whereClause: string, value: str
           (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
           + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
         ) AS total_deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
+        ${RANKED_JOINS_SQL} AS ranked_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS total_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_disconnected') AS total_disconnects,
         (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
@@ -621,8 +638,10 @@ function lightweightRankingFromPublicRow(row: PublicServerRow): PublicServerRank
     deaths > 0 ||
     joins > 0 ||
     uniquePlayers > 0;
-  const kd = calculatePublicServerKd(kills, deaths);
+  const kd = calculatePublicServerKd(kills, numberOrZero(row.ranked_deaths));
   const scoreBreakdown = calculateServerScoreBreakdown({
+    rankedDeaths: numberOrZero(row.ranked_deaths),
+    rankedJoins: numberOrZero(row.ranked_joins),
     kills,
     deaths,
     joins,
@@ -635,7 +654,7 @@ function lightweightRankingFromPublicRow(row: PublicServerRow): PublicServerRank
     server_id: row.id,
     server_name: formatPublicServerName(row.server_name),
     slug: row.public_slug,
-    mode: row.server_mode ?? row.server_type,
+    mode: row.server_type || row.server_mode || "UNKNOWN",
     category: row.server_type,
     kills,
     deaths,
@@ -687,6 +706,7 @@ async function queryPublicServersPreview(env: Env) {
         CASE WHEN COALESCE(adm_sync_state.latest_adm_file, '') <> '' OR COALESCE(adm_sync_state.last_processed_file, '') <> '' THEN 1 ELSE 0 END AS adm_logs_found,
         adm_sync_state.last_sync_at AS adm_last_checked_at,
         adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+        adm_sync_state.last_processed_file,
         adm_sync_state.latest_adm_path AS adm_sync_latest_path,
         adm_sync_state.last_sync_status AS adm_sync_status,
         adm_sync_state.last_sync_message AS adm_sync_message,
@@ -696,6 +716,8 @@ async function queryPublicServersPreview(env: Env) {
           (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
           + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
         ) AS total_deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
+        ${RANKED_JOINS_SQL} AS ranked_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS total_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_disconnected') AS total_disconnects,
         (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
@@ -778,9 +800,15 @@ async function getPublicServerProfileBySlug(env: Env, row: PublicServerRow | nul
   if (viewerLoggedIn) {
     // Public profile pages are server-scoped. Global leaderboards are only used by
     // global pages; child profile data must always query by this resolved server id.
-    const leaderboard = await getPublicServerLeaderboardById(env, row.id, 10).catch(() => [] as PublicLeaderboardPlayer[]);
-    server.top_players = leaderboard.slice(0, 5);
-    server.pvp_leaderboard = leaderboard;
+    const [combat, survival] = await Promise.all([
+      getPublicServerLeaderboardById(env, row.id, 10).catch(() => [] as PublicLeaderboardPlayer[]),
+      listingMode(server.server_type)?.value === "survival"
+        ? getServerSurvivalLeaderboard(env, row.id).catch(() => [] as PublicLeaderboardPlayer[])
+        : undefined,
+    ]);
+    server.top_players = (survival ?? combat).slice(0, 5);
+    server.pvp_leaderboard = combat;
+    if (survival) server.survival_leaderboard = survival;
   }
   if (server.plan_key === "pro") {
     server.gallery_images = await getPublicServerGalleryImages(env, row.id).catch(() => [] as PublicGalleryImage[]);
@@ -833,6 +861,7 @@ async function queryPublicServers(env: Env) {
       onboarding_checks.adm_logs_found AS adm_logs_found,
       onboarding_checks.last_tested_at AS adm_last_checked_at,
       adm_sync_state.latest_adm_file AS adm_sync_latest_file,
+      adm_sync_state.last_processed_file,
       adm_sync_state.latest_adm_path AS adm_sync_latest_path,
       adm_sync_state.last_sync_status AS adm_sync_status,
       adm_sync_state.last_sync_message AS adm_sync_message,
@@ -842,6 +871,8 @@ async function queryPublicServers(env: Env) {
         (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
         + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
       ) AS total_deaths,
+      ${RANKED_DEATHS_SQL} AS ranked_deaths,
+      ${RANKED_JOINS_SQL} AS ranked_joins,
       (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS total_joins,
       (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_disconnected') AS total_disconnects,
       (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
@@ -1044,7 +1075,7 @@ async function toSafePublicServer(
     unique_players: numberOrZero(row.unique_players),
     longest_kill: numberOrZero(ranking?.longest_kill),
     kd: ranking?.kd ?? null,
-    kd_label: ranking?.kd_label ?? calculatePublicServerKd(numberOrZero(row.total_kills), numberOrZero(row.total_deaths)).label,
+    kd_label: ranking?.kd_label ?? calculatePublicServerKd(numberOrZero(row.total_kills), numberOrZero(row.ranked_deaths)).label,
     rank: ranking?.rank ?? null,
     score: ranking?.score ?? 0,
     score_label: ranking?.score_label ?? "Pending",
@@ -1194,7 +1225,7 @@ async function toSafePublicServer(
     player_slots: row.player_slots,
     max_players: row.max_players ?? row.player_slots,
     current_players: publicCurrentPlayers === null ? null : numberOrZero(publicCurrentPlayers),
-    platform: row.platform,
+    platform: publicServerPlatform(row.platform, latestAdmFile, row.last_processed_file),
     map_name: row.map_name,
     mission: row.mission,
     server_status: row.server_status,
@@ -1275,6 +1306,7 @@ async function toSafePublicServer(
 async function toSafePublicServerPreview(
   env: Env,
   row: PublicServerRow,
+  rank: number | null,
   reviewSummary: PublicServerRatingSummary,
   badgeAwardData: { awards: ServerBadgeAwardRow[]; crownCodes: string[] } | null,
 ): Promise<SafePublicServer | null> {
@@ -1311,9 +1343,9 @@ async function toSafePublicServerPreview(
     total_disconnects: numberOrZero(row.total_disconnects),
     unique_players: numberOrZero(row.unique_players),
     longest_kill: 0,
-    kd: totalDeaths === 0 ? (totalKills > 0 ? totalKills : null) : Number((totalKills / totalDeaths).toFixed(2)),
-    kd_label: calculatePublicServerKd(totalKills, totalDeaths).label,
-    rank: null,
+    kd: calculatePublicServerKd(totalKills, numberOrZero(row.ranked_deaths)).value,
+    kd_label: calculatePublicServerKd(totalKills, numberOrZero(row.ranked_deaths)).label,
+    rank,
     score: 0,
     score_label: readable ? "ADM synced" : "Pending",
   };
@@ -1462,7 +1494,7 @@ async function toSafePublicServerPreview(
     player_slots: row.player_slots,
     max_players: row.max_players ?? row.player_slots,
     current_players: publicCurrentPlayers === null ? null : numberOrZero(publicCurrentPlayers),
-    platform: row.platform,
+    platform: publicServerPlatform(row.platform, latestAdmFile, row.last_processed_file),
     map_name: row.map_name,
     mission: row.mission,
     server_status: row.server_status,
@@ -1827,6 +1859,7 @@ export function applyPublicServerAccess(server: SafePublicServer, viewerLoggedIn
     recent_events: [],
     top_players: [],
     pvp_leaderboard: [],
+    survival_leaderboard: [],
     stats: previewStats,
     network_status: {
       adm_status: server.adm_status,

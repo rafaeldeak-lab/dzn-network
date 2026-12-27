@@ -1,5 +1,11 @@
+import { validateServerType } from "../functions/_lib/onboarding";
+import { onboardingCategory } from "../functions/_lib/server-categories";
+import { SERVER_CATEGORY_OPTIONS } from "../components/onboarding/server-category-options";
+import { serverModeLabel } from "../lib/server-modes";
+import "./test-public-server-directory-modes";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { listingPatch, sections, sectionUrl, selectedSection } from "../components/onboarding/settings-sections";
 
 import {
   OWNER_SERVER_CATEGORIES,
@@ -21,7 +27,18 @@ function includesAll(file: string, snippets: string[]) {
   }
 }
 
-assert.deepEqual(OWNER_SERVER_CATEGORIES.map((category) => category.value), ["pvp", "deathmatch", "pve", "pvp_pve"]);
+assert.deepEqual(OWNER_SERVER_CATEGORIES.map((category) => category.value), ["pvp", "deathmatch", "pve", "pvp_pve", "survival"]);
+for (const mode of SERVER_CATEGORY_OPTIONS) {
+  assert.equal(validateServerType(mode.type), true);
+  assert.equal(normalizeOwnerServerCategory(mode.label), mode.value);
+  assert.deepEqual(onboardingCategory(mode.type, mode.value), { valid: true, category: mode.value });
+}
+assert.equal(serverModeLabel("SURVIVAL"), "Official Survival");
+assert.equal(serverModeLabel("pvp_pve"), "PvP / PvE");
+assert.equal(validateServerType("FAKE"), false);
+assert.deepEqual(onboardingCategory("SURVIVAL", null), { valid: true, category: "survival" });
+assert.equal(onboardingCategory("SURVIVAL", "pve").valid, false);
+assert.equal(onboardingCategory("PVP", "survival").valid, false);
 assert.equal(normalizeOwnerServerCategory("PvP Only"), "pvp");
 assert.equal(normalizeOwnerServerCategory("Death Match"), "deathmatch");
 assert.equal(normalizeOwnerServerCategory("PvE"), "pve");
@@ -131,6 +148,54 @@ includesAll(dashboard, [
 assert.equal(/Server Settings[\s\S]{0,120}href="\/setup"/.test(dashboard), false, "Dashboard Server Settings buttons must not route to setup.");
 
 const settingsUi = source("components/onboarding/server-settings-page.tsx");
+const outpost = source("components/onboarding/settings-outpost.tsx");
+const settingsStyles = source("components/onboarding/server-settings.module.css");
+includesAll(settingsUi, ["<SettingsOutpost />", "styles.slots", "data-section={section}"]);
+includesAll(outpost, ["prefers-reduced-motion: reduce", "saveData", "document.hidden", "muted loop playsInline", "visibilitychange"]);
+includesAll(settingsStyles, ["@media (prefers-reduced-motion: reduce)", "@keyframes arrive", ".panels .stack"]);
+for (const [name, maxBytes] of [["patrol.mp4", 1_500_000], ["patrol-small.mp4", 650_000], ["patrol.webp", 100_000]] as const) {
+  const file = `/media/settings/${name}`;
+  assert.ok(outpost.includes(file));
+  const bytes = readFileSync(`public${file}`);
+  assert.ok(bytes.length > 0 && bytes.length <= maxBytes, `Check settings media budget for ${file}`);
+  if (name.endsWith(".mp4")) {
+    assert.equal(bytes.toString("ascii", 4, 8), "ftyp");
+    assert.ok(bytes.indexOf("moov") > 0 && bytes.indexOf("moov") < bytes.indexOf("mdat"), "The loop should start before the entire download.");
+  }
+}
+
+const directLink = new URL("https://example.org/dashboard/server-settings?serverId=a&focus=category");
+assert.equal(selectedSection(directLink), "category");
+directLink.hash = "#discord-event-channels";
+assert.equal(selectedSection(directLink), "discord-event-channels");
+for (const key of [...sections, null]) {
+  const url = sectionUrl(directLink, "server & 2", key);
+  assert.equal(selectedSection(url), key);
+  assert.equal(url.searchParams.get("serverId"), "server & 2");
+  assert.equal(url.searchParams.has("focus"), false);
+  assert.equal(url.pathname, directLink.pathname);
+}
+assert.equal(selectedSection(new URL("https://example.org/#unknown")), null);
+
+const drafts = {
+  description: "A community server with a long-running survival league.",
+  visibility: "hidden" as const,
+  advertBannerUrl: "", advertBannerAlt: "", ownerAnnouncement: "Survive",
+  freshWipePromo: "", discordEmbedBannerUrl: "", discordEmbedAccentColor: "#112233",
+};
+const pro = { canUseCustomBanner: true, canUseOwnerAnnouncement: true, canUseProDiscordEmbeds: true };
+for (const plan of [undefined, pro]) {
+  assert.deepEqual(listingPatch("description", drafts, plan), { description: drafts.description });
+  assert.deepEqual(listingPatch("visibility", drafts, plan), { visibility: "hidden" });
+}
+assert.deepEqual(listingPatch("proAdvert", drafts), {});
+assert.deepEqual(listingPatch("proAdvert", drafts, { ...pro, canUseOwnerAnnouncement: false, canUseProDiscordEmbeds: false }),
+  { advertBannerUrl: "", advertBannerAlt: "" });
+assert.deepEqual(listingPatch("proAdvert", drafts, pro), {
+  advertBannerUrl: "", advertBannerAlt: "", ownerAnnouncement: "Survive",
+  freshWipePromo: "", discordEmbedBannerUrl: "", discordEmbedAccentColor: "#112233",
+});
+
 includesAll(settingsUi, [
   "Manage how your server appears across DZN",
   "Open Setup Page",

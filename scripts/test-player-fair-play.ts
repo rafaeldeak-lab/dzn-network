@@ -1,3 +1,7 @@
+import {playerServers} from "../functions/_lib/player-server-options";
+import {playerPlatform, serverForCheck} from "../lib/player-server-platform";
+import {onRequest as identities} from "../functions/api/player/game-identities";
+import {testXboxPilot} from "./test-fair-xbox";
 import {Miniflare, Response as EdgeResponse} from "miniflare";
 import {transpileModule,ModuleKind,ScriptTarget} from "typescript";
 import assert from "node:assert/strict";
@@ -5,7 +9,7 @@ import {readFileSync} from "node:fs";
 import {identityTestUser,identityTransactionFixture} from "./test-player-game-identity-transactions";
 import {checkConsole,loginSignal,recordSwitch,verifiedPSN} from "../functions/_lib/fair-binding";
 import {award,decide,scanKills,standing,submitCase} from "../functions/_lib/fair-play";
-import {createPlayerGameIdentityClaim,reviewPlayerGameIdentityClaim} from "../functions/_lib/player-game-identities";
+import {createPlayerGameIdentityClaim,readPlayerGameIdentityReadModel,reviewPlayerGameIdentityClaim} from "../functions/_lib/player-game-identities";
 import {issuePlayerGameIdentityProofCode,redeemPlayerGameIdentityProofCode} from "../functions/_lib/player-game-identity-proof-codes";
 import {trackingBlock} from "../functions/_lib/tracking-platform";
 import {onRequest as authStart} from "../functions/api/auth/discord/start";
@@ -21,6 +25,7 @@ export function fairFixture(){
   f.sqlite.exec(`ALTER TABLE users ADD COLUMN created_at TEXT;
     UPDATE users SET created_at=datetime('now','-8 days');
     UPDATE users SET discord_id='12345678' WHERE id='admin';
+    ALTER TABLE linked_servers ADD COLUMN nitrado_service_id TEXT;
     ALTER TABLE linked_servers ADD COLUMN game TEXT DEFAULT 'dayzps';
     ALTER TABLE linked_servers ADD COLUMN platform TEXT;
     ALTER TABLE linked_servers ADD COLUMN lifecycle_status TEXT DEFAULT 'active_live';
@@ -72,8 +77,218 @@ async function checkEdgeConsent() {
   } finally {await runtime.dispose()}
 }
 
+async function testAutomaticMatch(){
+  const user=identityTestUser("player-a","discord-a");
+  const observed="INSERT INTO player_events VALUES('server-a','game-a','playerlist_entry',CURRENT_TIMESTAMP)";
+  const setup=()=>{
+    const f=fairFixture();
+    f.sqlite.exec("INSERT INTO dzn_fair_accounts(user_id,provider_key,handle,checked_at) VALUES ('player-a','one','survivor',CURRENT_TIMESTAMP)");
+    const link=()=>createPlayerGameIdentityClaim(f.env,user,{server_slug:"server-a",player_reference:"Survivor"},true);
+    return {...f,link,status:()=>standing(f.env.DB,user.id)};
+  };
+  const f=setup();
+  try {
+    f.sqlite.exec(observed);
+    const linked=await f.link();
+    assert.ok(linked.ok && linked.claim.status==="approved",JSON.stringify(linked));
+    assert.equal((await f.status()).tier,"Verified");
+    assert.equal((await f.status()).previous,null);
+    assert.equal((await f.status()).proofExpires,null);
+    assert.equal(f.state().claim[0].reviewed_by_user_id,null);
+    assert.equal(f.state().audit.length,3);
+    assert.equal(f.state().notifications.length,0);
+    assert.equal(f.sqlite.prepare("SELECT count(*) n FROM player_game_identity_proof_codes").get()?.n,0);
+    assert.equal((await f.link()).status,200);
+    assert.equal(f.state().links.length,1);
+    const panel=await readPlayerGameIdentityReadModel(f.env,user);
+    assert.equal(panel.active_links[0]?.verified_source,"discord_psn");
+    assert.equal(panel.console_name,"survivor");
+    // An older human-approved match also qualifies without a fabricated message.
+    f.sqlite.exec("UPDATE player_game_identity_links SET verified_source='owner_approved',verified_by_user_id='owner-a'; UPDATE player_game_identity_claims SET reviewed_by_user_id='owner-a'");
+    assert.equal((await f.status()).tier,"Verified");
+    f.sqlite.exec("UPDATE dzn_fair_accounts SET checked_at=datetime('now','-31 days')");
+    assert.equal((await f.status()).tier,"Explorer");
+    f.sqlite.exec("UPDATE dzn_fair_accounts SET checked_at=CURRENT_TIMESTAMP; INSERT INTO player_profiles(id,linked_server_id,player_id,player_name) VALUES ('dup','server-a','game-b','Survivor')");
+    assert.equal((await f.status()).tier,"Explorer");
+    assert.equal((await f.status()).proofExpires,null);
+    assert.equal((await f.status()).previous,linked.claim.id);
+    const code=await issuePlayerGameIdentityProofCode(f.env,identityTestUser("owner-a","owner-discord"),linked.claim.id);
+    assert.ok(code.ok);
+    assert.ok((await f.status()).proofExpires);
+    f.sqlite.exec("UPDATE player_game_identity_proof_codes SET expires_at=datetime('now','-1 minute')");
+    assert.equal((await f.status()).proofExpires,null);
+    f.sqlite.exec("DELETE FROM player_profiles WHERE id='dup'; UPDATE player_game_identity_links SET status='revoked',revoked_at=CURRENT_TIMESTAMP");
+    assert.equal((await f.status()).tier,"Explorer");
+    await f.link();
+    assert.equal(f.state().links.length,1);
+    assert.equal(f.state().links[0].status,"revoked");
+  } finally {f.close()}
+  const direct=setup();
+  try {
+    direct.sqlite.exec("UPDATE player_profiles SET discord_id='discord-a'");
+    assert.equal((await direct.link()).status,200);
+    assert.equal(direct.state().claim.length,0);
+    direct.sqlite.exec(observed);
+    assert.equal((await direct.link()).status,201);
+    assert.equal((await direct.status()).tier,"Verified");
+  } finally {direct.close()}
+  const manual=setup();
+  try {
+    const request=await manual.link();
+    assert.ok(request.ok && request.claim.status==="pending");
+    assert.ok((await issuePlayerGameIdentityProofCode(manual.env,identityTestUser("owner-a","owner-discord"),request.claim.id)).ok);
+    manual.sqlite.exec(observed);
+    const retry=await manual.link();
+    assert.ok(retry.ok && retry.claim.status==="pending");
+    assert.equal(manual.state().links.length,0);
+  } finally {manual.close()}
+  const wait=setup();
+  try {
+    wait.sqlite.exec("INSERT INTO player_events VALUES('other','game-a','player_connected',CURRENT_TIMESTAMP),('server-a','game-a','playerlist_entry',datetime('now','-31 days'))");
+    const first=await wait.link();
+    assert.ok(first.ok && first.claim.status==="pending");
+    assert.equal((await wait.status()).pending,1);
+    wait.sqlite.exec(observed);
+    const retry=await wait.link();
+    assert.ok(retry.ok && retry.claim.status==="approved" && retry.claim.id===first.claim.id);
+    assert.equal(wait.state().claim.length,1);
+  } finally {wait.close()}
+  for(const change of [
+    "UPDATE dzn_fair_accounts SET held=1",
+    "UPDATE dzn_fair_accounts SET checked_at=NULL",
+    "UPDATE player_profiles SET discord_id='discord-b'",
+    "INSERT INTO dzn_fair_cases(id,user_id,kind,detail) VALUES ('case','player-a','switch','Review')",
+    "INSERT INTO player_profiles(id,linked_server_id,player_id,player_name) VALUES ('dup','server-a','game-b','SURVIVOR')",
+    "UPDATE linked_servers SET listing_visibility='hidden'",
+    "UPDATE linked_servers SET game='dayzxb'",
+  ]){
+    const race=setup();
+    try {
+      race.sqlite.exec(observed);
+      race.setBeforeBatch(()=>race.sqlite.exec(change));
+      await race.link();
+      assert.equal(race.state().links.length,0,change);
+      assert.equal((await race.status()).verified,0);
+    } finally {race.close()}
+  }
+  const rollback=setup();
+  try {
+    rollback.sqlite.exec(observed);
+    rollback.failAt(3);
+    assert.equal((await rollback.link()).status,503);
+    assert.equal(rollback.state().claim.length,0);
+    assert.equal(rollback.state().links.length,0);
+    assert.equal(rollback.sqlite.prepare("SELECT game_id FROM dzn_fair_accounts").get()?.game_id,null);
+  } finally {rollback.close()}
+}
+
+async function testPlatformOptions(){
+  const f=fairFixture(), ownerUser=identityTestUser("owner-a","owner-discord");
+  const read=()=>playerServers(f.env,ownerUser);
+  const endpoint=(route: typeof player, signedIn=true)=>route({env:f.env,request:new Request("https://dzn.test/?serverId=other&platform=xbox",
+    {headers:signedIn?{Cookie:"dzn_session=fixture"}:{}}),params:{},data:{},next:async()=>new Response(),waitUntil:()=>{}});
+  try{
+    assert.equal(await read(),null,"Missing storage is not a player-only account");
+    f.sqlite.exec(`
+      ALTER TABLE linked_servers ADD COLUMN created_at TEXT;
+      ALTER TABLE adm_sync_state ADD COLUMN latest_adm_file TEXT;
+      CREATE TABLE owner_billing_accounts(discord_user_id TEXT PRIMARY KEY,plan_key TEXT,plan_status TEXT);
+      INSERT INTO owner_billing_accounts VALUES('owner-discord','starter','trialing'),('other-owner','pro','active');
+      UPDATE linked_servers SET created_at='01', nitrado_service_id='private-rental', server_name='Xbox in name only';
+      INSERT INTO linked_servers(id,user_id,status,game,platform,nitrado_service_id,public_slug,created_at) VALUES
+        ('other','owner-b','live','dayzxb','Xbox','other-secret','other','00'),
+        ('gone','owner-a','live','dayzxb','Xbox','expired','gone','00'),
+        ('merged','owner-a','live','dayzxb','Xbox','merged','merged','00'),
+        ('incomplete','owner-a','pending','dayzxb','Xbox','incomplete','incomplete','00'),
+        ('empty','owner-a','active','dayzxb','Xbox',NULL,'empty','00');
+      UPDATE linked_servers SET lifecycle_status='archived_hidden' WHERE id='gone';
+      UPDATE linked_servers SET merged_into_server_id='server-a' WHERE id='merged';
+    `);
+    f.sqlite.prepare("INSERT INTO sessions VALUES(?,?,'2099-01-01')").run(ownerUser.id,await hmacSha256("fixture","local-test"));
+    assert.deepEqual(await playerServers(f.env,identityTestUser("player-b","discord-b")),[]);
+    assert.deepEqual(await playerServers(f.env,identityTestUser("owner-a","other-owner")),[]);
+    const ps=await read();
+    assert.equal(ps?.length,1);
+    assert.equal(ps?.[0].platform,"PlayStation");
+    assert.equal(ps?.[0].psn,true);
+    for(const route of [player,identities]){
+      assert.equal((await endpoint(route,false)).status,401);
+      const reply=await endpoint(route);
+      assert.equal(reply.status,200);
+      assert.match(reply.headers.get("cache-control")??"",/no-store/);
+      const data=await reply.json() as {servers:unknown;pilot?:unknown;pilotId?:unknown};
+      assert.deepEqual(data.servers,ps);
+      assert.ok(!data.pilot&&!data.pilotId);
+      assert.doesNotMatch(JSON.stringify(data.servers),/private-rental|discord|other-secret|trialing/i);
+    }
+    f.sqlite.exec("UPDATE linked_servers SET game='dayzxb', platform='Xbox One' WHERE id='server-a'");
+    assert.equal((await read())?.[0].platform,"Xbox");
+    for(const route of [player,identities]){
+      const data=await (await endpoint(route)).json() as {pilot?:unknown;pilotId?:unknown};
+      assert.ok(!data.pilot&&!data.pilotId,"Xbox metadata alone must not grant pilot access");
+    }
+    f.sqlite.exec(`INSERT INTO linked_servers(id,user_id,status,game,platform,nitrado_service_id,public_slug,created_at) VALUES
+      ('second','owner-a','live','dayz','PS5','second','slug-two','02'),
+      ('third','owner-a','live','dayzstandalone','Steam','third','slug-three','03'),
+      ('extra','owner-a','live','dayzps',null,'extra','extra','04');`);
+    assert.equal((await read())?.length,1);
+    f.sqlite.exec("UPDATE owner_billing_accounts SET plan_key='pro',plan_status='active' WHERE discord_user_id='owner-discord'");
+    const multi=await read()??[];
+    assert.deepEqual(multi.map(s=>[s.platform,s.psn]),[["Xbox",false],["PlayStation",true],["PC",false]]);
+    assert.equal(serverForCheck(multi,"second")?.platform,"PlayStation");
+    assert.equal(serverForCheck(multi,"other")?.id,"server-a");
+    assert.equal(serverForCheck(multi,"third","Xbox")?.id,"server-a");
+    assert.equal(serverForCheck(multi.slice(0,1),"second","PlayStation")?.platform,"Xbox");
+    f.sqlite.exec("UPDATE linked_servers SET game='dayzps4', platform=NULL WHERE id='third'");
+    assert.deepEqual((await read())?.map(s=>s.platform),["Xbox","PlayStation","PlayStation"]);
+    Object.assign(f.env,{DISCORD_CLIENT_ID:"client",DISCORD_CLIENT_SECRET:"fixture",DISCORD_REDIRECT_URI:"https://dzn.test/api/auth/discord/callback"});
+    const context=(path:string,cookie="")=>({env:f.env,params:{},data:{},next:async()=>new Response(),waitUntil:()=>{},
+      request:new Request("https://dzn.test/api/auth/discord/"+path,{headers:{cookie:"dzn_session=fixture; "+cookie}})});
+    const original=globalThis.fetch;
+    let identity=ownerUser.discord_id;
+    try{
+      globalThis.fetch=async input=>{
+        const url=String(input);
+        if(url.endsWith("/oauth2/token"))return Response.json({access_token:"synthetic"});
+        if(url.endsWith("/users/@me"))return Response.json({id:identity});
+        if(url.endsWith("/users/@me/connections"))return Response.json([]);
+        throw Error("Unexpected request");
+      };
+      async function prepare(id:string){
+        const start=await authStart(context("start?returnTo=%2Fplayer%2Ffair-play%3Fconnect%3Dpsn&serverId="+encodeURIComponent(id)));
+        const url=new URL(start.headers.get("location")!);
+        assert.equal(url.searchParams.get("scope"),"identify connections");
+        assert.ok(!url.searchParams.has("serverId"));
+        const cookies=start.headers.getSetCookie().map(value=>value.split(";")[0]).join("; ");
+        return async()=> (await authCallback(context("callback?code=local&state="+url.searchParams.get("state"),cookies))).headers.get("location");
+      }
+      const back=await prepare("third");
+      assert.equal(await back(),"/player/fair-play?result=missing&serverId=third");
+      for(const id of ["other","server-a","extra","third&next=bad","https://example.invalid"]){
+        assert.equal(await (await prepare(id))(),"/player/fair-play?result=missing");
+      }
+      identity="elsewhere";
+      assert.equal(await back(),"/player/fair-play?result=session");
+      identity=ownerUser.discord_id;
+      f.sqlite.exec("UPDATE linked_servers SET status='deleted' WHERE id='third'");
+      assert.equal(await back(),"/player/fair-play?result=missing");
+    }finally{globalThis.fetch=original}
+    f.sqlite.exec("UPDATE owner_billing_accounts SET plan_status='cancelled'");
+    assert.equal((await read())?.length,1);
+    assert.equal(playerPlatform("Xbox","dayzps"),"Unconfirmed");
+    assert.equal(playerPlatform(null,"DayZ"),"Unconfirmed");
+    assert.equal(playerPlatform(null,"DayZ","DayZServer_PS4_x64_2026-12-20_01-00-01.adm"),"PlayStation");
+    assert.equal(playerPlatform("PSN"),"PlayStation");
+    assert.equal(playerPlatform("Xbox Series X"),"Xbox");
+    assert.equal(playerPlatform(null,"DayZ PC"),"PC");
+  }finally{f.close()}
+}
+
 export async function testFairPlay(){
+  await testPlatformOptions();
+  await testAutomaticMatch();
   await checkEdgeConsent();
+  await testXboxPilot();
   const f=fairFixture(),db=f.env.DB,pk="player-a",p=identityTestUser(pk,"discord-a"),a=identityTestUser("owner-a","owner-discord");
   const original=globalThis.fetch;
   try{
@@ -94,6 +309,9 @@ export async function testFairPlay(){
     assert.equal(authUrl.searchParams.get("scope"),"identify connections");
     const cookies=start.headers.getSetCookie().map(v=>v.split(";")[0]).join("; ")+"; dzn_session=local";
     f.sqlite.prepare("INSERT INTO sessions VALUES('player-a',?,'2099-01-01')").run(await hmacSha256("local","local-test"));
+    const blocked=await authStart(oauth("start?returnTo=%2Fplayer%2Ffair-play%3Fconnect%3Dxbox","dzn_session=local"));
+    assert.equal(blocked.headers.get("location"),"/player/fair-play?result=pilot");
+    assert.equal(blocked.headers.get("set-cookie"),null);
     let identity="discord-b",checks=0;
     globalThis.fetch=async input=>{
       const url=String(input);

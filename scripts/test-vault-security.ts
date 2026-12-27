@@ -466,6 +466,9 @@ async function run() {
       INSERT INTO player_profiles VALUES
         ('one','vault-server','id-one','100000000000000001',19,4,1,307.1,NULL,NULL,NULL),
         ('two','vault-server','id-two','100000000000000002',90,8,1,987,NULL,NULL,NULL);
+      CREATE TABLE player_events (linked_server_id TEXT, player_id TEXT, event_type TEXT);
+      INSERT INTO player_events VALUES ('vault-server','id-one','player_suicide'),
+        ('vault-server','id-one','player_killed_environment'),('vault-server','id-two','player_suicide');
       INSERT INTO kill_events VALUES ('event','vault-server','id-one','id-two',341.5,NULL,NULL);
       CREATE TABLE dzn_game_reward_ledger (user_id TEXT, xp INTEGER);
       CREATE TABLE dzn_trivia_sessions (id TEXT);
@@ -492,7 +495,7 @@ async function run() {
     });
     const requestCard = new Request("https://local.test/api/player/vault?card=1", { headers: { cookie } });
     const privateData = await cabinet(await handlePrivateVault(requestCard, env, "player"));
-    assert.deepEqual(privateData.cardRead?.gameplay, { kills: 19, deaths: 4, longest_kill_distance: 341.5, linked_public_servers: 1 });
+    assert.deepEqual(privateData.cardRead?.gameplay, { kills: 19, deaths: 4, ranked_deaths: 1, longest_kill_distance: 341.5, linked_public_servers: 1 });
     assert.deepEqual(privateData.cardRead?.progress, { xp: 135, earned: 1, elite: 1 });
     assert.equal(xpQuery.match(/SUM\(xp\)/g)?.length, 12);
     assert.doesNotMatch(xpQuery, /\bUNION\b/i);

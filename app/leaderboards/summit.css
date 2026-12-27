@@ -1,0 +1,576 @@
+.summit.leaderboard-ref-page {
+  --ice: #83e5f8;
+  --muted: #afc1d0;
+  --seam: #293b4b;
+  --gold: #ffd37c;
+  background: #060c14 !important;
+  padding: 16px clamp(12px, 2.2vw, 40px) 80px !important;
+  isolation: isolate;
+}
+
+.summit-arena {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: #060c14 url("/leaderboards/arena.webp") center / cover;
+}
+.summit-film { display: block; width: 100%; height: 100%; object-fit: cover; }
+.summit-arena::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #03091524 30%, #06102072 60%, #02091384),
+    linear-gradient(90deg, #04091477 22%, #04091455 38%, transparent 65%);
+}
+.summit.leaderboard-ref-page::before,
+.summit.leaderboard-ref-page::after, .summit .summit-hero::before, .summit .summit-hero::after,
+.summit .leaderboard-ref-panel::before, .summit .leaderboard-ref-panel::after { content: none; }
+.summit-shell { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); margin: auto; max-width: 1360px; gap: 14px; }
+.summit :is(button, a) { touch-action: manipulation; }
+.summit button:enabled { cursor: pointer; }
+.summit :focus-visible { outline: 2px solid var(--ice); outline-offset: -3px; }
+.summit button { transition: background-color .18s, color .18s, box-shadow .18s; }
+.summit .summit-hero {
+  display: block;
+  position: relative;
+  isolation: isolate;
+  height: auto;
+  min-height: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  container-type: inline-size;
+}
+.summit .summit-art {
+  display: grid;
+  place-items: center;
+  inset: 0 2% 74px auto;
+  width: 43%;
+  z-index: 0;
+  background: radial-gradient(ellipse, #ffba461f 14%, transparent 66%);
+  filter: none;
+  animation: none;
+  pointer-events: none;
+}
+.summit-crest {
+  position: relative;
+  width: min(91%, 480px);
+  filter: drop-shadow(0 8px 8px #000a);
+}
+.summit-crest::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  mask: url("/leaderboards/champion.webp") center / contain no-repeat;
+  background: linear-gradient(114deg,transparent 39%,#ffd77729 43%,#fff9dfeb 47%,#fff3d345 50%,transparent 56%) 125% 0 / 340% 100%;
+}
+.summit-art::before, .summit-art::after {
+  content: "";
+  position: absolute;
+  width: 68%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  z-index: -1;
+  background: conic-gradient(transparent, #ffe5ac 9%, transparent 18% 47%, #6defff 59%, transparent 68%);
+  mask: radial-gradient(closest-side, transparent 94%, #000 95% 96%, transparent 97% 99%, #000 99%);
+}
+.summit-art::after {
+  width: 74%;
+  background: repeating-conic-gradient(#eac78899 0deg .4deg, transparent .4deg 4deg);
+  mask: radial-gradient(closest-side, transparent 96%, #000 97%);
+}
+
+.summit-help button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: #07121dc9;
+  border: 1px solid #ffffff4a;
+  border-radius: 50%;
+  color: white;
+}
+.summit-help button svg { width: 16px; height: 16px; }
+.summit-help button:hover { background: #275265; }
+.summit-title {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 13px;
+  min-height: clamp(262px, 26cqw, 324px);
+  padding: 24px 2.5%;
+  pointer-events: none;
+}
+.summit-title p, .summit-winner small, .summit-result small, .summit-stat span span:last-child {
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.summit-title p { display: flex; gap: 10px; align-items: center; color: var(--ice); letter-spacing: .16em; text-shadow: 0 2px 6px #000; }
+.summit-title p b { opacity: .6; }
+.summit-title p span { width: 7px; height: 7px; background: var(--ice); border-radius: 50%; box-shadow: 0 0 12px #55e7ff; }
+.summit-title h1 {
+  width: fit-content;
+  font: 950 clamp(36px, 6.1cqw, 82px)/.94 var(--font-geist-sans), Arial, sans-serif;
+  letter-spacing: -.055em;
+  text-transform: uppercase;
+  transform: skewX(-8deg);
+  padding-left: .08em;
+}
+.summit-title h1 span {
+  --ink: linear-gradient(175deg, #fff 35%, #afd5e8 80%);
+  display: block;
+  width: fit-content;
+  padding-right: .06em;
+  background: linear-gradient(105deg, transparent 42%, #fff9 48%, transparent 54%) 130% 0 / 320% 100%,
+    var(--ink);
+  color: transparent;
+  background-clip: text;
+  filter: drop-shadow(0 2px #142337) drop-shadow(0 4px 9px #000);
+}
+.summit-title h1 span:last-child {
+  --ink: linear-gradient(178deg, #fff3c5 9%, #ffd471 47%, #f69938 87%);
+}
+.summit-title h1 span:first-child::after {
+  content: "";
+  display: inline-block;
+  margin: 0 0 .03em .18em;
+  width: .83em;
+  height: .54em;
+  transform: skewX(-18deg);
+  background: linear-gradient(90deg,#f7b443 21%, transparent 21% 34%,#ffca66ba 34% 55%, transparent 55% 68%,#ffca666e 68% 89%,transparent 89%);
+}
+.summit-info { display: flex; gap: 14px; align-items: center; color: #d6e4ec; font-size: 12px; text-shadow: 0 1px 4px #000; }
+.summit-info button, .summit-records button, .summit-find, .summit-score {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; font-size: 13px; font-weight: 700;
+}
+.summit-info button { color: #a0efff; pointer-events: auto; border: 1px solid #68e1ff66; border-radius: 8px; padding: 0 12px; background: #062235cc; }
+.summit-info button:hover { color: white; background: #125375; }
+.summit-info svg, .summit-records button svg, .summit-find svg, .summit-score svg { width: 16px; height: 16px; flex-shrink: 0; }
+.summit .summit-intel { display: block; position: relative; inset: auto; width: 100%; padding: 0; }
+.summit .summit-intel .leaderboard-ref-stats {
+  width: 100%; max-width: none; padding: 0; gap: 1px !important;
+  border: 1px solid #9adfff52; border-radius: 13px; overflow: hidden; background: #0f314434;
+}
+.summit-stat {
+  display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 8px clamp(14px,2vw,30px);
+  background: linear-gradient(125deg, #10334cac, #061322bc 67%);
+  border-top: 2px solid #58d9fc4a;
+  text-align: left;
+}
+.summit-stat > svg:first-child { width: 24px; color: var(--ice); filter: drop-shadow(0 0 7px #3addff8c); }
+.summit-stat > svg:last-child { width: 15px; margin-left: auto; color: #96b6c8; transition: transform .2s; }
+.summit-stat:hover { background: #172e3f; }
+.summit-stat:hover > svg:last-child { transform: translateX(4px); }
+.summit-stat > span { display: grid; gap: 4px; }
+.summit-stat .leaderboard-reference-stat-value {
+  display: block; color: white; font: inherit !important; font-weight: 840 !important; line-height: 1 !important;
+  font-size: clamp(19px,1.6vw,25px) !important; letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+}
+.summit-stat span span:last-child { letter-spacing: .055em; font-size: 10px; }
+.summit .summit-controls {
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  scroll-margin: 80px;
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid var(--seam);
+  background: linear-gradient(115deg,#07172aec,#040e1bd9);
+  border-radius: 13px;
+  box-shadow: none;
+}
+.summit-tabs, .summit-modes, .summit-filters { display: flex; gap: 4px; }
+.summit-tabs button, .summit-modes button, .summit-filters button {
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid transparent; border-radius: 8px; min-height: 44px; gap: 7px; padding: 0 12px;
+  color: #c1d0de; font-size: 13px; font-weight: 700;
+}
+.summit-tabs svg, .summit-modes svg { width: 16px; height: 16px; }
+.summit-tabs button[aria-selected=true] { background: linear-gradient(115deg,#37d4f6,#a4f7ff 72%,#50cff9); color: #031523;
+  box-shadow: inset 0 1px #fff9, 0 0 15px #3fdfff4d; font-weight: 840; }
+.summit-tabs button[aria-selected=true]:focus-visible { outline-color: #042837; }
+.summit-modes { justify-self: center; flex-wrap: wrap; justify-content: center; }
+.summit-modes button { font-size: 12px; padding: 0 9px; }
+.summit-modes button[aria-pressed=true], .summit-filters button[aria-pressed=true] { color: #ffdf96; background: linear-gradient(130deg,#3a2a1e,#251a14); border-color: #db9c45; box-shadow: inset 0 -2px #ffb54980, 0 0 13px #ec923218; }
+.summit-find { grid-column: 3; grid-row: 1; border-radius: 8px; border: 1px solid #60daf6a3; color: #abf5ff; background: linear-gradient(135deg,#184966,#0d2b40); padding: 0 16px; }
+.summit-tabs button[aria-selected=false]:hover, .summit-find:hover, .summit :is(.summit-modes,.summit-filters) button[aria-pressed=false]:hover { background: #1c3648; color: white; }
+.summit .summit-leaders, .summit .leaderboard-ref-board-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.summit .leaderboard-ref-board-shell { padding: 0; grid-template-columns: minmax(0,1fr); }
+.summit-podium { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
+.summit-podium li {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 12px;
+  --metal: #87e4fc;
+  background: radial-gradient(ellipse 55% 100% at 6% 30%, color-mix(in srgb, var(--metal) 35%, transparent), transparent), linear-gradient(107deg,#0c1724ed,#0c1828cf);
+  border: 1px solid color-mix(in srgb, var(--metal) 62%, #17212a);
+  transition: border-color .2s, transform .2s;
+}
+.summit-podium li[data-metal=gold] { --metal: #ffcf71; }
+.summit-podium li[data-metal=cyan] { --metal: #c2ddfa; }
+.summit-podium li[data-metal=orange] { --metal: #ffa46d; }
+.summit-podium li::before {
+  position: absolute; inset: 0; content: ""; z-index: -1; opacity: .9;
+  border-left: 3px solid var(--metal);
+  background: linear-gradient(105deg,transparent 46%,#ffffff0d 46% 47%, transparent 47% 48%, #ffffff0d 48% 51%, transparent 51%);
+}
+.summit-podium li > :is(a,div) { display: flex; align-items: center; min-height: 108px; padding: 12px 16px; gap: 13px; height: 100%; }
+.summit-podium li:has(a):hover { transform: translateY(-2px); border-color: var(--metal); }
+.summit-podium li svg { flex: none; width: 16px; color: var(--metal); }
+.summit-medal { position: relative; display: grid; place-items: center; flex: none; width: clamp(62px, 5.45vw, 88px); color: var(--metal); font-size: 22px; }
+.summit-medal img { width: 100%; filter: drop-shadow(0 6px 6px #03071380); transition: transform .32s; }
+.summit-podium li:hover img { transform: rotate(-5deg) scale(1.08); }
+.summit-winner, .summit-result { display: grid; gap: 3px; min-width: 0; }
+.summit-winner { overflow-wrap: anywhere; }
+.summit-winner small, .summit-result b { color: var(--metal); }
+.summit-winner strong { font-size: clamp(15px, 1.2vw, 19px); font-weight: 820; line-height: 1.16; letter-spacing: -.035em; }
+.summit-winner > span { font-size: 12px; color: var(--muted); }
+.summit-result { flex-shrink: 0; text-align: right; margin-left: auto; }
+.summit-result b { font-size: clamp(16px, 1.35vw, 22px); line-height: 1.1; letter-spacing: -.03em; }
+.summit-records { display: flex; gap: 16px; align-items: center; padding: 8px 18px; border: 1px solid var(--seam); border-radius: 12px; background: linear-gradient(100deg,#0b1b28e6 28%,#092d3ec9); }
+.summit-records > svg, .summit-records button { color: var(--ice); }
+.summit-records dl { display: flex; gap: clamp(25px,5vw,72px); }
+.summit-records dl div { display: flex; align-items: baseline; gap: 10px; }
+.summit-records dt, .summit-records p { font-size: 13px; color: var(--muted); }
+.summit-records dd { font-size: 18px; color: white; font-weight: 800; }
+.summit-records button { margin-left: auto; }
+.summit .leaderboard-ref-panel, .summit .summit-fetch, .summit .dzn-server-wars-teaser {
+  background: linear-gradient(130deg,#091827cc,#050d18bf) !important;
+  border: 1px solid var(--seam) !important;
+  border-radius: 13px !important;
+  box-shadow: none !important;
+}
+.summit .leaderboard-ref-panel h2, .summit .dzn-server-wars-teaser h2 {
+  font-family: inherit !important; font-size: 21px !important; font-weight: 820; text-transform: none; letter-spacing: -.035em !important;
+}
+.summit .leaderboard-reference-panel-header { border: none; }
+.summit .leaderboard-reference-panel-header svg { color: var(--ice); }
+.summit .leaderboard-ref-panel .leaderboard-ref-table th {
+  font-size: 11px !important; color: var(--muted) !important; white-space: normal; letter-spacing: .035em;
+}
+.summit .leaderboard-ref-panel .leaderboard-ref-table td { background: #142a3aa3; border-color: #293947 !important; white-space: normal; overflow-wrap: anywhere; }
+.summit .leaderboard-ref-table :is(a,strong) { white-space: normal; overflow-wrap: anywhere; }
+.summit .leaderboard-ref-panel .leaderboard-ref-table td span:not(.leaderboard-ref-rank):not(.leaderboard-ref-player):not(.leaderboard-reference-avatar) {
+  font-size: 13px !important; line-height: 1.3;
+}
+.summit .leaderboard-ref-table .dzn-rank-badge { box-shadow: none !important; text-shadow: none; }
+.summit .leaderboard-ref-table .summit-score { color: var(--gold); font-variant-numeric: tabular-nums; }
+.summit-score:hover { text-decoration: underline; }
+.summit .leaderboard-ref-directory-search input { font-size: 16px; }
+.summit .leaderboard-ref-directory-search:focus-within { border-color: var(--ice); }
+.summit .leaderboard-ref-directory-scroll { max-height: none; }
+.summit .summit-fetch { padding: 36px; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--ice); font-weight: 700; }
+.summit-filters { flex-wrap: wrap; margin: 12px 0; }
+.summit .dzn-advanced-showcase__header > span, .summit-notes { color: var(--muted); font-size: 13px; }
+.summit-notes { margin-top: 12px; }
+.summit-notes summary { cursor: pointer; font-weight: 650; color: var(--ice); }
+.summit-notes p { margin-top: 8px; }
+.summit-help {
+  position: fixed; margin: auto; width: min(440px,94vw); max-height: 88dvh; padding: 22px;
+  background: #0e1b28; color: #d5e2ee; border: 1px solid #496475; border-radius: 16px;
+  box-shadow: 0 30px 110px #0009;
+}
+.summit-help::backdrop { background: #01070dba; backdrop-filter: blur(4px); }
+.summit-help > div, .summit-help dl div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.summit-help button { flex-shrink: 0; }
+.summit-help h2 { color: white; font-size: 23px; font-weight: 850; letter-spacing: -.04em; overflow-wrap: anywhere; line-height: 1.1; }
+.summit-help p, .summit-help dl { margin-top: 15px; font-size: 14px; }
+.summit-help dl div { border-bottom: 1px solid var(--seam); padding: 6px 0; }
+.summit-help dl div:last-child { font-size: 18px; color: var(--gold); font-weight: 800; }
+.summit-help strong { display: block; color: var(--ice); }
+
+@media (min-width: 761px) {
+  .summit .leaderboard-ref-table { table-layout: auto !important; }
+  .summit .leaderboard-ref-table :is(th,td) { width: auto !important; min-width: 0 !important; }
+  .summit .leaderboard-ref-table :is(th,td):first-child { width: 68px !important; }
+  .summit .leaderboard-ref-table :is(th,td):nth-child(2) { width: 24% !important; }
+  .summit .leaderboard-ref-table td { height: 52px; }
+  .summit .leaderboard-ref-table td a { min-height: 38px; align-items: center; }
+}
+/* Give each record its own image band and the results table the full width. */
+.summit .leaderboard-ref-records-grid { grid-template-columns: minmax(0,1fr); }
+.summit .leaderboard-ref-kill-card-content .leaderboard-ref-inline-player {
+  max-width: 100%; overflow-wrap: anywhere; white-space: normal;
+}
+.summit .leaderboard-ref-records-grid .leaderboard-ref-kill-card-content :is(p,div) {
+  max-width: 100% !important; overflow-wrap: anywhere;
+}
+@media (min-width: 761px) {
+  .summit .leaderboard-ref-longest-stack { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: stretch; }
+  .summit .leaderboard-ref-kill-card {
+    padding: 138px 16px 16px !important;
+    background: #091422 !important;
+    border-radius: 10px;
+  }
+  .summit .leaderboard-ref-kill-card :is(.leaderboard-ref-kill-art,.leaderboard-ref-kill-card-bg) {
+    inset: 0 0 auto !important;
+    width: 100% !important;
+    height: 124px !important;
+    max-width: none !important;
+    background-size: cover;
+    background-position: right center;
+    opacity: 1;
+  }
+  .summit .leaderboard-ref-kill-card::after { display: none; }
+  .summit .leaderboard-ref-bullet-effects { height: 124px; bottom: auto; }
+}
+@media (min-width: 1061px) and (max-width: 1460px) {
+  .summit-podium:has(li:nth-child(3)) li > :is(a,div) { padding: 12px; gap: 11px; }
+  .summit-podium:has(li:nth-child(3)) .summit-medal { width: 56px; }
+  .summit-podium:has(li:nth-child(3)) li svg { display: none; }
+}
+/* Keep the rank banners either side of the board on wide screens. */
+@media (min-width: 1280px) and (min-aspect-ratio: 5/4) and (max-aspect-ratio: 23/10) {
+  .summit-arena { left: 238px; }
+  .summit-film { object-fit: fill; }
+}
+@media (max-width: 1279px) {
+  .summit .summit-controls { grid-template-columns: 1fr auto; }
+  .summit-find { grid-column: 2; }
+  .summit-modes { grid-area: 2 / 1 / auto / -1; justify-self: stretch; border-top: 1px solid var(--seam); padding-top: 6px; }
+  .summit-modes button { flex: 1; }
+  .summit-podium li > :is(a,div) { padding: 10px; gap: 9px; }
+  .summit-podium li > :is(a,div) > svg { display: none; }
+  .summit-podium:has(li:nth-child(3)) .summit-medal { width: 50px; }
+}
+@media (max-width: 1060px) {
+  .summit-podium:has(li:nth-child(3)) { grid-auto-flow: row; }
+  .summit-podium:has(li:nth-child(3)) li > :is(a,div) { min-height: 74px; }
+  .summit-stat > svg:last-child { display: none; }
+  .summit-stat { gap: 9px; }
+}
+@media (max-width: 760px) {
+  .summit.leaderboard-ref-page { padding: 10px 10px 85px !important; }
+  .summit-shell, .summit .summit-leaders { gap: 10px; }
+  .summit-arena, .summit-film { object-position: 96% center; background-position: 96% center; }
+  .summit-title { min-height: 226px; padding: 18px 18px 12px; gap: 12px; justify-content: flex-end; }
+  .summit-title h1 { font-size: clamp(25px, 8.5cqw, 43px); }
+  .summit-title p { font-size: 9px; gap: 7px; text-shadow: 0 1px 4px #000; }
+  .summit .summit-art { inset: 0 1% 201px auto; width: min(41%, 220px); }
+  .summit-crest { width: 95%; }
+  .summit-arena::after {
+    background: linear-gradient(90deg,#03071280,#03132233 90%), linear-gradient(#060e180a 26%,#03111c55 58%);
+  }
+  .summit-info button { padding: 0 7px; }
+  .summit-info { font-size: 10px; gap: 10px; line-height: 1.35; }
+  .summit-info button { flex: none; font-size: 12px; }
+  .summit .summit-intel .leaderboard-ref-stats { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
+  .summit-stat { min-height: 59px; padding: 7px 12px; gap: 10px; }
+  .summit-stat > svg:first-child { width: 18px; flex: none; }
+  .summit-stat .leaderboard-reference-stat-value { font-size: 18px !important; }
+  .summit-stat span span:last-child { font-size: 9px; letter-spacing: .025em; }
+  .summit .summit-controls { gap: 5px; grid-template-columns: minmax(0,1fr) 44px; padding: 4px; }
+  .summit-tabs, .summit-modes { gap: 2px; }
+  .summit-tabs:only-child, .summit-tabs:not(:has(+ .summit-find)) { grid-column: 1/-1; }
+  .summit-tabs button { flex: 1; padding: 0 3px; font-size: 13px; gap: 5px; }
+  .summit-find { padding: 0; }
+  .summit-find span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .summit-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: 4px; }
+  .summit-modes button { flex: 1 0 auto; padding: 0 4px; font-size: 12px; gap: 4px; }
+  .summit-modes svg { display: none; }
+  .summit-podium { grid-auto-flow: row; gap: 6px; }
+  .summit-podium li > :is(a,div) { min-height: 76px; gap: 11px; padding: 9px 12px; }
+  .summit-podium .summit-medal { width: 54px; }
+  /* Leave the trailing edge for the floating Comms shortcut. */
+  .summit-result { margin-right: 42px; }
+  .summit-podium li > a > svg { display: block; position: absolute; right: 18px; }
+  .summit-winner small, .summit-result small { font-size: 9px; }
+  .summit-winner > span { font-size: 11px; }
+  .summit-records { gap: 6px; padding: 10px; }
+  .summit-records > svg { display: none; }
+  .summit-records dl { gap: 14px; }
+  .summit-records dl div { display: block; }
+  .summit-records dt { font-size: 10px; }
+  .summit-records button { font-size: 12px; gap: 4px; }
+  .summit .leaderboard-ref-panel { padding: 11px !important; }
+  .summit .leaderboard-ref-panel h2 { font-size: 18px !important; }
+  .summit .leaderboard-ref-table tr.dzn-leaderboard-row td { background: transparent !important; }
+  .summit .leaderboard-ref-table tr.dzn-leaderboard-row { background: #142a3aa3 !important; border: 1px solid var(--seam) !important; border-radius: 10px; }
+  .summit .leaderboard-ref-table td::before { font-size: 10px !important; color: #adc5d8 !important; }
+  .summit .leaderboard-ref-table td a { white-space: normal; overflow-wrap: anywhere; }
+  .summit .summit-score { min-height: 40px; }
+}
+/* A shared two-line identity above a four-column stat strip. Keep the
+   seven table cells in reading order for both the leaders and search. */
+@media (min-width: 761px) {
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table td { height: 44px; padding-block: 3px !important; }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table td a { min-height: 34px; }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table :is(th, td):nth-child(n+4) {
+    width: 10% !important;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-table td:nth-child(n+4) { white-space: nowrap; }
+}
+@media (max-width: 760px) {
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row {
+    --name-inset: 84px;
+    grid-template-columns: minmax(0, .95fr) minmax(0, 1.13fr) minmax(0, 1.06fr) minmax(0, .86fr);
+    gap: 0;
+    padding: 5px 9px 7px;
+    margin-bottom: 5px;
+    background: linear-gradient(115deg, #142c3eeb, #0b1b2be8) !important;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td {
+    grid-column: span 1;
+    padding: 0 !important;
+    line-height: 1.25;
+    height: auto;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:first-child {
+    grid-area: 1 / 1 / 3 / 2;
+    align-self: center;
+    justify-self: start;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:nth-child(2) {
+    grid-area: 1 / 1 / 2 / -1;
+    margin-left: 44px;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-player {
+    display: flex;
+    position: relative;
+    min-height: 24px;
+    padding-left: calc(var(--name-inset) - 44px);
+    width: fit-content;
+    max-width: 100%;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-reference-avatar {
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 32px;
+    height: 32px;
+  }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-player-copy small,
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td[data-label="Server"]::before { display: none; }
+  .summit .leaderboard-ref-area--players .leaderboard-ref-player-copy strong {
+    font-size: 14px;
+    line-height: 1.25;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .summit .leaderboard-ref-area--players a.leaderboard-ref-player strong::after {
+    content: " ↗";
+    color: var(--cyan, #8bedff);
+    font-size: 11px;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td[data-label="Server"] {
+    grid-area: 2 / 1 / 3 / -1;
+    margin-left: var(--name-inset);
+    min-height: 24px;
+    line-height: 1.15;
+  }
+  .summit .leaderboard-ref-area--players td[data-label="Server"] a {
+    min-height: 24px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #9be9ff;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:nth-child(n+4) {
+    margin-top: 4px;
+    padding-top: 5px !important;
+    border-top: 1px solid #86b9d329 !important;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-row td:nth-child(n+4)::before {
+    line-height: 1.25;
+    margin-bottom: 2px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+}
+@media (max-width: 385px) {
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row {
+    grid-template-columns: minmax(0, .72fr) minmax(0, 1.3fr) minmax(0, 1.09fr) minmax(0, .89fr);
+  }
+}
+@media (max-width: 760px) {
+  .summit .leaderboard-ref-area--players .dzn-leaderboard-table tr.dzn-leaderboard-row:has(td[data-label="Time alive"]) {
+    grid-template-columns: minmax(0, 1.27fr) minmax(0, .59fr) minmax(0, 1.08fr) minmax(0, 1.06fr);
+  }
+}
+@media (max-width: 430px) {
+  .summit-title { min-height: 216px; padding: 12px; }
+  .summit .summit-art { inset: 0 0 214px auto; width: 44%; }
+  .summit-podium li > :is(a,div) { gap: 8px; padding: 9px; }
+  .summit-tabs button { font-size: 12px; }
+  .summit-modes button { padding: 0 2px; font-size: 11px; }
+  .summit-tabs svg { width: 14px; }
+}
+@media (max-width: 365px) {
+  .summit-tabs svg { display: none; }
+  .summit-title p { letter-spacing: .08em; font-size: 8px; }
+  .summit-modes button { font-size: 10px; }
+  .summit-info { font-size: 9px; }
+  .summit-stat { padding: 7px; gap: 7px; }
+  .summit-podium .summit-medal { width: 40px; }
+  .summit-result b { font-size: 14px; }
+  .summit-records dl { gap: 8px; }
+  .summit-records button svg { display: none; }
+}
+.summit :is(.summit-tabs,.summit-filters,.summit-modes) button,
+.summit-find, .summit-info button, .summit-stat, .summit-podium li { position: relative; overflow: hidden; }
+.summit :is(button[aria-selected=true], button[aria-pressed=true], .summit-find, .summit-stat, .summit-podium li)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(-115%);
+  background: linear-gradient(110deg,transparent 30%,#fff4 45%,#fffa 49%,transparent 57%);
+  opacity: .36;
+}
+.summit-result b { text-shadow: 0 0 15px color-mix(in srgb, var(--metal) 40%, transparent); font-variant-numeric: tabular-nums; }
+.summit .leaderboard-ref-panel h2, .summit .dzn-server-wars-teaser h2 { text-shadow: 0 0 14px #57d4ff38; }
+.summit .leaderboard-ref-panel .leaderboard-ref-table tr:is(:hover,:focus-within) td { background-color: #164361ee; }
+.summit .leaderboard-ref-table td { transition: background-color .2s; }
+@media (prefers-reduced-motion: no-preference) {
+  .summit-title h1 span { animation: summit-glint 6.5s ease-in-out infinite, summit-arrive .58s ease-out backwards; }
+  .summit-title h1 span:last-child { animation-delay: .14s; }
+  .summit-title p span { animation: summit-pulse 2.4s ease-out infinite; }
+  .summit-crest { animation: summit-float 5s ease-in-out infinite; }
+  .summit-crest::after { animation: summit-glint 5s ease-in-out infinite .4s; }
+  .summit-art::before { animation: summit-turn 16s linear infinite; }
+  .summit-art::after { animation: summit-turn 60s linear reverse infinite; }
+  .summit-stat .leaderboard-reference-stat-value, .summit-result b { animation: summit-score-in .54s cubic-bezier(.22,.85,.22,1.1) backwards; }
+  .summit [role=tabpanel], .summit .summit-podium li, .summit .leaderboard-ref-directory, .summit-help[open] {
+    animation: summit-enter .36s cubic-bezier(.18,.8,.24,1) backwards;
+  }
+  .summit-podium li:nth-child(2) { animation-delay: .07s; }
+  .summit-podium li:nth-child(3) { animation-delay: .14s; }
+  .summit-medal { animation: summit-float 4s ease-in-out infinite; }
+  .summit-podium li:nth-child(2) .summit-medal { animation-delay: -1.3s; }
+  .summit-podium li:nth-child(3) .summit-medal { animation-delay: -2.6s; }
+  .summit :is(.summit-tabs button[aria-selected=true], .summit-modes button[aria-pressed=true], .summit-find:hover, .summit-stat:hover) svg:first-child { animation: summit-mark .36s ease-out; }
+  .summit-tabs button[aria-selected=true]::after, .summit-podium li[data-metal=gold]::after { animation: summit-sweep 6s ease-in-out infinite; }
+  .summit-podium li[data-metal=gold]::after { animation-delay: 1.3s; }
+  .summit :is(.summit-stat,.summit-find,button[aria-pressed=true],.summit-podium li:not([data-metal=gold])):hover::after { animation: summit-sweep 2.5s ease-out; }
+  .summit :is(.summit-tabs,.summit-modes,.summit-filters) button, .summit :is(.summit-find,.summit-stat,.summit-info button) {
+    transition: transform .16s, background-color .18s, color .18s, box-shadow .18s;
+  }
+  .summit :is(.summit-tabs,.summit-modes,.summit-filters) button:hover, .summit :is(.summit-find,.summit-info button):hover { transform: translateY(-2px); }
+  .summit :is(.summit-tabs,.summit-modes,.summit-filters) button:active, .summit :is(.summit-find,.summit-stat,.summit-info button):active { transform: scale(.96); }
+}
+@media (forced-colors: active) {
+  .summit-title h1 span { color: CanvasText; }
+}
+@keyframes summit-arrive { from { opacity: .3; transform: translateX(-22px); } }
+@keyframes summit-turn { to { transform: rotate(360deg); } }
+@keyframes summit-float { 50% { transform: translateY(-4%) } }
+@keyframes summit-glint { 0%, 14% { background-position: 130% 0, 0 0; } 45%, 100% { background-position: -26% 0, 0 0; } }
+@keyframes summit-pulse { 0% { box-shadow: 0 0 0 0 #64edffbd; } 65%, 100% { box-shadow: 0 0 0 9px #64edff00; } }
+@keyframes summit-score-in { from { opacity: .1; transform: translateY(6px) scale(.88); } 70% { transform: scale(1.05); } }
+@keyframes summit-sweep { 0% { transform: translateX(-110%); } 25%, 100% { transform: translateX(110%); } }
+@media (prefers-reduced-motion: reduce) {
+  .summit *, .summit *::before, .summit *::after { animation: none !important; transition: none !important; }
+}
+@keyframes summit-enter { from { opacity: .25; transform: translateY(7px); } }
+@keyframes summit-mark { from { transform: scale(.75) rotate(-15deg); } 60% { transform: scale(1.15); } }

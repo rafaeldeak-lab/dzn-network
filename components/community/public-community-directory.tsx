@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { useEffect, useState } from "react";
+import { formatPublicServerName } from "@/lib/public-display-text";
+import { manageDirectoryHref, useDirectoryServers } from "./use-directory-servers";
 
 type DirectoryPayload = {
   ok: true;
@@ -43,23 +45,32 @@ export function PublicCommunityDirectory({ slug }: { slug: string }) {
     return () => controller.abort();
   }, [routeSlug]);
 
-  const title = data?.community.name ?? "DZN Community";
+  const servers = useDirectoryServers();
+  const owned = servers?.find(server => server.slug && server.slug.toLowerCase() === routeSlug.toLowerCase());
+  const title = formatPublicServerName(data?.server.name, "DZN Community");
   return (
     <main className="min-h-screen bg-[#030711] text-white">
       <header className="border-b border-cyan-300/15 bg-[linear-gradient(120deg,#071322_0%,#0a1020_55%,#140c25_100%)]">
-        <div className="mx-auto max-w-6xl px-4 pb-8 pt-28 sm:px-6">
+        <div className="mx-auto max-w-6xl px-4 pb-6 pt-5 sm:pt-8 sm:px-6">
           <Link href={data?.server.href ?? "/servers"} className="inline-flex min-h-10 items-center gap-2 rounded-md border border-white/15 bg-black/25 px-3 text-xs font-black uppercase text-zinc-100">
             <ArrowLeft size={15} /> Server profile
           </Link>
-          <div className="mt-7 flex min-w-0 items-center gap-4">
-            {data?.community.icon_url ? <Image src={data.community.icon_url} alt="" width={64} height={64} unoptimized className="h-16 w-16 rounded-md border border-cyan-300/25 object-cover" /> : <div className="grid h-16 w-16 place-items-center rounded-md border border-cyan-300/25 bg-cyan-300/10"><Users /></div>}
+          <div className="mt-5 flex min-w-0 items-center gap-4">
+            {data?.community.icon_url ? <Image src={data.community.icon_url} alt="" width={64} height={64} unoptimized className="h-16 w-16 shrink-0 rounded-md border border-cyan-300/25 object-cover" /> : <div className="grid h-16 w-16 shrink-0 place-items-center rounded-md border border-cyan-300/25 bg-cyan-300/10"><Users /></div>}
             <div className="min-w-0"><p className="text-xs font-black uppercase text-cyan-200">Public community directory</p><h1 className="mt-1 break-words text-3xl font-black uppercase sm:text-5xl">{title}</h1></div>
           </div>
-          <p className="mt-5 max-w-2xl text-sm font-semibold leading-6 text-zinc-300">Only members explicitly added by this server owner and using an active public DZN profile appear here.</p>
+          {status === "ready" && <div className="mt-6 flex flex-wrap items-center gap-3">
+            {owned && <Link prefetch={false} href={manageDirectoryHref(owned.id)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-violet-600 px-4 text-sm font-bold text-white hover:bg-violet-500">
+              <UserPlus size={17} /> Manage members
+            </Link>}
+            <Link href="/player/profile#profile-settings" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-4 text-sm font-bold text-cyan-100 hover:bg-cyan-300/20">
+              My handle &amp; approvals <ArrowUpRight size={16} />
+            </Link>
+          </div>}
         </div>
       </header>
 
-      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <section className="mx-auto max-w-6xl px-4 pb-28 pt-8 sm:px-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
           <h2 className="flex items-center gap-2 text-lg font-black uppercase"><Users className="text-cyan-300" size={20} /> Community members</h2>
           <span className="inline-flex items-center gap-2 text-xs font-black uppercase text-emerald-200"><ShieldCheck size={16} /> Opt-in profiles only</span>
@@ -67,12 +78,24 @@ export function PublicCommunityDirectory({ slug }: { slug: string }) {
         {status === "loading" ? <DirectoryNotice text="Loading public members..." /> : null}
         {status === "missing" ? <DirectoryNotice text="This public community could not be found." /> : null}
         {status === "error" ? <DirectoryNotice text="The community directory is temporarily unavailable." /> : null}
-        {status === "ready" && data?.members.length === 0 ? <DirectoryNotice text="No members have been published by this server yet." /> : null}
+        {status === "ready" && data?.members.length === 0 ? <p className="text-sm font-semibold text-zinc-300">No public members yet.</p> : null}
         {status === "ready" && data && data.members.length > 0 ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {data.members.map((member) => <MemberCard key={member.id} member={member} />)}
           </div>
         ) : null}
+        {status === "ready" && (
+          <div className="mt-6 grid gap-4 rounded-xl border border-violet-300/15 bg-violet-300/[0.04] p-5 sm:grid-cols-2 sm:gap-8">
+            <div>
+              <h3 className="font-bold text-cyan-100">Want to be listed?</h3>
+              <p className="mt-1 text-sm leading-6 text-zinc-300">Open Privacy &amp; Sharing, turn on Public profile and give your @handle to the server owner. Use My handle &amp; approvals to approve or revoke your listing.</p>
+            </div>
+            <div>
+              <h3 className="font-bold text-violet-200">Adding members?</h3>
+              <p className="mt-1 text-sm leading-6 text-zinc-300">{owned ? "Select Manage members above." : "Sign in as the server owner and open Dashboard → Manage members."} Enter a public DZN handle and choose Publish. Only players who approve appear here.</p>
+            </div>
+          </div>
+        )}
       </section>
     </main>
   );

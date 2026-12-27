@@ -41,7 +41,7 @@ async function fixture() {
     CREATE TABLE linked_servers (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL, public_slug TEXT, nitrado_service_id TEXT, guild_id TEXT,
       display_name TEXT, hostname TEXT, server_name TEXT, nitrado_service_name TEXT,
-      server_mode TEXT, server_type TEXT, map_name TEXT, mission TEXT, updated_at TEXT,
+      server_mode TEXT, server_type TEXT, server_category TEXT, map_name TEXT, mission TEXT, updated_at TEXT,
       status TEXT DEFAULT 'live', lifecycle_status TEXT DEFAULT 'active_live',
       listing_visibility TEXT DEFAULT 'public', merged_into_server_id TEXT
     );
@@ -52,8 +52,8 @@ async function fixture() {
       id TEXT PRIMARY KEY, discord_user_id TEXT NOT NULL UNIQUE, plan_key TEXT NOT NULL, plan_status TEXT NOT NULL
     );
     INSERT INTO users VALUES ('sample-owner', 'sample-discord-owner');
-    INSERT INTO linked_servers (id, user_id, public_slug, nitrado_service_id, guild_id, server_name, map_name)
-      VALUES ('sample-server', 'sample-owner', 'sample-public', 'sample-service', 'sample-guild', 'Example server', 'chernarus');
+    INSERT INTO linked_servers (id, user_id, public_slug, nitrado_service_id, guild_id, server_name, map_name, server_type, server_mode)
+      VALUES ('sample-server', 'sample-owner', 'sample-public', 'sample-service', 'sample-guild', 'Example server', 'chernarus', 'Official Survival', 'PVP');
     INSERT INTO server_subscriptions VALUES ('subscription', 'sample-guild', 'sample-discord-owner', 'free', 'active', '2026-01-01', '2026-01-01');
     INSERT INTO owner_billing_accounts VALUES ('billing', 'sample-discord-owner', 'free', 'active');
   `);
@@ -111,6 +111,7 @@ async function main() {
         mkdirSync(directory, { recursive: true });
         writeFileSync(path.join(directory, `${plan}-summary.json`), JSON.stringify(payload, null, 2));
       }
+      assert.equal(payload.server.mode, "SURVIVAL");
       assert.equal(payload.summary.kills, 1);
       assert.equal(payload.summary.deaths, 1);
       assert.equal(payload.summary.uniquePlayers, 1);

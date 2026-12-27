@@ -1,14 +1,76 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as THREE from "three";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { filterGlobeServers, GlobeServerList } from "../components/dzn/globe-server-list";
 
 import {
+  buildGlobePoints,
+  groupBadgeScales,
   initialGlobeRotationForPoints,
   shouldRefreshInitialGlobeFocus,
 } from "../components/dzn/dzn-operational-globe";
 
 const source = readFileSync("components/dzn/dzn-operational-globe.tsx", "utf8");
 const styles = readFileSync("app/globals.css", "utf8");
+
+// Project the same badge at multiple camera distances and viewport sizes.
+// Raycasting uses Three's own screen-space sprite sizing, including depth.
+for (const height of [228, 278]) {
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 20);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ sizeAttenuation: false }));
+  const ray = new THREE.Raycaster();
+  const hitAt = (pixels: number) => {
+    ray.setFromCamera(new THREE.Vector2(2 * pixels / height, 0), camera);
+    return ray.intersectObject(sprite).length > 0;
+  };
+  for (const z of [0.9, 1.2]) {
+    sprite.position.z = z;
+    for (const [zoom, diameter] of [[0.75, 28], [1, 28], [1.425, 23], [1.85, 18], [1.425, 23], [1, 28]]) {
+      camera.position.z = 2.7 / zoom;
+      camera.updateMatrixWorld();
+      const sizes = groupBadgeScales(zoom, height, camera);
+      sprite.scale.setScalar(sizes.badge);
+      sprite.updateMatrixWorld();
+      assert.ok(hitAt(diameter / 2 - 0.1) && !hitAt(diameter / 2 + 0.1), "The count must shrink and restore with zoom.");
+      sprite.scale.setScalar(sizes.target);
+      sprite.updateMatrixWorld();
+      assert.ok(hitAt(19.9) && !hitAt(20.1), "The hit area must stay at 40 CSS pixels.");
+    }
+  }
+  sprite.material.dispose();
+}
+assert.match(source, /new THREE\.SpriteMaterial\(\{ map, sizeAttenuation: false/, "The numbered sprite must ignore perspective magnification.");
+assert.match(source, /function setZoom[\s\S]*?applyMarkerScale\(\);/, "Zoom and reset must both update the visible count.");
+
+const first = {
+  id: "one", name: "Coast", slug: "coast", mode: null, status: "active", sync_status: "active",
+  active: true, region: "United Kingdom", country: "United Kingdom", x: 49.3, y: 19.8, platform: "PlayStation",
+};
+const second = { ...first, id: "two", name: "Island", slug: "island", x: 49.8, y: 19.2, platform: "Xbox" };
+const pending = { ...second, id: "three", name: "Woods", slug: "woods", region: null, country: null, location_label: "Location awaiting metadata" };
+const nodes = [first, second, pending];
+const grouped = buildGlobePoints(nodes);
+assert.equal(grouped.length, 1);
+assert.deepEqual(grouped[0].members, [first, second]);
+assert.equal(buildGlobePoints([pending]).length, 0, "Unknown locations must never be pinned at default coordinates.");
+assert.equal(buildGlobePoints([first, { ...second, region: "United States", x: 24 }]).length, 2);
+assert.equal(buildGlobePoints([first, second], true).length, 2, "The decorative globe stays independent.");
+assert.deepEqual(filterGlobeServers(nodes, " XbOx "), [second, pending]);
+assert.deepEqual(filterGlobeServers(nodes, "island"), [second]);
+assert.deepEqual(filterGlobeServers(nodes, "united kingdom"), [first, second]);
+const list = (group: typeof grouped[number] | null) => renderToStaticMarkup(createElement(GlobeServerList, {
+  nodes, group, onClear: () => {},
+}));
+const markup = list(null);
+for (const node of nodes) assert.ok(markup.includes("/servers/profile?slug=" + node.slug));
+assert.match(markup, /Location pending/);
+assert.match(markup, /Xbox/);
+const selected = list(grouped[0]);
+assert.match(selected, /All locations/);
+assert.match(selected, /slug=island/);
+assert.doesNotMatch(selected, /slug=woods/);
 
 assert.deepEqual(initialGlobeRotationForPoints([]), { x: -0.1, y: -0.42 });
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { nitradoStatusLabel, publicServerStatusEvidence } from "@/lib/public-server-status";
+import { serverModeLabel } from "@/lib/server-modes";
 import { CurrencyNote, PriceCopy } from "../billing/local-price";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -1567,7 +1569,7 @@ function ServerDashboard({
     [server.display_name, server.hostname, server.server_name, server.nitrado_service_name],
     "DZN server",
   );
-  const effectiveServerMode = server.server_mode ?? server.server_type;
+  const effectiveServerMode = serverModeLabel(normalizedServerCategory ?? server.server_mode ?? server.server_type);
   const admState = getAdmState(server);
   const effectiveDiscordPostingChannels = discordPostingChannels.length ? discordPostingChannels : discordChannelCache?.channels ?? [];
   const discordEvidence = discordSetupEvidence(discordChannelsResponse, discordChannelCache, server.id, server.guild_id, Boolean(discordChannelFetchFailure));
@@ -1652,16 +1654,8 @@ function ServerDashboard({
   const recentFeedStatus = getRecentFeedStatus(effectiveSyncData, effectiveSyncStatus, effectiveRecentEvents.length);
   const recentFeedBadge = getRecentFeedBadge(recentEventsAreMock, effectiveSyncStatus);
   const overviewAdmSyncStatus = getOverviewAdmSyncStatus(effectiveSyncStatus, Boolean(syncStatusActiveAdmImportJob), statsSyncActive);
-  const gameServerStatus = formatNitradoServerStatus(
-    server.server_status,
-    server.is_online,
-    server.metadata_last_checked_at,
-  );
-  const gameServerStatusTone = getGameServerStatusTone(
-    server.server_status,
-    server.is_online,
-    server.metadata_last_checked_at,
-  );
+  const gameServerStatus = formatNitradoServerStatus(server);
+  const gameServerStatusTone = getGameServerStatusTone(gameServerStatus);
   const syncHealthPercent = syncHealth.status === "error" ? 72 : effectiveSyncStatus === "read_pending" ? 76 : 100;
   const processedPercent = getProcessedPercent(effectiveSyncData);
   const nextScheduledSync = getNextScheduledSync(effectiveSyncData?.last_scheduled_sync_at ?? null);
@@ -3768,6 +3762,10 @@ function ServerDashboard({
                       <ExternalLink className="h-3.5 w-3.5" />
                     </Link>
                   ) : null}
+                  <Link href={`/dashboard/community?serverId=${encodeURIComponent(server.id)}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase text-violet-100">
+                    Manage members
+                    <Users className="h-4 w-4" />
+                  </Link>
                   <Link href={serverSettingsHref(server.id)} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-100">
                     Server Settings
                     <Settings className="h-3.5 w-3.5" />
@@ -4008,7 +4006,7 @@ function ServerDashboard({
                 <CompactRow label="Server Type" value={effectiveServerMode} />
                 <CompactRow label="Game" value={server.game ?? "DayZ"} />
                 <CompactRow label="Player Slots" value={playerSlotsLabel} />
-                <CompactRow label="Server Status" value={formatNitradoServerStatus(server.server_status, server.is_online, server.metadata_last_checked_at)} />
+                <CompactRow label="Server Status" value={formatNitradoServerStatus(server)} />
                 <CompactRow label="Player Count Freshness" value={`${playerCountStatusLabel} · ${playerCountCheckedLabel}`} />
                 <CompactRow label="Live Count Detail" value={playerCountFreshnessDetail} />
                 <CompactRow label="Metadata Last Checked" value={server.metadata_last_checked_at ? formatRelativeTime(String(server.metadata_last_checked_at)) : "Not checked"} />
@@ -8507,7 +8505,7 @@ function ServerOverviewAutoCard({
         <MiniInfo label="Service ID" value={server.nitrado_service_id ?? "Not linked"} />
         <MiniInfo label="Server Type" value={serverCategoryLabel !== "Not set" ? serverCategoryLabel : formatStatusLabel(String(effectiveServerMode ?? "Unknown"))} />
         <MiniInfo label="Game" value={server.game ?? "dayzps"} />
-        <MiniInfo label="Server Status" value={formatNitradoServerStatus(server.server_status, server.is_online, server.metadata_last_checked_at)} />
+        <MiniInfo label="Server Status" value={formatNitradoServerStatus(server)} />
         <MiniInfo label="Player Slots" value={playerSlotsLabel} />
         <MiniInfo label="Player Count Freshness" value={`${playerCountStatusLabel} / ${playerCountCheckedLabel}`} />
         <MiniInfo label="Latest Server Check" value={server.metadata_last_checked_at ? formatRelativeTime(String(server.metadata_last_checked_at)) : "Waiting for first check"} />
@@ -9488,6 +9486,7 @@ function metadataPatchFromRefreshResult(result: Awaited<ReturnType<typeof refres
   if ("server_mode" in metadata) patch.server_mode = stringOrNull(metadata.server_mode);
   if ("server_mode_source" in metadata) patch.server_mode_source = stringOrNull(metadata.server_mode_source);
   if ("server_status" in metadata) patch.server_status = stringOrNull(metadata.server_status);
+  if ("server_status_confirmed_at" in metadata) patch.server_status_confirmed_at = stringOrNull(metadata.server_status_confirmed_at);
   if ("game" in metadata) patch.game = stringOrNull(metadata.game);
   if ("platform" in metadata) patch.platform = stringOrNull(metadata.platform);
   if ("map_name" in metadata) patch.map_name = stringOrNull(metadata.map_name);
@@ -9892,26 +9891,14 @@ function formatPlayerSlots(current: number | null | undefined, max: number | nul
   return "Unknown";
 }
 
-function formatNitradoServerStatus(
-  status: string | null | undefined,
-  online: boolean | number | null | undefined,
-  metadataLastCheckedAt: string | null | undefined,
-) {
-  if (typeof status === "string" && status.trim()) return status.trim();
-  if (!metadataLastCheckedAt) return "Unknown";
-  if (online === true || online === 1) return "Online";
-  if (online === false || online === 0) return "Offline";
-  return "Unknown";
+function formatNitradoServerStatus(server: Pick<LinkedServer, "server_status" | "server_status_confirmed_at">) {
+  if (!publicServerStatusEvidence(server.server_status_confirmed_at)?.isFresh) return "Unknown";
+  return nitradoStatusLabel(server.server_status) ?? "Unknown";
 }
 
-function getGameServerStatusTone(
-  status: string | null | undefined,
-  online: boolean | number | null | undefined,
-  metadataLastCheckedAt: string | null | undefined,
-): "emerald" | "violet" | "amber" | "cyan" {
-  if (!metadataLastCheckedAt && !(typeof status === "string" && status.trim())) return "cyan";
-  if (online === true || online === 1 || /^(online|started|running|active)$/i.test(String(status ?? "").trim())) return "emerald";
-  if (online === false || online === 0 || /update|restart|start|stop|offline|maintenance|unavailable|unknown/i.test(String(status ?? ""))) return "amber";
+function getGameServerStatusTone(status: string): "emerald" | "amber" | "cyan" {
+  if (status === "Online") return "emerald";
+  if (status !== "Unknown") return "amber";
   return "cyan";
 }
 
@@ -11227,7 +11214,7 @@ function scoreBreakdownTitle(breakdown: LinkedServer["score_breakdown"]) {
     `Joins: ${breakdown.joins_points}`,
     `Longest kill: ${breakdown.longest_kill_points}`,
     `Sync bonus: ${breakdown.sync_bonus}`,
-    `Death penalty: -${breakdown.death_penalty}`,
+    `PvP and suicide penalty: -${breakdown.death_penalty}`,
     `Final score: ${breakdown.final_score}`,
   ].join("\n");
 }

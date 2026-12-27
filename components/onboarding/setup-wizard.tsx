@@ -1,5 +1,6 @@
 "use client";
 
+import { listingMode, serverModeLabel } from "@/lib/server-modes";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -57,7 +58,6 @@ import { DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
 import { canStartOwnerSetup } from "./owner-setup-access";
 import { getOnboardingStepLabel, onboardingStepLabels as steps } from "@/lib/onboarding-steps";
 
-const serverTypes = ["PVP", "DEATHMATCH", "PVE", "PVP / PVE"];
 const tags = [
   "Raid Focused",
   "Factions",
@@ -146,7 +146,7 @@ export function SetupWizard() {
   const [services, setServices] = useState<NitradoService[]>([]);
   const [selectedGuild, setSelectedGuild] = useState("");
   const [serverType, setServerType] = useState("PVP");
-  const [serverCategory, setServerCategory] = useState("");
+  const [serverCategory, setServerCategory] = useState("pvp");
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [publicListing, setPublicListing] = useState<PublicListingForm>(() => emptyPublicListing());
   const [tokenInput, setTokenInput] = useState("");
@@ -247,8 +247,9 @@ export function SetupWizard() {
             playerSlots: linkedServer.player_slots ?? undefined,
             status: linkedServer.status,
           };
-          setServerType(linkedServer.server_type || "PVP");
-          setServerCategory(linkedServer.server_category ?? "");
+          const mode = listingMode(linkedServer.server_category) ?? listingMode(linkedServer.server_type);
+          setServerType(mode?.type ?? "PVP");
+          setServerCategory(linkedServer.server_category || mode?.value || "");
           setSelectedTags(parseLinkedServerTags(linkedServer.tags_json));
           setPublicListing(publicListingFromLinkedServer(linkedServer));
           setServices([existingService]);
@@ -259,8 +260,9 @@ export function SetupWizard() {
           setDirectServiceValidated(true);
           setStep(5);
         } else if (draftResult.available && draft) {
-          setServerType(draft.serverType || "PVP");
-          setServerCategory(draft.serverCategory ?? "");
+          const mode = listingMode(draft.serverCategory) ?? listingMode(draft.serverType);
+          setServerType(mode?.type ?? "PVP");
+          setServerCategory(mode?.value ?? "pvp");
           setSelectedTags(draft.tags);
           setPublicListing(draft.publicListing);
           setValidatedLinkedServerId(draft.linkedServerId);
@@ -537,6 +539,7 @@ export function SetupWizard() {
       const saved = await saveOnboarding({
         discordGuildId: selectedGuild,
         serverType,
+        server_category: serverCategory || null,
         tags: selectedTags,
         ...publicListing,
         nitradoServiceId: selectedService,
@@ -698,7 +701,7 @@ export function SetupWizard() {
       setStep(0);
       setSelectedGuild(guilds[0]?.guild_id ?? "");
       setServerType("PVP");
-      setServerCategory("");
+      setServerCategory("pvp");
       setSelectedTags([]);
       setPublicListing(emptyPublicListing());
       setTokenInput("");
@@ -1350,43 +1353,25 @@ function TypeStep({
 
   return (
     <Step title="Server Type & Categories" icon={Tags} description="Choose the primary mode and up to five tags that describe your server.">
-      <div className="grid gap-3 sm:grid-cols-4">
-        {serverTypes.map((type) => (
-          <button key={type} type="button" onClick={() => setServerType(type)} className={`rounded-lg border p-4 text-sm font-black uppercase transition ${serverType === type ? "border-violet-300/50 bg-violet-500/20 text-white" : "border-white/10 bg-white/[0.03] text-zinc-300"}`}>
-            {type}
+      <div role="group" aria-label="Server Category" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        {SERVER_CATEGORY_OPTIONS.map((mode) => (
+          <button
+            key={mode.value}
+            type="button"
+            aria-pressed={serverType === mode.type}
+            onClick={() => {
+              setServerType(mode.type);
+              setServerCategory(mode.value);
+            }}
+            className={`min-h-14 rounded-lg border px-2 py-3 text-sm font-black uppercase transition last:col-span-2 lg:last:col-span-1 ${serverType === mode.type ? "border-violet-300/50 bg-violet-500/20 text-white" : "border-white/10 bg-white/[0.03] text-zinc-300"}`}
+          >
+            {mode.label}
           </button>
         ))}
       </div>
-      <div className="mt-6 rounded-xl border border-amber-300/20 bg-amber-400/10 p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-100">Server Category</p>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-zinc-300">
-              Required for DZN Events and matchmaking. Same-category rules keep Deathmatch, PvP, PvE, Roleplay, Hardcore, and other event brackets separated.
-            </p>
-          </div>
-          <span className="rounded-md border border-amber-300/25 bg-amber-300/10 px-2 py-1 text-[10px] font-black uppercase text-amber-100">
-            Events Ready
-          </span>
-        </div>
-        <label className="mt-4 block">
-          <span className="text-[10px] font-black uppercase tracking-[0.12em] text-zinc-400">Canonical Category</span>
-          <select
-            value={serverCategory}
-            onChange={(event) => setServerCategory(event.target.value)}
-            className="mt-2 h-11 w-full rounded-lg border border-white/10 bg-black/28 px-3 text-sm font-bold text-white outline-none transition focus:border-amber-300/45 focus:bg-amber-300/[0.04]"
-          >
-            <option value="" className="bg-zinc-950 text-white">Choose category</option>
-            {SERVER_CATEGORY_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value} className="bg-zinc-950 text-white">{option.label}</option>
-            ))}
-          </select>
-        </label>
-        {!serverCategory ? (
-          <p className="mt-3 text-xs font-bold leading-5 text-amber-100">
-            You can finish setup without this, but the dashboard will keep reminding you until a category is set.
-          </p>
-        ) : null}
+      <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-400/10 p-4 text-sm leading-6 text-zinc-300" aria-live="polite">
+        <p className="font-bold text-amber-100">{getServerCategoryOption(serverCategory)?.description}</p>
+        <p>Your selection sets your public listing and your category for DZN events and matchmaking.</p>
       </div>
       <div className="mt-6 rounded-xl border border-violet-300/20 bg-[radial-gradient(circle_at_20%_0%,rgba(139,92,246,0.18),transparent_34%),rgba(5,10,24,0.68)] p-4 shadow-[0_0_36px_rgba(139,92,246,0.12)]">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -1938,14 +1923,13 @@ function ReviewStep({
   const setupReview = getSetupReviewState({ guild, service, checks, botStatus, verificationProgress });
   const xboxPilot = /dayzxb|xbox|^xb|^x1\b/i.test([service?.platform, service?.game].join(" "));
   const canGoLive = setupReview.requiredPassed && (!xboxPilot || Boolean(checks?.admLogsFound));
-  const categoryLabel = getServerCategoryOption(serverCategory)?.label ?? "Not set";
+  const categoryLabel = getServerCategoryOption(serverCategory)?.label;
   return (
     <Step title="Review & Test" icon={ShieldCheck} description="Confirm details and run the owner verification checks before publishing.">
       <div className="grid gap-3 md:grid-cols-2">
         <Summary label="Discord guild" value={guild?.name ?? "Not selected"} />
         <Summary label="Nitrado service" value={service?.name ?? "Not selected"} />
-        <Summary label="Server type" value={serverType} />
-        <Summary label="Server category" value={categoryLabel} />
+        <Summary label="Game mode" value={categoryLabel ?? serverModeLabel(serverType)} />
         <Summary label="Tags" value={tags.length ? tags.join(", ") : "No optional tags"} />
       </div>
       <SetupResultBanner review={setupReview} busy={busy} progress={verificationProgress} />

@@ -1,5 +1,5 @@
 export type EventStatus = "live" | "upcoming" | "standby" | "ended" | "registration_open" | "full";
-export type ServerCategory = "deathmatch" | "pvp" | "pve" | "pvp_pve" | "hardcore" | "roleplay" | "faction_wars" | "vanilla" | "modded";
+export type ServerCategory = "deathmatch" | "pvp" | "pve" | "pvp_pve" | "survival" | "hardcore" | "roleplay" | "faction_wars" | "vanilla" | "modded";
 export type EventType = "capture_the_flag" | "community_cup" | "bot_tournament" | "faction_wars" | "seasonal_wars" | "kill_race" | "survival_challenge";
 
 export type CompetitiveEvent = {
@@ -236,5 +236,6 @@ export function fallbackServerEvents(slug: string): ServerEventsPayload {
 
 export function categoryLabel(category: string | null | undefined) {
   const key = category ?? "modded";
+  if (key === "survival") return "Official Survival";
   return key === "pvp_pve" ? "PvP/PvE" : key === "faction_wars" ? "Faction Wars" : key.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }

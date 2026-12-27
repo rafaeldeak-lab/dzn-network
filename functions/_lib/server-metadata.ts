@@ -1,3 +1,4 @@
+import { nitradoStatusLabel } from "../../lib/public-server-status";
 import { decryptToken, sha256 } from "./crypto";
 import {
   type AutomationSyncServer,
@@ -149,7 +150,7 @@ export async function refreshNitradoServerMetadata(
   const now = new Date().toISOString();
   if (!options.force && !isMetadataStale(linkedServer.metadata_last_checked_at)) {
     const geo = await resolveGeoUpdate(linkedServer, linkedServer.ip_address, now);
-    if (geo) await updateLinkedServerGeo(db, linkedServer.id, geo, now);
+    if (geo) await updateLinkedServerGeo(db, linkedServer, geo, now);
     return {
       ok: true,
       changed: false,
@@ -376,6 +377,7 @@ export async function refreshNitradoServerMetadata(
       server_mode: metadata.server_mode,
       server_mode_source: metadata.server_mode_source,
       server_status: metadata.server_status,
+      server_status_confirmed_at: metadata.server_status ? metadata.metadata_last_checked_at : null,
       game: metadata.game,
       platform: metadata.platform,
       map_name: metadata.map_name,
@@ -459,7 +461,7 @@ async function updatePlayerCountFreshness(
     .run();
 }
 
-async function updateLinkedServerGeo(db: D1Database, linkedServerId: string, geo: Awaited<ReturnType<typeof geolocateServerIp>>, now: string) {
+async function updateLinkedServerGeo(db: D1Database, linkedServer: LinkedServerMetadataRow, geo: Awaited<ReturnType<typeof geolocateServerIp>>, now: string) {
   await db
     .prepare(
       `UPDATE linked_servers SET
@@ -472,7 +474,7 @@ async function updateLinkedServerGeo(db: D1Database, linkedServerId: string, geo
         geo_source = ?,
         geo_last_checked_at = ?,
         updated_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
+       WHERE id = ? AND nitrado_service_id = ? AND ip_address IS ?`,
     )
     .bind(
       geo.latitude,
@@ -483,12 +485,12 @@ async function updateLinkedServerGeo(db: D1Database, linkedServerId: string, geo
       geo.timezone,
       geo.source,
       now,
-      linkedServerId,
+      linkedServer.id, linkedServer.nitrado_service_id, linkedServer.ip_address,
     )
     .run();
 
   console.log("DZN SERVER GEO LOCATION UPDATED", {
-    linkedServerId,
+    linkedServerId: linkedServer.id,
     source: geo.source,
     approximate: geo.approximate,
     hasCoordinates: geo.latitude !== null && geo.longitude !== null,
@@ -636,7 +638,34 @@ async function applyAdmPlayerListPlayerCountFallback(
   };
 }
 
-async function refreshNitradoServerPlayerCountOnly(
+// Count-only replies, ADM fallback and transport failures must never advance
+// status evidence. Scope both writes to the same live service, including when
+// a relink or a newer manual refresh finishes while the request is in flight.
+async function saveScheduledStatus(
+  db: D1Database,
+  row: AutomationSyncServer,
+  snapshot: LinkedServerMetadata,
+) {
+  const { server_status: state, metadata_last_checked_at: checkedAt } = snapshot;
+  if (!state || !nitradoStatusLabel(state)) return null;
+  const service = row.nitrado_service_id;
+  const [saved] = await db.batch([
+    db.prepare(`UPDATE linked_servers SET server_status = ?, is_online = ?
+      WHERE id = ? AND nitrado_service_id = ? AND lower(status) = 'live'
+        AND NOT EXISTS (SELECT 1 FROM dzn_server_status_evidence
+          WHERE server_id = linked_servers.id AND server_status_confirmed_at > ?)`)
+      .bind(state, snapshot.is_online ? 1 : 0, row.id, service, checkedAt),
+    db.prepare(`INSERT INTO dzn_server_status_evidence (server_id, server_status_confirmed_at)
+      SELECT id, ? FROM linked_servers
+      WHERE id = ? AND nitrado_service_id = ? AND lower(status) = 'live' AND server_status = ?
+      ON CONFLICT(server_id) DO UPDATE SET server_status_confirmed_at = excluded.server_status_confirmed_at
+      WHERE server_status_confirmed_at <= excluded.server_status_confirmed_at`)
+      .bind(checkedAt, row.id, service, state),
+  ]);
+  return saved.meta.changes === 1 ? state : null;
+}
+
+async function refreshNitradoServerLiveSnapshot(
   env: Env,
   row: AutomationSyncServer,
   now: string,
@@ -697,13 +726,23 @@ async function refreshNitradoServerPlayerCountOnly(
         metadata: rowToMetadata(linkedServer),
       };
     }
-    const livePlayerCount = isMockNitrado(env.MOCK_NITRADO)
-      ? {
-          currentPlayers: cleanNumber(row.current_players) ?? 0,
-          source: "gameservers_games_players" as const,
-          sampledAt: now,
-        }
-      : await fetchNitradoOnlinePlayerCount(nitradoToken ?? "", row.nitrado_service_id ?? "", now, options.timeoutMs);
+    // Start both reads immediately under the same execution claim and deadline.
+    // Keep either result usable when the other endpoint times out (e.g. during a restart).
+    const [livePlayerCount, snapshot]: readonly [NitradoLivePlayerCountProbe | null, LinkedServerMetadata | null] = nitradoToken === null
+      ? [{ currentPlayers: cleanNumber(row.current_players) ?? 0, source: "gameservers_games_players" as const, sampledAt: now }, null] as const
+      : await Promise.all([
+          fetchNitradoOnlinePlayerCount(nitradoToken, row.nitrado_service_id ?? "", now, options.timeoutMs).catch(() => null),
+          fetchNitradoMetadataSnapshot(nitradoToken, linkedServer, now, options.timeoutMs).catch(() => null),
+        ]);
+    if (snapshot?.server_status) {
+      linkedServer.server_status = await saveScheduledStatus(db, row, snapshot).catch(() => {
+        console.warn("DZN scheduled status confirmation failed");
+        return null;
+      });
+    }
+    // Normalization may carry forward a previous count. Only use a fresh
+    // gameserver count as corroboration, never as proof of uptime.
+    const metadataFallback = snapshot?.player_count_status === "fresh" ? snapshot : null;
     if (!livePlayerCount) {
       const admFallback = await applyAdmPlayerListPlayerCountFallback(
         db,
@@ -742,35 +781,6 @@ async function refreshNitradoServerPlayerCountOnly(
       };
     }
 
-    const metadataFallbackClaim = !isMockNitrado(env.MOCK_NITRADO) && cleanNumber(livePlayerCount.currentPlayers) === 0
-      ? await claimAutomationServerExecution(env, row)
-      : null;
-    if (metadataFallbackClaim && !metadataFallbackClaim.ok) {
-      return {
-        ok: false,
-        changed: false,
-        skipped: true,
-        accessChanged: true,
-        message: "Server automation access changed before the Nitrado metadata cross-check",
-        metadata_last_checked_at: row.metadata_last_checked_at,
-        metadata_last_changed_at: null,
-        metadata_source: row.player_count_source ?? "nitrado",
-        player_count_last_checked_at: row.player_count_last_checked_at,
-        player_count_source: row.player_count_source ?? "nitrado",
-        player_count_status: normalizePlayerCountStatus(row.player_count_status),
-        metadata: rowToMetadata(linkedServer),
-      };
-    }
-    const metadataFallback = metadataFallbackClaim?.ok
-      ? await fetchNitradoMetadataSnapshot(nitradoToken ?? "", linkedServer, now, options.timeoutMs).catch((error) => {
-          console.warn("DZN PLAYER COUNT METADATA CROSS CHECK SKIPPED", {
-            linkedServerId: row.id,
-            serviceId: row.nitrado_service_id,
-            message: error instanceof Error ? error.message : "metadata cross-check unavailable",
-          });
-          return null;
-        })
-      : null;
     const resolvedPlayerCount = resolveNitradoCurrentPlayerCount({
       livePlayerCount,
       gameserverCurrentPlayers: metadataFallback?.current_players ?? null,
@@ -1007,7 +1017,7 @@ export async function refreshLivePlayerCountsForActiveServers(
       const beforeCurrent = cleanNumber(row.current_players);
       const beforeMax = cleanNumber(row.max_players);
       const attemptTimeoutMs = Math.max(500, Math.min(1500, deadlineAtMs - Date.now() - 700));
-      const result = await refreshNitradoServerPlayerCountOnly(env, row, new Date().toISOString(), { timeoutMs: attemptTimeoutMs });
+      const result = await refreshNitradoServerLiveSnapshot(env, row, new Date().toISOString(), { timeoutMs: attemptTimeoutMs });
       if (result.accessChanged) {
         skipped += 1;
         results.push({
@@ -1035,15 +1045,20 @@ export async function refreshLivePlayerCountsForActiveServers(
       const nextMax = result.ok ? resultMax : null;
       const changed = result.ok && (nextCurrent !== beforeCurrent || nextMax !== beforeMax);
       if (changed) updatedPlayerCounts += 1;
+      const serverStatus = result.metadata?.server_status ?? null;
+      const serverOnline = serverStatus ? nitradoStatusLabel(serverStatus) === "Online" : null;
+      // A confirmed stop/restart can legitimately have no player endpoint.
+      // Keep player diagnostics separate from server access and retry health.
+      const checkSucceeded = result.ok || serverStatus !== null;
       await recordStatusCheckResult(env, {
         guildId: row.guild_id,
         planKey: row.plan_key,
-        ok: result.ok,
+        ok: checkSucceeded,
         currentPlayers: nextCurrent,
         maxPlayers: nextMax,
-        serverOnline: result.ok ? metadataOnlineValue(result.metadata) : null,
-        serverStatus: result.ok ? result.metadata?.server_status ?? null : null,
-        error: result.ok ? null : result.message,
+        serverOnline,
+        serverStatus,
+        error: checkSucceeded ? null : result.message,
       }, { skipSchemaEnsure: skipScheduledMaintenance });
       lockClearedByResult = true;
       if (result.ok && result.player_count_status === "fresh") {
@@ -1053,8 +1068,8 @@ export async function refreshLivePlayerCountsForActiveServers(
           publicServerName: serverName,
           currentPlayers: nextCurrent,
           maxPlayers: nextMax,
-          serverOnline: metadataOnlineValue(result.metadata),
-          serverStatus: result.metadata?.server_status ?? null,
+          serverOnline,
+          serverStatus,
           lastStatusUpdateAt: result.player_count_last_checked_at ?? result.metadata_last_checked_at ?? null,
         }, { skipSchemaEnsure: skipScheduledMaintenance });
         if (shouldPatchHomeStats) {
@@ -1281,7 +1296,8 @@ export async function getDueMetadataRefreshServersFast(
 
 export function detectServerModeFromText(values: Array<string | null | undefined>) {
   const text = values.filter(Boolean).join(" ").toLowerCase();
-  const hasPve = /\b(pve|no\s*kos|roleplay|\brp\b|survival)\b/.test(text);
+  if (/\bofficial[\s/-]+survival\b|\bsurvival[\s/-]+official\b/.test(text)) return "SURVIVAL";
+  const hasPve = /\b(pve|no\s*kos|roleplay|\brp\b)\b/.test(text);
   const pvpText = text.replace(/\bno\s*kos\b/g, "");
   const hasPvp = /\b(pvp|kos|raid|raids|faction wars?)\b/.test(pvpText);
   if (hasPvp && hasPve) return "PVP / PVE";
@@ -1321,10 +1337,10 @@ async function resolveGeoUpdate(linkedServer: LinkedServerMetadataRow, ipAddress
   if (!shouldRefreshServerGeo(linkedServer, ipAddress, Date.parse(now))) return null;
   try {
     return await geolocateServerIp(ipAddress, {
-      regionHint: firstString(linkedServer.region, linkedServer.platform, linkedServer.server_name, linkedServer.nitrado_service_name),
+      previous: linkedServer,
     });
-  } catch (error) {
-    console.warn("DZN server GeoIP lookup skipped", error instanceof Error ? error.message : "unknown error");
+  } catch {
+    console.warn("DZN server GeoIP lookup skipped");
     return null;
   }
 }
@@ -1412,8 +1428,7 @@ async function fetchNitradoMetadataSnapshot(
     if (response.status === 401 || response.status === 403) return null;
     if (!response.ok) return null;
     const payload = await response.json().catch(() => null);
-    const metadata = await normalizeNitradoMetadata(payload, linkedServer, now, null);
-    return metadata.player_count_status === "fresh" ? metadata : null;
+    return await normalizeNitradoMetadata(payload, linkedServer, now, null);
   } finally {
     clearTimeout(timeout);
   }
@@ -1449,7 +1464,12 @@ function normalizeNitradoMetadata(
   now: string,
   livePlayerCount: NitradoLivePlayerCountProbe | null = null,
 ): Promise<LinkedServerMetadata> | LinkedServerMetadata {
-  const gameserver = findRecordByKey(payload, "gameserver") ?? {};
+  const gameserver = findRecordByKey(payload, "gameserver");
+  const responseStatus = record(payload).status;
+  if (!gameserver || (responseStatus != null && responseStatus !== "success")
+    || (gameserver.service_id != null && String(gameserver.service_id) !== linkedServer.nitrado_service_id)) {
+    throw new Error("Invalid Nitrado gameserver response");
+  }
   const details = record(gameserver.details);
   const settings = record(gameserver.settings);
   const config = record(settings.config);
@@ -1559,8 +1579,10 @@ function normalizeNitradoMetadata(
   const currentPlayers = resolvedPlayerCount.currentPlayers;
   const mapName = firstString(config.map, config.map_name, gameSpecific.map, gameSpecific.map_name, gameserver.map, query.map);
   const mission = firstString(config.mission, gameSpecific.mission, gameSpecific.mission_name, gameserver.mission);
-  const serverStatus = firstString(gameserver.status, query.status, details.status, gameserver.server_status);
-  const online = firstBoolean(gameserver.online, query.online, gameserver.is_online) ?? /^(online|started|running|active)$/i.test(serverStatus ?? "");
+  const rawStatus = firstString(gameserver.status, status.status, gameserver.server_status, query.status, details.status);
+  const state = nitradoStatusLabel(rawStatus);
+  const serverStatus = state ? rawStatus?.toLowerCase() ?? null : null;
+  const online = state === "Online";
   const game = firstString(gameserver.game, gameserver.game_human, gameserver.game_short, details.game, details.folder_short, details.portlist_short, gameSpecific.game);
   const platform = firstString(gameSpecific.platform, gameserver.platform, details.platform) ?? detectPlatform(`${game ?? ""} ${details.folder_short ?? ""} ${details.portlist_short ?? ""}`);
 
@@ -1627,7 +1649,9 @@ async function normalizeMetadataValues(values: {
   const manualMode = existingSource === "manual";
   const serverMode = manualMode
     ? firstString(values.linkedServer.server_mode, values.linkedServer.server_type) ?? "PVP"
-    : detectServerModeFromText([values.hostname, values.description, tags, values.mapName, values.mission]);
+    : values.linkedServer.server_type === "SURVIVAL"
+      ? "SURVIVAL"
+      : detectServerModeFromText([values.hostname, values.description, tags, values.mapName, values.mission]);
   const rawMetadata = safeRawMetadata(values.rawMetadata);
   const playerCounts = resolveLivePlayerCounts({
     currentPlayers: values.currentPlayers,
@@ -1975,16 +1999,6 @@ function metadataOnlineValue(value: unknown) {
   return value && typeof value === "object" && "is_online" in value
     ? (value as { is_online?: boolean | number | null }).is_online ?? null
     : null;
-}
-
-function firstBoolean(...values: unknown[]) {
-  for (const value of values) {
-    if (typeof value === "boolean") return value;
-    if (typeof value === "number") return value === 1;
-    if (typeof value === "string" && /^(true|1|yes|online)$/i.test(value)) return true;
-    if (typeof value === "string" && /^(false|0|no|offline)$/i.test(value)) return false;
-  }
-  return null;
 }
 
 function normalizeIpAddress(value: string | null) {

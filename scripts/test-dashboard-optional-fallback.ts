@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { dashboardAdvancedStatsMessage } from "../components/onboarding/dashboard-detail-display";
 
@@ -159,5 +160,49 @@ assert.equal(
   true,
   "Billing schema setup must be limited to the protected bump mutation.",
 );
+
+// Exercise the actual limited owner query with Xbox's summary-first order.
+{
+  const sql = recentEventsRoute.match(/`(WITH recent AS MATERIALIZED [\s\S]*?)`/)?.[1];
+  assert.ok(sql, "Missing bounded recent event query");
+  const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as {
+    DatabaseSync: new (path: string) => {
+      exec(sql: string): void;
+      prepare(sql: string): { all(...args: unknown[]): Record<string, unknown>[] };
+      close(): void;
+    };
+  };
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE kill_events(linked_server_id, killer_name, victim_name, weapon, distance, occurred_at, created_at);
+      CREATE TABLE build_events(linked_server_id, player_name, event_type, tool, placed_class, build_part, occurred_at, created_at);
+      CREATE TABLE player_events(id TEXT PRIMARY KEY, linked_server_id, player_name, event_type, occurred_at, created_at,
+        source_service_id, source_adm_file, source_line_number, raw_line);
+      CREATE TABLE adm_raw_events(linked_server_id, source_service_id, source_adm_file, source_line_number, raw_line);
+      INSERT INTO player_events VALUES
+        ('a','own','Solo','player_died_stats',1,1,'svc','test',1,'10:00:00 | Player "Solo" (DEAD) (id=ONE) died. Stats> Bleed sources: 1'),
+        ('b','own','Solo','player_suicide',2,2,'svc','test',3,'10:10:00 | Player "Solo" (id=ONE) committed suicide'),
+        ('c','own','Solo','player_killed_environment',3,3,'svc','test',4,'10:20:00 | Player "Solo" (DEAD) (id=ONE) killed by Infected'),
+        ('d','own','Solo','player_killed_environment',4,4,'svc','test',5,'10:30:00 | Player "Solo" (DEAD) (id=ONE) bled out');
+      INSERT INTO adm_raw_events VALUES
+        ('own','svc','test',2,'10:00:00 | Player "Solo" (DEAD) (id=ONE) bled out');
+    `);
+    const rows = () => db.prepare(sql).all("own", 0, "own", 0, "own", 0, 10);
+    assert.deepEqual(rows().map(row => row.cause), ["Blood loss", "Infected", "Suicide", "Blood loss"]);
+    assert.doesNotMatch(JSON.stringify(rows()), /ONE|raw_line|source_adm_file|death_id/);
+    for (const mismatch of [
+      "linked_server_id = 'other'", "source_service_id = 'other'", "source_adm_file = 'other'",
+      "source_line_number = 3", "raw_line = replace(raw_line, 'ONE', 'TWO')",
+      "raw_line = replace(raw_line, '10:00:00', '10:01:00')",
+    ]) {
+      db.exec("SAVEPOINT mismatch; UPDATE adm_raw_events SET " + mismatch);
+      assert.equal(rows().at(-1)?.cause, null, mismatch);
+      db.exec("ROLLBACK TO mismatch; RELEASE mismatch");
+    }
+  } finally {
+    db.close();
+  }
+}
 
 console.log("Dashboard optional fallback tests passed.");

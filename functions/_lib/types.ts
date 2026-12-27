@@ -32,7 +32,7 @@ export type SessionUser = {
   avatar: string | null;
 };
 
-export type ServerType = "PVP" | "DEATHMATCH" | "PVE" | "PVP / PVE";
+export type ServerType = import("../../lib/server-modes").ListingType;
 
 export type NitradoService = {
   id: string;

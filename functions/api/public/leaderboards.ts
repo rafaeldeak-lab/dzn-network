@@ -32,7 +32,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   const cacheSuffixParts = [
     ...(leaderboardOptions.directory ? [`directory:${leaderboardOptions.directory}`] : []),
     ...(leaderboardOptions.full ? [`full:${leaderboardOptions.metric}:p${leaderboardOptions.page}:s${leaderboardOptions.pageSize}`] : []),
-    ...(leaderboardOptions.mode !== "all" ? [`mode:${leaderboardOptions.mode}`] : []),
+    ...(leaderboardOptions.mode !== "all" ? [`mode:${leaderboardOptions.mode}:v2`] : []),
   ];
   const cacheSuffix = cacheSuffixParts.length ? cacheSuffixParts.join(":") : null;
   const cacheKey = publicApiSnapshotKey("leaderboards", accessLevel, cacheSuffix);

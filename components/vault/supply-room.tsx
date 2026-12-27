@@ -1,4 +1,5 @@
 "use client";
+import { prepareReveal, RewardReveal } from "./reward-reveal";
 
 import { CurrencyNote, useLocalPrices } from "../billing/local-price";
 
@@ -115,6 +116,7 @@ export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onI
   const stale = day === expiredDay;
   useEffect(() => {
     if (stage !== "opening") return;
+    prepareReveal();
     const timer = setTimeout(() => setStage("revealed"), motion ? 2340 : 0);
     return () => clearTimeout(timer);
   }, [stage, motion]);
@@ -190,14 +192,7 @@ export function SupplyRoom({ data, resetAt, motion, busy, onOpen, onRefresh, onI
             : <button className="case-primary" disabled={busy || !available} onClick={() => void open()}><PackageOpen size={18}/>{available ? "Open free crate" : "Set complete"}</button>}
           {error && <p role="alert">{error}</p>}
         </> : <>
-          <h3>{won.length} collectibles unlocked</h3>
-          <div className="case-won">
-            {won.map((item, index) => <button key={item.id} data-rarity={item.rarity} onClick={() => onInspect(item)} style={{ "--delay": index * .34 + "s" } as CSSProperties}>
-              <small>{item.rarity}</small><span className="case-visual"><SupplyArt item={item} motion={motion} /></span>
-              <strong>{item.name}</strong><span>{item.kind}</span>
-            </button>)}
-          </div>
-          <p>Saved in {data.displayName}’s {data.scope === "player" ? "Player" : "Server"} Vault. Select a reward to inspect it.</p>
+          <RewardReveal key={result?.day} items={won} motion={motion} onInspect={onInspect} />
           <div className="case-actions"><button onClick={() => choose(box)}>Back to crates</button>
             <button className="case-primary" onClick={onVault}>View collection <ChevronRight size={15}/></button></div>
         </>}

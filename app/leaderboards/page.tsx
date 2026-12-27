@@ -1,7 +1,9 @@
 "use client";
 
+import { formatAliveTime, listingMode, serverModeLabel, type ListingCategory } from "@/lib/server-modes";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Activity, ArrowRight, ChevronDown, Compass, Crosshair, Gamepad2, Hammer, LayoutGrid, Lock, Map, RadioTower, Route, Search, Shield, Skull, Swords, Trees, Trophy, UserRound, Users, X } from "lucide-react";
+import { Activity, CircleHelp, ChevronRight, ArrowRight, ChevronDown, Compass, Crosshair, Gamepad2, Hammer, LayoutGrid, Lock, Map, RadioTower, Route, Search, Shield, Skull, Swords, Trees, Trophy, UserRound, Users, X } from "lucide-react";
+import { ArenaFilm } from "@/components/leaderboards/ridge-film";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -44,6 +46,7 @@ type LeaderboardPlayer = {
   rank: number;
   player_name: string;
   player_id: null;
+  total_time_alive_seconds?: number;
   server_name: string;
   server_slug: string | null;
   kills: number;
@@ -76,6 +79,7 @@ type LeaderboardsPayload = {
   data?: LeaderboardsPayload;
   top_servers?: LeaderboardServer[];
   top_players?: LeaderboardPlayer[];
+  player_leaderboards?: { total_survival_time_alive?: LeaderboardPlayer[] };
   best_overall_kill?: Omit<LongestKill, "rank"> | null;
   latest_kill?: Omit<LongestKill, "rank"> | null;
   personal_best_kills?: LongestKill[];
@@ -151,7 +155,7 @@ const LEADERBOARD_LAST_GOOD_KEY = "dzn:lastGoodLeaderboard";
 const LEADERBOARD_LAST_GOOD_MAX_AGE_MS = 10 * 60 * 1000;
 type LeaderboardLoadState = "loading_initial" | "loaded" | "refreshing" | "refresh_failed" | "empty_real_data" | "error_initial";
 type LeaderboardBoard = "servers" | "players" | "records";
-type LeaderboardMode = "all" | "deathmatch" | "pvp" | "pve" | "survival";
+type LeaderboardMode = "all" | ListingCategory;
 type LeaderboardDirectory = "servers" | "players";
 type LeaderboardDirectoryState = "idle" | "loading" | "loaded" | "error";
 
@@ -185,7 +189,9 @@ export default function LeaderboardsPage() {
   const [advancedLoading, setAdvancedLoading] = useState(true);
   const [advancedError, setAdvancedError] = useState("");
   const [activeBoard, setActiveBoard] = useState<LeaderboardBoard>("servers");
-  const [activeMode, setActiveMode] = useState<LeaderboardMode>("all");
+  const [activeMode, setActiveMode] = useState<LeaderboardMode>(() =>
+    typeof window === "undefined" ? "all" : listingMode(new URLSearchParams(window.location.search).get("mode"))?.value ?? "all",
+  );
   const [serverModeError, setServerModeError] = useState("");
   const [directoryPayload, setDirectoryPayload] = useState<ReturnType<typeof normalizeDirectoryPayload> | null>(null);
   const [directoryLoadState, setDirectoryLoadState] = useState<LeaderboardDirectoryState>("idle");
@@ -194,8 +200,38 @@ export default function LeaderboardsPage() {
   const [directorySearch, setDirectorySearch] = useState("");
   const [directoryVisible, setDirectoryVisible] = useState(DIRECTORY_INITIAL_VISIBLE);
   const directoryRequest = useRef<AbortController | null>(null);
-  const activeDirectory: LeaderboardDirectory | null = activeBoard === "servers" ? "servers" : activeBoard === "players" ? "players" : null;
-  const activeDirectoryMode = activeDirectory === "servers" ? activeMode : "all";
+  const [browse, setBrowse] = useState(false);
+  const [breakdown, setBreakdown] = useState<{ name: string; score: ScoreBreakdown } | null>(null);
+  const help = useRef<HTMLDialogElement>(null);
+  const controls = useRef<HTMLElement>(null);
+  const showDirectory = browse && !payload.is_locked && activeBoard !== "records";
+  const activeDirectory: LeaderboardDirectory | null = showDirectory ? activeBoard : null;
+
+  function switchBoard(board: LeaderboardBoard, reveal = false) {
+    setBrowse(false);
+    setActiveBoard(board);
+    if (reveal) {
+      controls.current?.scrollIntoView({ block: "start" });
+      document.getElementById("summit-tab-" + board)?.focus({ preventScroll: true });
+    }
+  }
+
+  function explain(name?: string, score?: ScoreBreakdown | null) {
+    setBreakdown(name && score ? { name, score } : null);
+    help.current?.showModal();
+  }
+
+  function scoreCell(server: LeaderboardServer) {
+    if (server.score_label === "Pending") return "Pending";
+    return (
+      <button type="button" key="score" className="summit-score" title={scoreBreakdownTitle(server.score_breakdown)}
+        aria-label={`Score ${formatNumber(server.score)} for ${server.server_name}. How ranks work`}
+        onClick={() => explain(server.server_name, server.score_breakdown)}>
+        {formatNumber(server.score)} <CircleHelp aria-hidden="true" />
+      </button>
+    );
+  }
+  const activeDirectoryMode = activeDirectory ? activeMode : "all";
 
   useEffect(() => {
     console.log("DZN LIVE LEADERBOARDS LOADED");
@@ -244,7 +280,7 @@ export default function LeaderboardsPage() {
         if (responsePayload.source === "empty_no_cache") {
           throw new Error("Leaderboard data is temporarily unavailable.");
         }
-        const normalized = normalizePayload(responsePayload);
+        const normalized = normalizePayload(responsePayload, activeMode);
         payloadMode.current = activeMode;
         setDisplayedMode(activeMode);
         setPayload(normalized);
@@ -299,7 +335,8 @@ export default function LeaderboardsPage() {
     async function loadAdvanced() {
       setAdvancedLoading(true);
       try {
-        const data = await fetchJsonWithRetry<AdvancedLeaderboardsPayload>("/api/public/leaderboards/advanced", {
+        const suffix = activeMode === "all" ? "" : `?mode=${encodeURIComponent(activeMode)}`;
+        const data = await fetchJsonWithRetry<AdvancedLeaderboardsPayload>(`/api/public/leaderboards/advanced${suffix}`, {
           cache: "no-store",
           credentials: "include",
           headers: { accept: "application/json" },
@@ -319,9 +356,9 @@ export default function LeaderboardsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeMode]);
 
-  const totalKills = useMemo(() => payload.top_servers.reduce((total: number, server) => total + server.kills, 0), [payload.top_servers]);
+  const survival = activeMode === "survival";
   const totalPlayers = payload.top_players.length;
   const playerRankingSummary = payload.is_locked
     ? { label: "Player rankings", value: "Locked" }
@@ -334,40 +371,33 @@ export default function LeaderboardsPage() {
     () => payload.top_servers.filter((server) => matchesLeaderboardMode(server.category, activeMode)),
     [activeMode, payload.top_servers],
   );
+  const totalKills = useMemo(() => filteredServers.reduce((total, server) => total + server.kills, 0), [filteredServers]);
   const directoryServers = useMemo(() => {
     if (directoryPayload?.directory !== "servers") return [];
-    const term = directorySearch.trim().toLowerCase();
-    return directoryPayload.top_servers.filter((server) => !term || [server.server_name, server.mode, server.category].some((value) => value.toLowerCase().includes(term)));
+    return directoryPayload.top_servers.filter((s) => matchesSearch(directorySearch, [s.server_name, s.mode, s.category]));
   }, [directoryPayload, directorySearch]);
   const directoryPlayers = useMemo(() => {
     if (directoryPayload?.directory !== "players") return [];
-    const term = directorySearch.trim().toLowerCase();
-    return directoryPayload.top_players.filter((player) => !term || [player.player_name, player.server_name].some((value) => value.toLowerCase().includes(term)));
+    return directoryPayload.top_players.filter((p) => matchesSearch(directorySearch, [p.player_name, p.server_name]));
   }, [directoryPayload, directorySearch]);
   const serverPodium = useMemo(() => filteredServers.slice(0, 3).map((server) => ({
     id: server.server_id,
     rank: server.rank,
     label: server.server_name,
-    detail: `${server.mode} · ${formatNumber(server.unique_players ?? 0)} players`,
+    detail: `${serverModeLabel(server.mode)} · ${formatNumber(server.unique_players ?? 0)} player${server.unique_players === 1 ? "" : "s"}`,
     href: server.slug ? `/servers/profile?slug=${encodeURIComponent(server.slug)}` : null,
-    primaryLabel: "Kills",
-    primaryValue: formatNumber(server.kills),
-    secondaryLabel: "K/D total",
-    secondaryValue: formatKd(server),
+    primaryLabel: "Score",
+    primaryValue: server.score_label === "Pending" ? "Pending" : formatNumber(server.score),
   })), [filteredServers]);
-  const playerPodium = useMemo(() => payload.top_players.slice(0, 3).map((player, index) => ({
+  const playerPodium = useMemo(() => payload.top_players.slice(0, 3).map((player) => ({
     id: `${player.rank}-${player.player_name}`,
     rank: player.rank,
     label: player.player_name,
     detail: player.server_name,
     href: safePublicProfileHref(player.public_profile_href),
-    avatarUrl: safePublicProfileAvatarUrl(player.public_profile_avatar_url),
-    avatarIndex: index,
-    primaryLabel: "PvP kills",
-    primaryValue: formatNumber(player.kills),
-    secondaryLabel: "PvP K/D",
-    secondaryValue: formatKd(player),
-  })), [payload.top_players]);
+    primaryLabel: survival ? "Time alive" : "PvP kills",
+    primaryValue: survival ? formatAliveTime(player.total_time_alive_seconds) : formatNumber(player.kills),
+  })), [payload.top_players, survival]);
 
   useEffect(() => {
     if (!activeDirectory || !directoryBaseReady || payload.is_locked) {
@@ -389,7 +419,6 @@ export default function LeaderboardsPage() {
         await Promise.resolve();
         if (!active) return;
         setDirectoryPayload(null);
-        setDirectorySearch("");
         setDirectoryVisible(DIRECTORY_INITIAL_VISIBLE);
         setDirectoryLoadState("loading");
         setDirectoryError("");
@@ -398,7 +427,8 @@ export default function LeaderboardsPage() {
           full: "true",
           page_size: String(DIRECTORY_MAX_RANKS),
         });
-        if (directory === "servers" && directoryMode !== "all") params.set("mode", directoryMode);
+        if (directoryMode !== "all") params.set("mode", directoryMode);
+        if (directory === "players" && directoryMode === "survival") params.set("metric", "total_survival_time_alive");
         const data = await fetchJsonWithRetry<LeaderboardsPayload>(`/api/public/leaderboards?${params.toString()}`, {
           cache: "no-store",
           credentials: "include",
@@ -408,6 +438,9 @@ export default function LeaderboardsPage() {
         if (!active) return;
         const responsePayload = data.data && !data.top_servers ? data.data : data;
         if (responsePayload.source === "empty_no_cache") throw new Error("The full ranking is temporarily unavailable.");
+        if (responsePayload.is_locked || responsePayload.access_level === "preview") {
+          throw new Error("Sign in again to see the full ranking.");
+        }
         setDirectoryPayload(normalizeDirectoryPayload(responsePayload, directory));
         setDirectoryLoadState("loaded");
       } catch (loadError) {
@@ -426,24 +459,19 @@ export default function LeaderboardsPage() {
   }, [activeDirectory, activeDirectoryMode, directoryBaseReady, directoryReloadNonce, payload.is_locked]);
 
   const playerContent = payload.is_locked ? (
-    <LockedLeaderboardPanel title="Top Players" icon={Users} text="Log in with Discord to unlock ranked players, PvP kills, PvP deaths, PvP K/D, and personal records." />
+    <LockedLeaderboardPanel title="Top Players" icon={Users} text="Log in with Discord to unlock ranked players, PvP kills, Ranked deaths, Ranked K/D, and personal records." />
   ) : (
     <LeaderboardTable
-      title="Top Players"
+      title={survival ? "Survival Time" : "Top Players"}
       icon={Skull}
-      empty="No ranked players yet."
-      actionLabel="Browse full ranking"
-      actionHref="#full-player-ranking-title"
-      headers={["Rank", "Player", "Server", "Kills", "PvP deaths", "PvP K/D", "Longest"]}
+      empty={survival ? "Survival time appears after a completed life or disconnect." : "No ranked players yet."}
+      headers={survival ? survivalHeaders : ["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K/D", "Longest"]}
       rankValues={payload.top_players.map((player) => player.rank)}
       rows={payload.top_players.map((player, index) => [
         `#${player.rank}`,
         <PlayerName key="player" name={player.player_name} index={index} href={player.public_profile_href} avatarUrl={player.public_profile_avatar_url} />,
         <ServerLink key="server" slug={player.server_slug} label={player.server_name} />,
-        formatNumber(player.kills),
-        formatNumber(player.deaths),
-        formatKd(player),
-        formatDistance(player.longest_kill),
+        ...playerStatCells(player, survival),
       ])}
     />
   );
@@ -455,91 +483,113 @@ export default function LeaderboardsPage() {
   );
 
   return (
-    <main className="leaderboard-ref-page leaderboard-reference-page dzn-leaderboard-page relative min-h-screen overflow-hidden bg-[#02030a] px-3 py-2 text-white sm:px-4 lg:px-5">
-      <span className="leaderboard-ref-embers" aria-hidden="true" />
-      <div className="leaderboard-ref-shell leaderboard-reference-shell relative z-10 mx-auto flex min-h-screen max-w-[1500px] flex-col">
-        <section className="leaderboard-ref-hero leaderboard-reference-hero dzn-leaderboard-hero">
-          <div className="leaderboard-ref-hero-art" aria-hidden="true" />
-          <div className="leaderboard-ref-hero-copy leaderboard-reference-hero-copy dzn-leaderboard-hero__copy">
-            <div>
-              <p className="leaderboard-ref-live-badge leaderboard-reference-live-badge dzn-leaderboard-live-badge inline-flex border border-violet-300/35 bg-violet-500/20 px-3 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-violet-50">
-                Live ADM intelligence
-              </p>
-              <h1 className="leaderboard-ref-title leaderboard-reference-title dzn-leaderboard-title mt-2 font-black uppercase tracking-normal" aria-label="Global Leaderboards">
-                <span>Global</span>
-                <span>Leaderboards</span>
-              </h1>
-              <p className="leaderboard-ref-subtitle leaderboard-reference-subtitle mt-3 max-w-3xl text-xs font-bold leading-5 text-zinc-100">
-                Ranked connected DayZ servers and players based on synced ADM activity.
-              </p>
-              <p className="leaderboard-ref-updated leaderboard-reference-updated mt-2 text-[11px] font-bold text-zinc-300">
-                Updated: {initialError ? "Unavailable" : payload.updated_at ? formatDateTime(payload.updated_at) : loading ? "Loading live data..." : "Live data pending"}
-              </p>
+    <main className="summit leaderboard-ref-page leaderboard-reference-page dzn-leaderboard-page relative min-h-screen overflow-hidden text-white">
+      <ArenaFilm />
+      <div className="summit-shell">
+        <section className="summit-hero dzn-leaderboard-hero" aria-label="Global Leaderboards">
+          <div className="leaderboard-ref-hero-art summit-art" aria-hidden="true">
+            <div className="summit-crest">
+              <Image src="/leaderboards/champion.webp" width={952} height={476} alt="" unoptimized loading="eager" />
             </div>
           </div>
-
-          <div className="leaderboard-ref-hero-intel leaderboard-reference-hero-intel dzn-leaderboard-hero__intel">
-            {!initialError ? (
-              <div className="leaderboard-ref-stats leaderboard-reference-stat-grid dzn-leaderboard-stat-grid">
-                <StatCard icon={RadioTower} label="Servers Ranked" value={loading ? "Syncing" : String(payload.top_servers.length)} tone="violet" />
-                <StatCard icon={Skull} label="Kills Tracked" value={loading ? "Syncing" : formatNumber(totalKills)} tone="cyan" />
-                <StatCard icon={Users} label={playerRankingSummary.label} value={loading ? "Syncing" : playerRankingSummary.value} tone="orange" />
-                <StatCard icon={Crosshair} label="Longest Kill" value={loading ? "Syncing" : formatDistance(longestKill)} tone="red" />
-              </div>
-            ) : null}
+          <div className="summit-title">
+            <p><span /> DZN Network <b>/</b> {initialError ? "Offline" : loading ? "Syncing" : "Standings"}</p>
+            <h1 aria-label="Global Leaderboards"><span>Global</span> <span>Leaderboards</span></h1>
+            <div className="summit-info">
+              <button type="button" onClick={() => explain()}><CircleHelp aria-hidden="true" /> How ranks work</button>
+              {payload.updated_at && !initialError ? <span>Updated {formatDateTime(payload.updated_at)}</span> : null}
+            </div>
           </div>
+          {!initialError && (
+            <div className="summit-intel dzn-leaderboard-hero__intel">
+              <div className="leaderboard-ref-stats leaderboard-reference-stat-grid dzn-leaderboard-stat-grid" aria-label="Top ranking summary">
+                <StatCard icon={RadioTower} label="Servers Ranked" value={loading || modeTransitionLoading ? "Syncing" : serverModeError ? "—" : String(filteredServers.length)} onSelect={() => switchBoard("servers", true)} />
+                <StatCard icon={Skull} label="Kills Tracked" value={loading || modeTransitionLoading ? "Syncing" : serverModeError ? "—" : formatNumber(totalKills)} onSelect={() => switchBoard("servers", true)} />
+                <StatCard icon={Users} label={playerRankingSummary.label} value={loading || modeTransitionLoading ? "Syncing" : serverModeError ? "-" : playerRankingSummary.value} onSelect={() => switchBoard("players", true)} />
+                <StatCard icon={Crosshair} label="Longest Kill" value={loading || modeTransitionLoading ? "Syncing" : serverModeError ? "-" : payload.is_locked ? "Locked" : longestKill ? formatDistance(longestKill) : "—"} onSelect={() => switchBoard("records", true)} />
+              </div>
+            </div>
+          )}
         </section>
+        <dialog className="summit-help" ref={help} aria-labelledby="summit-help-title">
+          <div>
+            <h2 id="summit-help-title">{breakdown ? breakdown.name : "How ranks work"}</h2>
+            <button type="button" aria-label="Close ranking guide" onClick={() => help.current?.close()}><X aria-hidden="true" /></button>
+          </div>
+          {breakdown ? (
+            <dl>
+              {[
+                ["Kills", breakdown.score.kills_points], ["Unique players", breakdown.score.unique_players_points],
+                ["Joins", breakdown.score.joins_points], ["Longest kill", breakdown.score.longest_kill_points],
+                ["Sync bonus", breakdown.score.sync_bonus], ["Ranked deaths", -breakdown.score.death_penalty || 0],
+                ["Score", breakdown.score.final_score],
+              ].map(([label, points]) => <div key={label}><dt>{label}</dt><dd>{Number(points).toLocaleString()}</dd></div>)}
+            </dl>
+          ) : (
+            <>
+              <p><strong>Servers</strong> Kills, unique players, joins, longest kill and sync health add points. Ranked deaths cost points. Select a score to see available details.</p>
+              <p><strong>Game modes</strong> Server ranks stay global. Players, records and the totals above follow your game mode. Official Survival ranks players by time alive across completed sessions (hours, minutes, seconds). Use search to explore up to 250 ranks.</p>
+            </>
+          )}
+          <p><strong>Ranked K/D</strong> Only PvP deaths and suicides count against you. Natural deaths do not reduce K/D or server score.</p>
+        </dialog>
 
         {error ? <MessagePanel message={error} onRetry={() => setReloadNonce((value) => value + 1)} /> : null}
         {loading ? <LoadingGrid /> : null}
 
         {!loading && !initialError ? (
           <div className="leaderboard-ref-board-shell pb-4">
-            <section className="leaderboard-ref-command-deck" aria-label="Leaderboard controls">
-              <div className="leaderboard-ref-command-copy">
-                <p>Browse the network</p>
-                <h2>{activeBoard === "servers" ? "Server command board" : activeBoard === "players" ? "Player command board" : "Record command board"}</h2>
-              </div>
-              <div className="leaderboard-ref-command-controls">
-                <LeaderboardBoardSwitcher activeBoard={activeBoard} onChange={setActiveBoard} />
-                {activeBoard === "servers" ? (
-                  <LeaderboardModeSwitcher
-                    activeMode={activeMode}
-                    onChange={(mode) => {
-                      if (mode === activeMode) {
-                        if (serverModeError) setReloadNonce((value) => value + 1);
-                        return;
-                      }
-                      setServerModeError("");
-                      setActiveMode(mode);
-                    }}
-                  />
-                ) : (
-                  <p className="leaderboard-ref-command-status">
-                    {activeBoard === "players"
-                      ? payload.is_locked ? "Sign in to view player-ranking detail." : "Browse confirmed player activity across connected servers."
-                      : payload.is_locked ? "Sign in to view player record detail." : "Browse confirmed distance records and personal bests."}
-                  </p>
-                )}
-              </div>
+            <section ref={controls} className="leaderboard-ref-command-deck summit-controls" aria-label="Leaderboard controls">
+              <LeaderboardBoardSwitcher activeBoard={activeBoard} onChange={switchBoard} />
+              {!payload.is_locked && activeBoard !== "records" && (
+                <button className="summit-find" type="button" aria-expanded={showDirectory}
+                  onClick={() => {
+                    setDirectorySearch("");
+                    setDirectoryPayload(null);
+                    setDirectoryLoadState("loading");
+                    setDirectoryError("");
+                    setBrowse(!showDirectory);
+                  }}>
+                  {showDirectory ? <X aria-hidden="true" /> : <Search aria-hidden="true" />}
+                  <span>{showDirectory ? "Back to leaders" : activeBoard === "servers" ? "Find a server" : "Find a player"}</span>
+                </button>
+              )}
+              <LeaderboardModeSwitcher
+                activeMode={activeMode}
+                onChange={(mode) => {
+                  if (mode === activeMode) {
+                    if (serverModeError) setReloadNonce((value) => value + 1);
+                    return;
+                  }
+                  setServerModeError("");
+                  setDirectoryPayload(null);
+                  setDirectoryError("");
+                  setDirectoryLoadState("loading");
+                  setAdvancedPayload(null);
+                  setAdvancedLoading(true);
+                  const url = new URL(window.location.href);
+                  if (mode === "all") url.searchParams.delete("mode");
+                  else url.searchParams.set("mode", mode);
+                  window.history.replaceState(null, "", url);
+                  setActiveMode(mode);
+                }}
+              />
             </section>
 
-            {activeBoard === "servers" ? (
-              <div id="leaderboard-servers-panel" role="tabpanel" className="leaderboard-ref-board-view" data-board-view="servers">
-                {modeTransitionLoading ? (
-                  <LoadingGrid />
-                ) : serverModeError ? (
-                  <MessagePanel message={serverModeError} onRetry={() => setReloadNonce((value) => value + 1)} />
-                ) : (
-                  <>
-                    <div className="leaderboard-ref-primary-grid">
-                      <LeaderboardTable
+            {modeTransitionLoading ? (
+              <LoadingGrid />
+            ) : serverModeError ? (
+              <MessagePanel message={serverModeError} onRetry={() => setReloadNonce((value) => value + 1)} />
+            ) : activeBoard === "servers" ? (
+              <div id="leaderboard-servers-panel" role="tabpanel" aria-labelledby="summit-tab-servers" className="leaderboard-ref-board-view" data-board-view="servers">
+                {!showDirectory && (
+                  <div className="leaderboard-ref-primary-grid summit-leaders">
+                    <LeaderboardPodium title="Server podium" items={serverPodium} />
+                    <LeaderboardTable
                       title="Top Servers"
                       icon={RadioTower}
                       empty={activeMode === "all" ? "No ranked servers yet." : `No ranked ${formatModeFilter(activeMode)} servers yet.`}
-                      actionLabel="Browse full ranking"
-                      actionHref="#full-server-ranking-title"
-                      headers={["Rank", "Server", "Mode", "Players", "Kills", "Total deaths", "K/D (total)", "Score"]}
+                      headers={["Rank", "Server", "Mode", "Players", "Kills", "Total deaths", "Ranked K/D", "Score"]}
                       rankValues={filteredServers.map((server) => server.rank)}
                       rows={filteredServers.map((server) => [
                         `#${server.rank}`,
@@ -549,78 +599,63 @@ export default function LeaderboardsPage() {
                         formatNumber(server.kills),
                         formatNumber(server.deaths),
                         formatKd(server),
-                        <span key="score" className="leaderboard-ref-score" title={scoreBreakdownTitle(server.score_breakdown)}>{server.score_label === "Pending" ? "Pending" : formatNumber(server.score)}</span>,
+                        scoreCell(server),
                       ])}
-                      />
-                      <aside className="leaderboard-ref-live-sidecar" aria-label="Server leaderboard highlights">
-                        <LeaderboardPodium title="Server podium" eyebrow="Current leaders" items={serverPodium} />
-                        <LeaderboardRecordSummary locked={payload.is_locked} bestOverall={payload.best_overall_kill} latestKill={payload.latest_kill} onViewRecords={() => setActiveBoard("records")} />
-                      </aside>
-                    </div>
-                    {!payload.is_locked ? (
-                    <FullLeaderboardDirectory
-                      title="Full Server Ranking"
-                      icon={RadioTower}
-                      searchLabel="Search ranked servers"
-                      searchPlaceholder="Search a server or mode"
-                      headers={["Rank", "Server", "Mode", "Players", "Kills", "K/D (total)", "Score"]}
-                      rows={directoryServers.map((server) => [
-                        `#${server.rank}`,
-                        <ServerLink key="server" slug={server.slug} label={server.server_name} />,
-                        <ModeBadge key="mode" mode={server.mode} />,
-                        formatNumber(server.unique_players ?? 0),
-                        formatNumber(server.kills),
-                        formatKd(server),
-                        <span key="score" className="leaderboard-ref-score" title={scoreBreakdownTitle(server.score_breakdown)}>{server.score_label === "Pending" ? "Pending" : formatNumber(server.score)}</span>,
-                      ])}
-                      rankValues={directoryServers.map((server) => server.rank)}
-                      search={directorySearch}
-                      onSearchChange={setDirectorySearch}
-                      visibleCount={directoryVisible}
-                      onShowMore={() => setDirectoryVisible((count) => count + DIRECTORY_VISIBLE_STEP)}
-                      loading={directoryLoadState === "loading"}
-                      error={directoryError}
-                      onRetry={() => setDirectoryReloadNonce((value) => value + 1)}
-                      total={directoryPayload?.directory === "servers" ? directoryPayload.directory_total : 0}
-                      capped={directoryPayload?.directory === "servers" ? directoryPayload.directory_capped : false}
-                      empty="No ranked servers match this search."
                     />
-                    ) : null}
-                  </>
+                    <LeaderboardRecordSummary locked={payload.is_locked} bestOverall={payload.best_overall_kill} latestKill={payload.latest_kill} onViewRecords={() => switchBoard("records", true)} />
+                  </div>
                 )}
+                {showDirectory ? (
+                  <FullLeaderboardDirectory
+                    title="Full Server Ranking"
+                    icon={RadioTower}
+                    searchLabel="Search ranked servers"
+                    searchPlaceholder="Search a server or mode"
+                    headers={["Rank", "Server", "Mode", "Players", "Kills", "Ranked K/D", "Score"]}
+                    rows={directoryServers.map((server) => [
+                      `#${server.rank}`,
+                      <ServerLink key="server" slug={server.slug} label={server.server_name} />,
+                      <ModeBadge key="mode" mode={server.mode} />,
+                      formatNumber(server.unique_players ?? 0),
+                      formatNumber(server.kills),
+                      formatKd(server),
+                      scoreCell(server),
+                    ])}
+                    rankValues={directoryServers.map((server) => server.rank)}
+                    search={directorySearch}
+                    onSearchChange={setDirectorySearch}
+                    visibleCount={directoryVisible}
+                    onShowMore={() => setDirectoryVisible((count) => count + DIRECTORY_VISIBLE_STEP)}
+                    loading={directoryLoadState === "loading"}
+                    error={directoryError}
+                    onRetry={() => setDirectoryReloadNonce((value) => value + 1)}
+                    total={directoryPayload?.directory === "servers" ? directoryPayload.directory_total : 0}
+                    capped={directoryPayload?.directory === "servers" ? directoryPayload.directory_capped : false}
+                    empty="No ranked servers match this search."
+                  />
+                ) : null}
               </div>
-            ) : null}
-
-            {activeBoard === "players" ? (
-              <div id="leaderboard-players-panel" role="tabpanel" className="leaderboard-ref-board-view leaderboard-ref-area--players" data-board-view="players">
-                <div className="leaderboard-ref-primary-grid">
-                  {playerContent}
-                  <aside className="leaderboard-ref-live-sidecar" aria-label="Player leaderboard highlights">
-                    <LeaderboardPodium
-                      title="Player podium"
-                      eyebrow={payload.is_locked ? "Protected ranking" : "Current leaders"}
-                      items={payload.is_locked ? [] : playerPodium}
-                      locked={payload.is_locked}
-                      lockedText="Sign in with Discord to view the current player podium."
-                    />
-                    <LeaderboardRecordSummary locked={payload.is_locked} bestOverall={payload.best_overall_kill} latestKill={payload.latest_kill} onViewRecords={() => setActiveBoard("records")} />
-                  </aside>
-                </div>
-                {!payload.is_locked ? (
+            ) : activeBoard === "players" ? (
+              <div id="leaderboard-players-panel" role="tabpanel" aria-labelledby="summit-tab-players" className="leaderboard-ref-board-view leaderboard-ref-area--players" data-board-view="players">
+                {!showDirectory && (
+                  <div className="leaderboard-ref-primary-grid summit-leaders">
+                    {!payload.is_locked && <LeaderboardPodium title="Player podium" items={playerPodium} />}
+                    {playerContent}
+                    <LeaderboardRecordSummary locked={payload.is_locked} bestOverall={payload.best_overall_kill} latestKill={payload.latest_kill} onViewRecords={() => switchBoard("records", true)} />
+                  </div>
+                )}
+                {showDirectory ? (
                   <FullLeaderboardDirectory
                     title="Full Player Ranking"
                     icon={Users}
                     searchLabel="Search ranked players"
                     searchPlaceholder="Search a player or server"
-                    headers={["Rank", "Player", "Server", "Kills", "PvP deaths", "PvP K/D", "Longest"]}
+                    headers={survival ? survivalHeaders : ["Rank", "Player", "Server", "Kills", "Ranked deaths", "Ranked K/D", "Longest"]}
                     rows={directoryPlayers.map((player, index) => [
                       `#${player.rank}`,
                       <PlayerName key="player" name={player.player_name} index={index} href={player.public_profile_href} avatarUrl={player.public_profile_avatar_url} />,
                       <ServerLink key="server" slug={player.server_slug} label={player.server_name} />,
-                      formatNumber(player.kills),
-                      formatNumber(player.deaths),
-                      formatKd(player),
-                      formatDistance(player.longest_kill),
+                      ...playerStatCells(player, survival),
                     ])}
                     rankValues={directoryPlayers.map((player) => player.rank)}
                     search={directorySearch}
@@ -636,10 +671,8 @@ export default function LeaderboardsPage() {
                   />
                 ) : null}
               </div>
-            ) : null}
-
-            {activeBoard === "records" ? (
-              <div id="leaderboard-records-panel" role="tabpanel" className="leaderboard-ref-records-grid" data-board-view="records">
+            ) : (
+              <div id="leaderboard-records-panel" role="tabpanel" aria-labelledby="summit-tab-records" className="leaderboard-ref-records-grid" data-board-view="records">
                 <div className="leaderboard-ref-area--longest">
                   <LongestKillsSection
                     bestOverall={payload.is_locked ? null : payload.best_overall_kill}
@@ -651,14 +684,14 @@ export default function LeaderboardsPage() {
                   {personalBestContent}
                 </div>
               </div>
-            ) : null}
+            )}
           </div>
         ) : null}
 
         {!initialError ? <div className="leaderboard-ref-wars"><ServerWarsTeaser /></div> : null}
 
         {!initialError ? (
-          <AdvancedShowcaseSection payload={advancedPayload} loading={advancedLoading} error={advancedError} />
+          <AdvancedShowcaseSection key={activeMode} payload={advancedPayload} loading={advancedLoading} error={advancedError} />
         ) : null}
       </div>
     </main>
@@ -679,7 +712,14 @@ function LeaderboardBoardSwitcher({
   ];
 
   return (
-    <div className="leaderboard-ref-board-tabs" role="tablist" aria-label="Leaderboard boards">
+    <div className="summit-tabs" role="tablist" aria-label="Leaderboard boards" onKeyDown={(event) => {
+      const index = boards.findIndex((b) => b.id === activeBoard);
+      const target = { ArrowLeft: (index + 2) % 3, ArrowRight: (index + 1) % 3, Home: 0, End: 2 }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      onChange(boards[target].id);
+      event.currentTarget.querySelectorAll("button")[target].focus();
+    }}>
       {boards.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
@@ -687,7 +727,8 @@ function LeaderboardBoardSwitcher({
           role="tab"
           aria-selected={activeBoard === id}
           aria-controls={`leaderboard-${id}-panel`}
-          className="leaderboard-ref-board-tab"
+          id={`summit-tab-${id}`}
+          tabIndex={activeBoard === id ? 0 : -1}
           onClick={() => onChange(id)}
         >
           <Icon aria-hidden="true" />
@@ -704,76 +745,38 @@ type LeaderboardPodiumItem = {
   label: string;
   detail: string;
   href: string | null;
-  avatarUrl?: string | null;
-  avatarIndex?: number;
   primaryLabel: string;
   primaryValue: string;
-  secondaryLabel: string;
-  secondaryValue: string;
 };
 
-function LeaderboardPodium({
-  title,
-  eyebrow,
-  items,
-  locked = false,
-  lockedText,
-}: {
-  title: string;
-  eyebrow: string;
-  items: LeaderboardPodiumItem[];
-  locked?: boolean;
-  lockedText?: string;
-}) {
+function LeaderboardPodium({ title, items }: { title: string; items: LeaderboardPodiumItem[] }) {
+  if (!items.length) return null;
   return (
-    <section className="leaderboard-ref-podium leaderboard-ref-panel" aria-label={title}>
-      <div className="leaderboard-ref-podium-head">
-        <div>
-          <p>{eyebrow}</p>
-          <h3>{title}</h3>
-        </div>
-        <Trophy aria-hidden="true" />
-      </div>
-      {locked ? (
-        <div className="leaderboard-ref-podium-locked">
-          <Lock aria-hidden="true" />
-          <p>{lockedText ?? "Sign in to view this ranked data."}</p>
-          <Link href="/login?returnTo=/leaderboards">Login to unlock <ArrowRight aria-hidden="true" /></Link>
-        </div>
-      ) : items.length ? (
-        <ol className="leaderboard-ref-podium-list">
-          {items.map((item, index) => {
-            const content = (
-              <>
-                <span className={`leaderboard-ref-podium-rank leaderboard-ref-podium-rank--${rankTone(index)}`}>#{item.rank}</span>
-                {item.avatarUrl ? <PlayerAvatar name={item.label} index={item.avatarIndex ?? index} avatarUrl={item.avatarUrl} /> : null}
-                <span className="leaderboard-ref-podium-copy">
-                  <strong>{item.label}</strong>
-                  <small>{item.detail}</small>
-                </span>
-                <span className="leaderboard-ref-podium-metric">
-                  <small>{item.primaryLabel}</small>
-                  <b>{item.primaryValue}</b>
-                </span>
-                <span className="leaderboard-ref-podium-metric leaderboard-ref-podium-metric--secondary">
-                  <small>{item.secondaryLabel}</small>
-                  <b>{item.secondaryValue}</b>
-                </span>
-                {item.href ? <ArrowRight aria-hidden="true" /> : null}
-              </>
-            );
-
-            return (
-              <li key={item.id} className={`leaderboard-ref-podium-item leaderboard-ref-podium-item--${rankTone(index)}`}>
-                {item.href ? <Link href={item.href} prefetch={false} aria-label={`View ${item.label}`}>{content}</Link> : <div>{content}</div>}
-              </li>
-            );
-          })}
-        </ol>
-      ) : (
-        <p className="leaderboard-ref-podium-empty">No current ranking entries match this view.</p>
-      )}
-    </section>
+    <ol className="summit-podium" aria-label={title}>
+      {items.map((item) => {
+        const content = (
+          <>
+            <span className="summit-medal">
+              {item.rank >= 1 && item.rank <= 3 ? (
+                <Image src={`/leaderboards/medal-${item.rank}.webp`} width={96} height={96} alt={`Rank ${item.rank}`} unoptimized />
+              ) : <b>#{item.rank}</b>}
+            </span>
+            <span className="summit-winner">
+              <small>{item.rank === 1 ? "1st place" : item.rank === 2 ? "2nd place" : item.rank === 3 ? "3rd place" : "Global rank"}</small>
+              <strong>{item.label}</strong>
+              <span>{item.detail}</span>
+            </span>
+            <span className="summit-result"><small>{item.primaryLabel}</small><b key={item.primaryValue}>{item.primaryValue}</b></span>
+            {item.href && <ChevronRight aria-hidden="true" />}
+          </>
+        );
+        return (
+          <li key={item.id} data-metal={rankTone(item.rank - 1)}>
+            {item.href ? <Link href={item.href} prefetch={false}>{content}</Link> : <div>{content}</div>}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -789,16 +792,10 @@ function LeaderboardRecordSummary({
   onViewRecords: () => void;
 }) {
   return (
-    <section className="leaderboard-ref-record-summary leaderboard-ref-panel" aria-labelledby="leaderboard-record-summary-title">
-      <div className="leaderboard-ref-record-summary-head">
-        <div>
-          <p>Distance records</p>
-          <h3 id="leaderboard-record-summary-title">Record highlights</h3>
-        </div>
-        <Crosshair aria-hidden="true" />
-      </div>
+    <section className="summit-records" aria-label="Record highlights">
+      <Crosshair aria-hidden="true" />
       {locked ? (
-        <p className="leaderboard-ref-record-summary-locked">Player record detail is available after Discord login.</p>
+        <p>Sign in to see player records.</p>
       ) : (
         <dl>
           <div>
@@ -828,17 +825,18 @@ function LeaderboardModeSwitcher({
     { id: "deathmatch", label: "Deathmatch", icon: Skull },
     { id: "pvp", label: "PvP", icon: Swords },
     { id: "pve", label: "PvE", icon: Users },
-    { id: "survival", label: "Survival", icon: Trees },
+    { id: "pvp_pve", label: "PvP / PvE", icon: Gamepad2 },
+    { id: "survival", label: "Official Survival", icon: Trees },
   ];
 
   return (
-    <div className="leaderboard-ref-mode-tabs" role="group" aria-label="Filter servers by game mode">
+    <div className="summit-modes" role="group" aria-label="Filter rankings by game mode">
       {modes.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
           type="button"
           aria-pressed={activeMode === id}
-          className="leaderboard-ref-mode-tab"
+          className="summit-mode"
           onClick={() => onChange(id)}
         >
           <Icon aria-hidden="true" />
@@ -851,32 +849,28 @@ function LeaderboardModeSwitcher({
 
 function AdvancedShowcaseSection({ payload, loading, error }: { payload: AdvancedLeaderboardsPayload | null; loading: boolean; error: string }) {
   const boards = (payload?.boards ?? []).filter((board) => board.rows.length > 0 || board.locked).slice(0, 10);
-  const categories = payload?.categories?.length
-    ? payload.categories
-    : ["overall", "pvp", "builds", "hybrid", "premium_showcase"];
+  const [filter, setFilter] = useState("");
+  const categories = Array.from(new Set(boards.map((board) => board.category)));
+  const selected = categories.includes(filter) ? filter : "";
 
   return (
     <section className="dzn-advanced-showcase leaderboard-ref-panel glass-surface animated-border rounded p-4" aria-labelledby="advanced-showcase-title">
       <div className="dzn-advanced-showcase__header">
         <div>
-          <p className="dzn-advanced-showcase__eyebrow">Advanced Server Stats</p>
-          <h2 id="advanced-showcase-title">Server-first ADM intelligence beyond K/D</h2>
-          <p>
-            Plan-neutral global server rankings for combat, builds, and hybrid activity. Server-specific travel and map coverage remain available where supported.
-          </p>
+          <p className="dzn-advanced-showcase__eyebrow">Advanced server stats</p>
+          <h2 id="advanced-showcase-title">More rankings</h2>
         </div>
-        <div className="dzn-advanced-showcase__meta">
-          <span>Raw coordinates hidden</span>
-          <span>Bounded queries</span>
-          <span>{payload?.generated_at ? `Updated ${formatDateTime(payload.generated_at)}` : "Awaiting snapshot"}</span>
+        {payload?.generated_at && <span>Updated {formatDateTime(payload.generated_at)}</span>}
+      </div>
+      {categories.length > 1 && (
+        <div className="summit-filters" role="group" aria-label="More ranking categories">
+          {["", ...categories].map((category) => (
+            <button key={category} type="button" aria-pressed={selected === category} onClick={() => setFilter(category)}>
+              {category ? formatCategory(category) : "All"}
+            </button>
+          ))}
         </div>
-      </div>
-
-      <div className="dzn-advanced-tabs" aria-label="Advanced showcase categories">
-        {categories.map((category) => (
-          <span key={category}>{formatCategory(category)}</span>
-        ))}
-      </div>
+      )}
 
       {loading ? (
         <div className="dzn-advanced-grid">
@@ -888,20 +882,18 @@ function AdvancedShowcaseSection({ payload, loading, error }: { payload: Advance
         <div className="dzn-advanced-state">{error}</div>
       ) : boards.length ? (
         <div className="dzn-advanced-grid">
-          {boards.map((board) => (
+          {boards.filter((board) => !selected || board.category === selected).map((board) => (
             <AdvancedBoardCard key={board.metricKey} board={board} />
           ))}
         </div>
       ) : (
-        <div className="dzn-advanced-state">Advanced ADM showcase data is awaiting enough imported events.</div>
+        <div className="dzn-advanced-state">More rankings will appear as servers log activity.</div>
       )}
 
       {payload?.notes?.length ? (
-        <div className="dzn-advanced-notes">
-          {payload.notes.map((note) => (
-            <span key={note}>{note}</span>
-          ))}
-        </div>
+        <details className="summit-notes"><summary>About these rankings</summary>
+          {payload.notes.map((note) => <p key={note}>{note}</p>)}
+        </details>
       ) : null}
     </section>
   );
@@ -935,7 +927,7 @@ function AdvancedBoardCard({ board }: { board: AdvancedBoard }) {
               <div>
                 <strong>{row.serverName ?? row.playerName ?? "Awaiting data"}</strong>
                 <small>
-                  {[row.serverMode, row.mapName ? publicMapLabel(row.mapName) : null, row.topPlayer ? `Top: ${row.topPlayer}` : null].filter(Boolean).join(" · ")}
+                  {[serverModeLabel(row.serverMode, ""), row.mapName ? publicMapLabel(row.mapName) : null, row.topPlayer ? `Top: ${row.topPlayer}` : null].filter(Boolean).join(" · ")}
                 </small>
               </div>
               <b>{row.displayValue}</b>
@@ -1122,8 +1114,6 @@ function LeaderboardTable({
   headers,
   rows,
   empty,
-  actionLabel,
-  actionHref,
   rankValues,
 }: {
   title: string;
@@ -1131,8 +1121,6 @@ function LeaderboardTable({
   headers: string[];
   rows: Array<Array<ReactNode>>;
   empty: string;
-  actionLabel?: string;
-  actionHref?: string;
   rankValues?: number[];
 }) {
   return (
@@ -1143,12 +1131,6 @@ function LeaderboardTable({
             <Icon className="h-5 w-5 text-violet-200" />
             <h2 className="text-xl font-black uppercase text-white">{title}</h2>
           </div>
-          {actionLabel && actionHref ? (
-            <Link href={actionHref} className="leaderboard-reference-panel-action inline-flex items-center gap-1 rounded border border-violet-300/20 bg-violet-500/10 px-2.5 py-1.5 text-[10px] font-black uppercase text-violet-100">
-              {actionLabel}
-              <ArrowRight className="h-3 w-3" />
-            </Link>
-          ) : null}
         </div>
         {rows.length ? (
           <div className="dzn-leaderboard-table-wrap mt-2.5 overflow-x-auto">
@@ -1228,6 +1210,10 @@ function FullLeaderboardDirectory({
   capped: boolean;
   empty: string;
 }) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+  }, []);
   const shownRows = rows.slice(0, visibleCount);
   const searching = search.trim().length > 0;
   const visibleLabel = loading ? "Loading ranked entries..." : `${shownRows.length} of ${rows.length}${searching ? " matching" : " shown"}`;
@@ -1240,7 +1226,6 @@ function FullLeaderboardDirectory({
           <div className="flex items-center gap-3">
             <Icon className="h-5 w-5 text-cyan-200" />
             <div>
-              <p className="leaderboard-ref-directory-eyebrow">Browse the ranking</p>
               <h2 id={id} className="text-xl font-black uppercase text-white">{title}</h2>
             </div>
           </div>
@@ -1251,7 +1236,7 @@ function FullLeaderboardDirectory({
           <label className="leaderboard-ref-directory-search">
             <Search aria-hidden="true" />
             <span className="sr-only">{searchLabel}</span>
-            <input value={search} onChange={(event) => onSearchChange(event.target.value)} placeholder={searchPlaceholder} type="search" />
+            <input ref={input} value={search} onChange={(event) => onSearchChange(event.target.value)} placeholder={searchPlaceholder} type="search" />
             {search ? (
               <button type="button" aria-label="Clear leaderboard search" onClick={() => onSearchChange("")}>
                 <X aria-hidden="true" />
@@ -1295,7 +1280,7 @@ function FullLeaderboardDirectory({
               </table>
             </div>
             <div className="leaderboard-ref-directory-footer">
-              <span>{capped ? `Rankings are capped at the first ${DIRECTORY_MAX_RANKS} public positions.` : "Every available public rank is shown."}</span>
+              <span>{capped ? `Rankings are capped at the first ${DIRECTORY_MAX_RANKS} public positions.` : "Ranks keep their original positions."}</span>
               {shownRows.length < rows.length ? (
                 <button type="button" onClick={onShowMore} className="leaderboard-ref-directory-more">
                   Show {Math.min(DIRECTORY_VISIBLE_STEP, rows.length - shownRows.length)} more
@@ -1312,15 +1297,22 @@ function FullLeaderboardDirectory({
   );
 }
 
-function StatCard({ icon: Icon, label, value, tone }: { icon: typeof Activity; label: string; value: string; tone: "violet" | "cyan" | "orange" | "red" }) {
-  const longValueClass = value.length > 7 ? " leaderboard-reference-stat-value--long" : "";
+function StatCard({ icon: Icon, label, value, onSelect }: { icon: typeof Activity; label: string; value: string; onSelect: () => void }) {
   return (
-    <div className={`leaderboard-ref-stat-card leaderboard-ref-stat-card--${tone} leaderboard-reference-stat dzn-leaderboard-stat dzn-leaderboard-stat--${tone} flex flex-col items-center justify-center gap-2 rounded border border-white/10 bg-black/24 p-3 text-center`}>
-      <Icon className="h-8 w-8 text-cyan-200" />
-      <span className={`leaderboard-reference-stat-value${longValueClass} text-3xl font-black text-white`}>{value}</span>
-      <span className="leaderboard-reference-stat-label text-[10px] font-black uppercase text-zinc-300">{label}</span>
-    </div>
+    <button type="button" className="summit-stat" onClick={onSelect} disabled={value === "Syncing"}>
+      <Icon aria-hidden="true" />
+      <span><span key={value} className="leaderboard-reference-stat-value">{value}</span><span>{label}</span></span>
+      <ChevronRight aria-hidden="true" />
+    </button>
   );
+}
+
+function matchesSearch(term: string, fields: string[]) {
+  const simplify = (text: string) => text.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (!term.trim()) return true;
+  const words = term.trim().split(/\s+/).map(simplify);
+  const values = fields.map(simplify);
+  return words.every((word) => values.some((value) => value.includes(word)));
 }
 
 function PlayerName({ name, index, href, avatarUrl }: { name: string; index: number; href?: string | null; avatarUrl?: string | null }) {
@@ -1381,7 +1373,7 @@ function InlinePlayerProfileLink({ name, href, avatarUrl }: { name: string; href
 }
 
 function ModeBadge({ mode }: { mode: string }) {
-  const normalized = mode.trim() || "Unknown";
+  const normalized = serverModeLabel(mode);
   return (
     <span className={`leaderboard-ref-mode-badge leaderboard-ref-mode-badge--${modeTone(normalized)}`}>
       <Gamepad2 aria-hidden="true" />
@@ -1415,18 +1407,14 @@ function MessagePanel({ message, onRetry }: { message: string; onRetry?: () => v
 
 function LoadingGrid() {
   return (
-    <div className="grid gap-6">
-      {[0, 1, 2].map((item) => (
-        <div key={item} className="dzn-leaderboard-card glass-surface rounded-lg p-5">
-          <div className="h-7 w-52 animate-pulse rounded bg-white/10" />
-          <div className="mt-5 h-36 animate-pulse rounded-lg bg-white/10" />
-        </div>
-      ))}
+    <div role="status" className="dzn-leaderboard-card summit-fetch">
+      <RadioTower aria-hidden="true" className="animate-pulse" /> Updating rankings…
     </div>
   );
 }
 
-function normalizePayload(data: LeaderboardsPayload) {
+function normalizePayload(data: LeaderboardsPayload, mode: LeaderboardMode = "all") {
+  const players = mode === "survival" ? data.player_leaderboards?.total_survival_time_alive : data.top_players;
   const personalBestKills = Array.isArray(data.personal_best_kills)
     ? data.personal_best_kills.map(normalizeLongestKill)
     : Array.isArray(data.longest_kills)
@@ -1434,7 +1422,7 @@ function normalizePayload(data: LeaderboardsPayload) {
       : [];
   return {
     top_servers: Array.isArray(data.top_servers) ? data.top_servers.map(normalizeServer) : [],
-    top_players: Array.isArray(data.top_players) ? data.top_players.map(normalizePlayer) : [],
+    top_players: !data.is_locked && Array.isArray(players) ? players.map(normalizePlayer) : [],
     best_overall_kill: data.best_overall_kill ? normalizeKillHighlight(data.best_overall_kill) : null,
     latest_kill: data.latest_kill ? normalizeKillHighlight(data.latest_kill) : null,
     personal_best_kills: personalBestKills,
@@ -1528,7 +1516,7 @@ function normalizeServer(server: LeaderboardServer): LeaderboardServer {
     server_id: server.server_id || "",
     server_name: server.server_name || "Unnamed DZN Server",
     slug: server.slug ?? null,
-    mode: server.mode || "UNKNOWN",
+    mode: listingMode(server.category)?.type ?? (server.mode || "UNKNOWN"),
     category: server.category || server.mode || "UNKNOWN",
     kills: numberOrZero(server.kills),
     deaths: numberOrZero(server.deaths),
@@ -1544,11 +1532,19 @@ function normalizeServer(server: LeaderboardServer): LeaderboardServer {
   };
 }
 
+const survivalHeaders = ["Rank", "Player", "Server", "Time alive", "Kills", "Total deaths", "Ranked K/D"];
+
+function playerStatCells(player: LeaderboardPlayer, survival: boolean) {
+  const stats = [formatNumber(player.kills), formatNumber(player.deaths), formatKd(player)];
+  return survival ? [formatAliveTime(player.total_time_alive_seconds), ...stats] : [...stats, formatDistance(player.longest_kill)];
+}
+
 function normalizePlayer(player: LeaderboardPlayer): LeaderboardPlayer {
   return {
     rank: numberOrZero(player.rank),
     player_name: player.player_name || "Unknown Player",
     player_id: null,
+    total_time_alive_seconds: numberOrZero(player.total_time_alive_seconds),
     server_name: player.server_name || "Unnamed DZN Server",
     server_slug: player.server_slug ?? null,
     kills: numberOrZero(player.kills),
@@ -1603,19 +1599,11 @@ function safePublicProfileAvatarUrl(value: string | null | undefined) {
 }
 
 function matchesLeaderboardMode(mode: string, filter: LeaderboardMode) {
-  if (filter === "all") return true;
-  const category = mode.trim().toLowerCase();
-  const normalized = mode.toLowerCase().replace(/[^a-z0-9]+/g, " ");
-  const tokens = normalized.trim().split(/\s+/);
-  if (filter === "deathmatch") return normalized.includes("deathmatch") || tokens.includes("dm");
-  if (filter === "survival") return category === "pve" || category === "pvp_pve";
-  return tokens.includes(filter);
+  return filter === "all" || listingMode(mode)?.value === filter;
 }
 
 function formatModeFilter(mode: LeaderboardMode) {
-  if (mode === "pvp") return "PvP";
-  if (mode === "pve") return "PvE";
-  return mode.replace(/^./, (letter) => letter.toUpperCase());
+  return mode === "all" ? "All" : serverModeLabel(mode);
 }
 
 function modeTone(mode: string) {
@@ -1660,7 +1648,10 @@ function formatCategory(value: string) {
 }
 
 function isScoreBreakdown(value: unknown): value is ScoreBreakdown {
-  return Boolean(value && typeof value === "object" && "final_score" in value);
+  return Boolean(value && typeof value === "object" && [
+    "kills_points", "unique_players_points", "joins_points", "longest_kill_points",
+    "sync_bonus", "death_penalty", "final_score",
+  ].every((field) => Number.isFinite((value as Record<string, unknown>)[field])));
 }
 
 function scoreBreakdownTitle(breakdown: ScoreBreakdown | null) {
@@ -1674,7 +1665,7 @@ function scoreBreakdownTitle(breakdown: ScoreBreakdown | null) {
     `Joins: ${breakdown.joins_points}`,
     `Longest kill: ${breakdown.longest_kill_points}`,
     `Sync bonus: ${breakdown.sync_bonus}`,
-    `Death penalty: -${breakdown.death_penalty}`,
+    `PvP and suicide penalty: -${breakdown.death_penalty}`,
     `Final score: ${breakdown.final_score}`,
   ].join("\n");
 }

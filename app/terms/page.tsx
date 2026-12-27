@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function TermsPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="24 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Terms of Service" updated="25 December 2026">
       <PolicySection title="About DZN">
         <p>DZN Network is a UK-operated online platform for DayZ players, communities, and server owners. These terms apply when you use the website, connect an account or server, or buy a DZN owner subscription or digital supporter item.</p>
         <p>Player access, including Discord sign-in, Player Hub, and personal profiles, is free. Starter and Pro are optional subscriptions for server-owner tools and presentation features.</p>
@@ -72,6 +72,13 @@ export default function TermsPage() {
 
       <PolicySection title="Acceptable use">
         <p>You must use an account you are authorised to control, provide accurate setup information, and avoid abuse, fraud, harassment, unauthorised access, service disruption, or attempts to manipulate stats and competition systems. DZN may restrict or remove access needed to protect users, the service, or comply with law.</p>
+      </PolicySection>
+
+      <PolicySection id="chat" title="Chat terms and privacy">
+        <p><strong className="text-white">Who can read your messages?</strong> Global Chat is public. Direct messages and private groups are invitation only. Members can forward copies to other chats. New group members can read earlier messages still visible in the group.</p>
+        <p><strong className="text-white">When does someone investigate?</strong> DZN does not routinely read conversations. The platform owner only investigates a chat after someone makes a report. To report a message, open its menu and choose <strong>Report this message</strong>.</p>
+        <p>Only the DZN platform owner can search the full chat archive, including direct messages and private groups. When investigating a report, the owner may look up related messages for context. DZN keeps originals, deleted messages and versions captured when reported for up to 30 days from sending.</p>
+        <p>Automatic checks run even without a report. They can block spam, abuse and messages that break the English-only rule, or temporarily stop someone from posting. See the <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/privacy#chat">Privacy Policy</Link> for more about chat data.</p>
       </PolicySection>
 
       <PolicySection title="Service changes and availability">

@@ -1,3 +1,6 @@
+import { leaderboardModeSql } from "./leaderboard-mode";
+import { listingMode, type ListingCategory } from "../../lib/server-modes";
+import { PLAYER_RANKED_DEATHS_JOIN, RANKED_DEATH_EVENTS, RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "./ranked-deaths";
 import { getRankedBuildServers, type PublicBuildLeaderboardRow } from "./build-events";
 import { requireDb } from "./db";
 import { readPublicProfileLinksByDiscordIds, type PublicProfileLink } from "./player-public-profiles";
@@ -49,6 +52,7 @@ export type PublicLeaderboardServer = {
   category: string;
   kills: number;
   deaths: number;
+  ranked_deaths?: number;
   kd: number | null;
   kd_label: string;
   longest_kill: number;
@@ -97,6 +101,8 @@ type PublicServerStatRow = {
   category: string | null;
   kills: number | null;
   deaths: number | null;
+  ranked_deaths: number | null;
+  ranked_joins?: number | null;
   unique_players: number | null;
   total_joins: number | null;
   total_disconnects: number | null;
@@ -197,11 +203,11 @@ export async function getPublicLeaderboardsPayload(env: Env, viewerLoggedIn = tr
 
   const [topServers, topPlayers, killSummary, buildLeaderboard, playerLeaderboards, selectedMetricLeaderboard] = await Promise.all([
     getRankedPublicServers(env, limit, requestOptions.mode),
-    getTopPlayers(env, limit, undefined, offset),
-    getLongestKillSummary(env, limit),
-    getRankedBuildServers(env, limit),
-    getAllTelemetryLeaderboards(env, limit, offset),
-    getTelemetryLeaderboard(env, selectedMetric, limit, offset),
+    getTopPlayers(env, limit, undefined, offset, requestOptions.mode),
+    getLongestKillSummary(env, limit, requestOptions.mode),
+    getRankedBuildServers(env, limit, requestOptions.mode),
+    getAllTelemetryLeaderboards(env, limit, offset, requestOptions.mode),
+    getTelemetryLeaderboard(env, selectedMetric, limit, offset, requestOptions.mode),
   ]);
 
   return applyLeaderboardsAccess({
@@ -235,7 +241,9 @@ async function getPublicLeaderboardDirectoryPayload(
       ? getRankedPublicServers(env, PUBLIC_LEADERBOARD_DIRECTORY_CAP, options.mode)
       : Promise.resolve([] as PublicLeaderboardServer[]),
     directory === "players"
-      ? getTopPlayers(env, PUBLIC_LEADERBOARD_DIRECTORY_CAP)
+      ? options.mode === "survival" && options.metric === "total_survival_time_alive"
+        ? getTelemetryLeaderboard(env, options.metric, PUBLIC_LEADERBOARD_DIRECTORY_CAP, 0, options.mode)
+        : getTopPlayers(env, PUBLIC_LEADERBOARD_DIRECTORY_CAP, undefined, 0, options.mode)
       : Promise.resolve([] as PublicLeaderboardPlayer[]),
   ]);
   const directoryRows = directory === "servers" ? topServers : topPlayers;
@@ -292,6 +300,11 @@ export async function getPublicServerLeaderboardById(env: Env, linkedServerId: s
   return getTopPlayers(env, limit, linkedServerId);
 }
 
+export async function getServerSurvivalLeaderboard(env: Env, linkedServerId: string) {
+  if (!env.DB || !linkedServerId) return [];
+  return getTelemetryLeaderboard(env, "total_survival_time_alive", 10, 0, "survival", true, linkedServerId);
+}
+
 async function ensurePublicLeaderboardSchema(env: Env) {
   void env;
 }
@@ -311,6 +324,8 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
           (SELECT COUNT(*) FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id AND kill_events.victim_name IS NOT NULL)
           + (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type IN ('player_suicide', 'player_killed_environment', 'player_died_stats'))
         ) AS deaths,
+        ${RANKED_DEATHS_SQL} AS ranked_deaths,
+        ${RANKED_JOINS_SQL} AS ranked_joins,
         (SELECT COUNT(*) FROM player_profiles WHERE player_profiles.linked_server_id = linked_servers.id) AS unique_players,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_connected') AS total_joins,
         (SELECT COUNT(*) FROM player_events WHERE player_events.linked_server_id = linked_servers.id AND player_events.event_type = 'player_disconnected') AS total_disconnects,
@@ -356,13 +371,16 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
     const uniquePlayers = numberOrZero(row.unique_players);
     const joins = numberOrZero(row.total_joins);
     const statsSyncActive = Number(row.stats_active) === 1;
-    const kd = calculateKd(kills, deaths);
+    const rankedDeaths = numberOrZero(row.ranked_deaths);
+    const kd = calculateKd(kills, rankedDeaths);
     return {
+      rankedDeaths,
+      rankedJoins: numberOrZero(row.ranked_joins),
       id: row.server_id,
       server_id: row.server_id,
       server_name: formatPublicServerName(row.server_name, "Unnamed DZN Server"),
       slug: row.slug,
-      mode: normalizeMode(row.mode),
+      mode: listingMode(row.category)?.type ?? normalizeMode(row.mode),
       category: normalizeServerCategoryFromRecord({ server_category: row.category }) ?? normalizeMode(row.category),
       kills,
       deaths,
@@ -389,6 +407,7 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
       category: server.category,
       kills: server.kills,
       deaths: server.deaths,
+      ranked_deaths: server.rankedDeaths,
       kd: server.kd,
       kd_label: server.kd_label,
       longest_kill: server.longest_kill,
@@ -403,14 +422,14 @@ export async function getRankedPublicServers(env: Env, limit: number, mode: Publ
   return filterRankedPublicServersByMode(rankedServers, mode, limit);
 }
 
-export type PublicLeaderboardMode = "all" | "deathmatch" | "pvp" | "pve" | "survival";
+export type PublicLeaderboardMode = "all" | ListingCategory;
 
 export function filterRankedPublicServersByMode(servers: PublicLeaderboardServer[], mode: PublicLeaderboardMode, limit: number) {
   const queryLimit = Math.max(1, Math.min(Math.trunc(limit) || 10, 500));
   return servers.filter((server) => matchesPublicLeaderboardMode(server.category, mode)).slice(0, queryLimit);
 }
 
-async function getTopPlayers(env: Env, limit: number, linkedServerId?: string, offset = 0, includeVerifiedLinks = true): Promise<PublicLeaderboardPlayer[]> {
+async function getTopPlayers(env: Env, limit: number, linkedServerId?: string, offset = 0, mode: PublicLeaderboardMode = "all", includeVerifiedLinks = true): Promise<PublicLeaderboardPlayer[]> {
   const db = requireDb(env);
   const serverFilter = linkedServerId ? "AND kill_events.linked_server_id = ?" : "";
   const queryLimit = Math.max(1, Math.min(Math.trunc(limit) || 10, 500));
@@ -436,7 +455,7 @@ async function getTopPlayers(env: Env, limit: number, linkedServerId?: string, o
              death_events.linked_server_id,
              COALESCE(death_events.victim_id, lower(death_events.victim_name)) AS player_key,
              COUNT(*) AS deaths
-            FROM kill_events AS death_events
+            FROM (${RANKED_DEATH_EVENTS}) AS death_events
             WHERE death_events.victim_name IS NOT NULL
               AND ${mockNameFilterSql("death_events.victim_name")}
             GROUP BY death_events.linked_server_id, COALESCE(death_events.victim_id, lower(death_events.victim_name))
@@ -445,6 +464,7 @@ async function getTopPlayers(env: Env, limit: number, linkedServerId?: string, o
           AND death_stats.player_key = COALESCE(kill_events.killer_id, lower(kill_events.killer_name))
          WHERE lower(linked_servers.status) = 'live'
            AND ${PUBLIC_LIFECYCLE_SQL}
+           ${leaderboardModeSql(mode)}
            AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
            AND kill_events.killer_name IS NOT NULL
            AND ${mockNameFilterSql("kill_events.killer_name")}
@@ -467,10 +487,11 @@ async function getTopPlayers(env: Env, limit: number, linkedServerId?: string, o
           COUNT(*) AS deaths,
           MAX(COALESCE(kill_events.occurred_at, kill_events.created_at)) AS last_seen,
           ${playerProfileDiscordLookupSql("kill_events", "victim_id", includeVerifiedLinks)} AS discord_id
-         FROM kill_events
+         FROM (${RANKED_DEATH_EVENTS}) AS kill_events
          INNER JOIN linked_servers ON linked_servers.id = kill_events.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
            AND ${PUBLIC_LIFECYCLE_SQL}
+           ${leaderboardModeSql(mode)}
            AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
            AND kill_events.victim_name IS NOT NULL
            AND ${mockNameFilterSql("kill_events.victim_name")}
@@ -487,12 +508,12 @@ async function getTopPlayers(env: Env, limit: number, linkedServerId?: string, o
     const publicProfileLinksByDiscordId = await readPublicProfileLinksByDiscordIds(env, mergedPlayers.map((player) => player.discordId));
     return rankPublicPlayers(mergedPlayers, queryLimit, publicProfileLinksByDiscordId);
   } catch (error) {
-    if (includeVerifiedLinks && isMissingVerifiedIdentityLinkTable(error)) return getTopPlayers(env, limit, linkedServerId, offset, false);
+    if (includeVerifiedLinks && isMissingVerifiedIdentityLinkTable(error)) return getTopPlayers(env, limit, linkedServerId, offset, mode, false);
     throw error;
   }
 }
 
-async function getLongestKillSummary(env: Env, limit: number, includeVerifiedLinks = true): Promise<{
+async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeaderboardMode, includeVerifiedLinks = true): Promise<{
   bestOverallKill: PublicKillHighlight | null;
   latestKill: PublicKillHighlight | null;
   personalBestKills: PublicLongestKill[];
@@ -516,6 +537,7 @@ async function getLongestKillSummary(env: Env, limit: number, includeVerifiedLin
          INNER JOIN linked_servers ON linked_servers.id = kill_events.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
            AND ${PUBLIC_LIFECYCLE_SQL}
+           ${leaderboardModeSql(mode)}
            AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
            AND kill_events.killer_name IS NOT NULL
            AND kill_events.victim_name IS NOT NULL
@@ -545,6 +567,7 @@ async function getLongestKillSummary(env: Env, limit: number, includeVerifiedLin
          INNER JOIN linked_servers ON linked_servers.id = kill_events.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
            AND ${PUBLIC_LIFECYCLE_SQL}
+           ${leaderboardModeSql(mode)}
            AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
            AND kill_events.killer_name IS NOT NULL
            AND kill_events.victim_name IS NOT NULL
@@ -567,7 +590,7 @@ async function getLongestKillSummary(env: Env, limit: number, includeVerifiedLin
       personalBestKills: rankLongestKills(rows, limit, publicProfileLinksByDiscordId),
     };
   } catch (error) {
-    if (includeVerifiedLinks && isMissingVerifiedIdentityLinkTable(error)) return getLongestKillSummary(env, limit, false);
+    if (includeVerifiedLinks && isMissingVerifiedIdentityLinkTable(error)) return getLongestKillSummary(env, limit, mode, false);
     throw error;
   }
 }
@@ -720,8 +743,8 @@ const PUBLIC_LEADERBOARD_METRICS: Record<PublicLeaderboardMetric, {
     label: "Deaths",
   },
   kd_ratio: {
-    orderExpression: "CASE WHEN COALESCE(player_profiles.deaths, 0) = 0 THEN COALESCE(player_profiles.kills, 0) ELSE CAST(COALESCE(player_profiles.kills, 0) AS REAL) / COALESCE(player_profiles.deaths, 1) END",
-    valueExpression: "CASE WHEN COALESCE(player_profiles.deaths, 0) = 0 THEN COALESCE(player_profiles.kills, 0) ELSE CAST(COALESCE(player_profiles.kills, 0) AS REAL) / COALESCE(player_profiles.deaths, 1) END",
+    orderExpression: "CASE WHEN COALESCE(ranked_deaths.deaths, 0) = 0 THEN COALESCE(player_profiles.kills, 0) ELSE CAST(COALESCE(player_profiles.kills, 0) AS REAL) / COALESCE(ranked_deaths.deaths, 1) END",
+    valueExpression: "CASE WHEN COALESCE(ranked_deaths.deaths, 0) = 0 THEN COALESCE(player_profiles.kills, 0) ELSE CAST(COALESCE(player_profiles.kills, 0) AS REAL) / COALESCE(ranked_deaths.deaths, 1) END",
     label: "K/D Ratio",
   },
   highest_killstreak: {
@@ -805,31 +828,22 @@ export function normalizePublicLeaderboardDirectory(value: unknown): PublicLeade
 }
 
 export function normalizePublicLeaderboardMode(value: unknown): PublicLeaderboardMode {
-  const normalized = String(value ?? "").trim().toLowerCase();
-  return normalized === "deathmatch" || normalized === "pvp" || normalized === "pve" || normalized === "survival"
-    ? normalized
-    : "all";
+  return listingMode(value)?.value ?? "all";
 }
 
 function matchesPublicLeaderboardMode(mode: string, filter: PublicLeaderboardMode) {
-  if (filter === "all") return true;
-  const category = normalizeServerCategoryFromRecord({ server_category: mode });
-  const normalized = mode.toLowerCase().replace(/[^a-z0-9]+/g, " ");
-  const tokens = normalized.trim().split(/\s+/);
-  if (filter === "deathmatch") return normalized.includes("deathmatch") || tokens.includes("dm");
-  if (filter === "survival") return category === "pve" || category === "pvp_pve";
-  return tokens.includes(filter);
+  return filter === "all" || listingMode(mode)?.value === filter;
 }
 
-async function getAllTelemetryLeaderboards(env: Env, limit: number, offset = 0) {
+async function getAllTelemetryLeaderboards(env: Env, limit: number, offset: number, mode: PublicLeaderboardMode) {
   const entries = await Promise.all(
     (Object.keys(PUBLIC_LEADERBOARD_METRICS) as PublicLeaderboardMetric[])
-      .map(async (metric) => [metric, await getTelemetryLeaderboard(env, metric, limit, offset)] as const),
+      .map(async (metric) => [metric, await getTelemetryLeaderboard(env, metric, limit, offset, mode)] as const),
   );
   return Object.fromEntries(entries) as Record<PublicLeaderboardMetric, PublicTelemetryLeaderboardRow[]>;
 }
 
-async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric, limit: number, offset = 0, includeVerifiedLinks = true): Promise<PublicTelemetryLeaderboardRow[]> {
+async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric, limit: number, offset = 0, mode: PublicLeaderboardMode = "all", includeVerifiedLinks = true, linkedServerId?: string): Promise<PublicTelemetryLeaderboardRow[]> {
   const db = requireDb(env);
   const mapping = PUBLIC_LEADERBOARD_METRICS[metric];
   const queryLimit = Math.max(1, Math.min(Math.trunc(limit) || 10, 500));
@@ -842,6 +856,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
     server_slug: string | null;
     kills: number | null;
     deaths: number | null;
+    ranked_deaths: number | null;
     longest_kill: number | null;
     highest_killstreak: number | null;
     total_time_alive_seconds: number | null;
@@ -864,6 +879,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
           linked_servers.public_slug AS server_slug,
           COALESCE(player_profiles.kills, 0) AS kills,
           COALESCE(player_profiles.deaths, 0) AS deaths,
+          COALESCE(ranked_deaths.deaths, 0) AS ranked_deaths,
           COALESCE(player_profiles.longest_kill_distance, 0) AS longest_kill,
           COALESCE(player_profiles.highest_killstreak, 0) AS highest_killstreak,
           COALESCE(player_profiles.total_time_alive_seconds, 0) AS total_time_alive_seconds,
@@ -875,16 +891,20 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
           player_profiles.last_seen_at AS last_seen,
           ${mapping.valueExpression} AS metric_value
          FROM player_profiles
+         ${PLAYER_RANKED_DEATHS_JOIN}
          INNER JOIN linked_servers ON linked_servers.id = player_profiles.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
            AND ${PUBLIC_LIFECYCLE_SQL}
+           ${leaderboardModeSql(mode)}
            AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
            AND player_profiles.player_name IS NOT NULL
+           ${linkedServerId ? "AND player_profiles.linked_server_id = ?" : ""}
+           ${metric === "total_survival_time_alive" ? "AND player_profiles.total_time_alive_seconds > 0" : ""}
            AND ${mockNameFilterSql("player_profiles.player_name")}
-         ORDER BY ${mapping.orderExpression} DESC, COALESCE(player_profiles.kills, 0) DESC, datetime(COALESCE(player_profiles.last_seen_at, player_profiles.updated_at, player_profiles.created_at)) DESC
+         ORDER BY ${mapping.orderExpression} DESC, COALESCE(player_profiles.kills, 0) DESC, datetime(COALESCE(player_profiles.last_seen_at, player_profiles.updated_at, player_profiles.created_at)) DESC, player_profiles.id
          LIMIT ? OFFSET ?`,
       )
-      .bind(queryLimit, queryOffset)
+      .bind(...(linkedServerId ? [linkedServerId] : []), queryLimit, queryOffset)
       .all<{
         player_name: string | null;
         player_id: string | null;
@@ -893,6 +913,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
         server_slug: string | null;
         kills: number | null;
         deaths: number | null;
+        ranked_deaths: number | null;
         longest_kill: number | null;
         highest_killstreak: number | null;
         total_time_alive_seconds: number | null;
@@ -905,7 +926,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
         metric_value: number | string | null;
       }>();
   } catch (error) {
-    if (includeVerifiedLinks && isMissingVerifiedIdentityLinkTable(error)) return getTelemetryLeaderboard(env, metric, limit, offset, false);
+    if (includeVerifiedLinks && isMissingVerifiedIdentityLinkTable(error)) return getTelemetryLeaderboard(env, metric, limit, offset, mode, false, linkedServerId);
     throw error;
   }
 
@@ -915,7 +936,7 @@ async function getTelemetryLeaderboard(env: Env, metric: PublicLeaderboardMetric
   return rows.map((row, index) => {
     const kills = numberOrZero(row.kills);
     const deaths = numberOrZero(row.deaths);
-    const kd = calculateKd(kills, deaths);
+    const kd = calculateKd(kills, numberOrZero(row.ranked_deaths));
     const metricValue = normalizeMetricValue(metric, row.metric_value);
     const publicProfile = row.discord_id ? publicProfileLinksByDiscordId.get(row.discord_id) : null;
     return {

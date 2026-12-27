@@ -173,7 +173,7 @@ function Match({ a, b, initial }: { a: string | null; b: string | null; initial:
       </div>}
       <p className={s.note}><ShieldCheck size={15}/> Links show public stats only. A dash means hidden or unavailable. This comparison never changes rankings.</p>
       <details className={s.explain}><summary>How the stats work</summary>
-        <p>DayZ totals come from linked public servers. K/D is kills divided by deaths, shown after the first death. Longest kill is rounded to the nearest metre. Equal displayed scores tie.</p>
+        <p>DayZ totals come from linked public servers. Ranked K/D divides kills by PvP deaths and suicides. It appears after the first ranked death. Longest kill is rounded to the nearest metre. Equal displayed scores tie.</p>
         <p>Games XP comes from verified DZN Games Hub rewards. Each 150 XP adds a level. Games Hub is under maintenance, so your existing XP may be all you see for now.</p>
         <p>Earned items count unique active daily and login rewards. Legendary+ counts Legendary and Mythic items within that set. Purchases and welcome gifts appear only in your private collection total or your chosen loadout.</p>
       </details>

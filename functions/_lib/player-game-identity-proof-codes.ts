@@ -1,6 +1,7 @@
 import { isPlatformOwnerDiscordId } from "./platform-owner";
 import { requireDb } from "./db";
 import { isDznAdminDiscordId } from "./admin";
+import { isMockAuth } from "./mock";
 import { requireServerOwnerOrDznAdmin } from "./public-cache";
 import type { Env, SessionUser } from "./types";
 
@@ -26,7 +27,7 @@ export async function issuePlayerGameIdentityProofCode(env: Env, actor: SessionU
     const code = generateProofCode();
     const hash = await hashProofCode(code);
     const id = crypto.randomUUID();
-    const hasGlobalAccess = legacyReview || isDznAdminDiscordId(env, actor.discord_id) || env.MOCK_AUTH === "1" || env.MOCK_AUTH === "true";
+    const hasGlobalAccess = legacyReview || isDznAdminDiscordId(env, actor.discord_id) || isMockAuth(env.MOCK_AUTH);
     const currentAccess = `EXISTS (
       SELECT 1 FROM linked_servers server
       WHERE server.id = ? AND (? = 1 OR server.user_id = ?)

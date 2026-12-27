@@ -1,3 +1,4 @@
+import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL } from "../../../../_lib/ranked-deaths";
 import { ensureAdmSyncSchema } from "../../../../_lib/adm-sync";
 import { getSessionUser, requireDb } from "../../../../_lib/db";
 import { json, methodNotAllowed } from "../../../../_lib/http";
@@ -54,6 +55,8 @@ type ServerRow = {
 type StatsRow = {
   total_kills: number | null;
   total_deaths: number | null;
+  ranked_deaths?: number | null;
+  ranked_joins?: number | null;
   total_joins: number | null;
   total_disconnects: number | null;
   unique_players: number | null;
@@ -219,7 +222,9 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
          LIMIT 1`,
       ).bind(linkedServerId).first<ServerRow>(),
       db.prepare(
-        `SELECT total_kills, total_deaths, total_joins, total_disconnects, unique_players,
+        `SELECT total_kills, total_deaths, total_joins, total_disconnects,
+                ${RANKED_JOINS_SQL.replaceAll('linked_servers.id', 'server_stats.linked_server_id')} AS ranked_joins,
+                ${RANKED_DEATHS_SQL.replaceAll('linked_servers.id', 'server_stats.linked_server_id')} AS ranked_deaths, unique_players,
                 COALESCE((SELECT MAX(COALESCE(distance, 0)) FROM kill_events WHERE linked_server_id = ?), 0) AS longest_kill
          FROM server_stats
          WHERE linked_server_id = ?
@@ -370,9 +375,9 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
     const statsSnapshot = canonicalStats ? statsFromCanonical(canonicalStats, server) : statsFromRow(stats, server);
     const score = canonicalRank?.score ?? calculateServerScore({
       kills: statsSnapshot.kills,
-      deaths: statsSnapshot.deaths,
+      deaths: canonicalStats?.rankedDeaths ?? numberOrZero(stats?.ranked_deaths),
       uniquePlayers: statsSnapshot.unique_players,
-      joins: statsSnapshot.joins,
+      joins: canonicalStats?.rankedJoins ?? numberOrZero(stats?.ranked_joins),
       longestKill: canonicalStats ? canonicalStats.longestKill : numberOrZero(stats?.longest_kill),
       statsSyncActive: Boolean(server.last_processed_adm_filename || activeJob || statsSnapshot.kills || statsSnapshot.joins),
     });

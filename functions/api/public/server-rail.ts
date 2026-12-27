@@ -6,6 +6,7 @@ import { readPublicServerCanonicalEvidence } from "../../_lib/public-server-cano
 import {
   PUBLIC_CURRENT_PLAYERS_SQL,
   PUBLIC_MAX_PLAYERS_SQL,
+  PUBLIC_PLAYER_COUNT_CHECKED_AT_SQL,
   PUBLIC_PLAYER_COUNT_STATUS_SQL,
 } from "../../_lib/player-counts";
 import type { Env, PagesFunction } from "../../_lib/types";
@@ -16,8 +17,19 @@ import {
   serverLifecycleSqlExpression,
 } from "../../../lib/server-lifecycle";
 import { formatPublicServerName } from "../../../lib/public-display-text";
+import { matchesPublicServerDirectoryMode, normalizePublicServerDirectoryMode } from "../../../lib/public-server-directory-modes";
+import { RAIL_BLOCK } from "../../../lib/server-rail-pages";
 
 type RailRow = {
+  geo_source?: string | null;
+  geo_city?: string | null;
+  geo_country?: string | null;
+  platform?: string | null;
+  map_name?: string | null;
+  server_status?: string | null;
+  server_status_confirmed_at?: string | null;
+  player_count_last_checked_at?: string | null;
+  last_processed_file?: string | null;
   id: string;
   nitrado_service_id: string | null;
   public_slug: string | null;
@@ -54,11 +66,29 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   try {
     const rows = await queryServerRail(env);
     const canonicalRows = await hydrateDuplicateCanonicalEvidence(env, rows);
-    const displayRows = dedupeRailRows(canonicalRows).slice(0, 24);
+    const params = new URL(request.url).searchParams;
+    const listings = dedupeRailRows(canonicalRows);
+    // Leave the original priority projection intact for existing clients. The
+    // paged feed must keep its order through bumps, plan changes and refreshes.
+    const mode = normalizePublicServerDirectoryMode(params.get("mode")) ?? "All";
+    const slugs = new Set<string>();
+    const ordered = params.has("block") ? listings
+      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      .filter((row) => {
+        const slug = row.public_slug?.trim().toLowerCase();
+        if (!slug || slugs.has(slug) || !matchesPublicServerDirectoryMode(row.server_type, mode)) return false;
+        slugs.add(slug);
+        return true;
+      }) : listings;
+    const requested = Number(params.get("block"));
+    const block = Number.isSafeInteger(requested) && requested >= 0 && requested * RAIL_BLOCK < ordered.length ? requested : 0;
+    const displayRows = ordered.slice(block * RAIL_BLOCK, (block + 1) * RAIL_BLOCK);
     const viewCounts = await readLifetimeListingViews(env, displayRows.map(({ id }) => id));
     return json({
       ok: true,
       items: displayRows.map((row) => toRailItem(row, viewCounts)),
+      total: ordered.length,
+      block,
       generated_at: new Date().toISOString(),
     }, { headers });
   } catch (error) {
@@ -67,7 +97,14 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   }
 };
 
-async function queryServerRail(env: Env) {
+// Keep map eligibility, listing identity and player counts in sync with the public rail.
+// Return every canonical listing, independent of the rail's current page.
+export async function readMapListings(env: Env) {
+  const rows = await queryServerRail(env, true);
+  return dedupeRailRows(await hydrateDuplicateCanonicalEvidence(env, rows));
+}
+
+async function queryServerRail(env: Env, forMap = false) {
   const db = requireDb(env);
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const result = await db.prepare(
@@ -75,14 +112,18 @@ async function queryServerRail(env: Env) {
        linked_servers.id,
        linked_servers.nitrado_service_id,
        linked_servers.public_slug,
+       ${forMap ? `linked_servers.geo_source, linked_servers.geo_city, linked_servers.geo_country,
+       linked_servers.platform, linked_servers.map_name, linked_servers.server_status,
+       dzn_server_status_evidence.server_status_confirmed_at, adm_sync_state.last_processed_file,
+       ${PUBLIC_PLAYER_COUNT_CHECKED_AT_SQL} AS player_count_last_checked_at,` : ""}
        COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
-       COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_mode, ''), linked_servers.server_type) AS server_type,
-       discord_guilds.icon_url AS guild_icon_url,
+       COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_type, ''), linked_servers.server_mode) AS server_type,
+       ${forMap ? "" : "discord_guilds.icon_url AS guild_icon_url,"}
        ${PUBLIC_CURRENT_PLAYERS_SQL} AS current_players,
        COALESCE(${PUBLIC_MAX_PLAYERS_SQL}, linked_servers.max_players, linked_servers.player_slots) AS max_players,
        ${PUBLIC_PLAYER_COUNT_STATUS_SQL} AS player_count_status,
-       review_summary.average_rating,
-       COALESCE(review_summary.review_count, 0) AS review_count,
+       ${forMap ? "" : `review_summary.average_rating,
+       COALESCE(review_summary.review_count, 0) AS review_count,`}
        COALESCE(server_subscriptions.plan_key, 'free') AS plan_key,
        server_subscriptions.status AS subscription_status,
        server_advertising_state.last_bumped_at,
@@ -98,25 +139,26 @@ async function queryServerRail(env: Env) {
            FROM sync_runs
            WHERE sync_runs.linked_server_id = linked_servers.id
              AND lower(sync_runs.status) IN ('completed', 'idle', 'no_new_lines', 'no_supported_events')
-           ORDER BY COALESCE(sync_runs.finished_at, sync_runs.started_at, sync_runs.created_at) DESC
+           ${forMap ? "" : "ORDER BY COALESCE(sync_runs.finished_at, sync_runs.started_at, sync_runs.created_at) DESC"}
            LIMIT 1
          ) AS latest_success_sync_status
      FROM linked_servers
-     LEFT JOIN discord_guilds ON discord_guilds.id = linked_servers.discord_guild_id
+     ${forMap ? "LEFT JOIN dzn_server_status_evidence ON dzn_server_status_evidence.server_id = linked_servers.id" : ""}
+     ${forMap ? "" : "LEFT JOIN discord_guilds ON discord_guilds.id = linked_servers.discord_guild_id"}
      LEFT JOIN server_public_cache ON server_public_cache.guild_id = linked_servers.guild_id
      LEFT JOIN server_subscriptions ON server_subscriptions.guild_id = linked_servers.guild_id
      LEFT JOIN server_advertising_state ON server_advertising_state.linked_server_id = linked_servers.id
      LEFT JOIN onboarding_checks ON onboarding_checks.linked_server_id = linked_servers.id
      LEFT JOIN adm_sync_state ON adm_sync_state.linked_server_id = linked_servers.id
      LEFT JOIN server_stats ON server_stats.linked_server_id = linked_servers.id
-     LEFT JOIN (
+     ${forMap ? "" : `LEFT JOIN (
        SELECT linked_server_id,
               ROUND(AVG(rating), 1) AS average_rating,
               COUNT(*) AS review_count
          FROM server_reviews
         WHERE status = 'approved'
         GROUP BY linked_server_id
-     ) AS review_summary ON review_summary.linked_server_id = linked_servers.id
+     ) AS review_summary ON review_summary.linked_server_id = linked_servers.id`}
      WHERE lower(COALESCE(linked_servers.status, '')) = 'live'
        AND ${lifecycleStatusSql} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_LIVE_STATUSES)})
        AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'

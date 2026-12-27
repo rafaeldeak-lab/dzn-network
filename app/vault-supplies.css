@@ -204,3 +204,4 @@
 .tier-stage > .case-primary + small { margin-top:12px }
 .dzn-crates .case-actions { flex-wrap:wrap; justify-content:center }
 .case-shelf button span, .case-pool button span { min-width:0; overflow-wrap:anywhere }
+.dzn-crates[data-stage="revealed"] .case-stage { padding-top:42px }

@@ -1,3 +1,5 @@
+import { onboardingLocation } from "./geoip";
+import { SERVER_MODES } from "../../lib/server-modes";
 import { decryptToken, encryptToken } from "./crypto";
 import { ensureLinkedServerMetadataColumns, requireDb } from "./db";
 import { getOwnerEntitlements } from "./plans";
@@ -101,7 +103,7 @@ type NitradoConnectionTokenRow = {
   token_auth_tag: string;
 };
 
-export const serverTypes: ServerType[] = ["PVP", "DEATHMATCH", "PVE", "PVP / PVE"];
+export const serverTypes: ServerType[] = SERVER_MODES.map((mode) => mode.type);
 export const allowedTags = [
   "Raid Focused",
   "Factions",
@@ -512,6 +514,7 @@ export async function saveLinkedServerNitradoService(
   }
 
   const targetLinkedServerId = existingService?.id ?? linkedServerId;
+  const geo = await onboardingLocation(db, service, existingService?.id);
   const slug = await uniquePublicSlug(env, service.name, targetLinkedServerId);
   let reservationId: string | null = null;
   if (existingService) {
@@ -538,14 +541,16 @@ export async function saveLinkedServerNitradoService(
           nitrado_service_id = ?,
           nitrado_service_name = ?,
           server_name = ?,
-          server_type = ?,
-          server_category = COALESCE(?, server_category),
+          server_type = CASE WHEN lower(status) = 'live' THEN server_type ELSE ? END,
+          server_category = CASE WHEN lower(status) = 'live' THEN server_category ELSE COALESCE(?, server_category) END,
           tags_json = ?,
           region = ?,
           game = ?,
           platform = ?,
           ip_address = ?,
           player_slots = ?,
+          geo_latitude = ?, geo_longitude = ?, geo_country = ?, geo_region = ?,
+          geo_city = ?, geo_timezone = ?, geo_source = ?, geo_last_checked_at = ?,
           status = CASE WHEN lower(COALESCE(status, 'pending')) = 'live' THEN status ELSE 'pending' END,
           public_slug = ?,
           updated_at = CURRENT_TIMESTAMP
@@ -566,6 +571,8 @@ export async function saveLinkedServerNitradoService(
         service.platform ?? null,
         service.ipAddress ?? null,
         service.playerSlots ?? null,
+        geo.latitude, geo.longitude, geo.country, geo.region,
+        geo.city, geo.timezone, geo.source, geo.checkedAt,
         slug,
         targetLinkedServerId,
       )

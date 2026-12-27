@@ -10,7 +10,7 @@ import {
   serverLifecycleSqlExpression,
 } from "../../lib/server-lifecycle";
 
-const PUBLIC_PLAYER_COUNT_FRESHNESS_MS = 30 * 60 * 1000;
+export const PUBLIC_PLAYER_COUNT_FRESHNESS_MS = 30 * 60 * 1000;
 
 const PUBLIC_HOME_STATS_PLAYER_COUNT_SNAPSHOT_KEYS = [
   { key: "home-stats:preview", accessLevel: "preview" as const },

@@ -1,5 +1,6 @@
 "use client";
 
+import { serverModeLabel } from "@/lib/server-modes";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -418,7 +419,7 @@ function LiveAggregateProgress({ participant, side }: { participant: Participant
         <div>
           <h3 className="text-2xl font-black text-white">{participant.server_name}</h3>
           <p className="mt-1 text-sm text-zinc-400">
-            {[participant.platform, participant.server_type, participant.map_name].filter(Boolean).join(" / ") || "Server profile awaiting data"}
+            {[participant.platform, serverModeLabel(participant.server_type, ""), participant.map_name].filter(Boolean).join(" / ") || "Server profile awaiting data"}
           </p>
         </div>
         {participant.has_raised_flag ? <StatusChip label="Flag raised" tone="green" icon={Trophy} /> : <StatusChip label={participant.status_marker} tone="zinc" icon={ShieldCheck} />}

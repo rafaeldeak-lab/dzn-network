@@ -1,9 +1,6 @@
-export const SERVER_CATEGORY_OPTIONS = [
-  { value: "deathmatch", label: "Deathmatch" },
-  { value: "pvp", label: "PvP" },
-  { value: "pve", label: "PvE" },
-  { value: "pvp_pve", label: "PvP/PvE" },
-] as const;
+import { SERVER_MODES } from "../../lib/server-modes";
+
+export const SERVER_CATEGORY_OPTIONS = SERVER_MODES;
 
 export type ServerCategoryValue = typeof SERVER_CATEGORY_OPTIONS[number]["value"];
 

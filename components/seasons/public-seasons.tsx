@@ -79,14 +79,14 @@ const CATEGORY_LABELS: Record<string, string> = {
   deathmatch: "Deathmatch",
   pvp: "PvP",
   pve: "PvE",
-  survival: "Survival",
+  survival: "Official Survival",
 };
 
 const CATEGORY_RULES = [
   "Deathmatch servers compete against Deathmatch servers only.",
   "PvP servers compete against PvP servers only.",
   "PvE servers compete against PvE servers only.",
-  "Survival servers compete against Survival servers only.",
+  "Official Survival servers compete against Official Survival servers only.",
 ];
 
 export function SeasonsIndexPage() {

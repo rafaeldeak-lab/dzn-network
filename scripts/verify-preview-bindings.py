@@ -1,0 +1,66 @@
+"""Validate candidate configuration from a trusted base, without executing candidate code."""
+import sys
+import tomllib
+
+PRODUCTION = "37515c66-2787-49e4-8568-a461517e975e"
+PREVIEW = "8fea27d9-cf90-4afc-bd23-bbf0b9d43ad2"
+SANDBOX = "e8563ccb-7f30-4950-8137-6a7eb3a8cc3c"
+SANDBOX_PREVIEW = "3159400b-a1fd-4ab1-b8f7-d727c3ffd044"
+
+
+def check_bindings(config, expected):
+    bindings = config.get("d1_databases")
+    if not isinstance(bindings, list) or len(bindings) != 1:
+        raise ValueError("exactly one D1 binding is required")
+    db = bindings[0]
+    if not isinstance(db, dict) or db.get("binding") != "DB" or db.get("database_id") != expected:
+        raise ValueError("database binding is not the approved database")
+
+
+def check_mock(config):
+    variables = config.get("vars")
+    if not isinstance(variables, dict) or variables.get("MOCK_AUTH") != "false":
+        raise ValueError("MOCK_AUTH must be explicitly disabled")
+
+
+def verify(main, sandbox):
+    if main.get("name") != "dzn-network" or sandbox.get("name") != "dzn-network-checkout-sandbox":
+        raise ValueError("unexpected Pages project")
+    check_mock(main)
+    check_bindings(main, PREVIEW)
+    prod = main.get("env", {}).get("production", {})
+    check_mock(prod)
+    check_bindings(prod, PRODUCTION)
+    # A branch may add an explicit preview override; it must remain isolated.
+    preview = main.get("env", {}).get("preview")
+    if preview is not None:
+        check_mock(preview)
+        check_bindings(preview, PREVIEW)
+    check_mock(sandbox)
+    check_bindings(sandbox, SANDBOX)
+    sandbox_preview = sandbox.get("env", {}).get("preview", {})
+    check_mock(sandbox_preview)
+    check_bindings(sandbox_preview, SANDBOX_PREVIEW)
+    if sandbox.get("env", {}).get("production") is not None:
+        prod_sandbox = sandbox["env"]["production"]
+        check_mock(prod_sandbox)
+        check_bindings(prod_sandbox, SANDBOX)
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise ValueError("expected main and sandbox configuration paths")
+    with open(sys.argv[1], "rb") as f:
+        primary = tomllib.load(f)
+    with open(sys.argv[2], "rb") as f:
+        sandbox = tomllib.load(f)
+    verify(primary, sandbox)
+    print("Preview configuration matches the isolated database policy.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, TypeError, ValueError, tomllib.TOMLDecodeError):
+        print("Preview configuration rejected.", file=sys.stderr)
+        sys.exit(1)

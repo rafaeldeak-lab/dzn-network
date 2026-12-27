@@ -1,4 +1,6 @@
+import { onRequest as publicMap } from "../functions/api/public/server-map";
 import assert from "node:assert/strict";
+import { publicServerStatusPresentation } from "../lib/public-server-status";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +11,7 @@ import { encryptToken } from "../functions/_lib/crypto";
 import { getAdmDiscoveryIntervalMinutes, getOwnerEntitlements, upsertBillingAccount } from "../functions/_lib/plans";
 import { canUseShowcaseFeature, NUKETOWN_SHOWCASE_SCOPE as scope, readServerShowcaseAccess, showcaseWriteGuard } from "../functions/_lib/server-showcase-access";
 import { changeShowcaseGrant, readShowcaseGrantSupport } from "../functions/_lib/server-showcase-grants";
-import { categoryPolicyForPlan, readOwnerServerSettings, updateServerListing } from "../functions/_lib/server-settings";
+import { categoryPolicyForPlan, readOwnerServerSettings, updateServerCategory, updateServerListing } from "../functions/_lib/server-settings";
 import { onRequest as gallery } from "../functions/api/servers/[serverId]/gallery";
 import { onRequest as ownerApi } from "../functions/api/owner/server-showcase-access";
 import type { Env, PagesFunction, SessionUser } from "../functions/_lib/types";
@@ -17,6 +19,7 @@ import { onRequestGet as visualGet, onRequestPut as visualPut } from "../functio
 import { getAvailableShowcaseBadgesForServer, resolvePublicServerVisualLoadout, resolveServerVisualLoadout, saveServerVisualLoadout, validateServerVisualLoadout } from "../functions/_lib/server-visual-loadouts";
 import { getAvailableFrameVisuals, getAvailableThemeBannerVisuals } from "../lib/badges/visuals";
 import { getPublicServersPayload, onRequest as publicServers, refreshPublicShowcaseSnapshot } from "../functions/api/public/servers";
+import { getPublicLeaderboardsPayload } from "../functions/_lib/public-leaderboards";
 import { formatPublicVisibilitySummary, publicListingPlanLabel, publicVisibilityTierLabel } from "../lib/showcase-labels";
 import { getPublicAdvancedLeaderboardsPayload, getServerAdvancedShowcasePayload, queryPositionSamples } from "../functions/_lib/advanced-leaderboards";
 import { onRequestGet as dashboardAdvancedStats } from "../functions/api/servers/[serverId]/dashboard/advanced-stats";
@@ -257,6 +260,83 @@ async function run() {
   const admAutomationStatusSource = readFileSync("functions/api/servers/[serverId]/adm/automation-status.ts", "utf8");
   assert.equal(admAutomationStatusSource.includes("{ skipSchemaEnsure: true }"), true);
   globalThis.fetch = async () => { throw new Error("Network is forbidden in showcase tests"); };
+  await test("public map uses confirmed status, safe location keys and exact listing grants for both sessions", async ({db, env}) => {
+    const id = scope.linkedServerId;
+    const second = "same-guild-other-server";
+    const now = new Date().toISOString();
+    await grant(env);
+    db.sqlite.prepare("UPDATE linked_servers SET listing_visibility='hidden' WHERE id='foreign-owner-server'").run();
+    db.sqlite.prepare("UPDATE linked_servers SET status='pending' WHERE id NOT IN (?, ?, 'foreign-owner-server')").run(id,second);
+    db.sqlite.prepare(`UPDATE linked_servers SET server_status='started', is_online=1, geo_source='geoip-consensus',
+      platform='PlayStation', geo_country='United Kingdom', geo_city='London', geo_region='192.0.2.100',
+      current_players=0, player_count_status='fresh', player_count_last_checked_at=? WHERE id=?`).run(now,id);
+    db.sqlite.prepare(`UPDATE linked_servers SET server_status='started', geo_source='nitrado-rental-country', platform='Xbox',
+      server_category='survival', geo_country='UK', geo_city='London', geo_region='192.0.2.101' WHERE id=?`).run(second);
+    db.sqlite.prepare("INSERT OR REPLACE INTO dzn_server_status_evidence VALUES (?,?), (?,?)").run(id,now,second,new Date(Date.now()-960000).toISOString());
+    for (const user of [null, actor]) {
+      const response = await invoke(publicMap, env, user, "GET");
+      assert.equal(response.status, 200);
+      const body = await response.json() as { servers: import("../lib/server-map").MapServer[] };
+      assert.equal(body.servers.length, 2);
+      assert.doesNotMatch(JSON.stringify(body), /192\.0\.2\.|geo_|nitrado_service|guild_id|\.adm|latest_adm|private_token/i);
+      const ps = body.servers.find(row => row.slug === id);
+      const xbox = body.servers.find(row => row.slug === second);
+      assert.deepEqual([ps?.platform,ps?.pro,ps?.location,ps?.state,ps?.players],["PSN",true,"London","Online",0]);
+      assert.deepEqual([xbox?.platform,xbox?.pro,xbox?.location,xbox?.state,xbox?.mode],["Xbox",false,"United Kingdom","Unconfirmed","Official Survival"]);
+    }
+    db.sqlite.prepare("UPDATE linked_servers SET server_status='stopped', geo_source='geoip-unavailable' WHERE id=?").run(id);
+    const offline = await (await invoke(publicMap,env,null,"GET")).json() as { servers: import("../lib/server-map").MapServer[] };
+    const stopped = offline.servers.find(row => row.slug === id);
+    assert.deepEqual([stopped?.state,stopped?.players,stopped?.location],["Offline",null,null]);
+    assert.equal((await invoke(publicMap,env,null,"POST")).status,405);
+  });
+  await test("10,000 public listings use a cached city summary and bounded searchable pages", async ({ db, env }) => {
+    db.sqlite.exec(`UPDATE linked_servers SET listing_visibility='hidden';
+      WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM sequence WHERE n < 10000)
+      INSERT INTO linked_servers (id, user_id, guild_id, discord_guild_id, nitrado_service_id, server_name, platform,
+        server_type, server_category, status, lifecycle_status, public_slug, geo_source, geo_country, geo_city, server_status)
+      SELECT printf('sample-%05d',n), '${actor.id}', 'guild-'||n, 'synthetic-guild', 30000000+n, 'DayZ Arena '||n,
+        CASE n%2 WHEN 1 THEN 'Xbox' ELSE 'PlayStation' END, 'survival', 'survival', 'live', 'active_live',
+        printf('sample-%05d',n), 'geoip-consensus', 'UK', 'London', CASE WHEN n <= 8200 THEN 'started' ELSE 'stopped' END FROM sequence;
+      INSERT INTO dzn_server_status_evidence SELECT id, strftime('%Y-%m-%dT%H:%M:%fZ','now')
+        FROM linked_servers WHERE id LIKE 'sample-%' AND id <= 'sample-09500';`);
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
+    const saved = new Map<string, string>();
+    Object.defineProperty(globalThis, "caches", { configurable: true, value: { open: async () => ({
+      match: async (key: string) => saved.has(key) ? new Response(saved.get(key)) : undefined,
+      put: async (key: string, response: Response) => saved.set(key, await response.text()),
+    }) } });
+    const fetchMap = (query: string) => invoke(ctx => publicMap({ ...ctx,
+      request: new Request("https://local.test/api/public/server-map?" + query) }), env, null, "GET");
+    try {
+      const start = Date.now();
+      const summary = await (await fetchMap("view=summary")).text();
+      assert.ok(summary.length < 512 && !summary.includes("sample-"), summary.slice(0, 200));
+      const body = JSON.parse(summary);
+      assert.equal(body.places.length, 1);
+      const [id, counts] = body.places[0];
+      assert.deepEqual([id, counts.total, counts.online, counts.offline], [1, 10000, 8200, 1300]);
+      assert.equal(saved.size, 2);
+      const warm = Date.now();
+      const page = await (await fetchMap("places=1&page=500")).text();
+      console.log("London 10k, summary and last page bytes", summary.length, page.length, "local cold/warm ms", warm-start, Date.now()-warm);
+      const result = JSON.parse(page);
+      assert.deepEqual([result.page, result.total, result.servers.length], [500, 10000, 20]);
+      assert.ok(result.servers.every((row: {state:string}) => row.state === "Unconfirmed"));
+      const search = await fetchMap("places=1&q=arena+9999&platform=Xbox&mode=Official+Survival&state=Unconfirmed&page=99");
+      assert.match(search.headers.get("cache-control") ?? "", /no-store/);
+      const match = await search.json() as { page:number; total:number; servers:{slug:string}[] };
+      assert.deepEqual([match.page, match.total, match.servers[0].slug], [1, 1, "sample-09999"]);
+      for (const q of ["pro=1", "places=0", "platform=PSN&q=arena+9999"]) {
+        assert.equal((await (await fetchMap(q)).json() as {total:number}).total, 0);
+      }
+      assert.equal((await fetchMap("places=invalid")).status, 400);
+      assert.equal(saved.size, 2);
+    } finally {
+      if (previous) Object.defineProperty(globalThis, "caches", previous);
+      else Reflect.deleteProperty(globalThis, "caches");
+    }
+  });
   await test("migration grants nobody and preserves billing", async ({ db, env }) => {
     assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM server_showcase_grants").get()?.n, 0);
     assert.equal((await readServerShowcaseAccess(env, scope.linkedServerId, inactive)).source, "billing");
@@ -677,6 +757,129 @@ async function run() {
     assert.equal((await getDueAdmDiscoveryAutomationServers(env, 10)).some((row) => row.id === scope.linkedServerId), false);
     assert.equal((await getDueAdmAutomationServers(env, 10, 10 * 60 * 1000)).some((row) => row.id === scope.linkedServerId), false);
     assert.notEqual((await selectAdmWorkerServer(env, "revoked-showcase-scheduler-test"))?.id, scope.linkedServerId);
+  });
+  await test("Official Survival profile ranks completed time for this server only and locks guest rows", async ({ db, env }) => {
+    await grant(env);
+    const id = scope.linkedServerId;
+    db.sqlite.prepare("UPDATE linked_servers SET server_type = 'SURVIVAL', server_category = 'survival' WHERE id IN (?, 'foreign-owner-server')").run(id);
+    const add = db.sqlite.prepare("INSERT INTO player_profiles (id, linked_server_id, player_id, player_name, total_time_alive_seconds, deaths) VALUES (?,?,?,?,?,3)");
+    add.run(randomUUID(), id, "local-1", "Alpine", 9057);
+    add.run(randomUUID(), id, "local-2", "Valley", 0);
+    add.run(randomUUID(), "foreign-owner-server", "other-1", "OtherCamp", 99999);
+    const profile = await publicProfile(env);
+    assert.deepEqual(profile.survival_leaderboard?.map(p => [p.rank, p.player_name, p.total_time_alive_seconds, p.deaths, p.kd_label]),
+      [[1, "Alpine", 9057, 3, "Awaiting data"]]);
+    assert.deepEqual(profile.top_players, profile.survival_leaderboard);
+    const guest = await publicProfile(env, id, false);
+    assert.deepEqual(guest.survival_leaderboard, []);
+    assert.deepEqual(guest.top_players, []);
+    assert.equal(JSON.stringify(guest).includes("Alpine"), false);
+  });
+  await test("both directories use leaderboard positions by server ID even with a shared guild and paid spotlight", async ({ db, env }) => {
+    await grant(env);
+    const ids = ["foreign-owner-server", "same-guild-other-server", "same-owner-other-guild", scope.linkedServerId];
+    const kill = db.sqlite.prepare(`INSERT INTO kill_events (id, linked_server_id, killer_name, victim_name, distance, occurred_at)
+      VALUES (?, ?, 'Synthetic attacker', 'Synthetic victim', 140, '2026-09-19T00:00:00Z')`);
+    for (const [i, id] of ids.entries()) {
+      for (let j = i; j < ids.length; j++) kill.run(randomUUID(), id);
+    }
+    db.sqlite.prepare("UPDATE server_public_cache SET network_rank = 93").run();
+    const checkRanks = async () => {
+      const board = await getPublicLeaderboardsPayload(env, true, { directory: "servers" });
+      const ranks = new Map(board.top_servers.map(s => [s.server_id, s.rank]));
+      assert.equal(ranks.size, 4);
+      for (const loggedIn of [false, true]) {
+        const payload = await getPublicServersPayload(env, null, loggedIn);
+        assert.ok("servers" in payload);
+        assert.equal(payload.servers.length, 4);
+        for (const server of payload.servers) {
+          assert.equal(server.rank, ranks.get(server.linked_server_id));
+          assert.equal(server.stats?.rank, server.rank);
+          if (!loggedIn) {
+            assert.equal(server.is_locked, true);
+            assert.equal(server.score_breakdown, null);
+            assert.equal(server.kd, null);
+            assert.deepEqual(server.top_players, []);
+            assert.equal(server.public_discord_invite, null);
+          }
+        }
+      }
+      return ranks;
+    };
+    assert.equal((await checkRanks()).get(scope.linkedServerId), 4);
+    for (let i = 0; i < 6; i++) kill.run(randomUUID(), scope.linkedServerId);
+    assert.equal((await checkRanks()).get(scope.linkedServerId), 1);
+  });
+  await test("missing platform uses only the linked console log and never publishes the name", async ({ db, env }) => {
+    await grant(env);
+    const id = scope.linkedServerId;
+    const psFile = "DayZServer_PS4_x64_2026-09-01_11-22-33.ADM";
+    const xboxFile = "DayZServer_X1_x64_2026-09-01_11-22-33.ADM";
+    db.sqlite.prepare("UPDATE linked_servers SET platform = NULL WHERE id = ?").run(id);
+    db.sqlite.prepare("INSERT INTO adm_sync_state (id, linked_server_id, last_processed_file) VALUES (?, ?, ?)").run(randomUUID(), id, psFile);
+    for (const loggedIn of [false, true]) {
+      const profile = await publicProfile(env, id, loggedIn);
+      assert.equal(profile.platform, "PlayStation");
+      assert.equal(JSON.stringify(profile).includes(psFile), false);
+      const listing = await getPublicServersPayload(env, null, loggedIn);
+      assert.ok("servers" in listing);
+      assert.equal(listing.servers.find(row => row.linked_server_id === id)?.platform, "PlayStation");
+      assert.equal(JSON.stringify(listing).includes(psFile), false);
+    }
+    db.sqlite.prepare("UPDATE adm_sync_state SET latest_adm_file = ? WHERE linked_server_id = ?").run(xboxFile, id);
+    assert.equal((await publicProfile(env)).platform, "Xbox");
+    db.sqlite.prepare("UPDATE linked_servers SET platform = 'PSN' WHERE id = ?").run(id);
+    assert.equal((await publicProfile(env)).platform, "PlayStation");
+  });
+  await test("scheduled Nitrado status survives missing players and stays scoped to its service", async ({ db, env }) => {
+    await grant(env);
+    await getDueStatusAutomationServers(env, 10);
+    db.sqlite.prepare("UPDATE linked_servers SET status = 'pending' WHERE id != ?").run(scope.linkedServerId);
+    const scheduled = { ...env, TOKEN_ENCRYPTION_KEY: "synthetic-only-test-key" };
+    await seedNitradoConnection(db, scheduled, scope.linkedServerId, "status-fixture");
+    const check = async (state: string, players: number | null, service: string = scope.nitradoServiceId) => {
+      db.sqlite.prepare("UPDATE server_sync_state SET next_status_check_due_at = NULL WHERE guild_id = ?").run(scope.guildId);
+      db.sqlite.prepare("UPDATE linked_servers SET player_count_last_checked_at = NULL WHERE id = ?").run(scope.linkedServerId);
+      const calls: string[] = [];
+      globalThis.fetch = async (input) => {
+        const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        calls.push(path);
+        if (path.endsWith("/games/players")) return players === null ? new Response(null, { status: 503 }) :
+          Response.json({ data: { players: Array.from({ length: players }, () => ({ online: true })) } });
+        if (state === "timeout") throw new Error("synthetic timeout");
+        return Response.json({ status: "success", data: { gameserver: {
+          service_id: service, status: state, online: false, slots: 20,
+        } } });
+      };
+      try {
+        await refreshLivePlayerCountsForActiveServers(scheduled, {
+          maxServers: 1, queueDiscordUpdates: false, patchHomeStats: false, skipAutomationMaintenance: true,
+        });
+      } finally { globalThis.fetch = originalFetch; }
+      assert.deepEqual(calls.sort(), ["", "/games/players"].map(suffix => "/services/" + scope.nitradoServiceId + "/gameservers" + suffix));
+      assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM dzn_server_status_evidence WHERE server_id != ?").get(scope.linkedServerId)?.n, 0);
+      return publicProfile(env);
+    };
+    const busy = await check("started", 3);
+    assert.equal(busy.current_players, 3);
+    assert.equal(publicServerStatusPresentation(busy).label, "Online");
+    assert.equal(publicServerStatusPresentation(await check("started", 0)).label, "Online");
+    assert.equal(publicServerStatusPresentation(await check("stopped", null)).label, "Offline");
+    assert.equal(db.sqlite.prepare("SELECT last_server_restart_at FROM server_sync_state WHERE guild_id = ?").get(scope.guildId)?.last_server_restart_at, null);
+    const reboot = await check("restarting", null);
+    assert.equal(reboot.is_online, false);
+    assert.equal(publicServerStatusPresentation(reboot).label, "Restarting");
+    assert.equal(publicServerStatusPresentation(await publicProfile(env, scope.linkedServerId, false)).label, "Restarting");
+    assert.ok(db.sqlite.prepare("SELECT last_server_restart_at FROM server_sync_state WHERE guild_id = ?").get(scope.guildId)?.last_server_restart_at);
+    const expired = new Date(Date.now() - 16 * 60_000).toISOString();
+    db.sqlite.prepare("UPDATE dzn_server_status_evidence SET server_status_confirmed_at = ?").run(expired);
+    for (const state of ["timeout", "unknown", "wrong-service"]) {
+      const unrelated = await check(state === "wrong-service" ? "started" : state, 4, state === "wrong-service" ? "99999999" : scope.nitradoServiceId);
+      assert.equal(unrelated.server_status_confirmed_at, expired);
+      assert.equal(unrelated.current_players, 4);
+      assert.equal(publicServerStatusPresentation(unrelated).label, "Status unavailable");
+    }
+    assert.equal(publicServerStatusPresentation(await check("started", 2)).label, "Online");
   });
   await test("metadata scheduler rechecks a selected grant before Nitrado work", async ({ db, env }) => {
     await getDueStatusAutomationServers(env, 10);
@@ -1761,6 +1964,28 @@ async function run() {
       Date.now = originalNow;
     }
   });
+  await test("advanced labels match the selected category even with stale detected metadata", async ({ db, env }) => {
+    seedPublicMedia(db);
+    const deathmatch = scope.linkedServerId;
+    const survival = "same-guild-other-server";
+    db.sqlite.prepare("UPDATE linked_servers SET server_category = 'pve' WHERE id NOT IN (?, ?)").run(deathmatch, survival);
+    db.sqlite.prepare("UPDATE linked_servers SET server_mode = 'PVP / PVE' WHERE id = ?").run(deathmatch);
+    db.sqlite.prepare("UPDATE linked_servers SET server_category = 'survival', server_mode = 'PVP' WHERE id = ?").run(survival);
+    for (const id of [deathmatch, survival]) {
+      db.sqlite.prepare(`INSERT INTO kill_events (id, linked_server_id, killer_name, victim_name, distance, occurred_at)
+        VALUES (?, ?, 'Synthetic attacker', 'Synthetic victim', 140, '2026-09-19T00:00:00Z')`).run(`mode-${id}`, id);
+    }
+    for (const [mode, id, type] of [["deathmatch", deathmatch, "DEATHMATCH"], ["survival", survival, "SURVIVAL"]] as const) {
+      const payload = await getPublicAdvancedLeaderboardsPayload(env, { mode });
+      const rows = payload.boards.flatMap(board => board.rows);
+      assert.ok(rows.length > 0, `Expected advanced results for ${mode}`);
+      for (const row of rows) {
+        assert.equal(row.serverId, id);
+        assert.equal(row.serverMode, type);
+      }
+      assert.equal((await getServerAdvancedShowcasePayload(env, id))?.server.mode, type);
+    }
+  });
   await test("exact grant highlights only NukeTown without changing global advanced ranks beyond the metadata window", async ({ db, env }) => {
     seedPublicMedia(db);
     for (let index = 0; index < 501; index += 1) {
@@ -2648,6 +2873,24 @@ async function run() {
     await assert.rejects(invoke(gallery, env, actor, "PUT", { images: [image] }), /synthetic image failure/);
     assert.deepEqual(db.sqlite.prepare("SELECT * FROM server_gallery_images").all(), before);
   });
+  for (const [plan, status] of [["starter", "trialing"], ["starter", "active"], ["pro", "active"]]) {
+    await test("Official Survival listing on " + plan + " " + status, async ({ db, env }) => {
+      db.sqlite.prepare("UPDATE server_subscriptions SET plan_key=?, status=?").run(plan, status);
+      const id = "same-guild-other-server";
+      const input = { category: "Official Survival" };
+      assert.equal((await updateServerCategory(env, null, id, input)).status, 401);
+      assert.equal((await updateServerCategory(env, other, id, input)).status, 403);
+      db.sqlite.prepare("UPDATE linked_servers SET category_locked_until='2099-01-01' WHERE id=?").run(id);
+      assert.equal((await updateServerCategory(env, actor, id, input)).payload.ok, false);
+      db.sqlite.prepare("UPDATE linked_servers SET category_locked_until=NULL WHERE id=?").run(id);
+      assert.equal((await updateServerCategory(env, actor, id, input)).status, 200);
+      const row = db.sqlite.prepare("SELECT server_category, server_type, server_mode, server_mode_source FROM linked_servers WHERE id=?").get(id);
+      assert.deepEqual({ ...row }, { server_category: "survival", server_type: "SURVIVAL", server_mode: "SURVIVAL", server_mode_source: "manual" });
+      assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM server_category_change_events WHERE linked_server_id=? AND new_category='survival'").get(id)?.n, 1);
+      assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM linked_servers WHERE server_category='survival'").get()?.n, 1);
+      assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM server_subscriptions WHERE plan_key=? AND status=?").get(plan, status)?.n, 1);
+    });
+  }
   await test("settings show complimentary listing separately from truthful billing and category rules", async ({ env }) => {
     await grant(env);
     const result = await readOwnerServerSettings(env, actor, scope.linkedServerId);

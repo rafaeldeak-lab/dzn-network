@@ -22,7 +22,7 @@ import {
   storePendingNitradoToken,
   validateServerType,
 } from "../../_lib/onboarding";
-import { normalizeServerCategory } from "../../_lib/server-categories";
+import { onboardingCategory } from "../../_lib/server-categories";
 import { canAccessOwnerOnboarding, OWNER_ONBOARDING_PLAN_REQUIRED } from "../../_lib/owner-onboarding-access";
 import type { PagesFunction } from "../../_lib/types";
 
@@ -51,10 +51,8 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     return json({ error: "Discord guild and server type are required before token validation" }, { status: 400 });
   }
   if (!validateServerType(body.serverType)) return json({ error: "Invalid server type" }, { status: 400 });
-  const serverCategory = typeof body.server_category === "string" && body.server_category.trim()
-    ? normalizeServerCategory(body.server_category)
-    : null;
-  if (body.server_category && !serverCategory) return json({ error: "Invalid server category" }, { status: 400 });
+  const { category: serverCategory, valid } = onboardingCategory(body.serverType, body.server_category);
+  if (!valid) return json({ error: "Invalid server category" }, { status: 400 });
 
   const tags = normalizeTags(body.tags);
 

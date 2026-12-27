@@ -1,5 +1,6 @@
 "use client";
 
+import { serverModeLabel } from "@/lib/server-modes";
 import Link from "next/link";
 import { CalendarDays, ChevronRight, Circle, Radio, Server, Users } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -184,7 +185,7 @@ function ServerRow({ server, onNavigate }: { server: CommsServer; onNavigate?: (
     : "Status unavailable";
   return <Link href={`/servers/profile?slug=${encodeURIComponent(server.slug)}`} onClick={onNavigate} className="flex min-h-14 items-center gap-3 rounded-lg border border-white/8 bg-black/22 px-3 py-2 transition hover:border-violet-300/35 hover:bg-violet-500/8">
     <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-violet-300/22 bg-violet-500/12 text-[11px] font-black text-violet-100">{initials(server.name)}</span>
-    <span className="min-w-0 flex-1"><span className="block truncate text-xs font-black uppercase text-white">{server.name}</span><span className="mt-0.5 block truncate text-[10px] font-bold text-zinc-500">{server.category}</span></span>
+    <span className="min-w-0 flex-1"><span className="block truncate text-xs font-black uppercase text-white">{server.name}</span><span className="mt-0.5 block truncate text-[10px] font-bold text-zinc-500">{serverModeLabel(server.category)}</span></span>
     <span className={`text-right text-[10px] font-black uppercase ${server.playerCountStatus === "fresh" && server.currentPlayers !== null ? "text-emerald-200" : "text-zinc-500"}`}>{playerCopy}</span>
   </Link>;
 }

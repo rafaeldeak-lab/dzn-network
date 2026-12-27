@@ -119,7 +119,7 @@ type PulseActivity = {
 };
 
 const CATEGORY_STEPS = ["Select Category", "Find Match", "Compete Live", "Earn Rewards"];
-const CATEGORY_CHIPS = ["Deathmatch", "PvP", "PvE", "PvP/PvE", "Hardcore", "Roleplay"];
+const CATEGORY_CHIPS = ["Deathmatch", "PvP", "PvE", "PvP/PvE", "Official Survival", "Hardcore", "Roleplay"];
 
 export function DznPulsePage() {
   return (

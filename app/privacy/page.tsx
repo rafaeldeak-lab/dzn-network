@@ -10,12 +10,13 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="24 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="25 December 2026">
       <PolicySection title="Who is responsible for your data">
         <p>DZN Network is responsible for the personal data used to operate this website and its DZN services. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
 
       <PolicySection title="Information DZN handles">
+        <p>The private Xbox pilot compares a verified Discord Xbox gamertag with one test server. An encrypted cookie keeps that comparison available in the same session for 30 minutes. It does not change your main account or grant rewards.</p>
         <p>Fair Play checks your PlayStation connection with your consent through Discord. DZN keeps a keyed identifier, the online name, check date and game link. The connection list and verification token are discarded. To spot repeated sign-ups and awards, DZN compares a daily keyed network code. It is cleared on the next sign-in sweep after 24 hours. A shared network alone never blocks play.</p>
         <p>Repeated account changes or rapid kills against one opponent can pause competitive rewards for human review. The platform owner can review private reports, appeals, recovery requests and award records. You can request a review or correct a link in <a className="text-cyan-200 underline" href="/player/fair-play">Fair Play</a>. Never submit a password or access token.</p>
         <p>For paid supply crates, we use Cloudflare’s estimate of your country and, where needed, region to determine availability and whether you see random or fixed contents. We record your age and eligibility declaration, purchase terms, odds or fixed contents, delivery consent and the allocated editions with your order. We use those records to deliver items, enforce purchase limits, resolve disputes and prevent repeat drops. This check does not ask for a birth date or identity document. Stripe handles card details.</p>
@@ -27,6 +28,12 @@ export default function PrivacyPage() {
       <PolicySection title="How information is used">
         <p>Information is used to authenticate accounts, connect authorised servers, import and display stats, operate private and public profile choices, provide community features, prevent fraud and abuse, deliver account notices, provide support, fulfil owner subscriptions, and comply with legal obligations.</p>
         <p>Subscription status does not alter competitive formulas, player rank, scoring, reviews, XP, badges, awards, Server Wars, CTF outcomes, or competitive eligibility.</p>
+      </PolicySection>
+
+      <PolicySection id="chat" title="Chat messages and reports">
+        <p>Global Chat is public. Direct messages and private groups require an accepted invitation. Invitations expire after seven days. Members can forward copies elsewhere. New group members can see earlier messages still visible in the group.</p>
+        <p>DZN automatically checks messages for spam, abuse and other rule violations. We do not routinely read conversations. Only the DZN platform owner can search the full chat archive, including private chats. The owner uses that access only to investigate a report and may review related messages for context.</p>
+        <p>We keep original messages, deleted messages and versions captured when reported for up to 30 days from the time the message was sent. Deleting a message removes it from the conversation. Copies already forwarded may still be visible in other chats. See <a className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#chat">chat terms and reporting</a>.</p>
       </PolicySection>
 
       <PolicySection title="Public and private information">

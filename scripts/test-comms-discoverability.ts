@@ -8,10 +8,22 @@ function readSource(path: string) {
 const layoutSource = readSource("app/layout.tsx");
 const communityPageSource = readSource("app/community/page.tsx");
 const globalStylesSource = readSource("app/globals.css");
-const navigationStylesSource = readSource("app/dzn-navigation.css");
 const headerSource = readSource("components/site-header.tsx");
 const launcherSource = readSource("components/comms/dzn-comms-launcher.tsx");
+const navigationStyles = readSource("app/dzn-navigation.css");
 const commsSource = readSource("components/comms/dzn-comms-shell.tsx");
+const chatStyles = readSource("components/comms/chat.module.css");
+for (const drawer of ["rooms", "activity"]) {
+  assert.ok(commsSource.includes('aria-controls="comms-' + drawer + '" aria-expanded={'));
+  assert.ok(commsSource.includes('id="comms-' + drawer + '"'));
+}
+assert.ok(commsSource.includes('event.key === "Escape"') && commsSource.includes('trigger?.focus('));
+assert.match(chatStyles, /\.updates\s*\{[^}]*min-height:0;[^}]*overflow-y:auto/);
+assert.match(chatStyles, /\.messageWrap\s*\{[^}]*min-height:10rem/);
+assert.match(chatStyles, /\.room\s*\{[^}]*overflow-y:auto/);
+assert.match(chatStyles, /\.workspace > aside\s*\{overscroll-behavior:contain/);
+assert.ok(chatStyles.includes("env(safe-area-inset-bottom)"));
+assert.ok(navigationStyles.includes('body:has(main[data-dzn-chat]) .dzn-mobile-quick-nav {display:none;}'));
 const staticPayloadSource = commsSource.slice(
   commsSource.indexOf("const staticPayload"),
   commsSource.indexOf("export function DznCommsShell"),
@@ -49,15 +61,16 @@ assert.equal(launcherSource.includes("Open live chat"), false, "The launcher mus
 assert.equal(launcherSource.includes("DZN Comms"), true, "The persistent launcher control must name the communication surface without relying on an icon or tooltip.");
 assert.equal(launcherSource.includes("Chat &amp; help"), false, "The launcher must not render a second duplicate Chat and Help label.");
 assert.equal(launcherSource.includes('aria-label="Open DZN Comms"'), true, "The compact mobile launcher must retain an accessible Comms label.");
-assert.equal(launcherSource.includes('"hidden md:block"'), true, "Phone launchers must use an icon-only control so they do not cover page actions.");
-assert.equal(launcherSource.includes('h-11 w-11'), true, "The compact phone launcher must preserve a stable touch target.");
-assert.equal(launcherSource.includes('pathname === "/"'), true, "The phone homepage must identify the route with its large primary actions.");
-assert.equal(launcherSource.includes('"max-md:hidden"'), true, "The phone homepage must defer to the visible Chat and Help navigation while its Discord action is on screen.");
-assert.match(launcherSource, /const inlineOnMobile = pathname === "\/owner".*\s+pathname === "\/servers"/, "Phone owner and server surfaces must keep Help in flow.");
-assert.match(launcherSource, /inlineOnMobile \? "max-md:relative [^"]+max-md:flex-col/, "An in-flow phone launcher must not cover scroll content.");
-assert.equal(launcherSource.includes("safe-area-inset-bottom"), true, "The launcher must clear mobile safe-area controls.");
-assert.equal(launcherSource.includes("safe-area-inset-left"), true, "The launcher must clear mobile safe-area controls in landscape.");
-assert.equal(launcherSource.includes("safe-area-inset-right"), true, "The compact phone launcher must clear the right safe-area control.");
+assert.match(layoutSource, /\{children\}\s*<DznCommsLauncher \/>\s*<\/div>/, "Help belongs after page content and before the bottom navigation clearance.");
+assert.equal(launcherSource.includes("h-11 w-11"), true, "Compact launchers must preserve a stable touch target.");
+assert.equal(launcherSource.includes('data-home={pathname === "/"'), true, "The launcher must identify the homepage.");
+const mobileStyles = navigationStyles.split("@media (max-width: 900px), (pointer: coarse) and (max-height: 520px)")[1].split("@media")[0];
+assert.match(mobileStyles, /\.dzn-comms-launcher-root\[data-home\]\s*\{\s*display: none;/, "The phone homepage must defer to Chat and Help navigation.");
+assert.match(mobileStyles, /\.dzn-comms-launcher-root\s*\{[^}]*position: relative;\s*inset: auto;/, "All mobile pages must keep Help in flow without desktop offsets.");
+assert.match(mobileStyles, /scroll-margin-bottom: var\(--dzn-quick-nav-space/, "Opening help must clear quick navigation.");
+for (const edge of ["bottom", "left", "right"]) {
+  assert.match(mobileStyles, new RegExp("\\.dzn-comms-launcher-root\\s*\\{[^}]*safe-area-inset-" + edge), `The launcher must clear the ${edge} safe area.`);
+}
 assert.equal(launcherSource.includes('disclosure.open = false'), true, "The panel close control must close the native disclosure.");
 
 assert.equal(commsSource.includes('id="global-chat"'), true, "Global Chat must have a direct-link target.");
@@ -104,27 +117,10 @@ assert.equal(assistGuidesSource.includes('href: "/login?returnTo=%2Fdashboard", 
 assert.equal(publicAccessPolicy.includes("The browser-local DZN Assist may remain public"), true, "The public access policy must permit the released local-only support desk.");
 assert.equal(publicAccessPolicy.includes("Any account-aware or generative AI runtime remains a separate release"), true, "The public access policy must keep future AI runtime activation separate.");
 assert.equal(commsSource.includes('pb-24 pt-4 text-zinc-100 sm:pt-6'), true, "Comms must begin directly below the shared header without the old empty spacer.");
-assert.equal(commsSource.includes('xl:grid-cols-[15.5rem_minmax(0,1fr)_19rem]'), true, "The three-column Comms workspace must wait for an extra-wide desktop so the message rail remains readable on laptops.");
-assert.equal(commsSource.includes('xl:static xl:z-auto xl:w-auto xl:translate-x-0 xl:shadow-none'), true, "Both Comms side panels must remain usable drawers until the three-column layout has enough space.");
-assert.equal(commsSource.includes('className="dzn-comms-shell min-h-screen'), true, "The Comms route must expose a scoped layout hook without changing other DZN pages.");
-assert.equal(commsSource.includes('className="dzn-comms-message-wrap relative flex min-h-0 flex-1 flex-col'), true, "The message rail must occupy the conversation column above the composer.");
-assert.equal(commsSource.includes('className="dzn-comms-message-log h-'), true, "The existing accessible message log must remain the scroll target for unread and history behavior.");
-assert.equal(commsSource.includes('aria-expanded={leftDrawerOpen} aria-controls="dzn-comms-channel-drawer"'), true, "The channel drawer controls must expose their expanded state and destination.");
-assert.equal(commsSource.includes('aria-expanded={rightDrawerOpen} aria-controls="dzn-comms-network-drawer"'), true, "The network drawer controls must expose their expanded state and destination.");
-assert.equal(commsSource.includes('event.key !== "Escape"'), true, "Phone and tablet chat drawers must close with the Escape key.");
-assert.equal(navigationStylesSource.includes('body:has(.dzn-comms-shell) .dzn-mobile-quick-nav'), true, "The phone quick-navigation bar must not cover the Comms composer.");
-assert.equal(navigationStylesSource.includes('body:has(.dzn-comms-shell) .dzn-app-content'), true, "Comms must remove the global navigation spacer while keeping it scoped to the chat route.");
-assert.equal(navigationStylesSource.includes('height: calc(100dvh - 9.75rem);'), true, "The mobile chat workspace must track the available dynamic viewport height.");
-assert.equal(navigationStylesSource.includes('.dzn-comms-message-log {\n  height: auto;\n  min-height: 0;\n  max-height: none;\n  flex: 1 1 0%;'), true, "The message list must flex into the space left between channel controls and composer.");
-assert.equal(navigationStylesSource.includes('.dzn-comms-channel-summary {\n    display: none;'), true, "Phones must avoid duplicating the current channel name and description in the feed header.");
-assert.equal(navigationStylesSource.includes('env(safe-area-inset-bottom, 0px)'), true, "The composer must clear device safe areas when the site navigation is hidden.");
-assert.equal(navigationStylesSource.includes('.dzn-comms-drawer {\n  z-index: 110;\n  overscroll-behavior: contain;'), true, "The opened Comms drawers must stay above the shared header and avoid scroll chaining.");
-assert.equal(navigationStylesSource.includes('.dzn-comms-updates-panel {\n  min-height: 0;\n  flex: 1 1 auto;\n  overflow-y: auto;'), true, "The official updates channel must stay scrollable inside the fitted workspace.");
-assert.equal(navigationStylesSource.includes('@media (max-height: 560px) and (max-width: 900px)'), true, "Short landscape viewports must use the scrollable chat fallback.");
-assert.equal(navigationStylesSource.includes('.dzn-comms-workspace {\n    height: auto;\n    min-height: 0;\n    overflow: visible;'), true, "Short screens must allow the workspace to grow instead of clipping its controls.");
-assert.equal(navigationStylesSource.includes('.dzn-comms-message-log {\n    height: 12rem;\n    min-height: 12rem;\n    max-height: none;'), true, "Short screens must preserve a usable scrollable message rail.");
+assert.equal(readSource("components/comms/chat.module.css").includes("@media (min-width: 1280px)"), true, "Reserve the persistent channel list for wide desktops.");
+assert.equal(commsSource.includes('xl:static xl:z-auto xl:w-auto xl:translate-x-0 xl:shadow-none'), true, "Chat rooms must remain a drawer on narrower screens.");
 assert.equal(commsSource.includes('text-violet-100 xl:hidden" aria-label="Open chat rooms"'), true, "Laptop readers must retain an explicit chat-rooms drawer control.");
-assert.equal(commsSource.includes('text-violet-100 xl:hidden" aria-label="Open event and server panel"'), true, "Laptop readers must retain an explicit event-and-server drawer control.");
+assert.equal(commsSource.includes('title="Events and servers" aria-label="Open event and server panel"'), true, "Laptop readers must retain an explicit event-and-server drawer control.");
 assert.equal(communityPageSource.includes("Open moderated DZN Global Chat"), true, "Default share metadata must describe the Comms destination accurately.");
 assert.equal(updatesPageSource.includes("DznUpdatesFeed"), true, "The official release feed must have a direct public page.");
 assert.equal(updatesSource.includes("source-controlled public release log"), true, "Official update entries must be source-controlled instead of fabricated chat activity.");
@@ -141,4 +137,3 @@ for (const forbidden of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "chat.completion
 }
 
 console.log("Comms discoverability tests passed.");
-

@@ -1,4 +1,4 @@
-import { autoCase, fresh, psServer } from "./fair-binding";
+import { autoCase, clearForVerification, fresh, psServer, uniqueConsoleProfile } from "./fair-binding";
 import { supplies } from "../../lib/vault-supplies";
 
 const active = `FROM player_game_identity_links l
@@ -8,15 +8,23 @@ const active = `FROM player_game_identity_links l
  JOIN player_game_identity_claims c ON c.user_id=l.user_id AND c.discord_id=l.discord_id AND c.player_id=l.player_id
     AND c.linked_server_id=l.linked_server_id AND c.status='approved' AND c.player_profile_id=l.player_profile_id
  WHERE l.user_id=a.user_id AND l.player_id=a.game_id AND l.status='active' AND l.revoked_at IS NULL
+ AND (p.discord_id IS NULL OR trim(p.discord_id)='' OR p.discord_id=l.discord_id)
  AND lower(trim(p.player_name))=lower(a.handle) AND ${psServer}`;
-const validLink = active + ` AND EXISTS (SELECT 1 FROM player_game_identity_proof_codes pc
+const exactMatch = `${uniqueConsoleProfile}
+ AND lower(trim(c.player_name))=lower(a.handle) AND lower(trim(l.player_name))=lower(a.handle)
+ AND NOT EXISTS (SELECT 1 FROM player_game_identity_links x
+   WHERE x.status='active' AND x.revoked_at IS NULL AND (
+     (x.player_id=p.player_id AND (x.user_id<>l.user_id OR x.discord_id<>l.discord_id))
+     OR (x.discord_id=l.discord_id AND x.player_id<>p.player_id)))
+ AND NOT EXISTS (SELECT 1 FROM player_profiles x WHERE
+   (x.player_id=p.player_id AND trim(x.discord_id)<>'' AND x.discord_id<>l.discord_id)
+   OR (x.discord_id=l.discord_id AND trim(x.player_id)<>'' AND x.player_id<>p.player_id))`;
+const validLink = active + ` AND ((${exactMatch}) OR EXISTS (SELECT 1 FROM player_game_identity_proof_codes pc
  WHERE pc.claim_id=c.id AND pc.linked_server_id=l.linked_server_id AND pc.status='consumed'
- AND pc.issued_by_user_id<>l.user_id AND pc.consumed_by_user_id=l.user_id)`;
-const eligible = `${fresh} AND a.held=0 AND EXISTS (SELECT 1 ${validLink})
- AND NOT EXISTS (SELECT 1 FROM dzn_fair_cases f WHERE f.user_id=a.user_id
- AND f.kind IN ('kills','switch') AND f.decision IS NULL)`;
+ AND pc.issued_by_user_id<>l.user_id AND pc.consumed_by_user_id=l.user_id))`;
+const eligible = `${fresh} AND ${clearForVerification} AND EXISTS (SELECT 1 ${validLink})`;
 
-// Count only continuous intervals observed on an independently proven server.
+// Count only continuous intervals observed on a verified server.
 // Adjacent samples across servers never count twice. Disconnections break an interval.
 const playSeconds = `(SELECT coalesce(sum(CASE WHEN lagServer=sid AND prevType='playerlist_entry'
  AND typ='playerlist_entry' AND t-prev BETWEEN 1 AND 360 THEN t-prev ELSE 0 END),0)
@@ -47,13 +55,21 @@ export async function standing(db: D1Database, id: string) {
     a.held, EXISTS (SELECT 1 FROM dzn_fair_cases f WHERE f.user_id=a.user_id AND f.kind IN ('switch','kills')
     AND f.decision IS NULL) AS paused, (${eligible}) AS verified, ${memberDays} AS days,
     CASE WHEN a.game_id IS NOT NULL THEN ${playSeconds} ELSE 0 END AS seconds,
-    (SELECT c.id ${active} AND NOT EXISTS (SELECT 1 FROM player_game_identity_proof_codes pc
-      WHERE pc.claim_id=c.id AND pc.status='consumed') LIMIT 1) AS previous
+    (SELECT c.id ${active} AND NOT coalesce((${exactMatch}),0) AND NOT EXISTS (SELECT 1 FROM player_game_identity_proof_codes pc
+      WHERE pc.claim_id=c.id AND pc.status='consumed') ORDER BY c.requested_at DESC LIMIT 1) AS previous,
+    EXISTS (SELECT 1 FROM player_game_identity_claims q JOIN users u ON u.id=q.user_id AND u.discord_id=q.discord_id
+      WHERE q.user_id=a.user_id AND q.status='pending' AND lower(trim(q.player_name))=lower(a.handle)) AS pending
     FROM dzn_fair_accounts a WHERE a.user_id=?`).bind(id).first<{
-      handle:string|null;checked_at:string|null;connected:number;held:number;paused:number;verified:number;days:number;seconds:number;previous:string|null;
+      handle:string|null;checked_at:string|null;connected:number;held:number;paused:number;verified:number;days:number;seconds:number;previous:string|null;pending:number;
     }>();
   const days = row?.days ?? (await db.prepare("SELECT CAST(julianday('now')-julianday(created_at) AS INTEGER) days FROM users WHERE id=?").bind(id).first<{days:number}>())?.days ?? 0;
-  return { ...row, days, tier:row?.held || row?.paused ? "Review" : !row?.verified ? "Explorer" :
+  const proof = row?.previous && row.connected && !row.held && !row.paused && !row.verified
+    ? await db.prepare(`SELECT pc.expires_at FROM player_game_identity_proof_codes pc
+        JOIN player_game_identity_claims c ON c.id=pc.claim_id AND c.linked_server_id=pc.linked_server_id
+        WHERE c.id=? AND c.user_id=? AND pc.status='active' AND pc.issued_by_user_id<>c.user_id
+        AND datetime(pc.expires_at)>CURRENT_TIMESTAMP ORDER BY datetime(pc.expires_at) DESC LIMIT 1`)
+        .bind(row.previous,id).first<{expires_at:string}>() : null;
+  return { ...row, proofExpires:proof?.expires_at ?? null, days, tier:row?.held || row?.paused ? "Review" : !row?.verified ? "Explorer" :
     days>=7 && row.seconds>=18000 ? "Trusted" : "Verified" };
 }
 
