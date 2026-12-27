@@ -22,7 +22,8 @@ function card(id: string, name: string, type: FieldType, edition: string, weathe
   };
 }
 
-export const fieldSeries = [
+// Existing supply edition artwork is indexed into this fixed set by finish and case.
+export const originalFieldSeries = [
   card("toxic-crown", "Toxic Crown", "supporter_pack", "Gas zone · Tier God", "gold", "#dbfb46", 59, 28, 0.8),
   card("seraph-station", "Seraph Station", "supporter_pack", "Astral Division · Seraph", "signal", "#4af5ff", 58, 29, 0.8),
   card("blue-static", "Blue Static", "supporter_pack", "Bunker watch · Tier God", "mist", "#59d8ff", 55, 18, 0.5),
@@ -42,6 +43,22 @@ export const fieldSeries = [
   card("red-extraction", "Red Extraction", "event_presentation_theme", "Elektro · Evacuation", "ember", "#ff433d", 48, 22, 0.8),
   card("firebreak", "Firebreak", "event_presentation_theme", "Balota · Last stand", "ember", "#ff803a", 61, 20, 0.5),
 ] as const;
+export const fieldSeries = [
+  ...originalFieldSeries,
+  card("redline", "Redline", "event_presentation_theme", "Ranked · Break through", "ember", "#ff6030", 63, 29, 0.8),
+  card("dead-quiet", "Dead Quiet", "calling_card_pack", "Ranked · Viaduct", "forest", "#e9cf42", 37, 30, 0.8),
+  card("switchback", "Switchback", "group_branding_pack", "Ranked · Canal run", "mist", "#3cebdc", 45, 20, 0.8),
+  card("permafrost", "Permafrost", "supporter_pack", "Ranked · Glacial fault", "frost", "#51ddff", 55, 36, 0.8),
+  card("iron-guard", "Iron Guard", "calling_card_pack", "Glory · The arena", "gold", "#ffc866", 49, 34, 0.8),
+  card("petal-fall", "Petal Fall", "event_presentation_theme", "Glory · Flooded shrine", "storm", "#ff8fb9", 54, 30, 0.8),
+  card("last-light", "Last Light", "chat_cosmetic_pack", "Glory · Storm beacon", "mist", "#ff5441", 43, 36, 0.8),
+  card("solar-reign", "Solar Reign", "supporter_pack", "Glory · Crown of light", "gold", "#ffbc45", 50, 27, 0.8),
+  card("dust-run", "Dust Run", "group_branding_pack", "Aftermath · Outriders", "ember", "#ffac36", 60, 38, 0.8),
+  card("lockbreaker", "Lockbreaker", "calling_card_pack", "Aftermath · Midnight raid", "storm", "#ffa23c", 46, 30, 0.8),
+  card("the-undertow", "The Undertow", "profile_theme", "Aftermath · Salvage dive", "mist", "#39d2ed", 30, 39, 0.8),
+  card("arc-monarch", "Arc Monarch", "supporter_pack", "Aftermath · Coil chamber", "signal", "#dc79ff", 52, 32, 0.8),
+] as const;
+
 export type FieldDesign = (typeof fieldSeries)[number];
 
 export type CardArt = Pick<FieldDesign, "key" | "name" | "image" | "video" | "previewVideo" | "aspect" | "weather" | "colour" | "x" | "y">;

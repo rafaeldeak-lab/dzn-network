@@ -1,7 +1,7 @@
 import { weaponSkin } from "@/lib/armoury";
 import { ArtMotion } from "./art-motion";
 import { editionArt } from "@/lib/crate-editions";
-import { fieldSeries } from "@/lib/store-field-series";
+import { originalFieldSeries } from "@/lib/store-field-series";
 import type { CSSProperties } from "react";
 import type { VaultCatalogItem } from "@/lib/vault";
 import { supplyCaseFor, supplyCases, type SupplyCase } from "@/lib/vault-supplies";
@@ -89,7 +89,7 @@ export function backdropArt(item: VaultCatalogItem) {
   const signature = edition?.signature;
   const path = item.kind === "scene" ? item.artUrl : !box ? undefined : signature
     ? "/store/cards/field/"+signature.portrait+".webp" : edition
-    ? fieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % fieldSeries.length].image
+    ? originalFieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % originalFieldSeries.length].image
     : "/store/cards/field/" + box.card + ".webp";
   return path;
 }
@@ -116,7 +116,7 @@ export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: bo
   if (edition) {
     Object.assign(style, { "--case": finishes[edition.finish][0], "--finish": finishes[edition.finish][1],
       "--portrait": edition.signature ? `url("/store/cards/field/${edition.signature.portrait}.webp")`
-        : `url("${fieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % fieldSeries.length].image}")` });
+        : `url("${originalFieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % originalFieldSeries.length].image}")` });
   }
   return <span aria-hidden="true" data-grade={edition?.tier.id} className="dzn-supply-art" style={style} data-kind={item.kind} data-motion={motion}>
     {edition?.signature ? <span className="dzn-signature">
