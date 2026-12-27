@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "seraph-station-cannon",
+    publishedAt: "2026-12-27",
+    audience: "Everyone",
+    category: "Website",
+    title: "Seraph Station opens fire",
+    summary: "Open Seraph Station in the Store or Player Vault to see its rotary cannon sweep across the card, with bursts of tracer fire, falling brass and drifting smoke.",
+    href: "/store",
+  },
+  {
     id: "store-card-animations",
     publishedAt: "2026-12-27",
     audience: "Everyone",
