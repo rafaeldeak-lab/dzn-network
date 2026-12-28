@@ -1,4 +1,5 @@
 import { requireDb } from "./db";
+import { matchesXboxRentalScope } from "./private-xbox";
 import { canUseProFeature, getListingLimits, normalizeListingPlanKey } from "./plans";
 import type { Env } from "./types";
 
@@ -54,6 +55,31 @@ export function automationBillingEligibilitySql(alias: "paid" | "automation_enti
       AND lower(COALESCE(${alias}.status, 'inactive')) IN ('free', 'inactive')))`;
 }
 
+// Public listing ID only. The original owner, Discord guild and rental must
+// also match the existing Xbox pilot fingerprint before every operation.
+export const XBOX_ADVERT_SERVER_ID = "fd5b17ba-6574-48b5-ba06-fe878d1eb5f9";
+export type AutomationAccessSource = "billing" | "complimentary_showcase" | "advert_free";
+
+// A Free scheduling exception, never a Pro showcase, a new billing period or
+// a grant to a Discord guild. An ordinary eligible subscription takes precedence.
+const XBOX_ADVERT_CANDIDATE = `FROM linked_servers AS advert
+  WHERE advert.id = ?
+    AND advert.status = 'live' AND COALESCE(advert.merged_into_server_id, '') = ''
+    AND advert.lifecycle_status IN ('active_live','active_degraded','nitrado_upstream_down','stale_monitoring')
+    AND lower(advert.game) IN ('dayzxb','dayz') AND lower(advert.platform) = 'xbox'
+    AND EXISTS (SELECT 1 FROM discord_guilds dg WHERE dg.guild_id = advert.guild_id
+      AND dg.owner_user_id = advert.user_id AND dg.is_owner = 1)
+    AND NOT EXISTS (SELECT 1 FROM server_subscriptions paid
+      WHERE paid.guild_id = advert.guild_id AND ${automationBillingEligibilitySql("paid")})`;
+
+export async function hasXboxAdvertAccess(env: Env, serverId: string) {
+  if (serverId !== XBOX_ADVERT_SERVER_ID) return false;
+  const row = await requireDb(env).prepare(
+    `SELECT advert.user_id, advert.guild_id, advert.nitrado_service_id ${XBOX_ADVERT_CANDIDATE}`,
+  ).bind(serverId).first<{ user_id: string; guild_id: string; nitrado_service_id: string }>();
+  return !!row && await matchesXboxRentalScope(row.user_id, row.guild_id, row.nitrado_service_id);
+}
+
 export function showcaseAutomationEntitlementCteSql() {
   return `WITH complimentary_automation_entitlements AS (
     SELECT entitlement_server.id AS linked_server_id, entitlement_server.guild_id,
@@ -68,6 +94,9 @@ export function showcaseAutomationEntitlementCteSql() {
           AND lower(COALESCE(paid_pro.status, '')) IN ('active', 'trialing')
           AND lower(COALESCE(paid_pro.plan_key, '')) IN ('pro', 'premium', 'network', 'partner')
       )
+    UNION ALL
+    SELECT advert.id, advert.guild_id, 'free', 'free', 'advert_free'
+    ${XBOX_ADVERT_CANDIDATE}
   ),
   automation_entitlements AS (
     SELECT paid_server.id AS linked_server_id, paid.guild_id, paid.plan_key, paid.status,
@@ -86,7 +115,7 @@ export function showcaseAutomationEntitlementCteSql() {
 }
 
 export function showcaseAutomationEntitlementBindings() {
-  return [NUKETOWN_SHOWCASE_SCOPE.linkedServerId, ...showcaseScopeBindings()];
+  return [NUKETOWN_SHOWCASE_SCOPE.linkedServerId, ...showcaseScopeBindings(), XBOX_ADVERT_SERVER_ID];
 }
 
 type BillingInput = { plan_key: string | null; subscription_status: string | null; observed_at?: string | null };

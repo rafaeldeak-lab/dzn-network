@@ -2,6 +2,8 @@ import { onRequest as publicMap } from "../functions/api/public/server-map";
 import assert from "node:assert/strict";
 import { publicServerStatusPresentation } from "../lib/public-server-status";
 import { randomUUID } from "node:crypto";
+import { mock } from "node:test";
+import { hasXboxAdvertAccess, XBOX_ADVERT_SERVER_ID } from "../functions/_lib/server-showcase-access";
 import { readFileSync, readdirSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -32,6 +34,8 @@ import { createServerWarChallenge, getOwnerServerWarsPayload, getServerWarOppone
 import { processServerMatchmakingOptIn } from "../functions/_lib/ctf-tournaments";
 import {
   getAutomationContextForLinkedServer,
+  claimAutomationServerExecution,
+  getDiscordPublishingContextForLinkedServer,
   getAutomationHealth,
   getDueAdmAutomationServers,
   getDueAdmDiscoveryAutomationServers,
@@ -564,6 +568,84 @@ async function run() {
 
     const unrelated = await resolveAuthorizedEventCreationHost(creatorEnv, actor, "same-guild-other-server");
     assert.equal(unrelated.ok, false);
+  });
+  await test("Xbox advert receives Free tracking only on its original rental, never guild or owner access", async ({ db, env }) => {
+    const id = XBOX_ADVERT_SERVER_ID;
+    const service = "synthetic-advert";
+    db.sqlite.prepare("UPDATE discord_guilds SET is_owner = 1 WHERE guild_id = ?").run(scope.guildId);
+    db.sqlite.prepare("UPDATE server_subscriptions SET plan_key = 'starter' WHERE guild_id = ?").run(scope.guildId);
+    db.sqlite.prepare(`UPDATE linked_servers SET id = ?, game = 'dayzxb', platform = 'Xbox',
+      nitrado_service_id = ? WHERE id = 'same-guild-other-server'`).run(id, service);
+    const claim = () => claimAutomationServerExecution(env, { id, access_source: "advert_free" });
+    assert.equal((await claim()).ok, false, "a different owner/rental tuple fails even on the pinned ID");
+    // Stand in for the private routing fingerprint for just this synthetic tuple.
+    const tuple = JSON.stringify([actor.id, scope.guildId, service]);
+    const fingerprint = readFileSync("functions/_lib/private-xbox.ts", "utf8").match(/const ownerGuildRental = "([^"]+)"/)?.[1];
+    assert.ok(fingerprint);
+    const original = crypto.subtle.digest.bind(crypto.subtle);
+    const digest = mock.method(crypto.subtle, "digest", async (algorithm: AlgorithmIdentifier, data: BufferSource) => {
+      if (algorithm === "SHA-256" && new TextDecoder().decode(data) === tuple) {
+        return Uint8Array.from(Buffer.from(fingerprint, "base64url")).buffer;
+      }
+      return original(algorithm, data);
+    });
+    try {
+      assert.ok(await hasXboxAdvertAccess(env, id));
+      assert.equal((await claim()).ok, true);
+      for (const otherId of [scope.linkedServerId, "same-owner-other-guild", "foreign-owner-server"]) {
+        assert.equal((await claimAutomationServerExecution(env, { id: otherId, access_source: "advert_free" })).ok, false);
+      }
+      const selectors = [
+        await getDueStatusAutomationServers(env, 10), await getDueMetadataRefreshServersFast(env, 10),
+        await getDueAdmDiscoveryAutomationServers(env, 10), await getDueAdmAutomationServers(env, 10, 600000),
+      ];
+      for (const rows of selectors) {
+        const matching = rows.filter(row => row.guild_id === scope.guildId);
+        assert.deepEqual(matching.map(r => [r.id, r.plan_key, r.subscription_status, r.access_source]), [[id, "free", "free", "advert_free"]]);
+      }
+      const selected = await selectAdmWorkerServer(env, "free-advert");
+      assert.deepEqual([selected?.id, selected?.plan_key, selected?.access_source], [id, "free", "advert_free"]);
+      const context = await getAutomationContextForLinkedServer(env, id);
+      assert.equal(context?.showcaseAccess.billingStatus, "canceled");
+      assert.equal(context?.showcaseAccess.grantId, null);
+      assert.equal(context?.showcaseAccess.listing.listingPlanKey, "free");
+      assert.equal((await getDiscordPublishingContextForLinkedServer(env, id))?.discordPublishingEligible, false);
+      const status = await invoke(admAutomationStatus, env, actor, "GET", undefined, id);
+      assert.equal(status.status, 200);
+      const result = await status.json() as { plan: { plan_key: string; access_source: string; subscription_status: string }; problem_flags: string[] };
+      assert.equal(result.plan.plan_key, "free");
+      assert.equal(result.plan.access_source, "advert_free");
+      assert.equal(result.plan.subscription_status, "canceled");
+      assert.ok(!result.problem_flags.includes("automation_access_inactive"));
+      const debug = await getPublicCacheDebugForServer(env, id);
+      assert.equal(debug.plan_key, "free");
+      assert.ok(!debug.problem_flags.includes("subscription_not_active"));
+      const health = await getAutomationHealth(env);
+      assert.equal(health.due_server_diagnostics.find(row => row.linked_server_id === id)?.plan_key, "free");
+      const trialHealth = await invoke(dashboardHealth, env, actor, "GET", undefined, id);
+      assert.equal(trialHealth.status, 200);
+      assert.equal((await trialHealth.json() as { current_plan: string }).current_plan, "free");
+      const tick = await runAdmWorkerSyncTick({ ...env, MOCK_NITRADO: "true" }, {
+        skipMetadataRefresh: true, maxRuntimeMs: 5_000,
+      });
+      assert.equal(tick.selected_linked_server_id, id);
+      const state = db.sqlite.prepare(`SELECT last_adm_discovery_check_at, next_adm_discovery_due_at,
+        last_adm_pull_at, next_adm_pull_due_at FROM server_sync_state WHERE guild_id = ?`).get(scope.guildId);
+      const minutes = (next: unknown, last: unknown) => Math.round((Date.parse(String(next)) - Date.parse(String(last))) / 60_000);
+      assert.equal(minutes(state?.next_adm_discovery_due_at, state?.last_adm_discovery_check_at), 60);
+      assert.equal(minutes(state?.next_adm_pull_due_at, state?.last_adm_pull_at), 1440);
+      assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM server_showcase_grants").get()?.n, 0);
+      assert.equal(db.sqlite.prepare("SELECT status FROM server_subscriptions WHERE guild_id=?").get(scope.guildId)?.status, "canceled");
+      for (const [column, replacement] of [["nitrado_service_id","replacement"],["user_id",other.id],["guild_id","other"],["status","deleted"],["platform","PSN"],["lifecycle_status","archived_hidden"],["merged_into_server_id",scope.linkedServerId]]) {
+        db.sqlite.exec("SAVEPOINT changed_scope");
+        db.sqlite.prepare(`UPDATE linked_servers SET ${column}=? WHERE id=?`).run(replacement,id);
+        assert.equal((await claim()).ok, false, column);
+        db.sqlite.exec("ROLLBACK TO changed_scope; RELEASE changed_scope");
+      }
+      db.sqlite.prepare("UPDATE server_subscriptions SET status='active' WHERE guild_id=?").run(scope.guildId);
+      assert.equal((await claim()).ok, false);
+      assert.equal((await getAutomationContextForLinkedServer(env, id))?.accessSource, "billing");
+    } finally { digest.mock.restore(); }
   });
   await test("exact grant schedules only NukeTown status and ADM work without fabricating billing", async ({ db, env }) => {
     assert.equal((await getDueStatusAutomationServers(env, 10)).some((row) => row.id === scope.linkedServerId), false);

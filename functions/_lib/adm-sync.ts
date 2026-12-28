@@ -46,6 +46,7 @@ import {
 import { getActiveNitradoRateLimit } from "./nitrado-diagnostics";
 import { normalizePlanKey, type PlanKey } from "./plans";
 import {
+  type AutomationAccessSource,
   automationBillingEligibilitySql,
   isMissingShowcaseSchema,
   showcaseAutomationEntitlementBindings,
@@ -76,7 +77,7 @@ function isAutomationExecutionClaimError(error: unknown): error is AutomationExe
 async function requireAutomationExecutionClaim(
   env: Env,
   linkedServerId: string,
-  accessSource?: "billing" | "complimentary_showcase",
+  accessSource?: AutomationAccessSource,
 ) {
   if (!accessSource) return;
   const claim = await claimAutomationServerExecution(env, { id: linkedServerId, access_source: accessSource });
@@ -3290,7 +3291,7 @@ export async function planAdmBackfillJobsForServer(
     chunksToProcess?: number;
     scheduledBudgeted?: boolean;
     skipMetadataRefresh?: boolean;
-    automationAccessSource?: "billing" | "complimentary_showcase";
+    automationAccessSource?: AutomationAccessSource;
     automationPlanKey?: PlanKey;
   } = {},
 ): Promise<AdmBackfillPlanResult> {
@@ -3301,7 +3302,8 @@ export async function planAdmBackfillJobsForServer(
   if (!linkedServer || linkedServer.user_id !== userId) throw new Error("No linked server found");
   const scope = verifyAdmServerScope(linkedServer, crypto.randomUUID());
   const scheduledBudgeted = options.scheduledBudgeted === true;
-  const effectivePlanKey = options.automationAccessSource === "complimentary_showcase" && options.automationPlanKey
+  const effectivePlanKey = options.automationAccessSource === "advert_free" ? "free"
+    : options.automationAccessSource === "complimentary_showcase" && options.automationPlanKey
     ? normalizePlanKey(options.automationPlanKey)
     : linkedServer.plan_key;
   const admBudget = getAdmInvocationBudget(env);
@@ -6614,7 +6616,7 @@ export async function runAdmDiscoveryForLinkedServer(
   env: Env,
   userId: string,
   linkedServerId: string,
-  options: { automationAccessSource?: "billing" | "complimentary_showcase" } = {},
+  options: { automationAccessSource?: AutomationAccessSource } = {},
 ): Promise<AdmDiscoveryResult> {
   await ensureAdmSyncSchema(env);
   const linkedServer = await getOwnedLinkedServer(env, userId, linkedServerId);
@@ -6741,7 +6743,7 @@ type AdmWorkerSelectedServer = SyncLinkedServer & {
   guild_id: string;
   plan_key: string | null;
   subscription_status: string | null;
-  access_source?: "billing" | "complimentary_showcase";
+  access_source?: AutomationAccessSource;
   current_players: number | null;
   max_players: number | null;
   player_count_status: string | null;
@@ -10497,7 +10499,7 @@ async function getReadableAdmFilesForLinkedServer(
     maxReadAttemptsPerFile?: number;
     adminLogsFirst?: boolean;
     budget?: AdmInvocationBudget;
-    automationAccessSource?: "billing" | "complimentary_showcase";
+    automationAccessSource?: AutomationAccessSource;
   } = {},
 ): Promise<{ files: ReadableAdmFileForSync[]; candidates: DiscoveredAdmFileForSync[]; filesFound: number; newestAdmFileName: string | null; apiStatus: string; message: string; readErrors: string[]; readError: string | null }> {
   const isMock = options.isMock ?? isMockNitrado(env.MOCK_NITRADO);
@@ -10600,7 +10602,7 @@ async function readSpecificAdmFileForBackfill(
   linkedServer: SyncLinkedServer,
   candidate: DiscoveredAdmFileForSync,
   budget: AdmInvocationBudget = getAdmInvocationBudget(env),
-  automationAccessSource?: "billing" | "complimentary_showcase",
+  automationAccessSource?: AutomationAccessSource,
 ): Promise<{
   file: ReadableAdmFileForSync | null;
   error: string | null;
@@ -10734,7 +10736,7 @@ async function retryUnreadableAdmFileStatesForServer(
     limit: number;
     onlyLatest?: boolean;
     budget?: AdmInvocationBudget;
-    automationAccessSource?: "billing" | "complimentary_showcase";
+    automationAccessSource?: AutomationAccessSource;
   },
 ): Promise<{
   createdJobs: AdmImportJobProgressResult[];
