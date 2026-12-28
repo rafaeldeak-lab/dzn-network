@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "responsive-site-menu",
+    publishedAt: "2026-12-28",
+    audience: "Everyone",
+    category: "Website",
+    title: "More room for the navigation menu",
+    summary: "Chat & Help, notifications and account controls now stay separate on shorter screens. Scroll the menu to reach every option, even with larger text or your phone turned sideways.",
+    href: "/servers",
+  },
+  {
     id: "space-theme-proportions",
     publishedAt: "2026-12-28",
     audience: "Everyone",
