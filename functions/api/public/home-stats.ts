@@ -1,4 +1,6 @@
 import { listingMode } from "../../../lib/server-modes";
+import { publicServerPlatform } from "../../../lib/public-server-platform";
+import { resolveDznMapConfig } from "../../_lib/map-configs";
 import { PLAYER_RANKED_DEATHS_JOIN, RANKED_DEATHS_SQL } from "../../_lib/ranked-deaths";
 import { getRankedBuildServers } from "../../_lib/build-events";
 import type { PublicBuildLeaderboardRow } from "../../_lib/build-events";
@@ -147,6 +149,7 @@ export type MapNodeRow = {
   region: string | null;
   platform: string | null;
   map_name: string | null;
+  last_processed_file?: string | null;
   geo_latitude: number | null;
   geo_longitude: number | null;
   geo_country: string | null;
@@ -296,6 +299,12 @@ function publicMapPlatform(value: unknown) {
   return null;
 }
 
+// Publish canonical map labels only. Never forward an arbitrary mission or cached string.
+function publicMapFields(value: unknown) {
+  const map = resolveDznMapConfig(value);
+  return map ? { map_label: map.key === "chernarusplus" ? "Chernarus" : map.displayName } : {};
+}
+
 export function sanitizePublicHomeStatsSnapshot<T>(payload: T): T {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return payload;
   const record = payload as Record<string, unknown>;
@@ -314,6 +323,7 @@ export function sanitizePublicHomeStatsSnapshot<T>(payload: T): T {
       display_name: firstString(node.display_name, node.name) ?? "Unnamed DZN Server",
       slug: firstString(node.slug),
       platform: publicMapPlatform(node.platform),
+      ...publicMapFields(node.map_label),
       mode: normalizeText(firstString(node.mode, node.server_type), "UNKNOWN"),
       server_type: normalizeText(firstString(node.server_type, node.mode), "UNKNOWN"),
       status: node.status === "active" ? "active" : "pending",
@@ -854,7 +864,8 @@ async function getPreviewMapNodes(db: D1Database) {
         COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_mode, ''), linked_servers.server_type) AS server_type,
         linked_servers.region,
         linked_servers.platform,
-        linked_servers.map_name,
+        COALESCE(NULLIF(linked_servers.map_name, ''), linked_servers.mission) AS map_name,
+        adm_sync_state.last_processed_file,
         linked_servers.geo_latitude,
         linked_servers.geo_longitude,
         linked_servers.geo_country,
@@ -1411,7 +1422,8 @@ async function getMapNodes(db: D1Database) {
         COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_mode, ''), linked_servers.server_type) AS server_type,
         linked_servers.region,
         linked_servers.platform,
-        linked_servers.map_name,
+        COALESCE(NULLIF(linked_servers.map_name, ''), linked_servers.mission) AS map_name,
+        adm_sync_state.last_processed_file,
         linked_servers.geo_latitude,
         linked_servers.geo_longitude,
         linked_servers.geo_country,
@@ -1488,7 +1500,8 @@ export function buildPublicMapNodeFromRow(row: MapNodeRow, index = 0, coordinate
     name: serverName,
     display_name: serverName,
     slug: row.public_slug,
-    platform: publicMapPlatform(row.platform),
+    platform: publicMapPlatform(row.platform) ?? publicMapPlatform(publicServerPlatform(null, row.last_processed_file)),
+    ...publicMapFields(row.map_name),
     mode: normalizeText(row.server_type, "UNKNOWN"),
     server_type: normalizeText(row.server_type, "UNKNOWN"),
     status: active ? "active" : "pending",

@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "frontline-live-feed",
+    publishedAt: "2026-12-28",
+    audience: "Everyone",
+    category: "Website",
+    title: "Frontline brings the live feed to life",
+    summary: "Top servers now have animated scenes and rank medals. Sign in to see scores and a colour-coded timeline. Select a server card to filter recent activity, or open its name to view its profile.",
+    href: "/#feed",
+  },
+  {
     id: "store-vault-card-motion",
     publishedAt: "2026-12-28",
     audience: "Players",
