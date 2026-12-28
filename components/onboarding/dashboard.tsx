@@ -1,5 +1,7 @@
 "use client";
 
+import { OwnerWorkspace, Watchtower } from "./owner-workspace";
+import styles from "./owner-workspace.module.css";
 import { nitradoStatusLabel, publicServerStatusEvidence } from "@/lib/public-server-status";
 import { serverModeLabel } from "@/lib/server-modes";
 import { CurrencyNote, PriceCopy } from "../billing/local-price";
@@ -53,7 +55,6 @@ import {
 } from "@/lib/dashboard-action-recovery";
 
 import { BadgeShowcase, ServerCardBadges, ServerProfileFrame, ServerThemeBanner } from "@/components/badges/server-visuals";
-import { DznLogo } from "@/components/dzn/dzn-logo";
 import { DznPulseBell, DznPulseProvider } from "@/components/dzn-pulse/dzn-pulse-provider";
 import { getServerVisualShowcase } from "@/lib/badges/visuals";
 import { buildServerBadgeCollection } from "@/lib/badges/rules";
@@ -444,10 +445,8 @@ export function Dashboard() {
 function DashboardFrame({ children }: { children: React.ReactNode }) {
   return (
     <DznPulseProvider enablePopups enableAccountDecisionPopups>
-      <main className="relative min-h-screen overflow-hidden bg-[#02030a] text-white">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_16%_12%,rgba(139,92,246,0.26),transparent_30%),radial-gradient(circle_at_78%_18%,rgba(14,165,233,0.14),transparent_28%),linear-gradient(180deg,#02030a_0%,#07101f_52%,#02030a_100%)]" />
-        <div className="scanline absolute inset-0 opacity-20" />
-        <div className="relative z-10">
+      <main className={styles.frame}>
+        <div className="relative">
           {children}
         </div>
       </main>
@@ -3467,7 +3466,6 @@ function ServerDashboard({
     });
   }
 
-  const selectedServerLabel = serverDisplayName;
   const currentPlanName = effectivePlanLabel;
   const selectedServerHealth = effectiveDashboardHealth?.source === "local_fallback"
     ? null
@@ -3645,325 +3643,304 @@ function ServerDashboard({
     syncStatus?.active_adm_import_job ?? null,
   );
 
+  const currentSection = tabItems.find((item) => item.key === activeTab)?.label ?? "Overview";
+  const countNote = playerCountStatusLabel === "Fresh" ? `Nitrado · ${playerCountCheckedLabel}`
+    : `${playerCountStatusLabel} · ${playerCountCheckedLabel}`;
+  const needsSyncReview = syncHealth.status === "error" || syncHealth.status === "pending";
+  const nextCheck = setupChecks.slice(0, 7).find(([, done]) => !done);
+
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[250px_minmax(0,1fr)]">
-      <aside className="border-b border-white/10 bg-[#050913]/85 p-4 backdrop-blur-xl lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
-        <div className="flex items-center justify-between gap-3 lg:block">
-          <DznLogo compact />
-          <DznPulseBell className="lg:hidden" />
-        </div>
-        <div className="mt-5 rounded-xl border border-violet-300/20 bg-violet-400/10 p-3">
-          <p className="text-[10px] font-black uppercase text-violet-200/75">Selected Server</p>
-          <p className="mt-1 truncate text-sm font-black text-white">{selectedServerLabel}</p>
-          <div className="mt-2 flex items-center gap-2 text-[11px] font-bold text-emerald-200">
-            <span className="h-2 w-2 rounded-full bg-emerald-300 shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
-            {statsSyncActive ? "ADM Synced" : `Listing ${formatServerStatus(server.status)}`}
-          </div>
-        </div>
-        <DashboardPackageGuide
-          packageState={dashboardPackage}
-          onBilling={() => setActiveTab("billing")}
-          onProTools={() => setActiveTab("discord-posts")}
-        />
-        <nav className="mt-5 grid gap-2">
+    <OwnerWorkspace
+      section={currentSection}
+      navigation={<>
+        <p className={styles.kicker}>Server dashboard</p>
+        <nav className={styles.nav} aria-label="Server dashboard">
           {tabItems.map((item) => (
             <button
               key={item.key}
               type="button"
+              title={item.detail}
+              aria-current={activeTab === item.key ? "page" : undefined}
               onClick={() => setActiveTab(item.key)}
-              className={`flex items-start gap-3 rounded-xl border px-3 py-3 text-left text-sm font-bold transition ${activeTab === item.key ? "border-violet-300/40 bg-violet-500/24 text-white shadow-[0_0_28px_rgba(139,92,246,0.18)]" : "border-transparent bg-transparent text-zinc-400 hover:border-white/10 hover:bg-white/[0.04] hover:text-white"}`}
             >
-              <span className="mt-0.5 shrink-0">{item.icon}</span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-start justify-between gap-2">
-                  <span className="min-w-0 truncate">{item.label}</span>
-                  {renderDashboardTabAccessBadge(item.access, dashboardPackage.tier)}
-                </span>
-                <span className="mt-1 block text-[11px] font-bold leading-4 text-zinc-500">{item.detail}</span>
-              </span>
+              {item.icon}
+              {item.label}
+              {item.access === "mixed_pro" ? renderDashboardTabAccessBadge(item.access, dashboardPackage.tier) : null}
             </button>
           ))}
         </nav>
-        <div className="mt-6 rounded-xl border border-white/10 bg-black/24 p-3">
-          <p className="text-xs font-black uppercase text-zinc-200">Need help?</p>
-          <p className="mt-2 text-xs leading-5 text-zinc-500">Everything you need to manage your server.</p>
-          <Link href="/setup#review-test" className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-3 py-2 text-[10px] font-black uppercase text-white">View Setup Guide</Link>
-          <a href={DZN_PUBLIC_DISCORD_INVITE_URL} target="_blank" rel="noreferrer" className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-black uppercase text-zinc-100">Support Discord</a>
-          {ownerDiscordAccessUiEnabled ? <Link href="/discord-owner-access" className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-300/[0.07] px-3 py-2 text-[10px] font-black uppercase text-cyan-100">Request owner Discord access</Link> : null}
+        <details className={styles.package}>
+          <summary><ShieldCheck size={17} /> {dashboardPackage.title}<ChevronDown size={15} /></summary>
+          <DashboardPackageGuide
+            packageState={dashboardPackage}
+            onBilling={() => setActiveTab("billing")}
+            onProTools={() => setActiveTab("discord-posts")}
+          />
+        </details>
+        <div className={styles.help}>
+          <Link href="/setup#review-test"><LifeBuoy size={16} /> Setup guide</Link>
+          <a href={DZN_PUBLIC_DISCORD_INVITE_URL} target="_blank" rel="noreferrer">Support Discord <ExternalLink size={15} /></a>
         </div>
-      </aside>
-      <div className="min-w-0">
-        <header className="sticky top-0 z-20 border-b border-white/10 bg-[#030711]/88 px-4 py-3 backdrop-blur-xl sm:px-5">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <label className="relative grid gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 md:min-w-[260px]">
-              <span className="text-[9px] font-black uppercase text-zinc-500">Selected Server</span>
-              <select
-                value={selectedServerId ?? server.id}
-                onChange={(event) => onSelectServer(event.target.value)}
-                className="appearance-none bg-transparent pr-8 text-sm font-black text-white outline-none"
-                aria-label="Select dashboard server"
-              >
-                {servers.map((item) => (
-                  <option key={item.id} value={item.id} className="bg-[#080b16] text-white">
-                    {formatPublicServerNameFromCandidates([item.display_name, item.hostname, item.server_name, item.nitrado_service_name], "DZN server")}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 text-zinc-400" />
-            </label>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link href="/servers" className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-black uppercase text-zinc-200">View Network</Link>
-              <Link href="/owner/player-game-identity-claims" className="rounded-lg border border-cyan-300/25 bg-cyan-300/10 px-3 py-2 text-[10px] font-black uppercase text-cyan-50">Review Player Stat Links</Link>
-              <Link href="/setup" className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-black uppercase text-zinc-200">Setup</Link>
-              <DznPulseBell />
-              <button type="button" onClick={onLogout} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-black uppercase text-zinc-200">
-                <LogOut className="h-4 w-4" /> Logout
-              </button>
-            </div>
-          </div>
-        </header>
-        <div className="space-y-5 px-4 py-5 sm:px-5 xl:px-6">
+      </>}
+      picker={
+        <label className={styles.picker}>
+          <Server size={18} aria-hidden="true" />
+          <select
+            value={selectedServerId ?? server.id}
+            onChange={(event) => {
+              window.scrollTo({ top: 0, behavior: "instant" });
+              onSelectServer(event.target.value);
+            }}
+            className="appearance-none bg-transparent pr-8 text-sm font-black text-white outline-none"
+            aria-label="Select dashboard server"
+          >
+            {servers.map((item) => (
+              <option key={item.id} value={item.id} className="bg-[#080b16] text-white">
+                {formatPublicServerNameFromCandidates([item.display_name, item.hostname, item.server_name, item.nitrado_service_name], "DZN server")}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={17} aria-hidden="true" />
+        </label>
+      }
+      tools={
+        <div className={styles.tools}>
+          <Link href="/owner/player-game-identity-claims"><Users size={16} /> Review player links</Link>
+          <Link href="/servers"><Compass size={16} /> View network</Link>
+          <Link href="/setup"><Settings size={16} /> Setup</Link>
+          <button type="button" onClick={onLogout}><LogOut size={16} /> Logout</button>
+        </div>
+      }
+      alerts={<DznPulseBell />}
+    >
       <ActionProgressPanel action={dashboardAction} onDismiss={clearDashboardAction} />
       {activeTab === "overview" ? (
-      <>
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1.05fr)_minmax(440px,0.95fr)]">
-        <DashboardPanel className="p-4">
-          <div className="flex flex-col gap-4 md:flex-row md:items-stretch">
-            {server.guild_icon_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={server.guild_icon_url} alt="" className="h-28 w-full rounded-lg object-cover md:h-auto md:w-32" />
-            ) : (
-              <span className="grid h-28 w-full place-items-center rounded-lg border border-violet-300/20 bg-violet-500/15 text-4xl font-black md:h-auto md:w-32">
-                {(server.guild_name ?? "D")[0]}
-              </span>
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="truncate text-3xl font-black text-white">{serverDisplayName}</h1>
-                    <span className="rounded-md border border-emerald-300/25 bg-emerald-400/10 px-2 py-1 text-[10px] font-black uppercase text-emerald-100">
-                      {statsSyncActive ? "ADM Synced" : `Listing ${formatServerStatus(server.status)}`}
-                    </span>
-                    {server.public_slug ? (
-                      <span className="rounded-md border border-cyan-300/25 bg-cyan-400/10 px-2 py-1 text-[10px] font-black uppercase text-cyan-100">
-                        Public Listing Active
-                      </span>
-                    ) : null}
+        <>
+          <Watchtower>
+            <div className={styles.identity}>
+              {server.guild_icon_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={server.guild_icon_url} alt="" />
+              ) : <span>{serverDisplayName.slice(0, 1)}</span>}
+              <div>
+                <p className={styles.kicker}>{server.game ?? "DayZ"} <span> / </span> {effectiveServerMode}</p>
+                <h1>{serverDisplayName}</h1>
+              </div>
+            </div>
+            <div className={styles.signals}>
+              <HealthCard icon={<Server className="h-4 w-4" />} label="Game Server" value={gameServerStatus} tone={gameServerStatusTone} />
+              <HealthCard icon={<DatabaseZap size={16} />} label="Logs" value={needsSyncReview ? dashboardSyncBanner.title : overviewAdmSyncStatus} tone={needsSyncReview ? "amber" : "cyan"} />
+            </div>
+            <div className={styles.heroLinks}>
+              <Link href={`/dashboard/community?serverId=${encodeURIComponent(server.id)}`}><Users size={17} /> Manage members</Link>
+              <Link href={serverSettingsHref(server.id)}><Settings size={17} /> Server Settings</Link>
+              {server.public_slug ? <Link href={publicServerProfileHref(server.public_slug)}>View Public Page <ExternalLink size={15} /></Link> : null}
+            </div>
+          </Watchtower>
+          {needsSyncReview && (
+            <div role="status" className={styles.warning}>
+              <AlertTriangle size={19} />
+              <p>{dashboardSyncBanner.message} {syncHealth.status === "error" ? syncHealth.nextAction : dashboardSyncBanner.detail}</p>
+              <button type="button" onClick={() => setActiveTab("sync-health")}>Check sync <ArrowRight size={16} /></button>
+            </div>
+          )}
+          <section aria-label="Server statistics" className={styles.stats}>
+            <div className={styles.numbers}>
+              <DashboardStatTile icon={<Users className="h-5 w-5" />} label="Players Online" value={playerSlotsLabel} detail={countNote} tone="cyan" />
+              <DashboardStatTile icon={<Crosshair className="h-5 w-5" />} label="Kills" value={formatNullableDashboardNumber(dashboardStatValues.kills)} detail={dashboardStatValues.kills === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="orange" />
+              <DashboardStatTile icon={<Gauge className="h-5 w-5" />} label="Server Score" value={scoreLabel} detail={dashboardStatDetail} tone="violet" />
+              <DashboardStatTile icon={<BarChart3 className="h-5 w-5" />} label="Global Rank" value={globalRankLabel} detail={dashboardLiveStats?.rank_stale || dashboardLiveStats?.rank_source === "unavailable" ? "Last known" : dashboardStatDetail} tone="emerald" />
+            </div>
+            <div className={styles.statFooter}>
+              <p className={showingLastKnownCanonicalStats || liveStatsError ? "text-amber-200" : ""}>
+                {canonicalStatsGeneratedAt
+                  ? `${showingLastKnownCanonicalStats || liveStatsError ? "Last known stats" : "Stats updated"} · ${formatClockTime(canonicalStatsGeneratedAt)}`
+                  : "Waiting for the first stats update"}
+              </p>
+              <details className={styles.moreStats}>
+                <summary>More stats <ChevronDown size={15} /></summary>
+                <div className={styles.numbers}>
+                  <DashboardStatTile icon={<AlertTriangle className="h-5 w-5" />} label="Deaths" value={formatNullableDashboardNumber(dashboardStatValues.deaths)} detail={dashboardStatValues.deaths === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="orange" />
+                  <DashboardStatTile icon={<ArrowRight className="h-5 w-5" />} label="Joins" value={formatNullableDashboardNumber(dashboardStatValues.joins)} detail={dashboardStatValues.joins === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="emerald" />
+                  <DashboardStatTile icon={<Users className="h-5 w-5" />} label="Disconnects" value={formatNullableDashboardNumber(dashboardStatValues.disconnects)} detail={dashboardStatValues.disconnects === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="zinc" />
+                  <DashboardStatTile icon={<Users className="h-5 w-5" />} label="Unique Players" value={formatNullableDashboardNumber(dashboardStatValues.uniquePlayers)} detail={dashboardStatValues.uniquePlayers === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="violet" />
+                </div>
+                <p>{playerCountFreshnessDetail}</p>
+                {scoreTitle ? <p>{scoreTitle}</p> : null}
+              </details>
+            </div>
+            {liveStatsError && liveRefreshWarning ? (
+              <p role="status" className="rounded-lg border border-orange-300/20 bg-orange-400/10 px-3 py-3 text-sm font-bold leading-6 text-orange-50">
+                {liveRefreshWarning}
+              </p>
+            ) : null}
+          </section>
+          <section className={styles.board}>
+            <DashboardPanel className="p-4">
+              <div className={styles.panelTitle}>
+                <PanelHeader icon={<Activity size={19} />} title="Recent Synced Events" />
+                <button type="button" onClick={() => setActiveTab("sync-health")}>View all <ArrowRight size={16} /></button>
+              </div>
+              <div className={styles.feed}>
+                {effectiveRecentEvents.length ? effectiveRecentEvents.slice(0, 5).map((event, index) => <RecentSyncEventRow key={`${event.source}-${event.created_at ?? index}-${event.event_type}`} event={event} />) : (
+                  <div className="rounded-lg border border-white/10 bg-black/24 px-3 py-3 text-sm font-bold text-zinc-300">Player activity will appear here after the next ADM sync.</div>
+                )}
+              </div>
+              <p className={styles.caption}>Feed last updated {lastRefreshedAt ? formatRelativeTime(lastRefreshedAt) : "when data syncs"}.</p>
+            </DashboardPanel>
+            <div className={styles.side}>
+              <DashboardPanel className="p-4">
+                <div className={styles.panelTitle}>
+                  <PanelHeader icon={<Wrench size={18} />} title="Quick Actions" />
+                </div>
+                <div className={styles.quick}>
+                  <ActionLink href="/leaderboards" icon={<Crosshair className="h-4 w-4" />} label="View Kill Feed" />
+                  <ActionLink href={eventHubHref(server.id)} icon={<Flag className="h-4 w-4" />} label="Events" />
+                  <button type="button" onClick={() => setActiveTab("public-listing")} className="inline-flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-4 py-3 text-left text-sm font-bold text-zinc-100"><ExternalLink size={16} /> Edit Server <ArrowRight className="h-4 w-4" /></button>
+                  <button type="button" disabled={refreshingServerInfo || isDashboardActionActive} onClick={refreshServerInfo} className="inline-flex items-center justify-between rounded-lg border border-emerald-300/20 bg-emerald-400/10 px-4 py-3 text-left text-sm font-bold text-emerald-50 disabled:opacity-55">{dashboardActionKey === "refresh-server-info" ? "Running..." : "Refresh Server Info"} <RefreshCw className={`h-4 w-4 ${refreshingServerInfo || dashboardActionKey === "refresh-server-info" ? "animate-spin" : ""}`} /></button>
+                </div>
+              </DashboardPanel>
+              <DashboardPanel className="p-4">
+                <div className={styles.panelTitle}>
+                  <PanelHeader icon={<ShieldCheck size={18} />} title="Sync Health" />
+                  <button type="button" onClick={() => setActiveTab("sync-health")}>Details <ArrowRight size={16} /></button>
+                </div>
+                <p className={styles.syncNote}>{needsSyncReview ? dashboardSyncBanner.title : dashboardSyncBanner.message}</p>
+                <details className={styles.checks}>
+                  <summary>
+                    <span><CircleCheck size={17} /> Setup progress</span>
+                    <strong>{progress}%</strong><ChevronDown size={16} />
+                    <span className={styles.track}><i style={{ width: `${progress}%` }} /></span>
+                    <span className={styles.caption}>{nextCheck ? `Next check · ${nextCheck[0]}` : "All seven checks complete"}</span>
+                  </summary>
+                  <div className="mt-4 grid gap-2">
+                    {setupChecks.slice(0, 7).map(([label, done]) => <SetupCheck key={label} label={label} done={done}
+                      status={label === "DZN Bot Installed" ? discordEvidence.botLabel : label === "Channels Discovered" ? discordEvidence.channelLabel : undefined} />)}
                   </div>
-                  <p className="mt-2 text-sm font-bold text-zinc-300">
-                    {server.guild_name ?? server.guild_id} <span className="text-zinc-600">/</span> {effectiveServerMode} <span className="text-zinc-600">/</span> {server.game ?? "DayZ"}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {server.public_slug ? (
-                    <Link href={publicServerProfileHref(server.public_slug)} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-400/10 px-3 py-2 text-xs font-black uppercase text-cyan-50">
-                      View Public Page
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </Link>
-                  ) : null}
-                  <Link href={`/dashboard/community?serverId=${encodeURIComponent(server.id)}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-xs font-black uppercase text-violet-100">
-                    Manage members
-                    <Users className="h-4 w-4" />
+                  <button type="button" onClick={() => void refreshDiscordChannels({ live: true })} disabled={discordChannelsLoading || !server.guild_id}
+                    className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-xs font-bold text-cyan-50 disabled:opacity-55">
+                    <RefreshCw className={`h-4 w-4 ${discordChannelsLoading ? "animate-spin" : ""}`} />
+                    {discordChannelsLoading ? "Checking Discord..." : "Verify Discord Connection"}
+                  </button>
+                  {discordChannelsWarning ? <p role="status" className="mt-2 text-xs leading-5 text-amber-100">{discordChannelsWarning}</p> : null}
+                  <Link href="/setup#review-test" className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-3 text-xs font-black uppercase text-white">
+                    View Setup Guide <LifeBuoy className="h-4 w-4" />
                   </Link>
-                  <Link href={serverSettingsHref(server.id)} className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-black uppercase text-zinc-100">
-                    Server Settings
-                    <Settings className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
+                </details>
+              </DashboardPanel>
+            </div>
+          </section>
+          <div className={styles.extras}>
+            <details>
+              <summary><BarChart3 /> Advanced stats <ChevronDown /></summary>
+              <div ref={advancedStatsPanelRef}>
+                <DashboardAdvancedShowcasePanel
+                  stats={selectedServerAdvancedStats}
+                  loading={advancedStatsVisible && advancedStatsLoading}
+                  error={advancedStatsError}
+                />
               </div>
-              <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                <HeroMetric icon={<Gauge className="h-4 w-4" />} label={networkAddressLabel} value={networkAddress} />
-                <HeroMetric icon={<Users className="h-4 w-4" />} label="Players" value={playerSlotsLabel} />
-                <HeroMetric icon={<BarChart3 className="h-4 w-4" />} label="Rank" value={globalRankLabel} title={scoreTitle} />
-                <HeroMetric icon={<CircleCheck className="h-4 w-4" />} label="Status" value={overviewAdmSyncStatus} />
-                <HeroMetric icon={<Gamepad2 className="h-4 w-4" />} label="Category" value={serverCategoryLabel} />
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {tags.length ? tags.slice(0, 6).map((tag) => <TagPill key={tag}>{tag}</TagPill>) : <span className="text-sm text-zinc-400">No tags selected</span>}
-                {tags.length > 6 ? <TagPill>+{tags.length - 6}</TagPill> : null}
+            </details>
+            <details>
+              <summary><Swords /> Server Wars <ChevronDown /></summary>
+              <div ref={serverWarsPanelRef}>
+                <DashboardServerWarsPanel
+                  wars={serverWars}
+                  loading={serverWarsVisible && serverWarsLoading}
+                  error={serverWarsError}
+                />
               </div>
               {normalizedServerCategory ? (
                 <Link href="/events/suggest" className="mt-4 inline-flex items-center gap-2 rounded-lg border border-violet-300/35 bg-violet-500/16 px-3 py-2 text-[10px] font-black uppercase text-violet-50 transition hover:bg-violet-500/26">
                   Suggest Competition <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               ) : null}
-            </div>
-          </div>
-        </DashboardPanel>
-
-        <div className="grid content-start gap-4">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <HealthCard icon={<Server className="h-4 w-4" />} label="Game Server" value={gameServerStatus} tone={gameServerStatusTone} />
-            <HealthCard icon={<Gamepad2 className="h-4 w-4" />} label="Discord" value="Connected" tone="violet" />
-            <HealthCard icon={<DatabaseZap className="h-4 w-4" />} label="Nitrado" value="Connected" tone="amber" />
-            <HealthCard icon={<ListChecks className="h-4 w-4" />} label="ADM" value={overviewAdmSyncStatus} tone="cyan" />
-            <HealthCard icon={<Zap className="h-4 w-4" />} label="Sync Engine" value={syncHealth.status === "error" ? "Needs Action" : "Active"} tone="violet" />
-          </div>
-          <div className={`rounded-lg border p-4 ${dashboardSyncBanner.className}`}>
-            <div className="flex items-start gap-3">
-              <Activity className={`mt-1 h-5 w-5 shrink-0 ${dashboardSyncBanner.iconClassName}`} />
-              <div>
-                <p className="text-xs font-black uppercase opacity-75">{dashboardSyncBanner.title}</p>
-                <p className="mt-1 text-sm font-black leading-6 text-white">{dashboardSyncBanner.message}</p>
-                <p className="mt-1 text-sm leading-6 text-zinc-300">
-                  {dashboardSyncBanner.detail ?? "Player activity, kills, deaths and more update after each successful ADM log check."}
-                </p>
+            </details>
+            <details>
+              <summary><Server /> Server details <ChevronDown /></summary>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <HeroMetric icon={<Gauge size={16} />} label={networkAddressLabel} value={networkAddress} />
+                <HeroMetric icon={<Gamepad2 size={16} />} label="Category" value={serverCategoryLabel} />
+                <HeroMetric icon={<Users size={16} />} label="Discord" value={server.guild_name ?? server.guild_id ?? "Not linked"} />
+                <HeroMetric icon={<ListChecks size={16} />} label="Status" value={statsSyncActive ? "ADM Synced" : `Listing ${formatServerStatus(server.status)}`} />
               </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {tags.length ? tags.slice(0, 6).map((tag) => <TagPill key={tag}>{tag}</TagPill>) : <span className="text-sm text-zinc-400">No tags selected</span>}
+                {tags.length > 6 ? <TagPill>+{tags.length - 6}</TagPill> : null}
+              </div>
+              <p className="mt-4 text-sm text-zinc-300">{dashboardSyncBanner.message} {dashboardSyncBanner.detail}</p>
+            </details>
+          </div>
+          <section className={styles.access}>
+            <div ref={planSummaryPanelRef}>
+            <DashboardPanel className="p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <PanelHeader icon={<Gauge className="h-5 w-5" />} title="Selected Server Access" />
+                <button type="button" onClick={() => setActiveTab("billing")} className="rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-[10px] font-black uppercase text-violet-50">Account Billing</button>
+              </div>
+              <p className="mt-4 text-2xl font-black uppercase text-violet-100">{selectedServerPlanName}</p>
+              {selectedServerAccessSource === "complimentary_showcase" ? (
+                <p className="mt-2 text-xs font-bold leading-5 text-emerald-100">Exact-server DZN owner access. This does not create or represent a paid Stripe subscription.</p>
+              ) : null}
+              <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                <MiniInfo label="Account Servers" value={accountServersUsed} />
+                <MiniInfo label="Bumps This Period" value={dashboardBumpCount(selectedServerAdvertising?.bump_count_current_period)} />
+                <MiniInfo {...selectedServerPeriod} />
+              </div>
+            </DashboardPanel>
             </div>
-          </div>
-        </div>
-      </section>
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-8">
-        <DashboardStatTile icon={<Users className="h-5 w-5" />} label="Players Online" value={playerSlotsLabel} detail={playerCountFreshnessDetail} tone="cyan" />
-        <DashboardStatTile icon={<Crosshair className="h-5 w-5" />} label="Kills" value={formatNullableDashboardNumber(dashboardStatValues.kills)} detail={dashboardStatValues.kills === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="red" />
-        <DashboardStatTile icon={<AlertTriangle className="h-5 w-5" />} label="Deaths" value={formatNullableDashboardNumber(dashboardStatValues.deaths)} detail={dashboardStatValues.deaths === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="orange" />
-        <DashboardStatTile icon={<ArrowRight className="h-5 w-5" />} label="Joins" value={formatNullableDashboardNumber(dashboardStatValues.joins)} detail={dashboardStatValues.joins === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="emerald" />
-        <DashboardStatTile icon={<Users className="h-5 w-5" />} label="Disconnects" value={formatNullableDashboardNumber(dashboardStatValues.disconnects)} detail={dashboardStatValues.disconnects === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="zinc" />
-        <DashboardStatTile icon={<Users className="h-5 w-5" />} label="Unique Players" value={formatNullableDashboardNumber(dashboardStatValues.uniquePlayers)} detail={dashboardStatValues.uniquePlayers === null ? dashboardStatPendingDetail : dashboardStatDetail} tone="violet" />
-        <DashboardStatTile icon={<Gauge className="h-5 w-5" />} label="Server Score" value={scoreLabel} detail={dashboardStatDetail} tone="violet" />
-        <DashboardStatTile icon={<BarChart3 className="h-5 w-5" />} label="Global Rank" value={globalRankLabel} detail={dashboardStatDetail} tone="orange" />
-      </section>
-      <p className={`rounded-lg border px-3 py-3 text-xs font-bold leading-5 ${showingLastKnownCanonicalStats || liveStatsError ? "border-orange-300/20 bg-orange-400/10 text-orange-50" : "border-emerald-300/18 bg-emerald-400/8 text-emerald-50"}`}>
-        {canonicalStatsStatusDetail}
-      </p>
-      {liveStatsError && liveRefreshWarning ? (
-        <p className="rounded-lg border border-orange-300/20 bg-orange-400/10 px-3 py-3 text-sm font-bold leading-6 text-orange-50">
-          {liveRefreshWarning}
-        </p>
-      ) : null}
-      <div ref={advancedStatsPanelRef}>
-        <DashboardAdvancedShowcasePanel
-          stats={selectedServerAdvancedStats}
-          loading={advancedStatsVisible && advancedStatsLoading}
-          error={advancedStatsError}
-        />
-      </div>
-      <div ref={serverWarsPanelRef}>
-        <DashboardServerWarsPanel
-          wars={serverWars}
-          loading={serverWarsVisible && serverWarsLoading}
-          error={serverWarsError}
-        />
-      </div>
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.72fr)_minmax(320px,0.72fr)]">
-        <DashboardPanel className="p-4">
-          <div className="flex items-center justify-between gap-3">
-            <PanelHeader icon={<Activity className="h-5 w-5" />} title="Recent Synced Events" />
-            <button type="button" onClick={() => setActiveTab("sync-health")} className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-black uppercase text-zinc-200">View All</button>
-          </div>
-          <div className="mt-4 grid max-h-[340px] gap-2 overflow-auto pr-1">
-            {effectiveRecentEvents.length ? effectiveRecentEvents.slice(0, 5).map((event, index) => <RecentSyncEventRow key={`${event.source}-${event.created_at ?? index}-${event.event_type}`} event={event} />) : (
-              <div className="rounded-lg border border-white/10 bg-black/24 px-3 py-3 text-sm font-bold text-zinc-300">No recent events yet. Activity will appear after synced ADM events.</div>
-            )}
-          </div>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[11px] font-bold text-zinc-500">Feed last updated {lastRefreshedAt ? formatRelativeTime(lastRefreshedAt) : "when data syncs"}.</p>
-            <button type="button" onClick={() => setActiveTab("sync-health")} className="inline-flex items-center gap-2 rounded-lg border border-cyan-300/20 bg-cyan-400/10 px-3 py-2 text-[10px] font-black uppercase text-cyan-50">
-              View Sync Details <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </DashboardPanel>
-        <DashboardPanel className="p-4">
-          <div className="flex items-center justify-between">
-            <PanelHeader icon={<CircleCheck className="h-5 w-5" />} title="Setup Progress" />
-            <span className="text-xs font-black uppercase text-emerald-100">{progress}% Complete</span>
-          </div>
-          <div className="mt-4 h-2 overflow-hidden rounded-sm bg-white/10">
-            <div className="h-full bg-gradient-to-r from-violet-300 via-cyan-300 to-emerald-300" style={{ width: `${progress}%` }} />
-          </div>
-          <div className="mt-4 grid gap-2">
-            {setupChecks.slice(0, 7).map(([label, done]) => <SetupCheck key={label} label={label} done={done}
-              status={label === "DZN Bot Installed" ? discordEvidence.botLabel : label === "Channels Discovered" ? discordEvidence.channelLabel : undefined} />)}
-          </div>
-          <button type="button" onClick={() => void refreshDiscordChannels({ live: true })} disabled={discordChannelsLoading || !server.guild_id}
-            className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-xs font-bold text-cyan-50 disabled:opacity-55">
-            <RefreshCw className={`h-4 w-4 ${discordChannelsLoading ? "animate-spin" : ""}`} />
-            {discordChannelsLoading ? "Checking Discord..." : "Verify Discord Connection"}
-          </button>
-          {discordChannelsWarning ? <p role="status" className="mt-2 text-xs leading-5 text-amber-100">{discordChannelsWarning}</p> : null}
-          <Link href="/setup#review-test" className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-3 text-xs font-black uppercase text-white">
-            View Setup Guide <LifeBuoy className="h-4 w-4" />
-          </Link>
-        </DashboardPanel>
-        <div className="grid gap-4">
-          <div ref={planSummaryPanelRef}>
-          <DashboardPanel className="p-4">
-            <div className="flex items-start justify-between gap-3">
-              <PanelHeader icon={<Gauge className="h-5 w-5" />} title="Selected Server Access" />
-              <button type="button" onClick={() => setActiveTab("billing")} className="rounded-lg border border-violet-300/25 bg-violet-400/10 px-3 py-2 text-[10px] font-black uppercase text-violet-50">Account Billing</button>
-            </div>
-            <p className="mt-4 text-2xl font-black uppercase text-violet-100">{selectedServerPlanName}</p>
-            {selectedServerAccessSource === "complimentary_showcase" ? (
-              <p className="mt-2 text-xs font-bold leading-5 text-emerald-100">Exact-server DZN owner access. This does not create or represent a paid Stripe subscription.</p>
-            ) : null}
-            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-              <MiniInfo label="Account Servers" value={accountServersUsed} />
-              <MiniInfo label="Bumps This Period" value={dashboardBumpCount(selectedServerAdvertising?.bump_count_current_period)} />
-              <MiniInfo {...selectedServerPeriod} />
-            </div>
-          </DashboardPanel>
-          </div>
-          <DashboardPanel className="p-4">
-            <PanelHeader icon={<ShieldCheck className="h-5 w-5" />} title="Badge & Theme Preview" />
-            {serverDisplayPlan === null ? <p className="mt-4 text-sm text-zinc-400" role="status">Checking server plan...</p> : <>
-            <ServerThemeBanner theme={ownerVisuals.themeBanner} className="mt-4">
-              <div className="grid gap-3 p-3">
-                <div className="flex items-center gap-3">
-                  <ServerProfileFrame frame={ownerVisuals.profileFrame} compact>
-                    {server.guild_icon_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={server.guild_icon_url} alt="" className="h-12 w-12 rounded-lg object-cover" />
-                    ) : (
-                      <span className="grid h-12 w-12 place-items-center rounded-lg border border-white/10 bg-black/40 text-lg font-black text-white">
-                        {(server.guild_name ?? serverDisplayName ?? "D")[0]}
-                      </span>
-                    )}
-                  </ServerProfileFrame>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-black uppercase text-white">{serverDisplayName}</p>
-                    <p className="mt-1 text-[10px] font-black uppercase text-cyan-100">{ownerVisuals.planVisualTreatment.label} visual treatment</p>
+            <DashboardPanel className="p-4">
+              <PanelHeader icon={<ShieldCheck className="h-5 w-5" />} title="Badge & Theme Preview" />
+              {serverDisplayPlan === null ? <p className="mt-4 text-sm text-zinc-400" role="status">Checking server plan...</p> : <>
+              <ServerThemeBanner theme={ownerVisuals.themeBanner} className="mt-4">
+                <div className="grid gap-3 p-3">
+                  <div className="flex items-center gap-3">
+                    <ServerProfileFrame frame={ownerVisuals.profileFrame} compact>
+                      {server.guild_icon_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={server.guild_icon_url} alt="" className="h-12 w-12 rounded-lg object-cover" />
+                      ) : (
+                        <span className="grid h-12 w-12 place-items-center rounded-lg border border-white/10 bg-black/40 text-lg font-black text-white">
+                          {(server.guild_name ?? serverDisplayName ?? "D")[0]}
+                        </span>
+                      )}
+                    </ServerProfileFrame>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-black uppercase text-white">{serverDisplayName}</p>
+                      <p className="mt-1 text-[10px] font-black uppercase text-cyan-100">{ownerVisuals.planVisualTreatment.label} visual treatment</p>
+                    </div>
                   </div>
+                  <ServerCardBadges badges={ownerEarnedBadges} max={5} />
                 </div>
-                <ServerCardBadges badges={ownerEarnedBadges} max={5} />
-              </div>
-            </ServerThemeBanner>
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <MiniInfo label="Reputation" value={ownerReputationTier} />
-              <MiniInfo label="Frame" value={ownerVisuals.profileFrame.label} />
-              <MiniInfo label="Theme" value={ownerVisuals.themeBanner.label} />
-              <MiniInfo label="Last Badge Eval" value={badgeEvaluationLastLabel} />
-              <MiniInfo label="Next Eval" value={badgeEvaluationNextLabel} />
-              <MiniInfo label="Owner Grants" value="Not allowed" />
-            </div>
-            <div className="mt-4 rounded-lg border border-white/10 bg-black/24 p-3">
-              <p className="text-[10px] font-black uppercase text-zinc-500">Locked rewards preview</p>
-              <div className="mt-3">
-                <BadgeShowcase badges={ownerLockedBadges} title="Locked Badges" emptyText="More locked rewards will appear as DZN seasons expand." />
-              </div>
-              <p className="mt-3 text-xs leading-5 text-zinc-400">Owners can preview rewards here. Automatic badges are evaluated in safe DZN batches, while protected crowns, founder, seasonal, and support badges can only be granted by DZN admin/support tooling.</p>
-            </div>
-            </>}
-          </DashboardPanel>
-          <DashboardPanel className="p-4">
-            <PanelHeader icon={<Wrench className="h-5 w-5" />} title="Quick Actions" />
-            <div className="mt-3 grid gap-2">
-              <ActionLink href="/leaderboards" icon={<Crosshair className="h-4 w-4" />} label="View Kill Feed" />
-              <ActionLink href={eventHubHref(server.id)} icon={<Flag className="h-4 w-4" />} label="Events" />
-              <button type="button" onClick={() => setActiveTab("public-listing")} className="inline-flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-4 py-3 text-left text-sm font-bold text-zinc-100">Edit Server <ArrowRight className="h-4 w-4" /></button>
-              <button type="button" disabled={refreshingServerInfo || isDashboardActionActive} onClick={refreshServerInfo} className="inline-flex items-center justify-between rounded-lg border border-emerald-300/20 bg-emerald-400/10 px-4 py-3 text-left text-sm font-bold text-emerald-50 disabled:opacity-55">{dashboardActionKey === "refresh-server-info" ? "Running..." : "Refresh Server Info"} <RefreshCw className={`h-4 w-4 ${refreshingServerInfo || dashboardActionKey === "refresh-server-info" ? "animate-spin" : ""}`} /></button>
-            </div>
-          </DashboardPanel>
-          <DashboardPanel className="p-4">
-            <PanelHeader icon={<ShieldCheck className="h-5 w-5" />} title="Sync Health" />
-            <p className={`mt-3 text-sm font-black ${syncHealth.status === "error" ? "text-amber-100" : "text-emerald-100"}`}>{syncHealth.title}</p>
-            <p className="mt-1 text-xs leading-5 text-zinc-400">{syncHealth.status === "error" ? syncHealth.nextAction : syncHealth.message}</p>
-            <button type="button" onClick={() => setActiveTab("sync-health")} className="mt-3 inline-flex w-full items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-black uppercase text-zinc-100">View Details</button>
-          </DashboardPanel>
-        </div>
-      </section>
-      </>
-      ) : null}
+              </ServerThemeBanner>
+              <details className={styles.inlineDetails}>
+                <summary>Reputation and locked badges <ChevronDown size={16} /></summary>
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <MiniInfo label="Reputation" value={ownerReputationTier} />
+                  <MiniInfo label="Frame" value={ownerVisuals.profileFrame.label} />
+                  <MiniInfo label="Theme" value={ownerVisuals.themeBanner.label} />
+                  <MiniInfo label="Last Badge Eval" value={badgeEvaluationLastLabel} />
+                  <MiniInfo label="Next Eval" value={badgeEvaluationNextLabel} />
+                  <MiniInfo label="Owner Grants" value="Not allowed" />
+                </div>
+                <div className="mt-4 rounded-lg border border-white/10 bg-black/24 p-3">
+                  <p className="text-[10px] font-black uppercase text-zinc-500">Locked rewards preview</p>
+                  <div className="mt-3">
+                    <BadgeShowcase badges={ownerLockedBadges} title="Locked Badges" emptyText="More locked rewards will appear as DZN seasons expand." />
+                  </div>
+                  <p className="mt-3 text-xs leading-5 text-zinc-400">Owners can preview rewards here. Automatic badges are evaluated in safe DZN batches, while protected crowns, founder, seasonal, and support badges can only be granted by DZN admin/support tooling.</p>
+                </div>
+              </details>
+              </>}
+            </DashboardPanel>
+          </section>
+        </>
+      ) : (
+        <Watchtower>
+          <p className={styles.kicker}>{serverDisplayName}</p>
+          <h1>{currentSection}</h1>
+        </Watchtower>
+      )}
 
       {activeTab !== "overview" ? (
       <section className={`grid gap-5 ${activeTab === "public-listing" ? "xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_390px]" : ""}`}>
@@ -4307,11 +4284,10 @@ function ServerDashboard({
           <DashboardPanel className="p-5">
             <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_260px] lg:items-start">
               <div>
-                <PanelHeader icon={<Flag className="h-5 w-5" />} title="Events" />
-                <h2 className="mt-3 text-2xl font-black text-white">Enter DZN challenges and tournaments</h2>
-                <p className="mt-2 max-w-3xl text-sm font-bold leading-6 text-zinc-300">
-                  Event Hub shows eligible events, locked requirements, live matchups, brackets, results, and Discord event channel readiness for this server.
-                </p>
+                    <h2 className="text-xl font-bold text-white">Enter a challenge or tournament</h2>
+                    <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-300">
+                      Open the Event Hub to check eligibility, matchups and results for this server.
+                    </p>
                 <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                   <MiniInfo label="Category" value={serverCategoryLabel} />
                   <MiniInfo label="ADM Sync" value={statsSyncActive ? "Ready" : overviewAdmSyncStatus} />
@@ -4425,7 +4401,7 @@ function ServerDashboard({
           <>
           <DashboardPanel className="p-4">
             <PanelHeader icon={<Wrench className="h-5 w-5" />} title="Quick Actions & Setup" />
-            <div className="mt-4 grid gap-3">
+                    <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               <ActionLink href="/leaderboards" icon={<Crosshair className="h-4 w-4" />} label="View Kill Feed" />
               <ActionLink href="/setup" icon={<Settings className="h-4 w-4" />} label="Edit Server" />
               <ActionLink href={eventHubHref(server.id)} icon={<Flag className="h-4 w-4" />} label="Events" />
@@ -4445,11 +4421,14 @@ function ServerDashboard({
               </button>
               {server.public_slug ? <ActionLink href={publicServerProfileHref(server.public_slug)} icon={<ExternalLink className="h-4 w-4" />} label="View Public Page" tone="emerald" /> : null}
               <ActionLink href="/servers" icon={<Server className="h-4 w-4" />} label="View Network" />
-              <button type="button" disabled={clearingTestData} onClick={clearTestData} className="inline-flex items-center justify-between rounded-lg border border-orange-300/20 bg-orange-400/10 px-4 py-3 text-left text-sm font-bold text-orange-50 transition hover:border-orange-300/45 hover:bg-orange-400/18 disabled:cursor-not-allowed disabled:opacity-55">
-                <span>{clearingTestData ? "Clearing..." : "Clear Mock/Test Sync Data"}</span>
-                <Trash2 className={`h-4 w-4 ${clearingTestData ? "animate-pulse" : ""}`} />
-              </button>
-            </div>
+                    </div>
+                    <details className={styles.inlineDetails}>
+                      <summary>Test data cleanup <ChevronDown size={16} /></summary>
+                      <button type="button" disabled={clearingTestData} onClick={clearTestData} className="inline-flex items-center justify-between rounded-lg border border-orange-300/20 bg-orange-400/10 px-4 py-3 text-left text-sm font-bold text-orange-50 transition hover:border-orange-300/45 hover:bg-orange-400/18 disabled:cursor-not-allowed disabled:opacity-55">
+                        <span>{clearingTestData ? "Clearing..." : "Clear Mock/Test Sync Data"}</span>
+                        <Trash2 className={`h-4 w-4 ${clearingTestData ? "animate-pulse" : ""}`} />
+                      </button>
+                    </details>
             <div className="mt-5 rounded-lg border border-white/10 bg-black/24 p-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-black uppercase text-zinc-300">Setup Progress</p>
@@ -4459,7 +4438,7 @@ function ServerDashboard({
                 <div className="h-full bg-gradient-to-r from-violet-300 via-cyan-300 to-emerald-300" style={{ width: `${progress}%` }} />
               </div>
               <div className="mt-3 grid gap-2">
-                <SetupCheck label="Discord Connected" done />
+                <SetupCheck label="Discord Connected" done={Boolean(server.guild_id)} />
                 <SetupCheck label="DZN Bot Installed" done={discordBotInstalled} status={discordEvidence.botLabel} />
                 <SetupCheck label="Channels Discovered" done={discordChannelsDiscovered} status={discordEvidence.channelLabel} />
                 <SetupCheck label="ADM Discovered" done={admState.isDiscovered} />
@@ -4470,7 +4449,7 @@ function ServerDashboard({
               </div>
             </div>
             {actionMessage ? (
-              <p className="mt-4 rounded-lg border border-white/10 bg-black/24 px-3 py-2 text-sm font-bold text-zinc-200">
+              <p role="status" className="mt-4 rounded-lg border border-white/10 bg-black/24 px-3 py-2 text-sm font-bold text-zinc-200">
                 {actionMessage}
               </p>
             ) : null}
@@ -4482,12 +4461,15 @@ function ServerDashboard({
           ) : null}
           {activeTab === "public-listing" && server.public_slug ? <DashboardPublicReviewsSummary slug={server.public_slug} /> : null}
           {activeTab === "settings-danger" ? (
-          <DangerZonePanel
-            isOriginalOwner={isOriginalOwner}
-            onRemoveServer={() => setDangerAction("server")}
-            onCloseAccount={() => setDangerAction("account")}
-            onDownloadSummary={downloadDataSummary}
-          />
+                  <details className={styles.danger}>
+                    <summary><AlertTriangle size={18} /> Danger zone · remove server or close account <ChevronDown size={16} /></summary>
+                    <DangerZonePanel
+                      isOriginalOwner={isOriginalOwner}
+                      onRemoveServer={() => setDangerAction("server")}
+                      onCloseAccount={() => setDangerAction("account")}
+                      onDownloadSummary={downloadDataSummary}
+                    />
+                  </details>
           ) : null}
         </aside>
       </section>
@@ -4504,15 +4486,13 @@ function ServerDashboard({
         />
       ) : null}
       <ActionProgressToast action={dashboardAction} />
-        </div>
-      </div>
-    </div>
+    </OwnerWorkspace>
   );
 }
 
 function DashboardPanel({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
-    <section className={`glass-surface animated-border rounded-lg ${className}`}>
+    <section className={`${styles.panel} ${className}`}>
       <div className="relative z-10">{children}</div>
     </section>
   );
@@ -5057,7 +5037,7 @@ function ActionProgressToast({ action }: { action: DashboardActionProgress | nul
   const percent = clampActionProgress(action.progress);
   const active = isActiveDashboardActionStatus(action.status);
   return (
-    <div className="fixed bottom-4 right-4 z-50 w-[min(360px,calc(100vw-2rem))] rounded-xl border border-cyan-300/20 bg-[#050913]/94 p-3 shadow-[0_0_42px_rgba(34,211,238,0.18)] backdrop-blur-xl">
+    <div role="status" className="pointer-events-none fixed bottom-20 right-4 z-50 w-[min(360px,calc(100vw-2rem))] rounded-xl border border-cyan-300/20 bg-[#050913]/94 p-3 shadow-[0_0_42px_rgba(34,211,238,0.18)] backdrop-blur-xl">
       <div className="flex items-start gap-3">
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-cyan-100">
           {active ? <RefreshCw className="h-4 w-4 animate-spin" /> : action.status === "completed" ? <CircleCheck className="h-4 w-4 text-emerald-200" /> : <AlertTriangle className="h-4 w-4 text-amber-200" />}
@@ -5498,9 +5478,9 @@ const ACCOUNT_NOT_DELETED_ITEMS = [
 
 function PanelHeader({ icon, title }: { icon: React.ReactNode; title: string }) {
   return (
-    <div className="flex items-center gap-2 text-cyan-100">
+    <div className={styles.heading}>
       {icon}
-      <h2 className="text-sm font-black uppercase tracking-normal text-white">{title}</h2>
+      <h2>{title}</h2>
     </div>
   );
 }
@@ -5512,7 +5492,7 @@ function HeroMetric({ icon, label, value, title }: { icon: React.ReactNode; labe
         {icon}
         <p className="text-[10px] font-black uppercase">{label}</p>
       </div>
-      <p className="mt-2 truncate text-sm font-black text-white">{value}</p>
+      <p className="mt-2 break-words text-sm font-black text-white">{value}</p>
     </div>
   );
 }
@@ -5528,22 +5508,12 @@ function HealthCard({
   value: string;
   tone: "emerald" | "violet" | "amber" | "cyan";
 }) {
-  const classes = {
-    emerald: "border-emerald-300/30 bg-emerald-400/10 text-emerald-100",
-    violet: "border-violet-300/30 bg-violet-400/10 text-violet-100",
-    amber: "border-amber-300/35 bg-amber-400/10 text-amber-100",
-    cyan: "border-cyan-300/30 bg-cyan-400/10 text-cyan-100",
-  }[tone];
-
   return (
-    <div className={`rounded-lg border px-3 py-3 ${classes}`}>
-      <div className="flex items-center justify-between gap-2">
-        {icon}
-        <span className="h-1.5 w-1.5 rounded-full bg-current shadow-[0_0_14px_currentColor]" />
-      </div>
-      <p className="mt-4 text-[10px] font-black uppercase opacity-70">{label}</p>
-      <p className="mt-1 truncate text-xs font-black uppercase">{value}</p>
-    </div>
+    <span className={styles.signal} data-tone={tone}>
+      {icon}
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </span>
   );
 }
 
@@ -5600,25 +5570,11 @@ function DashboardStatTile({
   detail: string;
   tone: "cyan" | "red" | "orange" | "emerald" | "zinc" | "violet";
 }) {
-  const classes = {
-    cyan: "text-cyan-200 border-cyan-300/20 bg-cyan-400/8",
-    red: "text-red-200 border-red-300/20 bg-red-400/8",
-    orange: "text-amber-200 border-amber-300/20 bg-amber-400/8",
-    emerald: "text-emerald-200 border-emerald-300/20 bg-emerald-400/8",
-    zinc: "text-zinc-200 border-zinc-300/15 bg-zinc-400/8",
-    violet: "text-violet-200 border-violet-300/20 bg-violet-400/8",
-  }[tone];
-
   return (
-    <div className={`rounded-xl border p-3 ${classes}`}>
-      <div className="flex items-center gap-2">
-        <span className="grid h-9 w-9 place-items-center rounded-lg bg-black/30 shadow-[0_0_18px_currentColor]">{icon}</span>
-        <div className="min-w-0">
-          <p className="text-[9px] font-black uppercase text-zinc-500">{label}</p>
-          <p className="mt-1 truncate text-xl font-black text-white">{value}</p>
-        </div>
-      </div>
-      <p className="mt-2 text-[10px] font-bold text-zinc-500">{detail}</p>
+    <div className={styles.metric} data-tone={tone}>
+      <div>{icon}<span>{label}</span></div>
+      <strong>{value}</strong>
+      <p>{detail}</p>
     </div>
   );
 }
@@ -5697,7 +5653,7 @@ function BillingPlanPanel({ billing, plans, readiness, message, onRefresh }: { b
         </button>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3">
+      <div className="mt-4 grid grid-cols-2 xl:grid-cols-4 gap-3">
         <MiniInfo label="Servers Used" value={billing ? `${billing.linked_server_count} / ${billing.entitlements.max_linked_servers}` : "Loading"} />
         <MiniInfo label="Plan Status" value={billing?.plan_status ?? "Loading"} />
         <MiniInfo label="Promo Credits" value={dashboardPromotionCredits(billing)} />
@@ -5706,7 +5662,7 @@ function BillingPlanPanel({ billing, plans, readiness, message, onRefresh }: { b
 
       <BillingReadinessWarning readiness={readiness} plans={plans} />
       <CurrencyNote />
-      <div className="mt-4 space-y-2 text-sm leading-6 text-zinc-300">
+      <div className={styles.terms}>
         <p><PriceCopy>{PAYMENT_COPY.starterTerms}</PriceCopy></p>
         <p><PriceCopy>{PAYMENT_COPY.returningStarter}</PriceCopy></p>
         <p><PriceCopy>{PAYMENT_COPY.proTerms}</PriceCopy></p>
@@ -5715,17 +5671,19 @@ function BillingPlanPanel({ billing, plans, readiness, message, onRefresh }: { b
         <a href="/pricing" className="inline-flex min-h-10 items-center text-cyan-200 underline">All payment and trial details</a>
       </div>
 
-      <div className="mt-4 grid gap-2">
+      <div className="mt-4 grid gap-3 xl:grid-cols-2">
         {visiblePlans.map((plan) => {
           const checkoutState = billingPlanCheckoutState(plan, readiness, plans.length > 0);
           return (
             <div key={plan.plan_key} className="rounded-lg border border-white/10 bg-black/24 p-3">
-              <div className="flex flex-col items-start justify-between gap-3 sm:flex-row">
+              <div className="flex flex-col items-start justify-between gap-3 sm:flex-row xl:flex-col">
                 <div className="min-w-0">
                   <p className="text-sm font-black uppercase text-white">{billingPlanDisplayName(plan)} <span className="text-violet-200"><PriceCopy>{billingPlanDisplayPrice(plan)}</PriceCopy></span></p>
                   <p className="mt-1 text-xs leading-5 text-zinc-400">
                     {billingPlanListingSummary(plan)}
                   </p>
+                <details className={styles.inlineDetails}>
+                  <summary>Included features <ChevronDown size={16} /></summary>
                   <div className="mt-2 grid gap-1 text-[11px] leading-5 text-zinc-500">
                     {billingPlanDisplayFeatures(plan).map((feature) => (
                       <p key={feature}><span className="font-black uppercase text-zinc-400">Value:</span> {feature}</p>
@@ -5734,6 +5692,7 @@ function BillingPlanPanel({ billing, plans, readiness, message, onRefresh }: { b
                     <p><span className="font-black uppercase text-zinc-400">Fairness:</span> Pro never changes leaderboard rank, K/D, score, reviews, crowns, season wins, or gameplay results.</p>
                     <p><span className="font-black uppercase text-zinc-400">Bumps:</span> {isBillingPlanPro(plan.plan_key) ? "one bump every 7 days" : "one bump every 30 days"}.</p>
                   </div>
+                </details>
                   <p className="mt-1 text-[10px] font-black uppercase tracking-[0.16em] text-zinc-500">
                     {checkoutState.statusLabel}
                   </p>
@@ -6270,10 +6229,10 @@ function DiscordAutoPostsPanel({
       </div>
       <DiscordAutoPostsSetupSummary summary={setupSummary} />
 
-      <div className="mt-4 grid gap-3 rounded-xl border border-cyan-300/15 bg-cyan-400/5 p-3 sm:grid-cols-2 lg:grid-cols-3">
-        <MiniInfo label="Discord Server" value={formatPublicServerName(channelsResponse?.guild_name ?? connectedServerName, "Unknown")} />
-        <MiniInfo label="Channels Found" value={channelCountLabel} />
-        <MiniInfo label="Plan" value={planName} />
+      <div className={styles.connection}>
+        <span>Discord server <b>{formatPublicServerName(channelsResponse?.guild_name ?? connectedServerName, "Unknown")}</b></span>
+        <span>Channels found <b>{channelCountLabel}</b></span>
+        <span>Plan <b>{planName}</b></span>
       </div>
       <button id="dzn-discord-verify" type="button" onClick={() => void onChannelsRefresh()} disabled={channelsLoading}
         className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-xs font-bold text-cyan-50 disabled:opacity-55">
@@ -6313,7 +6272,7 @@ function DiscordAutoPostsPanel({
       ) : null}
 
       <div className="mt-4 rounded-xl border border-white/10 bg-black/24 p-4">
-        <div className="grid gap-5 lg:grid-cols-[minmax(220px,0.85fr)_minmax(0,1.45fr)_auto]">
+        <div className={styles.postSteps}>
           <div className="grid content-start gap-3">
             <p className="text-[10px] font-black uppercase text-zinc-400">Step 1: Choose Channel</p>
             <select
@@ -6374,10 +6333,14 @@ function DiscordAutoPostsPanel({
               <p className="text-[10px] font-black uppercase text-zinc-400">Step 2: Choose Auto Posts</p>
               <p className="text-[11px] font-bold text-zinc-500">{selectedPostTypes.length} selected</p>
             </div>
-            <div className="grid gap-3">
+            <div className={styles.postGroups}>
               {groupedOptions.map(([group, groupOptions]) => (
-                <div key={group} className="rounded-lg border border-white/10 bg-white/[0.025] p-3">
-                  <p className="text-[10px] font-black uppercase text-zinc-500">{group}</p>
+                <details key={group} className={styles.group}>
+                  <summary>
+                    {group}
+                    <span>{groupOptions.filter((option) => selectedPostTypes.includes(option.key)).length} / {groupOptions.length}</span>
+                    <ChevronDown size={16} />
+                  </summary>
                   <div className="mt-2 flex flex-wrap gap-2">
                     {groupOptions.map((option) => {
                       const selected = selectedPostTypes.includes(option.key);
@@ -6386,6 +6349,7 @@ function DiscordAutoPostsPanel({
                           key={option.key}
                           type="button"
                           disabled={!option.allowed_by_plan}
+                        aria-pressed={selected}
                           onClick={() => togglePostType(option.key)}
                           className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-[10px] font-black uppercase transition ${selected ? "border-violet-200/50 bg-violet-400/20 text-violet-50" : option.allowed_by_plan ? "border-white/10 bg-black/30 text-zinc-200 hover:border-cyan-200/40 hover:text-cyan-50" : "cursor-not-allowed border-amber-300/15 bg-amber-400/5 text-amber-100/70"}`}
                         >
@@ -6396,7 +6360,7 @@ function DiscordAutoPostsPanel({
                       );
                     })}
                   </div>
-                </div>
+                </details>
               ))}
             </div>
           </div>
@@ -6509,7 +6473,7 @@ function DiscordAutoPostsPanel({
           const channelLabel = resolveSetupChannelLabel(setup, channelById);
           return (
             <div key={setup.channel_id} className="rounded-lg border border-white/10 bg-black/28 p-3">
-              <div className="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(180px,0.7fr)_auto] lg:items-start">
+              <div className="grid gap-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(180px,0.7fr)_minmax(240px,0.9fr)] lg:items-start">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="grid h-8 w-8 place-items-center rounded-lg bg-violet-500/80 text-white">
@@ -6580,7 +6544,7 @@ function DiscordAutoPostsPanel({
                   ) : null}
                 </div>
                 <div className="flex flex-wrap justify-start gap-2 lg:justify-end">
-                  <select
+                  <select aria-label="Post type to test"
                     value={testType}
                     onChange={(event) => setTestTypeByChannel((current) => ({ ...current, [setup.channel_id]: event.target.value }))}
                     className="rounded-lg border border-white/10 bg-black/40 px-2 py-2 text-[10px] font-bold text-white outline-none"
@@ -6605,14 +6569,14 @@ function DiscordAutoPostsPanel({
           </div>
         )}
       </div>
-      <div className="mt-4 rounded-lg border border-violet-300/20 bg-violet-400/10 p-3">
-        <p className="text-[10px] font-black uppercase text-violet-100">How Auto Posts Work</p>
+      <details className={styles.inlineDetails}>
+        <summary>How Auto Posts Work <ChevronDown size={16} /></summary>
         <div className="mt-2 grid gap-2 text-xs font-bold leading-5 text-zinc-300 md:grid-cols-3">
           <p>DZN posts the embed in the selected channel.</p>
           <p>DZN saves the Discord message ID for future updates.</p>
           <p>DZN edits the existing message when data changes. No spam.</p>
         </div>
-      </div>
+      </details>
       <button
         type="button"
         onClick={() => setDiagnosticsOpen((value) => !value)}
@@ -6664,7 +6628,7 @@ function DiscordAutoPostsSetupSummary({ summary }: { summary: ReturnType<typeof 
 
   return (
     <section aria-label="Discord auto-post setup summary" className="mt-4 space-y-3">
-      <ol className="grid gap-3 sm:grid-cols-3">
+      <ol className={`${styles.delivery} grid gap-3 sm:grid-cols-3`}>
         {steps.map((step, index) => (
           <li key={step.title} className="min-w-0 rounded-lg border border-white/10 bg-black/24 p-3">
             <h3 className="text-[11px] font-black uppercase tracking-wide text-zinc-400">{index + 1}. {step.title}</h3>
@@ -8212,14 +8176,6 @@ function PublicListingEditor({ server, onSaved }: { server: LinkedServer; onSave
             Update how your server appears on its public DZN profile.
           </p>
         </div>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={saveListing}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-3 text-xs font-black uppercase text-white shadow-[0_0_24px_rgba(139,92,246,0.32)] transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {saving ? "Saving..." : "Save Public Listing"}
-        </button>
       </div>
       <div className="mt-5 grid gap-4">
         <DashboardListingInput label="Server Tagline" value={form.public_short_description} maxLength={160} placeholder="High-action PvP server with events, traders, factions, and weekend raids." onChange={(value) => update("public_short_description", value)} />
@@ -8236,8 +8192,18 @@ function PublicListingEditor({ server, onSaved }: { server: LinkedServer; onSave
           </div>
         </div>
       </div>
-      {message ? <p className="mt-4 rounded-lg border border-emerald-300/20 bg-emerald-400/10 px-3 py-3 text-sm font-bold text-emerald-50">{message}</p> : null}
-      {error ? <p className="mt-4 rounded-lg border border-red-300/20 bg-red-400/10 px-3 py-3 text-sm font-bold text-red-50">{error}</p> : null}
+      <div className={styles.save}>
+        {message ? <p role="status" className="mt-4 rounded-lg border border-emerald-300/20 bg-emerald-400/10 px-3 py-3 text-sm font-bold text-emerald-50">{message}</p> : null}
+        {error ? <p role="alert" className="mt-4 rounded-lg border border-red-300/20 bg-red-400/10 px-3 py-3 text-sm font-bold text-red-50">{error}</p> : null}
+        <button
+          type="button"
+          disabled={saving}
+          onClick={saveListing}
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-violet-500 px-4 py-3 text-xs font-black uppercase text-white shadow-[0_0_24px_rgba(139,92,246,0.32)] transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {saving ? "Saving..." : "Save Public Listing"}
+        </button>
+      </div>
     </DashboardPanel>
   );
 }
@@ -8394,27 +8360,36 @@ function AutoSyncDashboard({
   return (
     <div className="grid gap-5">
       <AutoSyncHero state={state} refreshing={refreshing} onRefresh={onRefresh} publicProfileHref={publicProfileHref} onOpenSettings={onOpenSettings} />
-      <section className="grid gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-        <ServerOverviewAutoCard
-          server={server}
-          serverDisplayName={serverDisplayName}
-          serverCategoryLabel={serverCategoryLabel}
-          effectiveServerMode={effectiveServerMode}
-          playerSlotsLabel={playerSlotsLabel}
-          playerCountStatusLabel={playerCountStatusLabel}
-          playerCountCheckedLabel={playerCountCheckedLabel}
-          playerCountFreshnessDetail={playerCountFreshnessDetail}
-        />
-        <AutomationStatusGrid state={state} dashboardHealth={dashboardHealth} syncStatus={syncStatus} latestAdmFile={latestAdmFile} />
-      </section>
+      <details className={styles.disclosure}>
+        <summary><Server size={18} /> Server and automation details <ChevronDown size={17} /></summary>
+        <section className="grid gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
+          <ServerOverviewAutoCard
+            server={server}
+            serverDisplayName={serverDisplayName}
+            serverCategoryLabel={serverCategoryLabel}
+            effectiveServerMode={effectiveServerMode}
+            playerSlotsLabel={playerSlotsLabel}
+            playerCountStatusLabel={playerCountStatusLabel}
+            playerCountCheckedLabel={playerCountCheckedLabel}
+            playerCountFreshnessDetail={playerCountFreshnessDetail}
+          />
+          <AutomationStatusGrid state={state} dashboardHealth={dashboardHealth} syncStatus={syncStatus} latestAdmFile={latestAdmFile} />
+        </section>
+      </details>
       <ImportantAutoHealth state={state} dashboardHealth={dashboardHealth} syncStatus={syncStatus} />
-      <LifecycleResourceControlPanel dashboardHealth={dashboardHealth} syncStatus={syncStatus} />
+      <details className={styles.disclosure}>
+        <summary><ShieldCheck size={18} /> Lifecycle and resources <ChevronDown size={17} /></summary>
+        <LifecycleResourceControlPanel dashboardHealth={dashboardHealth} syncStatus={syncStatus} />
+      </details>
       <AutomaticAdmImportJobPanel syncStatus={syncStatus} dashboardHealth={dashboardHealth} />
       <section className="grid gap-5 xl:grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)]">
         <LiveSyncStats stats={stats} canonicalStatsStatusDetail={canonicalStatsStatusDetail} showingLastKnownStats={showingLastKnownStats} />
         <RecentSyncedEventsPanel events={recentEvents} state={state} />
       </section>
-      <RecentSyncRunsPanel runs={syncRuns} />
+      <details className={styles.disclosure}>
+        <summary><ListChecks size={18} /> Recent sync runs <ChevronDown size={17} /></summary>
+        <RecentSyncRunsPanel runs={syncRuns} />
+      </details>
     </div>
   );
 }
@@ -8445,7 +8420,7 @@ function AutoSyncHero({
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-3xl font-black tracking-normal text-white">{state.heroTitle}</h1>
+                <h2 className="text-xl font-black tracking-normal text-white">{state.heroTitle}</h2>
                 <SmallBadge tone={tone.badgeTone}>{state.statusLabel}</SmallBadge>
                 {!state.manualActionRequired ? <SmallBadge tone="cyan">No manual action required</SmallBadge> : null}
               </div>
@@ -9139,25 +9114,25 @@ function RecentSyncEventRow({ event }: { event: AdmRecentSyncEvent }) {
   const isKill = event.source === "kill";
   const secondary = getRecentEventSecondary(event, isKill);
   return (
-    <div className="rounded-lg border border-white/10 bg-black/24 px-3 py-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 gap-3">
-          <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-cyan-300/20 bg-cyan-400/10 text-cyan-100">
+    <div className={styles.event} data-kind={isKill ? "kill" : event.event_type}>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className={styles.eventIcon}>
             {getEventIcon(event.event_type, isKill)}
           </span>
           <div className="min-w-0">
             <p className="text-[10px] font-black uppercase text-zinc-500">{event.event_label || formatEventType(event.event_type)}</p>
-            <p className="mt-1 truncate text-sm font-bold leading-5 text-white">
+            <p className="break-words text-sm font-bold leading-5 text-white">
               {event.detail ?? (isKill ? `${event.killer_name ?? "Unknown"} -> ${event.victim_name ?? "Unknown"}` : event.player_name ?? "Unknown player")}
             </p>
             {secondary ? (
-              <p className="mt-1 truncate text-xs font-bold text-zinc-400">
+              <p className="break-words text-xs font-bold text-zinc-400">
                 {secondary}
               </p>
             ) : null}
           </div>
         </div>
-        <p className="shrink-0 text-right text-[10px] font-black uppercase text-zinc-500">
+        <p className={styles.time}>
           {formatCompactDate(event.occurred_at ?? event.created_at)}
         </p>
       </div>

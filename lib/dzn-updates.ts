@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "owner-dashboard-watchtower",
+    publishedAt: "2026-12-28",
+    audience: "Server owners",
+    category: "Servers",
+    title: "A simpler server dashboard",
+    summary: "Check server status, players, score and recent activity together. Switch servers from the top bar, open the menu on mobile and expand setup checks, advanced stats or Server Wars when you need them.",
+    href: "/dashboard",
+  },
+  {
     id: "fitted-survivor-armbands",
     publishedAt: "2026-12-28",
     audience: "Players",
