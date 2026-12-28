@@ -42,7 +42,7 @@
 .tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; min-height: 43px; color: #b2a7c2; padding: 9px 0; font-size: 13px; font-weight: 650; }
 .tabs button[aria-pressed=true] { color: #e0caff; border-bottom-color: #b690f2; }
 .tabs > span { margin-left: auto; color: #b3a9c2; font-size: 11px; padding: 8px 0; }
-.stage { display: grid; grid-template-columns: minmax(180px, .75fr) minmax(0, 1.5fr); overflow: hidden; border: 1px solid #44364e; border-radius: 12px; background: radial-gradient(ellipse at 10% 60%, #4e2d6c40, transparent 58%), linear-gradient(115deg,#1a1422,#11151e); margin-bottom: 24px; }
+.stage { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(180px, .75fr) minmax(0, 1.5fr); overflow: hidden; border: 1px solid #44364e; border-radius: 12px; background: radial-gradient(ellipse at 10% 60%, #4e2d6c40, transparent 58%), linear-gradient(115deg,#1a1422,#11151e); margin-bottom: 24px; }
 .stage[data-scene=ember] { background: radial-gradient(ellipse at 10% 55%,#a95b3540,transparent 60%),#181416; }
 .stage[data-scene=gold] { background: radial-gradient(ellipse at 10% 55%,#a18a3f3d,transparent 60%),#19181a; }
 .stage[data-scene=none] { background: linear-gradient(115deg,#16151e,#10141d); }

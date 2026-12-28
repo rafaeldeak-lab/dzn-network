@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "server-vault-network-scenes",
+    publishedAt: "2026-12-28",
+    audience: "Everyone",
+    category: "Servers",
+    title: "One look for your server across DZN",
+    summary: "Pick an action scene or landscape for your game mode in Server Vault. Publish your showcase to carry it across the live feed, server directory, podium and profile. Private drafts stay in your Vault.",
+    href: "/servers",
+  },
+  {
     id: "responsive-site-menu",
     publishedAt: "2026-12-28",
     audience: "Everyone",

@@ -241,7 +241,6 @@
   z-index: -1;
   background: linear-gradient(0deg,#0e1826 0%,#07111eb8 29%,transparent 76%),linear-gradient(96deg,#060b14be,transparent 85%);
 }
-.cover .theme { z-index: -2; opacity: .36; mask-image: linear-gradient(90deg,black,transparent 76%) }
 .labels { flex-wrap: wrap; gap: 5px }
 .labels > span {
   padding: 4px 7px;
@@ -269,6 +268,8 @@
 .status > span { font-size: 11px; font-weight: 700; padding: 3px 7px; text-transform: none; line-height: 1.3 }
 .status > span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
 .identity { display: flex; align-items: center; gap: 11px; min-width: 0 }
+.cover > :global(.dzn-server-citadel) { height: 34px; right: 12px; bottom: 13px; }
+.cover:has(> :global(.dzn-server-citadel)) .identity { padding-right: 36px; }
 .identity > :first-child { flex-shrink: 0 }
 .identity > div { min-width: 0 }
 .identity :global(.dzn-profile-frame--compact) { padding: 4px }

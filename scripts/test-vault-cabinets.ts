@@ -5,6 +5,8 @@ import { onRequest as playerRoute } from "../functions/api/player/vault";
 import { onRequest as serverRoute } from "../functions/api/servers/[serverId]/vault";
 import { onRequest as publicPlayerRoute } from "../functions/api/public/players/[handle]/vault";
 import { onRequest as publicServerRoute } from "../functions/api/public/servers/[serverId]/vault";
+import { onRequest as serverScenes } from "../functions/api/public/server-scenes";
+import { sceneMode, sceneImage } from "../lib/server-scenes";
 import { vaultStoreMode } from "../functions/_lib/vault";
 import { deleteOwnedLinkedServerData, eraseOrRetainAccountUser } from "../functions/_lib/deletion";
 import type { Env, PagesFunction } from "../functions/_lib/types";
@@ -194,6 +196,32 @@ async function main() {
     const liveOnly = await cabinet(await call(playerRoute, request(), { ...env, DZN_VAULT_STORE_MODE: "live" } as Env));
     assert.deepEqual(liveOnly.items.filter((item) => item.source === "purchase").map((item) => item.id), ["store:live"]);
 
+    for (const column of ["server_category", "server_type", "server_mode", "guild_id", "advert_banner_url"]) {
+      await db.prepare("ALTER TABLE linked_servers ADD COLUMN " + column + " TEXT").run();
+    }
+    await db.prepare("CREATE TABLE server_subscriptions (guild_id TEXT, plan_key TEXT, status TEXT)").run();
+    await db.prepare("CREATE TABLE server_visual_loadouts (server_id TEXT, theme_banner_key TEXT)").run();
+    await db.prepare("UPDATE linked_servers SET server_category='deathmatch', guild_id='one', advert_banner_url='https://example.org/banner.jpg'").run();
+    await db.prepare("INSERT INTO server_subscriptions VALUES ('one','starter','active')").run();
+    await db.prepare("INSERT INTO server_visual_loadouts VALUES (?, 'winter')").bind(VAULT_LOCAL.serverId).run();
+    const artPath = "/api/public/server-scenes?slug=vault-vanguard";
+    const scenes = async () => {
+      const response = await call(serverScenes, request(artPath, { cookie: null }), env);
+      assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+      assert.equal(response.status, 200);
+      return (await response.json() as { scenes: unknown[] }).scenes;
+    };
+    const defaultScene = { slug: "vault-vanguard", mode: "deathmatch" };
+    assert.deepEqual(await scenes(), [defaultScene], "Starter gets mode art without Pro banner or theme.");
+    assert.equal((await call(serverScenes, request(artPath + "&slug=../private"), env)).status, 400);
+    assert.equal((await call(serverScenes, request(artPath + Array.from({ length: 24 }, (_, i) => "&slug=x" + i).join("")), env)).status, 400);
+    assert.equal((await call(serverScenes, request(artPath, { method:"POST" }), env)).status, 405);
+    assert.equal(sceneMode("PvP / PvE"), "pvp_pve");
+    assert.equal(sceneMode("Official Survival"), "survival");
+    assert.equal(sceneImage(sceneMode("Mystery"), "action"), "/media/server-scenes/community.webp");
+    assert.equal((await call(playerRoute, request(playerPath, { method: "PUT", body: {
+      expectedVersion: 0, published: true, slots: { ...initialSlots, scene: null, serverBackdrop: "action" }
+    } }), env)).status, 400);
     const serverParams = { serverId: VAULT_LOCAL.serverId };
     assert.equal((await call(serverRoute, request(serverPath, { cookie: otherCookie }), env, serverParams)).status, 403);
     const serverWelcome = await cabinet(await call(serverRoute, request(serverPath, { method: "POST", body: claimBody }), env, serverParams));
@@ -206,12 +234,16 @@ async function main() {
     const serverSave = (expectedVersion: number, slots = serverSlots, cookie = playerCookie) => call(serverRoute,
       request(serverPath, { method: "PUT", cookie, body: { expectedVersion, published: true, slots } }), env, serverParams);
     assert.equal((await serverSave(0, initialSlots)).status, 400, "Player grants cannot be placed into a server cabinet.");
+    assert.equal((await serverSave(0, { ...serverSlots, serverBackdrop: "action" })).status, 400);
+    assert.equal((await serverSave(0, { ...serverSlots, scene: null, serverBackdrop: "survival" as "action" })).status, 400);
     assert.equal((await serverSave(0)).status, 200);
+    assert.deepEqual(await scenes(), [{ ...defaultScene, choice: "nebula", featured: "citadel" }]);
     assert.equal((await publicServer(env)).status, 200);
     await db.prepare("UPDATE linked_servers SET lifecycle_status = 'legacy_offline' WHERE id = ?").bind(VAULT_LOCAL.serverId).run();
     assert.equal((await publicServer(env)).status, 200, "Existing historical public eligibility is preserved without a PRO gate.");
     await db.prepare("UPDATE linked_servers SET listing_visibility = 'hidden' WHERE id = ?").bind(VAULT_LOCAL.serverId).run();
     assert.equal((await publicServer(env)).status, 404);
+    assert.deepEqual(await scenes(), [], "Hidden servers must not leak through the art lookup.");
     await db.prepare("UPDATE linked_servers SET listing_visibility = 'public', user_id = ? WHERE id = ?").bind(VAULT_LOCAL.otherPlayerId, VAULT_LOCAL.serverId).run();
     assert.equal((await call(serverRoute, request(serverPath), env, serverParams)).status, 403);
     assert.equal((await serverSave(1)).status, 403);
@@ -219,6 +251,20 @@ async function main() {
     assert.deepEqual(transferred.showcase.slots, serverSlots);
     assert.equal(transferred.items.length, 2);
     assert.equal((await serverSave(1, serverSlots, otherCookie)).status, 200);
+    const themed: VaultSlots = { ...serverSlots, scene: null, serverBackdrop: "landscape" };
+    assert.equal((await serverSave(2, themed, otherCookie)).status, 200);
+    assert.deepEqual(await scenes(), [{ ...defaultScene, choice: "landscape", featured: "citadel" }]);
+    await db.prepare("UPDATE linked_servers SET server_category='pve'").run();
+    await db.prepare("UPDATE dzn_vault_grants SET status='reversed', reversed_at = CURRENT_TIMESTAMP WHERE scope_type = 'server'").run();
+    assert.deepEqual(await scenes(), [{ ...defaultScene, mode: "pve", choice: "landscape" }], "Mode changes carry over and reversed items disappear.");
+    const unpublish = await call(serverRoute, request(serverPath, { method: "PUT", cookie: otherCookie,
+      body: { expectedVersion: 3, published: false, slots: themed } }), env, serverParams);
+    assert.equal(unpublish.status, 200);
+    assert.deepEqual(await scenes(), [{ ...defaultScene, mode: "pve" }], "Private selections never leave the server.");
+    await db.prepare("UPDATE server_subscriptions SET plan_key='pro'").run();
+    assert.deepEqual(await scenes(), [{ ...defaultScene, mode: "pve", banner:"https://example.org/banner.jpg", theme:"/themes/winter.svg" }]);
+    await db.prepare("UPDATE linked_servers SET advert_banner_url='javascript:alert(1)'").run();
+    assert.deepEqual(await scenes(), [{ ...defaultScene, mode: "pve", theme:"/themes/winter.svg" }]);
 
     const expired = new Date(Date.now() - 1000).toISOString();
     await db.prepare("UPDATE sessions SET expires_at = ? WHERE user_id = ?").bind(expired, VAULT_LOCAL.playerId).run();

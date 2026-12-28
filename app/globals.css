@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./collections.css";
+@import "./server-scene.css";
 @import "./store-field.css";
 @import "./vault-supplies.css";
 @import "./survivor.css";
@@ -169,6 +170,9 @@ body.dzn-pricing-modal-open {
 }
 .dzn-live-server-rail__track > a { min-width: 0; border-radius: 10px; }
 .dzn-live-server-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: grid;
   min-width: 0;
   min-height: 76px;

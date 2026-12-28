@@ -1,5 +1,7 @@
 "use client";
 
+import { VaultBackdrop } from "./server-background";
+import { sceneMode, sceneNames } from "@/lib/server-scenes";
 import { CardPortrait } from "@/components/player/survivor-card";
 import cardStyles from "@/components/player/survivor-card.module.css";
 import { starter } from "@/lib/survivor";
@@ -13,7 +15,8 @@ import type { PublicVaultShowcase, VaultCatalogItem, VaultScope } from "@/lib/va
 import { CollectibleArt, CollectibleHero, collectibleStyle } from "./collectible-art";
 import styles from "./vault-cabinet.module.css";
 
-export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onInspect }: {
+export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onInspect, server }: {
+  server?: { slug?: string | null; mode?: string | null };
   showcase: PublicVaultShowcase;
   displayName: string;
   scope: VaultScope;
@@ -33,8 +36,15 @@ export function VaultShowcaseDisplay({ showcase, displayName, scope, motion, onI
           </div>
         </SurvivorPanel>}
       {theme && <FieldBanner design={theme} label={displayName} motion={motion} />}
+      {server && !hero && (showcase.serverBackdrop || scene) &&
+        <section className={styles.stage} aria-label="Server background">
+          <VaultBackdrop server={server} showcase={showcase} />
+          <div className={styles.inspection}><p className={styles.eyebrow}>Server background</p>
+            <h2>{showcase.serverBackdrop ? sceneNames[sceneMode(server.mode)][showcase.serverBackdrop] : scene?.name}</h2></div>
+        </section>}
       {hero ? (
         <section className={styles.stage} data-scene={scene?.effect ?? "none"} style={{ ...collectibleStyle(hero), ...(theme ? { background: `linear-gradient(90deg,#07091290,#070912f2), url("${theme.image}") center 22% / cover` } : {}) }} aria-label="Featured collectible">
+          {server && <VaultBackdrop server={server} showcase={showcase} />}
           {theme && <ArtMotion scene={theme.weather}/>}
           <CollectibleHero item={hero} motion={motion} />
           <div className={styles.inspection}>

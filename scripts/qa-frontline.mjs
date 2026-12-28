@@ -39,6 +39,9 @@ try {
       if (file === "/api/auth/me") return route.fulfill({ json: {
         authenticated: loggedIn, user: loggedIn ? { id: "test", username: "Tester" } : null,
       } });
+      if (file === "/api/public/server-scenes") return route.fulfill({ json: {
+        ok: true, scenes: rankings.map((row, i) => ({ slug: row.public_slug, mode: ["deathmatch", "survival", "pve"][i], choice: "action" })),
+      } });
       if (file === "/api/public/home-stats") {
         if (state === "failed") return route.fulfill({ status: 400, json: { ok: false } });
         if (state === "empty") return route.fulfill({ json: { ok: true, totals: {}, source: "fallback_empty" } });
@@ -65,6 +68,12 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await page.waitForSelector('.dzn-hub-feed[data-playing="true"]');
     await page.waitForTimeout(400);
+    for (const [i, mode] of ["deathmatch", "survival"].entries()) {
+      const art = cards.nth(i).locator('[data-art="action"][data-mode="' + mode + '"] img');
+      await art.waitFor({ timeout: 5500 });
+      await art.evaluate(img => img.decode());
+      assert.equal(await art.getAttribute("src"), "/media/server-scenes/" + mode + ".webp");
+    }
     assert.equal(await board.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
     assert.equal(await board.evaluate(el => {
       const button = document.querySelector(".dzn-comms-launcher-root[data-home]");

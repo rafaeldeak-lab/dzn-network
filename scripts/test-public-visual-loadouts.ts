@@ -32,7 +32,13 @@ assert.equal(publicServers.includes("cardStyle") && publicServers.includes("rank
 
 assert.equal(publicNetwork.includes("server.showcaseBadges ?? server.badges"), true, "Public cards/profile should use selected showcase badges.");
 assert.equal(publicNetwork.includes("ServerProfileFrame frame={server.profileFrame}"), true, "Public UI should render selected profile frames.");
-assert.equal(publicNetwork.includes("ServerThemeBanner theme={server.themeBanner}"), true, "Public profile should render selected theme banners.");
+const sceneApi = read("functions/api/public/server-scenes.ts");
+const sceneRenderer = read("components/servers/server-scene.tsx");
+assert.match(publicNetwork, /<ServerScene slug=\{server\.public_slug\}[^>]+surface="profile"/, "Profiles must use the server's public scene.");
+assert.match(sceneApi, /publicThemeBannerVisualsForPlan\(access\.listing\.listingPlanKey\)\.find\(item => item\.key === key\)\?\.backgroundUrl/,
+  "Saved theme banners must be selected from the same plan-eligible set as the loadout.");
+assert.match(sceneRenderer, /const image = custom \|\| theme \|\| sceneImage\(/, "Automatic scenes must prefer eligible owner artwork over mode images.");
+assert.match(sceneRenderer, /<img src=\{image\}/, "Profiles must render the selected banner.");
 assert.equal(publicNetwork.includes("dzn-server-card--visual-"), true, "Public cards should apply visual card style.");
 assert.equal(publicNetwork.includes("--dzn-card-accent"), true, "Public cards should apply selected accent colour.");
 assert.equal(publicNetwork.includes("--dzn-profile-accent"), true, "Public profile should apply selected accent colour.");

@@ -20,6 +20,9 @@ import { VaultInitials } from "./supply-art";
 import { VaultOpeningExperience } from "./vault-opening-experience";
 import { VaultShowcaseDisplay } from "./vault-showcase-display";
 import { addVaultItem, draftFromShowcase, emptyVaultDraft, featureVaultItem, isVaultDraftChanged, mergeVaultOwnershipRefresh, ownedShowcaseProjection, removeVaultItem, type VaultDraft } from "./vault-state";
+import { ServerBackgroundPicker, VaultBackdrop } from "./server-background";
+import { announceSceneChange } from "@/components/servers/server-scene";
+import { sceneMode, sceneNames } from "@/lib/server-scenes";
 import { useVaultMotion } from "./use-vault-motion";
 import styles from "./vault-cabinet.module.css";
 
@@ -27,7 +30,7 @@ type LoadState = { status: "loading" | "ready" | "login" | "unavailable" | "forb
 type VaultError = { error?: string; message?: string };
 type View = "card" | "survivor" | "collection" | "designs" | "saved" | "fitting" | "test-crates";
 
-export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?: string }) {
+export function VaultCabinet({ scope, serverId, server }: { scope: VaultScope; serverId?: string; server?: { mode?: string | null; slug?: string | null } }) {
   const crates = useCrateView();
   const endpoint = scope === "player" ? "/api/player/vault" : `/api/servers/${encodeURIComponent(serverId ?? "")}/vault`;
   const readEndpoint = scope === "player" ? endpoint + "?card=1" : endpoint;
@@ -129,6 +132,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       setResetAt(supplyResetAt(payload.supply, Date.now()));
       if (kind === "save") {
         if (scope === "player") notifyCardSaved();
+        else announceSceneChange();
         setData({ ...payload, cardRead: data.cardRead });
         setDraft(draftFromShowcase(payload.showcase));
         setConflict(false);
@@ -237,7 +241,7 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         <h1 className={styles.title}>{scope === "player" ? "Player Vault" : "Server Vault"}</h1>
         <p className={styles.subtitle}>{scope === "player"
           ? "Browse your items and choose what appears on your player profile."
-          : "Choose which collectibles appear on this server’s public profile."}</p>
+          : "Choose a background and featured collectibles for this server across DZN."}</p>
       </div>
     </div>
     {state.status === "loading" ? <div className={styles.loading} role="status"><LoaderCircle aria-hidden="true" />{state.message}</div> : null}
@@ -289,10 +293,11 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
       : view === "saved" ? <>
         <div className={styles.sectionHeading}><h2>Saved showcase preview</h2><span>{dirty ? "Your unsaved draft is private" : "Your last saved selection"}</span></div>
         {!data.publicProfileEnabled ? <p className={styles.notice}>{scope === "player" ? "Your public player profile is disabled. Enable it in Privacy & Sharing when you want visitors to see this showcase." : "This server does not currently have an enabled public profile. Your collection remains saved privately."} {scope === "player" ? <Link href="/player/profile#profile-settings">Open Privacy &amp; Sharing</Link> : null}</p> : null}
-        {data.showcase.published ? <VaultShowcaseDisplay showcase={ownedShowcaseProjection(data.items, data.showcase.slots)} displayName={data.displayName} scope={scope} motion={motion} onInspect={setInspected} /> : <p className={styles.empty}>Your showcase is hidden. Select items in your vault, enable the public showcase and save when ready.</p>}
+        {data.showcase.published ? <VaultShowcaseDisplay server={server} showcase={ownedShowcaseProjection(data.items, data.showcase.slots)} displayName={data.displayName} scope={scope} motion={motion} onInspect={setInspected} /> : <p className={styles.empty}>Your showcase is hidden. Select items in your vault, enable the public showcase and save when ready.</p>}
         {profilePath && data.publicProfileEnabled ? <Link className={styles.button} href={profilePath}><Eye aria-hidden="true" />Open public profile</Link> : null}
       </> : <>
         {hero ? <section className={styles.stage} data-scene={data.items.find((item) => item.id === draft.slots.scene)?.catalog.effect ?? "none"} style={{ ...collectibleStyle(hero), ...(equippedTheme ? { background: `linear-gradient(90deg,#07091290,#070912f2), url("${equippedTheme.image}") center 22% / cover` } : {}) }} aria-label={view === "designs" ? "Collectible design preview" : "Collectible inspection"}>
+          {server && scope === "server" && view === "collection" && <VaultBackdrop server={server} showcase={ownedShowcaseProjection(data.items, draft.slots)} />}
           {equippedTheme && <ArtMotion scene={equippedTheme.weather}/>}
           <CollectibleHero item={hero} motion={motion} />
           <div className={styles.inspection}>
@@ -312,6 +317,8 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
         {view === "collection" ? <>
           {data.welcomeAvailable && selected ? <div className={styles.notice}><p>Your free welcome set is ready to join this collection.</p><div className={styles.actions}><button type="button" className={styles.button} disabled={Boolean(busy)} onClick={() => void mutate("claim")}><Gift aria-hidden="true" />{busy === "claim" ? "Claiming..." : "Claim free welcome set"}</button></div></div> : null}
           <div className={styles.sectionHeading}><h2>Your public showcase</h2><span>1 featured · 4 display · 1 scene</span></div>
+          {server && scope === "server" && <ServerBackgroundPicker server={server} items={data.items} slots={draft.slots}
+            disabled={Boolean(busy) || conflict} change={slots => { setMessage(""); setDraft(current => ({ ...current, slots })); }} />}
           <div className={styles.saveRow}>
             <label className={styles.publishCheck}><input type="checkbox" checked={draft.published} disabled={Boolean(busy)} onChange={(event) => setDraft((value) => ({ ...value, published: event.target.checked }))} />Make this showcase public</label>
             <button type="button" className={`${styles.button} ${styles.primary}`} onClick={() => void mutate("save")} disabled={!dirty || Boolean(busy) || conflict}><Save aria-hidden="true" />{busy === "save" ? "Saving showcase..." : "Save showcase"}</button>
@@ -320,9 +327,16 @@ export function VaultCabinet({ scope, serverId }: { scope: VaultScope; serverId?
           <div className={styles.shelf}>
             <ShowcaseSlot motion={motion} label="Featured" id={draft.slots.hero} items={data.items} disabled={Boolean(busy)} onRemove={(id) => setDraft((current) => ({ ...current, slots: removeVaultItem(current.slots, id) }))} />
             {draft.slots.supporting.map((id, index) => <ShowcaseSlot motion={motion} key={index} label={`Display ${index + 1}`} id={id} items={data.items} disabled={Boolean(busy)} onRemove={(value) => setDraft((current) => ({ ...current, slots: removeVaultItem(current.slots, value) }))} />)}
-            <ShowcaseSlot motion={motion} label="Scene" id={draft.slots.scene} items={data.items} disabled={Boolean(busy)} onRemove={(id) => setDraft((current) => ({ ...current, slots: removeVaultItem(current.slots, id) }))} />
+            {server && draft.slots.serverBackdrop ? <div className={styles.slot}><small>Scene</small>
+              <strong>{sceneNames[sceneMode(server.mode)][draft.slots.serverBackdrop]}</strong>
+              <button type="button" className={styles.removeSlot} disabled={Boolean(busy)}
+                onClick={() => setDraft(current => {
+                  const slots = { ...current.slots };
+                  delete slots.serverBackdrop;
+                  return { ...current, slots };
+                })}>Remove</button></div> : <ShowcaseSlot motion={motion} label="Scene" id={draft.slots.scene} items={data.items} disabled={Boolean(busy)} onRemove={(id) => setDraft((current) => ({ ...current, slots: removeVaultItem(current.slots, id) }))} />}
           </div>
-          {ownedScenes.length ? <div className={styles.slotChoices}><label htmlFor="vault-scene">Showcase scene</label><select id="vault-scene" value={draft.slots.scene ?? ""} disabled={Boolean(busy)} onChange={(event) => setDraft((current) => ({ ...current, slots: { ...current.slots, scene: event.target.value || null } }))}><option value="">No scene</option>{ownedScenes.map((item) => <option key={item.id} value={item.id}>{item.catalog.name}</option>)}</select></div> : null}
+          {!server && ownedScenes.length ? <div className={styles.slotChoices}><label htmlFor="vault-scene">Showcase scene</label><select id="vault-scene" value={draft.slots.scene ?? ""} disabled={Boolean(busy)} onChange={(event) => setDraft((current) => ({ ...current, slots: { ...current.slots, scene: event.target.value || null } }))}><option value="">No scene</option>{ownedScenes.map((item) => <option key={item.id} value={item.id}>{item.catalog.name}</option>)}</select></div> : null}
           <div className={styles.sectionHeading}><h2>Permanent collection</h2><span>{scope === "player" ? "Account-owned collectibles" : "Collectibles belong to this server"}</span></div>
           {data.items.length ? <div className={styles.inventory}>{data.items.map((item) => <article key={item.id} className={`${styles.item} ${isSelected(draft.slots, item.id) ? styles.itemSelected : ""}`} style={collectibleStyle(item.catalog)}>
             <button className={styles.itemVisual} type="button" aria-label={`Select ${item.catalog.name}`} onClick={() => { setSelectedId(item.id); setMessage(`Inspecting ${item.catalog.name}.`); }}><CollectibleArt item={item.catalog} motion={motion} /><span className={styles.rarity}>{item.catalog.rarity}</span><span className={styles.inspectLabel}><Scan aria-hidden="true" />Select</span></button>
