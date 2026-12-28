@@ -14,7 +14,7 @@ export type View = {
   zoom: number;
   turn: number;
   reset: number;
-  focus: number | "optic" | "light";
+  focus: number | "optic" | "light" | "armband";
 };
 type Status = "loading" | "ready" | "fallback";
 
@@ -148,7 +148,11 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
       return;
     }
     subject.position.y = 0;
-    subject.rotation.set(tilt, yaw + last.turn, mode ? -0.07 : 0, "XYZ");
+    // In the armband slot, start on the exposed side of the shoulder so the
+    // slung weapon cannot obscure the patch. Keep the user's turn offset intact.
+    const inspectBand = !mode && last.focus === "armband";
+    const shoulder = inspectBand ? (last.outfit.weapon ? 1.02 : 0.43) : 0;
+    subject.rotation.set(tilt, yaw + last.turn - shoulder, mode ? -0.07 : 0, "XYZ");
     const bounds = mode ? new T.Box3().setFromObject(subject) : null;
     // Keep even a vertically turned assembly above the work surface.
     const lift = bounds ? Math.max(0.644, 0.415 - bounds.min.y) : 0;
@@ -158,6 +162,10 @@ export function mount(canvas: HTMLCanvasElement, status: (s: Status) => void) {
       : Math.max(1.31, 0.81 / aspect);
     const distance = span / (2 * Math.tan((camera.fov * Math.PI) / 360));
     const target = new T.Vector3(0, mode ? lift + 0.027 : typeof last.focus === "number" ? last.focus : 0.5, 0);
+    if (inspectBand) {
+      const band = subject.getObjectByName("armband");
+      if (band) target.lerp(band.getWorldPosition(new T.Vector3()), Math.min(1, (last.zoom - 1) * 2));
+    }
     if (mode && typeof last.focus === "string") {
       const part =
         last.focus === "optic"

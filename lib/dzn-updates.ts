@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "fitted-survivor-armbands",
+    publishedAt: "2026-12-28",
+    audience: "Players",
+    category: "Website",
+    title: "Armbands fitted to each survivor",
+    summary: "Try your armbands on all four jackets in the Player Vault. Zoom in to follow the band as you rotate your survivor. Woven fabric and unit patches match the crate and showcase previews.",
+    href: "/player/cabinet",
+  },
+  {
     id: "frontline-live-feed",
     publishedAt: "2026-12-28",
     audience: "Everyone",
