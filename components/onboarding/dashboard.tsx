@@ -3466,6 +3466,7 @@ function ServerDashboard({
     });
   }
 
+  const selectedServerLabel = serverDisplayName;
   const currentPlanName = effectivePlanLabel;
   const selectedServerHealth = effectiveDashboardHealth?.source === "local_fallback"
     ? null
@@ -3725,7 +3726,7 @@ function ServerDashboard({
               ) : <span>{serverDisplayName.slice(0, 1)}</span>}
               <div>
                 <p className={styles.kicker}>{server.game ?? "DayZ"} <span> / </span> {effectiveServerMode}</p>
-                <h1>{serverDisplayName}</h1>
+                <h1>{selectedServerLabel}</h1>
               </div>
             </div>
             <div className={styles.signals}>
@@ -3938,7 +3939,7 @@ function ServerDashboard({
         </>
       ) : (
         <Watchtower>
-          <p className={styles.kicker}>{serverDisplayName}</p>
+          <p className={styles.kicker}>{selectedServerLabel}</p>
           <h1>{currentSection}</h1>
         </Watchtower>
       )}
@@ -6231,9 +6232,9 @@ function DiscordAutoPostsPanel({
       <DiscordAutoPostsSetupSummary summary={setupSummary} />
 
       <div className={styles.connection}>
-        <span>Discord server <b>{formatPublicServerName(channelsResponse?.guild_name ?? connectedServerName, "Unknown")}</b></span>
-        <span>Channels found <b>{channelCountLabel}</b></span>
-        <span>Plan <b>{planName}</b></span>
+        <MiniInfo compact label="Discord Server" value={formatPublicServerName(channelsResponse?.guild_name ?? connectedServerName, "Unknown")} />
+        <MiniInfo compact label="Channels found" value={channelCountLabel} />
+        <MiniInfo compact label="Plan" value={planName} />
       </div>
       <button id="dzn-discord-verify" type="button" onClick={() => void onChannelsRefresh()} disabled={channelsLoading}
         className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-cyan-300/25 bg-cyan-400/10 px-3 py-2 text-xs font-bold text-cyan-50 disabled:opacity-55">
@@ -8280,7 +8281,8 @@ function SmallBadge({ children, tone }: { children: React.ReactNode; tone: "emer
   return <span className={`rounded-md border px-2 py-1 text-[10px] font-black uppercase ${classes}`}>{children}</span>;
 }
 
-function MiniInfo({ label, value }: { label: string; value: string }) {
+function MiniInfo({ label, value, compact = false }: { label: string; value: string; compact?: boolean }) {
+  if (compact) return <span>{label} <b>{value}</b></span>;
   return (
     <div className="rounded-lg border border-white/10 bg-black/24 px-3 py-3">
       <p className="text-[10px] font-black uppercase text-zinc-500">{label}</p>
