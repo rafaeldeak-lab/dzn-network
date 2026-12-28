@@ -42,7 +42,9 @@ vec3 forgeLight(vec3 paintRGB, vec3 N, vec3 V) {
   float flow, seam, heat;
   float signalLight=0.;
   #ifdef DZN_PLATE
-    // Microcell armour. Ripples expand from the breastplate / visor.
+    // A broad studio reflection tracks the actual surface as the model turns.
+    vec3 lightDir=normalize(vec3(-.46+.09*sin(time*.72),.68,.74));
+    float polish=pow(max(0.,dot(N,normalize(V+lightDir))),16.);
     vec2 q=vec2(p.x+abs(p.z)*.37,p.y);
     #ifdef DZN_SUIT
       q*=3.6;
@@ -53,26 +55,20 @@ vec3 forgeLight(vec3 paintRGB, vec3 N, vec3 V) {
     float d=max(h.x,dot(h,vec2(.5,.866025)));
     float w=clamp(fwidth(d),.015,.12);
     seam=smoothstep(.452-w,.5+w,d);
-    flow=.5+.5*cos(length(p*vec3(.91,1.,.57))*22.-time*3.35);
-    heat=pow(flow,5.)*(.16+.84*field(floor(q*18.)));
-    seam*=.085+.86*pow(flow,4.);
+    flow=.24+.56*polish+.12*rim;
+    heat=polish*(.12+.22*field(floor(q*18.)));
+    seam*=.08+.27*polish;
     #ifdef DZN_SUIT
       seam*=.45;
       heat*=.5;
     #endif
     #ifdef DZN_VISOR
       float glass=(1.-smoothstep(.035,.135,abs(p.y)))*smoothstep(.16,.35,p.z);
-      float focus=cos(time*2.3)*.22;
-      signalLight=glass*(.08+.88*exp(-abs(p.x-focus)*21.));
-      heat+=.46*glass;
+      signalLight=glass*(.06+.44*polish);
+      heat+=.18*glass;
     #elif defined(DZN_LENS)
-      // Concentric reticle segments rotate in opposite directions on the housing.
-      vec2 lens=p.zy;
-      float angle=atan(lens.y,lens.x+.00001);
-      float ring=length(lens);
-      float outer=exp(-abs(ring-.132)*97.)*smoothstep(-.3,.15,cos(angle*4.+time*3.));
-      float inner=exp(-abs(ring-.085)*135.)*smoothstep(-.1,.5,cos(angle*3.-time*5.));
-      signalLight=smoothstep(.29,.44,abs(p.x))*(outer+inner)*1.6;
+      float glass=smoothstep(.29,.44,abs(p.x))*(1.-smoothstep(.08,.15,length(p.zy)));
+      signalLight=glass*(.07+.52*polish);
     #elif defined(DZN_VEST)
       // Staggered live capacitor banks follow both shoulder straps.
       vec2 bank=vec2(abs(p.x)-.265+.065*p.y,p.y-.27);

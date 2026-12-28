@@ -109,7 +109,7 @@
 .dzn-art-stage:is([data-layout=profile],[data-layout=landscape]) {
   background: linear-gradient(0deg,#01030ab0, transparent 68%), var(--scene) center/cover, #0d1524;
 }
-.dzn-art-aura, .dzn-art-orbit, .dzn-art-particles, .dzn-reward-card__art::after {
+.dzn-art-aura, .dzn-art-particles, .dzn-reward-card__art::after {
   pointer-events: none;
   position: absolute;
 }
@@ -118,17 +118,6 @@
   background: radial-gradient(ellipse at 50% 88%, var(--light), transparent 46%);
   animation: dznBreathe 3.6s ease-in-out infinite alternate;
 }
-.dzn-art-orbit {
-  height: 87%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  border: 1px solid var(--light);
-  background: repeating-conic-gradient(var(--tone) 0 1deg,transparent 1deg 9deg);
-  mask-image: radial-gradient(closest-side,transparent 91%,black 92% 98%, transparent 99%);
-  opacity: .5;
-  animation: dznOrbit 48s linear infinite;
-}
-.dzn-art-stage:is([data-layout=profile],[data-layout=landscape]) .dzn-art-orbit { display: none; }
 .dzn-reward-card__art, .dzn-portrait {
   position: absolute;
   height: 81%;
@@ -169,14 +158,6 @@
 }
 [data-effect=seasonal] .dzn-art-particles i { color: #f0fbff; animation-direction: reverse; animation-duration: 5.5s; }
 [data-effect=seasonal] .dzn-art-aura { background: linear-gradient(130deg,transparent 25%,var(--light),transparent 72%); }
-[data-effect=signal] .dzn-art-orbit, [data-effect=pulse] .dzn-art-orbit {
-  mask: none;
-  background: none;
-  border: 2px solid var(--tone);
-  box-shadow: 0 0 18px var(--light), inset 0 0 12px var(--light);
-  animation: dznPing 2.9s ease-out infinite;
-}
-[data-effect=signal] .dzn-art-aura { background: repeating-radial-gradient(circle,var(--light) 0 1px,transparent 2px 22px); }
 [data-effect=crown] .dzn-art-aura, [data-effect=legendary] .dzn-art-aura {
   inset: auto;
   height: 190%;
@@ -189,11 +170,6 @@
   color: #ffe29b;
   width: 8px; height: 12px;
   clip-path: polygon(50% 0,64% 40%,100% 50%,64% 60%,50% 100%,36% 60%,0 50%,36% 40%);
-}
-[data-effect=electric] .dzn-art-orbit, [data-effect=shimmer] .dzn-art-orbit {
-  background: conic-gradient(from 0deg,transparent 12%,var(--tone),white 48%,transparent 49% 65%,var(--tone),white 98%, transparent 99%);
-  opacity: .84;
-  animation-duration: 5.2s;
 }
 [data-effect=target] .dzn-art-aura {
   background: linear-gradient(transparent 49.6%, var(--light) 50%,transparent 50.4%),linear-gradient(90deg,transparent 49.6%,var(--light) 50%,transparent 50.4%);
@@ -258,7 +234,6 @@
 }
 @keyframes dznBreathe { from { opacity: .35; } to { transform: scale(1.16); } }
 @keyframes dznFlare { 0%, 58% { opacity: .45; transform: translateY(8%); } 35%, 100% { opacity: .8; transform: scale(1.11); } }
-@keyframes dznPing { from { transform: scale(.57); opacity: .9; } to { transform: scale(1.28); opacity: 0; } }
 @keyframes dznCalibrate { 0%,100% { transform: scale(1.05); } 50% { transform: scale(1.2) translate(-3%, 3%); } }
 @keyframes dznBeacon { from { transform: scale(1.65) rotate(-14deg); } to { transform: scale(1.65) rotate(27deg); } }
 @keyframes dznStorm { 0%,45%,68%,100% { opacity: .05; } 52% { opacity: .78; } 59% { opacity: .39; } }
