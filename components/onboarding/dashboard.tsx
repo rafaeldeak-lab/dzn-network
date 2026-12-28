@@ -3680,6 +3680,7 @@ function ServerDashboard({
         <div className={styles.help}>
           <Link href="/setup#review-test"><LifeBuoy size={16} /> Setup guide</Link>
           <a href={DZN_PUBLIC_DISCORD_INVITE_URL} target="_blank" rel="noreferrer">Support Discord <ExternalLink size={15} /></a>
+          {ownerDiscordAccessUiEnabled ? <Link href="/discord-owner-access">Request owner Discord access</Link> : null}
         </div>
       </>}
       picker={
