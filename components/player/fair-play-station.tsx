@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, Check, FileText, Flag, 
 import { serverForCheck, type PlayerServer } from "@/lib/player-server-platform";
 import { formatPublicServerName } from "@/lib/public-display-text";
 import { supplies } from "@/lib/vault-supplies";
+import { psnMessages } from "@/lib/player-link-status";
 import { useActiveProof } from "./use-active-proof";
 import s from "./fair-play-station.module.css";
 
@@ -19,10 +20,7 @@ type Section="verify"|"rewards"|"help"|"cases";
 const sections = [["verify","Verify",ShieldCheck],["rewards","Rewards",Gift],["help","Get help",Flag],["cases","My cases",History]] as const;
 const helpTypes = [["report","Report a player",Flag],["appeal","Appeal a decision",FileText],["recovery","Recover account",KeyRound]] as const;
 const messages:Record<string,string>={
-  session:"Use the same Discord account you signed in with.",
-  missing:"Link one verified PlayStation account in Discord → Settings → Connections, then retry.",
-  conflict:"This PSN account could not be matched. Open Get help for account recovery.",
-  unavailable:"Discord couldn’t check PSN. Try again shortly.",
+  ...psnMessages,
   pilot:"Xbox testing is limited to the approved server owner.",
   xbox_missing:"Discord sign-in worked, but this Discord account has no Xbox connection.",
   xbox_revoked:"Discord’s Xbox connection has expired. Reconnect Xbox in Discord first.",
@@ -57,7 +55,7 @@ export function FairPlayStation(){
         const url=new URL(location.href);
         const result=url.searchParams.get("result");
         const returningXbox=result?.startsWith("xbox") || result==="pilot";
-        const returningPSN=!!result && ["connected","missing","conflict","unavailable"].includes(result);
+        const returningPSN=!!result && (result==="connected" || Object.hasOwn(psnMessages,result));
         const platform=returningXbox?"Xbox":returningPSN?"PlayStation":url.hash==="#xbox"?"Xbox":url.hash==="#psn"?"PlayStation":undefined;
         const requested=returningXbox ? next.pilot?.serverId : url.searchParams.get("serverId");
         const selected=serverForCheck(next.servers??[],requested,platform);
@@ -169,7 +167,7 @@ export function FairPlayStation(){
       </article>
       <aside className={s.pass}>
         <div className={s.medal} aria-hidden="true"><i/><i/><div/></div>
-        <div className={s.rank}><small>MAIN ACCOUNT</small><h2>{status.tier}</h2></div>
+        <div className={s.rank}><small>FAIR PLAY STATUS</small><h2>{status.tier}</h2></div>
         <div className={s.meterGroup}>
           <Gauge label="Membership" value={status.days} max={7} unit="days"/>
           <Gauge label="Verified play" value={Math.floor((status.seconds||0)/60)} max={300} unit="min"/>
@@ -222,7 +220,8 @@ function PlayStation({status:t,busy,send,server}:{status:Status;busy:boolean;sen
   return <div className={s.enter}>
     <h2><Gamepad2/> PlayStation</h2>
     <div className={s.steps}>{["Connect","Find player",verified?"Verified":"Verify"].map((v,i)=><span data-done={step>i} aria-current={step===i?"step":undefined} key={v}><b>{step>i?<Check/>:i+1}</b>{v}</span>)}</div>
-    {step===0?<><p>Link your PSN in Discord Settings → Connections, then check it here.</p>
+    {step===0?<><p><strong>Discord signed in.</strong> {t.handle ? "Your PlayStation check needs renewing." : "PlayStation hasn’t been confirmed yet."}</p>
+      <p>In Discord, open Settings → Connections → PlayStation Network. Sign in with your main PSN, then return here. Authorise DZN to read your connections. This keeps your existing DZN login.</p>
       <a href={oauth("psn",server?.id)} className={s.cta}><ShieldCheck/> Check PSN with Discord <ArrowRight/></a></>:
       <><p className={s.success}><BadgeCheck/>{t.handle} · {verified?"DayZ stats linked":"PSN confirmed"}</p>
         {step===1&&<><p>{server?"Open your game account to match your recent DayZ activity on this server.":"Choose a server you’ve played on. A unique match with recent DayZ activity links automatically."}</p>
@@ -236,7 +235,7 @@ function PlayStation({status:t,busy,send,server}:{status:Status;busy:boolean;sen
           <button disabled={busy} className={s.cta}><KeyRound/> Confirm code</button></form>}
         {step===3&&<><p>You’re verified. No PlayStation message or code needed.</p>
           <Link href={profile} className={s.secondary}>View linked servers <ArrowRight/></Link></>}
-        <a className={s.minor} href={oauth("psn",server?.id)}>Recheck PSN</a></>}
+        {!verified && <a className={s.minor} href={oauth("psn",server?.id)}>Recheck PSN</a>}</>}
     <details className={s.explain}><summary>How verification works <ChevronDown/></summary>
       <p>DZN checks your verified Discord connection against the DayZ account on your server. Only manual reviews may need a message code. Recheck PSN every 30 days.</p>
       <Link href={profile}>Open link requests <ArrowRight/></Link>

@@ -24,6 +24,17 @@ const validLink = active + ` AND ((${exactMatch}) OR EXISTS (SELECT 1 FROM playe
  AND pc.issued_by_user_id<>l.user_id AND pc.consumed_by_user_id=l.user_id))`;
 const eligible = `${fresh} AND ${clearForVerification} AND EXISTS (SELECT 1 ${validLink})`;
 
+// Same verification rule as standing(), without a play-time scan or any writes.
+export async function verificationSummary(db: D1Database, userId: string, declared: string | null) {
+  const row = await db.prepare(`SELECT CASE WHEN NOT (${clearForVerification}) THEN 'review'
+      WHEN ${eligible} THEN 'verified' WHEN ${fresh} THEN 'confirmed'
+      WHEN a.handle IS NOT NULL THEN 'expired' ELSE 'missing' END AS verification,
+      CASE WHEN ${fresh} AND lower(trim(a.handle)) <> lower(trim(?)) THEN 1 ELSE 0 END AS mismatch
+    FROM dzn_fair_accounts a WHERE a.user_id=?`).bind(declared, userId)
+    .first<{verification: string; mismatch: number}>();
+  return { verification: row?.verification ?? "missing", mismatch: row?.mismatch === 1 };
+}
+
 // Count only continuous intervals observed on a verified server.
 // Adjacent samples across servers never count twice. Disconnections break an interval.
 const playSeconds = `(SELECT coalesce(sum(CASE WHEN lagServer=sid AND prevType='playerlist_entry'

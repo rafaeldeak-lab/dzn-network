@@ -47,6 +47,17 @@ export function verifiedPSN(data: unknown) {
   return valid.length === 1 ? valid[0] as Required<Connection> : null;
 }
 
+export function psnIssue(data: unknown) {
+  if (!Array.isArray(data)) return "unavailable";
+  const accounts = data.filter((c: Connection) => c?.type === "playstation");
+  if (!accounts.length) return "missing";
+  const current = accounts.filter(c => c.revoked !== true);
+  if (!current.length) return "psn_revoked";
+  const confirmed = current.filter(c => c.verified === true);
+  if (!confirmed.length) return "psn_unverified";
+  return confirmed.length > 1 ? "psn_multiple" : "psn_invalid";
+}
+
 export async function checkConsole(env: Env, user: SessionUser, token: string) {
   if (!env.SESSION_SECRET) return "unavailable";
   // Workers supports manual or follow. Never follow a redirect with this token.
@@ -54,10 +65,12 @@ export async function checkConsole(env: Env, user: SessionUser, token: string) {
     headers: { Authorization: "Bearer " + token }, redirect: "manual", signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) return "unavailable";
-  const c = verifiedPSN(await response.json());
+  const connections = await response.json();
+  if (!Array.isArray(connections)) return "unavailable";
+  const c = verifiedPSN(connections);
   if (!c) {
     await env.DB.prepare("UPDATE dzn_fair_accounts SET checked_at=NULL, revision=revision+1 WHERE user_id=?").bind(user.id).run();
-    return "missing";
+    return psnIssue(connections);
   }
   const key = await hmacSha256("dzn:fair:psn:" + c.id, env.SESSION_SECRET);
   const result = await env.DB.prepare(`INSERT INTO dzn_fair_accounts(user_id,provider_key,handle,checked_at)

@@ -55,7 +55,7 @@ export function DiscordNotificationPreference() {
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.035] px-4 py-3" aria-label="Notification settings">
       <div>
         <p className="text-sm font-bold text-white">Discord notifications</p>
-        <p className="text-xs text-zinc-400">Allow DZN to send account alerts and event-entry confirmations to your linked Discord account.</p>
+        <p className="text-xs text-zinc-400">Allow DZN to send account alerts, player handle requests for your servers and event-entry confirmations to your linked Discord account.</p>
         {message ? <p className="mt-1 text-xs text-violet-200" role="status">{message}</p> : null}
         {preference && !preference.discord_available ? <p className="mt-1 text-xs text-zinc-400">Discord delivery is currently unavailable.</p> : null}
       </div>

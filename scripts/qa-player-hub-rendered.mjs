@@ -21,7 +21,7 @@ const scenarios = {
       "Rafael DZN",
       "Player Vault",
       "Crates",
-      "Discord verified",
+      "Signed in with Discord",
       "Server Network",
       "Command Centre",
       "Survival Command",

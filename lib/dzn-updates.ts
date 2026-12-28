@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "player-link-status-and-handle-sharing",
+    publishedAt: "2026-12-28",
+    audience: "Players",
+    category: "Community",
+    title: "Check your game link and share your handle",
+    summary: "Player Hub separates Discord sign-in from DayZ verification. Keep your server selected during a PlayStation check and send your public handle privately to an eligible server owner. Directory approval stays with you.",
+    href: "/player",
+  },
+  {
     id: "server-vault-network-scenes",
     publishedAt: "2026-12-28",
     audience: "Everyone",

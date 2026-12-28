@@ -1,5 +1,6 @@
 "use client";
 
+import { ShareHandle } from "./share-handle";
 import { Check, Copy, Eye, EyeOff, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatPublicServerName } from "@/lib/public-display-text";
@@ -71,6 +72,7 @@ export function CommunityDirectoryConsent({ handle, canCopy }: { handle: string 
         </div>}
       </div>
       <p className="mt-2 text-sm leading-6 text-slate-300">{handle ? "Share your handle with the server owner." : "Turn on Public profile below to get a shareable handle."} Your listing remains hidden until you approve it here. You can revoke approval at any time.</p>
+      {handle && <div className="mt-3"><ShareHandle key={handle} expected={handle} disabled={!canCopy}/></div>}
       {failed ? <p role="alert" className="mt-3 text-sm text-amber-100">Couldn’t load approvals. <button type="button" className="underline" onClick={refresh}>Try again</button></p>
         : !items ? <p role="status" className="mt-2 text-sm">Loading approvals…</p>
         : <div className="mt-3 grid gap-2">

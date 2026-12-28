@@ -41,6 +41,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { LiveServerRail } from "@/components/servers/live-server-rail";
+import { PlayerLinkStatus } from "@/components/player/player-link-status";
 import { SiteHeaderAuthState } from "@/components/site-header";
 import type { AuthResponse } from "@/components/onboarding/types";
 import { fetchJsonWithRetry } from "@/lib/client-fetch";
@@ -711,6 +712,7 @@ export function DznLandingPage() {
             authStatus={authState.status}
             loggedInContext={loggedInContext}
           />
+          {isLoggedIn && <PlayerLinkStatus />}
           {isLoggedIn && <NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />}
           <div className="dzn-hub-views">
             <div role="tablist" aria-label="Explore DZN" className="dzn-hub-tabs" ref={tabs}>
