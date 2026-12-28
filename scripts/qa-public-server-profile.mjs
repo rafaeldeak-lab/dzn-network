@@ -120,6 +120,7 @@ const httpServer = createServer(async (request, response) => {
   const url = new URL(request.url, origin);
   if (!["GET", "HEAD"].includes(request.method)) { response.writeHead(405).end(); return; }
   const json = data => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(data));
+  if (url.pathname === "/api/public/server-scenes") return json({ ok: true, scenes: [{ slug: "nuketown-deathmatch", mode: "deathmatch", choice: "action" }] });
   if (url.pathname === "/api/public/servers") return json({ ok: true, viewer_logged_in: true, server: serverData, servers: [serverData] });
   if (url.pathname === "/api/public/server-reviews") return json({
     ok: true, is_locked: false, viewer: { authenticated: true, can_review: true },
@@ -165,8 +166,11 @@ try {
     await page.goto(origin + "/servers/profile?slug=nuketown-deathmatch", { waitUntil: "domcontentloaded" });
     await tab("Overview").waitFor();
     assert.equal(await page.locator("main video[controls]").count(), 0);
-    if (reduce) assert.equal(await page.locator("main video").evaluate(el => el.paused), true);
-    else await page.waitForFunction(() => document.querySelector("main video")?.currentTime > 0.05);
+    const backdrop = page.locator('main [data-surface="profile"][data-playing][data-mode="deathmatch"][data-art="action"] img');
+    await backdrop.waitFor({ timeout: 8000 });
+    await backdrop.evaluate(el => el.decode());
+    assert.equal(await backdrop.evaluate(el => el.naturalWidth > 900 && el.src.endsWith("/server-scenes/deathmatch.webp")), true);
+    assert.equal(await backdrop.evaluate(el => el.getAnimations().some(a => a.playState === "running")), !reduce);
     await check("overview");
     await button("Read more").click();
     await button("Show less").click();

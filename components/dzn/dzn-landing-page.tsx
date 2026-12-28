@@ -1,5 +1,7 @@
 "use client";
 
+import { ServerScene } from "@/components/servers/server-scene";
+
 import { CurrencyNote, PriceCopy } from "../billing/local-price";
 
 import {
@@ -240,6 +242,7 @@ type HomepageAuthState = {
 };
 
 type TopServerPanelRow = {
+  mode?: string | null;
   slug: string | null;
   platform?: string | null;
   map?: string;
@@ -1008,7 +1011,7 @@ function TopServersPanel({ rows, locked, dataPending, filter, onFilter }: {
           const selected = row === filter;
           return (
             <article className="frontline-card" data-rank={row.rank} key={row.slug ?? row.rank}>
-              <div className="frontline-scene" aria-hidden="true" />
+              <ServerScene className="frontline-scene" slug={row.slug} mode={row.mode} />
               <div className="frontline-name">
                 <span className="frontline-medal" role="img" aria-label={`Rank ${row.rank}`}>
                   {row.rank > 3 ? `#${row.rank}` : null}
@@ -1817,6 +1820,7 @@ function buildTopServerRows(homeStats: HomeStats): TopServerPanelRow[] {
     return {
       rank: numberOrZero(server.rank) || index + 1,
       slug: server.public_slug,
+      mode: node?.mode ?? server.server_type,
       platform: node?.platform,
       map: node?.map_label,
       server: formatServerDisplayName(server.server_name || server.guild_name || "Unnamed DZN Server"),

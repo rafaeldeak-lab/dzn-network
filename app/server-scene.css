@@ -1,0 +1,66 @@
+.dzn-server-scene {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  display: block;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+  background: #09111f;
+  --focus: 50%;
+  --run: paused;
+}
+.dzn-server-scene[data-playing] { --run: running; }
+.dzn-server-picture, .dzn-server-picture img, .dzn-server-scene > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.dzn-server-picture img { object-fit: cover; object-position: center var(--focus); }
+.dzn-server-scene[data-art=action] .dzn-server-picture {
+  left: 24%;
+  width: 76%;
+  mask-image: linear-gradient(90deg, transparent, #000 27%);
+}
+.dzn-server-scene[data-art=action][data-mode=survival] .dzn-server-picture,
+.dzn-server-scene[data-art=action][data-mode=pvp] .dzn-server-picture { transform: scaleX(-1); mask-image: linear-gradient(270deg, transparent, #000 27%); }
+.dzn-server-scene[data-mode=survival] { --focus: 42%; }
+.dzn-server-scene[data-mode=pve] { --focus: 32%; }
+.dzn-server-scene[data-mode=pvp] { --focus: 43%; }
+.dzn-server-scene[data-mode=pvp_pve] { --focus: 57%; }
+.dzn-server-scene[data-mode=deathmatch] { --focus: 65%; }
+.dzn-server-scene[data-art=nebula] .dzn-server-picture {
+  left: 40%; width: 60%; --focus: 45%;
+  mask-image: linear-gradient(90deg, transparent, #000 30%);
+}
+.dzn-server-scene[data-art=nebula] { background: radial-gradient(ellipse at 50% 20%,#432369,#0c0a18 76%); }
+.dzn-server-scene[data-art=landscape], .dzn-server-scene[data-art=theme], .dzn-server-scene[data-art=banner] { --focus: 46%; }
+.dzn-server-scene[data-surface=compact] { opacity: .48; }
+.dzn-server-scene[data-surface=compact]::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg,#05081891, #04091338 80%,#05081886);
+}
+.dzn-server-scene[data-surface=profile], .dzn-server-scene[data-surface=dashboard] { z-index: -1; }
+.dzn-server-scene[data-surface=vault] { z-index: -1; }
+.dzn-server-scene[data-surface=vault]::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(92deg,#050813ec 2%,#05091699 41%,#090d1408 88%),linear-gradient(0deg,#0204139e,transparent 70%);
+}
+.dzn-server-scene[data-surface=tile] .dzn-server-picture { left: 0; width: 100%; mask-image: none; }
+.dzn-server-scene > canvas { opacity: .84; mask-image: linear-gradient(90deg,transparent 16%,black 60%); }
+.dzn-server-citadel {
+  position: absolute; right: 3%; bottom: 8%; height: min(33%, 72px); aspect-ratio: .75;
+  z-index: 0; pointer-events: none;
+  background: url("/vault/dzn-atlas.webp") 100% 100% / 300% 200%;
+  border: 1px solid #ffd470bb; border-radius: 5px;
+  box-shadow: 0 2px 12px #030616c9, 0 0 10px #e4a74340;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dzn-server-scene:not([data-art=banner], [data-surface=tile], [data-surface=compact]) .dzn-server-picture img {
+    animation: dzn-server-approach 13s ease-in-out infinite alternate var(--run);
+    transform-origin: 52% var(--focus);
+  }
+}
+@keyframes dzn-server-approach { to { transform: scale(1.075) translateX(-1.2%); } }

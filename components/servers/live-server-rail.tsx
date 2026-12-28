@@ -1,5 +1,7 @@
 "use client";
 
+import { ServerScene } from "@/components/servers/server-scene";
+
 import { matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
 import { serverModeLabel } from "@/lib/server-modes";
 import { RAIL_BLOCK, railPage, railPageSize } from "@/lib/server-rail-pages";
@@ -402,6 +404,7 @@ function RailCard({ item, seen }: { item: RailItem; seen: RefObject<Set<string>>
   const viewsTitle = `All-time listing views: ${formatLifetimeListingViews(views)}`;
   const content = (
     <div ref={cardRef} className={`dzn-live-server-card ${item.isPro ? "dzn-live-server-card--pro" : ""}`} data-rail-card-id={railIdentity(item)} title={displayName}>
+      <ServerScene slug={item.slug} mode={item.category} surface="compact" />
       <span className="dzn-live-server-card__icon">
         {item.logoUrl ? <Image src={item.logoUrl} alt="" width={36} height={36} draggable={false} unoptimized /> : <RadioTower size={18} aria-hidden="true" />}
       </span>

@@ -30,7 +30,7 @@
 .profile :is(button,a):active { transform: scale(.98) }
 .profile button:disabled { cursor: default }
 .profile svg { flex-shrink: 0 }
-.profile summary { list-style: none; min-height: 46px; display: flex; align-items: center; gap: 9px; font-weight: 800; color: var(--aqua) }
+.profile summary { list-style: none; padding-right: 5px; min-height: 46px; display: flex; align-items: center; gap: 9px; font-weight: 800; color: var(--aqua) }
 .profile summary::-webkit-details-marker { display: none }
 .profile summary svg:last-child { margin-left: auto }
 .profile :is(summary,button) svg:last-child { transition: transform .22s }
@@ -74,21 +74,6 @@
   padding: clamp(22px, 3.1cqw, 44px);
   background: #080f19;
 }
-.cover video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 70% 22%;
-  pointer-events: none;
-}
-.cover .theme {
-  width: 60%;
-  opacity: .92;
-  mask-image: linear-gradient(90deg, black 50%, transparent);
-}
-.cover .theme :global(.dzn-theme-banner__wash) { background: #060c1724 }
 .cover::after {
   content: "";
   position: absolute;
@@ -297,8 +282,6 @@
   .toolbar { margin: 0 0 6px }
   .toolbar > * { font-size: 12px; padding-inline: 9px }
   .cover { min-height: 224px; padding: 92px 14px 14px }
-  .cover video { object-position: 90% 10% }
-  .cover .theme { mask-image: linear-gradient(50deg, black, transparent 85%) }
   .cover::after { background: linear-gradient(0deg, #050d18fa, #061023b8 32%,transparent 73%) }
   .identity { width: 100%; gap: 10px }
   .title h1 { font-size: clamp(23px,7.2cqw,34px) }

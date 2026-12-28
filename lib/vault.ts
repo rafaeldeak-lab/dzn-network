@@ -1,3 +1,4 @@
+import type { ModeScene } from "./server-scenes";
 import type { CardPreferences, CardProgress, CardRead, CardStyle } from "./player-card";
 import { streakGear, type Survivor, type LoginStreak } from "./survivor";
 import type { CrateReceipt } from "./crate-editions";
@@ -25,6 +26,7 @@ export type VaultCatalogItem = {
 };
 
 export type VaultSlots = {
+  serverBackdrop?: ModeScene;
   card?: CardPreferences;
   survivor?: Survivor<string>;
   hero: string | null;
@@ -69,6 +71,7 @@ export type VaultCabinetResponse = {
 
 /** Only selected cosmetics and explicitly shared earned totals. Never receipts or private item references. */
 export type PublicVaultShowcase = {
+  serverBackdrop?: ModeScene;
   card?: CardStyle;
   progress?: CardProgress;
   survivor?: Survivor<VaultCatalogItem>;

@@ -1,3 +1,4 @@
+import { isModeScene } from "../../lib/server-scenes";
 import { cardStyle, cardProgress, isCardPreference } from "../../lib/player-card";
 import { privateCardGameplay, readCardXp, showProgress } from "./player-card";
 import { isModel, fitsModel } from "../../lib/weapon-models";
@@ -33,7 +34,7 @@ const REFERENCE = /^(grant|store):[A-Za-z0-9_-]{1,128}$/;
 const HANDLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PRIVATE_SERVER_SQL = `lower(COALESCE(linked_servers.status, 'pending')) NOT IN ('deleted', 'merged', 'suspended')
   AND COALESCE(linked_servers.merged_into_server_id, '') = ''`;
-const PUBLIC_SERVER_SQL = `${serverLifecycleSqlExpression("linked_servers")} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES)})
+export const PUBLIC_SERVER_SQL = `${serverLifecycleSqlExpression("linked_servers")} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES)})
   AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'
   AND COALESCE(linked_servers.merged_into_server_id, '') = ''
   AND linked_servers.public_slug IS NOT NULL AND trim(linked_servers.public_slug) != ''`;
@@ -348,6 +349,7 @@ async function readPublicShowcase(env: Env, owner: ScopeOwner, cardMode: "full" 
   if (!current || current.published !== 1 || current.version !== saved.version) return { ok: true, showcase: null };
   const survivor = owner.scope === "player" && saved.slots.survivor ? displayOutfit(projectSurvivor(saved.slots.survivor, available)) : undefined;
   return { ok: true, showcase: {
+    ...(owner.scope === "server" && saved.slots.serverBackdrop ? { serverBackdrop: saved.slots.serverBackdrop } : {}),
     ...(prefs ? { card: cardStyle(prefs, progress.earned, grants) } : {}),
     ...(share ? { progress } : {}),
     ...(survivor ? { survivor } : {}), slots: {
@@ -491,6 +493,7 @@ function unchangedDisplay(submitted: VaultSlots, stored: VaultSlots): boolean {
 }
 
 async function saveShowcase(env: Env, owner: AuthenticatedOwner, input: SaveInput) {
+  if (input.slots.serverBackdrop && owner.scope !== "server") throw new VaultError(400, "INVALID_SLOT", "Server artwork is only available in the Server Vault.");
   const cabinet = await readCabinet(env, owner, false);
   if (cabinet.showcase.version !== input.expectedVersion) throw conflict();
   const references = selectedReferences(input.slots);
@@ -603,7 +606,7 @@ function parseSaveInput(value: unknown): SaveInput {
 }
 
 function parseSlots(value: unknown): VaultSlots {
-  if (!record(value) || !exactKeys(value, ["hero", "supporting", "scene", ...(Object.hasOwn(value, "survivor") ? ["survivor"] : []), ...(Object.hasOwn(value, "card") ? ["card"] : [])])
+  if (!record(value) || !exactKeys(value, ["hero", "supporting", "scene", ...(Object.hasOwn(value, "serverBackdrop") ? ["serverBackdrop"] : []), ...(Object.hasOwn(value, "survivor") ? ["survivor"] : []), ...(Object.hasOwn(value, "card") ? ["card"] : [])])
     || !Array.isArray(value.supporting) || value.supporting.length !== 4) {
     throw new VaultError(400, "INVALID_SLOTS", "Use one hero, four supporting slots and one scene.");
   }
@@ -614,6 +617,10 @@ function parseSlots(value: unknown): VaultSlots {
   const selected = all.filter((id): id is string => typeof id === "string");
   if (new Set(selected).size !== selected.length) throw new VaultError(400, "DUPLICATE_ITEM", "Each collectible can appear once in a showcase.");
   const slots: VaultSlots = { hero: value.hero as string | null, supporting: [...value.supporting] as VaultSlots["supporting"], scene: value.scene as string | null };
+  if (Object.hasOwn(value, "serverBackdrop")) {
+    if (slots.scene || !isModeScene(value.serverBackdrop)) throw new VaultError(400, "INVALID_SLOT", "Choose one server background.");
+    slots.serverBackdrop = value.serverBackdrop;
+  }
   if (Object.hasOwn(value, "survivor")) {
     const raw = value.survivor;
     const extras = record(raw) ? ["showcase", "weaponModel"].filter(key => Object.hasOwn(raw, key)) : [];

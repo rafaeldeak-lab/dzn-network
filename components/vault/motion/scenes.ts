@@ -1,4 +1,4 @@
-import { type Brush, fire, flurry, fract, leaf, light, lightning, plume, random, sprite, turn } from "./effects";
+import { type Brush, dot, fire, flurry, fract, leaf, light, lightning, plume, random, sprite, turn } from "./effects";
 import { drawPlanet, planetScenes } from "./planet";
 import { project } from "./projection";
 
@@ -113,6 +113,51 @@ function blizzard(c: Brush,t: number) {
 
 function background(c: Brush,t: number,key: string) {
   switch (key) {
+    case "server-survival": {
+      flurry(c,t*.66,720,480,true,146);
+      const storm = fract(t/8.7);
+      if (storm < .057) {
+        c.globalAlpha = sin(PI*storm/.057)*.68;
+        lightning(c,t,329,-4,38,219,"#b4d8ff");
+        light(c,357,84,190,"#92c4fd",.26);
+      }
+      break;
+    }
+    case "server-pve":
+      plume(c,t,498,315,69,121,63,"#e8faff",.22);
+      flurry(c,t*.8,720,480,false,94);
+      break;
+    case "server-pvp_pve":
+      plume(c,t,380,440,160,285,72,"#b6c0bb",.34);
+      for (let i=0;i<16;i++) {
+        const f=fract(t*(.081+.062*random(i))+i*.573);
+        leaf(c,760-582*f,random(i+17)*438+52*sin(t+i),i+t*2,3+random(i)*6,"#dba763");
+      }
+      break;
+    case "server-pvp":
+    case "server-deathmatch":
+    case "server-community": {
+      const arena=key==="server-deathmatch";
+      const x=arena?503:372, y=arena?392:286;
+      plume(c,t,x,y+120,137,350,91,arena?"#f9ab29":"#8295a7",.4);
+      for (let i=0;i<47;i++) {
+        const f=fract(t*(.28+.24*random(i+30))+random(i));
+        c.globalAlpha=sin(PI*f);
+        dot(c,x+random(i+18)*138+f*(random(i+11)-.57)*359,y+80-f*(152+random(i+29)*324),.7+random(i+19)*1.6,"#ffc06e");
+      }
+      c.globalAlpha=1;
+      const shot=fract(t/4.7);
+      if (shot<.14) {
+        const p=shot/.14, hit=sin(p*PI);
+        light(c,610,160,133,"#ff8d37",hit*.5);
+        if (p<.53) {
+          const sx=170+830*p;
+          c.strokeStyle="#ffdd9b"; c.lineWidth=2; c.globalAlpha=sin(p*PI/.53);
+          c.beginPath(); c.moveTo(sx-84,194-.055*(sx-84)); c.lineTo(sx,194-.055*sx); c.stroke();
+        }
+      }
+      break;
+    }
     case "glacier":
       water(c,t,0,302,383,320);
       plume(c,t,383,302,66,84,145,"#c5f1ff",.54);

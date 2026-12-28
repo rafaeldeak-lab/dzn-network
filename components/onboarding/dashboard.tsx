@@ -3718,7 +3718,7 @@ function ServerDashboard({
       <ActionProgressPanel action={dashboardAction} onDismiss={clearDashboardAction} />
       {activeTab === "overview" ? (
         <>
-          <Watchtower>
+          <Watchtower server={server}>
             <div className={styles.identity}>
               {server.guild_icon_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -3938,7 +3938,7 @@ function ServerDashboard({
           </section>
         </>
       ) : (
-        <Watchtower>
+        <Watchtower server={server}>
           <p className={styles.kicker}>{selectedServerLabel}</p>
           <h1>{currentSection}</h1>
         </Watchtower>

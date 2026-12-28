@@ -1,5 +1,7 @@
 "use client";
 
+import { ServerScene } from "@/components/servers/server-scene";
+
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { Menu, X } from "lucide-react";
 import { DznLogo } from "@/components/dzn/dzn-logo";
@@ -73,7 +75,7 @@ export function OwnerWorkspace({ section, navigation, picker, tools, alerts, chi
 
 // Motion is confined to the panorama. The image and all owner controls stay
 // readable without JavaScript, with reduced motion or on a background tab.
-export function Watchtower({ children }: { children: ReactNode }) {
+export function Watchtower({ children, server }: { children: ReactNode; server: { public_slug?: string | null; server_type?: string; server_category?: string | null; server_mode?: string | null } }) {
   const scene = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = scene.current;
@@ -95,10 +97,13 @@ export function Watchtower({ children }: { children: ReactNode }) {
   return (
     <div className={styles.hero} ref={scene}>
       <div aria-hidden="true" className={styles.sky}>
-        <div className={styles.outpost}><i className={styles.searchlight} /></div>
-        <i className={styles.aurora} />
-        <i className={styles.fog} />
-        <i className={styles.embers} />
+        {server.public_slug ? <ServerScene surface="dashboard" slug={server.public_slug}
+          mode={server.server_category || server.server_mode || server.server_type} /> : <>
+          <div className={styles.outpost}><i className={styles.searchlight} /></div>
+          <i className={styles.aurora} />
+          <i className={styles.fog} />
+          <i className={styles.embers} />
+        </> }
       </div>
       <div className={styles.heroCopy}>{children}</div>
     </div>

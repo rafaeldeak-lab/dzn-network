@@ -290,21 +290,7 @@
     linear-gradient(0deg, #040713b5, transparent 52%);
 }
 
-.frontline-scene {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background: url("/leaderboards/frontline.webp") left 32% no-repeat;
-  background-size: max(123%, 440px) auto;
-  transform-origin: 75% 40%;
-}
-
-[data-rank="1"] > .frontline-scene { filter: hue-rotate(133deg) saturate(1.23) brightness(1.35); }
-[data-rank="2"] > .frontline-scene {
-  background: url("/leaderboards/arena.webp") center 47% / cover no-repeat;
-  filter: saturate(1.14);
-  transform-origin: 85% 47%;
-}
+.frontline-scene { transform-origin: 75% 40%; }
 
 .frontline-name { display: flex; align-items: center; gap: 11px; }
 .frontline-name > div { min-width: 0; }
@@ -382,6 +368,8 @@
 .frontline-empty { margin: auto; text-align: center; font-size: 13px; color: #b6bbd2; }
 
 @container frontline (max-width: 860px) {
+  .frontline-card > .dzn-server-citadel { top: 15px; bottom: auto; right: 11px; height: 34px; }
+  .frontline-card:has(.dzn-server-citadel) .frontline-name { padding-right: 34px; }
   .frontline-board { padding: 6px; gap: 8px; grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr); }
   .frontline-panel { padding: 0 10px 10px; }
   .frontline-card { padding: 17px 12px 14px; }
@@ -398,7 +386,6 @@
   .frontline-card { padding: 14px 14px 11px; }
   .frontline-medal { width: 49px; height: 47px; }
   .frontline-name h3 { font-size: clamp(15px, 4cqw, 18px); }
-  .frontline-scene { background-size: 124% auto; background-position: left 30%; }
   .frontline-stream { padding: 0 4px; }
   .frontline-clear { min-height: 44px; }
 }
@@ -417,8 +404,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .frontline-scene { animation: frontline-drift 14s ease-in-out infinite alternate var(--front-play); }
-  [data-rank="2"] > .frontline-scene { animation-duration: 17s; animation-delay: -5s; }
+  .frontline-scene:not([data-art="banner"]) { animation: frontline-drift 14s ease-in-out infinite alternate var(--front-play); }
   .frontline-medal::after {
     content: "";
     position: absolute;
