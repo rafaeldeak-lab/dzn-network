@@ -13,7 +13,7 @@ const server = createServer(async (req, res) => {
     let file = path.resolve(root, `.${new URL(req.url, "http://localhost").pathname}`);
     if (!file.startsWith(root + path.sep)) throw new Error("Invalid path");
     if (!path.extname(file)) file += ".html";
-    res.setHeader("Content-Type", ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webm": "video/webm", ".png": "image/png", ".woff2": "font/woff2" })[path.extname(file)] ?? "application/octet-stream");
+    res.setHeader("Content-Type", ({ ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".webm": "video/webm", ".png": "image/png", ".woff2": "font/woff2" })[path.extname(file)] ?? "application/octet-stream");
     res.end(await readFile(file));
   } catch { res.writeHead(404).end(); }
 });
@@ -23,7 +23,7 @@ const sample = { id: "sample", server_name: "Example Showcase", display_name: "E
   status: "live", guild_id: "sample-guild", guild_name: "Example Community", game: "dayz", server_mode: "PVP",
   nitrado_service_id: "sample-service", adm_status: "connected", adm_latest_file: "sample.ADM", score: 123,
   original_owner_is_current_user: true, created_at: "2026-01-01", public_slug: "sample", map_name: "chernarusplus" };
-const browser = await chromium.launch({ channel: "msedge", headless: true });
+const browser = await chromium.launch({ headless: true });
 const results = [];
 try {
   for (const width of [1440, 900, 390, 320]) {
@@ -31,6 +31,21 @@ try {
     const page = await context.newPage(); const errors = []; const writes = []; const reads = [];
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (/hydration|did not match/i.test(message.text())) errors.push(message.text()); });
+    const openNavigation = async () => {
+      if (width >= 1024 || await page.getByRole("dialog", { name: "Dashboard menu" }).isVisible()) return;
+      await page.getByRole("button", { name: "Open dashboard menu" }).click();
+    };
+    const selectSection = async name => {
+      await openNavigation();
+      const nav = page.getByRole("navigation", { name: "Server dashboard" });
+      await nav.getByRole("button", { name }).click();
+      await page.getByRole("region", { name }).waitFor();
+    };
+    const expand = async label => {
+      const toggle = page.locator("summary").filter({ hasText: label }).first();
+      await toggle.click();
+      assert.ok(await toggle.evaluate(el => el.parentElement.open));
+    };
     let currentPlan = "premium"; let healthAvailable = true;
     let accountPlan = "pro"; let accountStatus = "active"; let accountAvailable = true; let billingAvailable = false;
     let details = false; let detailsAccountFree = false; let complimentaryAccess = true; let holdNextWars = false; let releaseWars;
@@ -124,10 +139,20 @@ try {
     });
     assert.equal(await page.getByText("Starter visual treatment", { exact: true }).count(), 0);
     const proLabel = page.getByText("Pro visual treatment", { exact: true });
+    assert.equal(await page.locator("details[open]").filter({ hasText: "Advanced Showcase Preview" }).count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+    assert.equal(await page.locator("main [aria-hidden=true] i").first().evaluate(node => getComputedStyle(node).animationName), "none");
+    if (width < 1024) {
+      await openNavigation();
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog", { name: "Dashboard menu" }).waitFor({ state: "hidden" });
+    }
+    await expand(/^More stats\s*$/i);
+    await page.getByText("Disconnects", { exact: true }).first().waitFor();
     await proLabel.scrollIntoViewIfNeeded();
     assert.ok(await proLabel.evaluate(el => el.scrollWidth <= el.clientWidth));
     await page.screenshot({ path: path.join(evidence, `pro-${width}.png`) });
-    await page.getByRole("button", { name: /Billing & Boosts/ }).click();
+    await selectSection(/Billing & Boosts/);
     await page.getByText("Checking billing...", { exact: true }).first().waitFor();
     const billingButtons = page.getByRole("button", { name: "Checking billing...", exact: true });
     assert.equal(await billingButtons.count(), 2);
@@ -141,7 +166,7 @@ try {
     billingAvailable = true;
     await page.reload();
     await page.getByText("Free visual treatment", { exact: true }).waitFor();
-    await page.getByRole("button", { name: /Billing & Boosts/ }).click();
+    await selectSection(/Billing & Boosts/);
     await page.getByRole("button", { name: "Choose Starter", exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Choose Starter", exact: true }).isEnabled(), true);
     assert.equal(await page.getByRole("button", { name: "Upgrade", exact: true }).isEnabled(), true);
@@ -155,15 +180,15 @@ try {
     await page.reload();
     assert.ok(!(await healthSuccess instanceof Error));
     await page.getByText("Pro visual treatment", { exact: true }).waitFor();
-    await page.getByRole("button", { name: /Billing & Boosts/ }).click();
+    await selectSection(/Billing & Boosts/);
     assert.equal(await page.getByRole("button", { name: "Choose Starter", exact: true }).isEnabled(), true);
     assert.equal(await page.getByRole("button", { name: "Upgrade", exact: true }).isEnabled(), true);
     billingAvailable = false;
     healthAvailable = false;
     const healthFailure = page.waitForResponse(res => new URL(res.url()).pathname.endsWith("/dashboard/health") && res.status() === 503).catch(error => error);
-    await page.getByRole("button", { name: /^Sync Health/i }).click();
+    await selectSection(/^Sync Health/i);
     assert.ok(!(await healthFailure instanceof Error));
-    await page.getByRole("button", { name: /^Overview/i }).click();
+    await selectSection(/^Overview/i);
     await page.getByText("Free visual treatment", { exact: true }).waitFor();
     // /auth/me also returns free/free when its billing SELECT fails.
     await context.clearCookies();
@@ -181,7 +206,7 @@ try {
     await immediateBumps.getByText("0", { exact: true }).waitFor();
     assert.equal(typeof releaseHeldBillingStatus, "function");
     releaseHeldBillingStatus();
-    await page.getByRole("button", { name: /Billing & Boosts/ }).click();
+    await selectSection(/Billing & Boosts/);
     await page.getByText("Billing Record", { exact: true }).waitFor();
     await page.getByText("Stored period ended 18 Jul 2026; review required", { exact: true }).waitFor();
     assert.equal(await page.getByText("Renews", { exact: true }).count(), 0);
@@ -193,10 +218,13 @@ try {
     // Exact-server complimentary access must not unlock account-level Pro tools.
     detailsAccountFree = true; accountPlan = "free"; accountStatus = "free";
     await page.reload();
-    await page.getByText("Start with Starter", { exact: true }).waitFor();
+    await openNavigation();
+    await page.locator("summary").filter({ hasText: "Start with Starter" }).waitFor();
+    await expand(/Start with Starter/);
+    await page.getByText("Start with Starter", { exact: true }).last().waitFor();
     assert.equal(await page.getByText("Pro locks", { exact: true }).count(), 2);
     // Remounting Overview must attach visibility observers to the new panels.
-    await page.getByRole("button", { name: /^Overview/i }).click();
+    await selectSection(/^Overview/i);
     const bumps = page.getByText("Bumps This Period", { exact: true }).locator("..");
     await bumps.scrollIntoViewIfNeeded();
     await bumps.getByText("0", { exact: true }).waitFor();
@@ -206,6 +234,7 @@ try {
     await page.getByText("Exact-server DZN owner access. This does not create or represent a paid Stripe subscription.", { exact: true }).waitFor();
     assert.equal(await page.getByText(/undefined \/ undefined/).count(), 0);
     await page.screenshot({ path: path.join(evidence, `complimentary-plan-${width}.png`) });
+    await expand(/Advanced stats/i);
     await page.getByText("Advanced Showcase Preview", { exact: true }).scrollIntoViewIfNeeded();
     await page.getByText("Pro (complimentary)", { exact: true }).last().waitFor();
     await page.getByText("Build Score", { exact: true }).waitFor();
@@ -214,14 +243,15 @@ try {
     const advertisingReadsBeforeRevocation = reads.filter((read) => read.endsWith("/advertising/bump")).length;
     complimentaryAccess = false;
     const revocationHealth = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/dashboard/health") && response.status() === 200);
-    await page.getByRole("button", { name: /^Sync Health/i }).click();
+    await selectSection(/^Sync Health/i);
     await revocationHealth;
-    await page.getByRole("button", { name: /^Overview/i }).click();
+    await selectSection(/^Overview/i);
     const revokedAccess = page.getByText("Selected Server Access", { exact: true }).locator("../../..");
     await revokedAccess.scrollIntoViewIfNeeded();
     await revokedAccess.getByText("Free", { exact: true }).waitFor();
     await page.getByText("Bump Cooldown", { exact: true }).locator("..").getByText("30 days", { exact: true }).waitFor();
     assert.ok(reads.filter((read) => read.endsWith("/advertising/bump")).length > advertisingReadsBeforeRevocation);
+    await expand(/Advanced stats/i);
     await page.getByText("Pro analytics required", { exact: true }).waitFor().catch(async error => {
       await writeFile(path.join(evidence, "revocation-failure.json"), JSON.stringify({
         errors,
@@ -237,6 +267,7 @@ try {
     complimentaryAccess = true;
     await page.reload();
     await page.getByText("Pro Listing (complimentary)", { exact: true }).waitFor();
+    await expand(/Advanced stats/i);
     await page.getByText("Advanced Showcase Preview", { exact: true }).scrollIntoViewIfNeeded();
     await page.getByText("Pro (complimentary)", { exact: true }).last().waitFor();
     await page.getByText("Build Score", { exact: true }).waitFor();
@@ -244,7 +275,7 @@ try {
     assert.equal(await page.getByText("Advanced showcase is not available yet. Core gameplay statistics remain available.", { exact: true }).count(), 0);
     assert.equal(await page.getByText(/Stats will appear after the next readable/).count(), 0);
     await page.screenshot({ path: path.join(evidence, `advanced-live-${width}.png`) });
-    await page.getByRole("button", { name: /Billing & Boosts/ }).click();
+    await selectSection(/Billing & Boosts/);
     const advertisingListing = page.getByText("Listing Plan", { exact: true }).locator("..");
     await advertisingListing.getByText("Pro Listing (complimentary)", { exact: true }).waitFor();
     await page.getByText("This selected server has a 7-day complimentary DZN listing cooldown. It is not a paid Stripe subscription. Bumps are visibility only and do not change organic rank or score.", { exact: true }).waitFor();
@@ -256,7 +287,7 @@ try {
     const advertisingBeforeHeldHealth = page.waitForResponse(response => new URL(response.url()).pathname.endsWith("/advertising/bump") && response.status() === 200);
     await page.reload();
     await heldHealthRequest;
-    await page.getByRole("button", { name: /Billing & Boosts/ }).click();
+    await selectSection(/Billing & Boosts/);
     await advertisingBeforeHeldHealth;
     const listingBeforeHealth = page.getByText("Listing Plan", { exact: true }).locator("..");
     await listingBeforeHealth.getByText("Pro Listing (complimentary)", { exact: true }).waitFor();
@@ -270,6 +301,7 @@ try {
     releaseWars = undefined;
     const pendingWarsRequest = page.waitForRequest(request => new URL(request.url()).pathname.endsWith("/wars"));
     await page.reload();
+    await expand(/Server Wars/i);
     await page.getByText("Plan Access", { exact: true }).scrollIntoViewIfNeeded();
     await pendingWarsRequest;
     const accessMetric = page.getByText("Plan Access", { exact: true }).locator("..");
