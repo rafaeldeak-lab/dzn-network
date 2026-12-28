@@ -8,6 +8,23 @@ canvas.dzn-art-motion { display:block; position:absolute; inset:0; width:100%; h
 .dzn-profile-frame.dzn-profile-frame > canvas.dzn-art-motion { position:absolute; inset:-4%; width:108%; height:108%; z-index:3; border-radius:0 }
 .dzn-forged > canvas.dzn-art-motion { inset:-13%; width:126%; height:126% }
 .dzn-theme-banner > canvas.dzn-art-motion { z-index:1; opacity:.63 }
+.dzn-theme-banner--space > canvas.dzn-art-motion { opacity:1; mask-image:linear-gradient(90deg,transparent 22%,#000 65%) }
+.dzn-theme-banner--space.dzn-theme-banner--overlay > canvas.dzn-art-motion { opacity:.68 }
+.dzn-theme-banner--space > .dzn-theme-banner__content { text-shadow:0 1px 4px #040214,0 0 9px #040214 }
+.dzn-theme-banner--block.dzn-theme-banner--space { container:space-preview / inline-size }
+.dzn-theme-banner--space .dzn-preview-identity { width:57%; min-width:0 }
+.dzn-theme-banner--space .dzn-preview-identity .truncate {
+  white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+}
+@container space-preview (max-width:470px) {
+  .dzn-theme-banner--space .dzn-preview-identity { width:64%; gap:9px }
+  .dzn-theme-banner--space .dzn-preview-identity .truncate { font-size:13px; line-height:1.2 }
+}
+@container space-preview (max-width:305px) {
+  .dzn-theme-banner--space .dzn-preview-identity { gap:6px; width:65% }
+  .dzn-theme-banner--space .dzn-preview-identity .truncate { font-size:11px }
+  .dzn-theme-banner--space .dzn-preview-identity p + p { font-size:9px; line-height:1.2 }
+}
 .dzn-supply-art[data-kind=frame]::after,.dzn-supply-art.tide-scenery::after { display:none }
 .dzn-portrait > canvas.dzn-art-motion { z-index:1 }
 

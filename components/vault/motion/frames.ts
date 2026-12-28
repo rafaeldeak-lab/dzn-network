@@ -1,4 +1,6 @@
 import { type Brush, dot, fire, flurry, fract, leaf, light, lightning, plume, random, sprite, turn } from "./effects";
+import { project } from "./projection";
+import { ringedWorld } from "./planet";
 
 // Server frames and Vault editions share these designs in forged.webp.
 export const frameTiles = {
@@ -194,7 +196,7 @@ function rail(c: Brush,t: number,id: number) {
 export function drawFrame(c: Brush,key: string | number,t: number) {
   const id=typeof key==="number"?key:frameTiles[key as keyof typeof frameTiles];
   if(typeof id!=="number") return;
-  c.scale(c.canvas.width/360,c.canvas.height/360);
+  project(c, 360, 360, "contain");
   for(let i=0;i<2;i++) {
     c.save();
     if(i) { c.translate(360,0); c.scale(-1,1); }
@@ -212,15 +214,8 @@ export function drawFrame(c: Brush,key: string | number,t: number) {
     c.save(); c.translate(180,292); c.scale(1+pulse*.12,1+pulse*.12);
     c.fillStyle="#fff9e0"; c.fillRect(-8,-23,16,46); c.fillRect(-23,-8,46,16); c.restore();
   }
-  if(id===11) {
-    for(const y of [48,288]){
-      dot(c,180,y,26,"#342477");
-      light(c,169,y-11,23,"#6cbdff",.84);
-      c.save(); c.translate(180,y); c.rotate(.76*sin(t));
-      c.strokeStyle="#fcce7c"; c.lineWidth=4;
-      c.beginPath(); c.ellipse(0,0,39,11,0,0,turn); c.stroke();
-      dot(c,39*cos(t*2),11*sin(t*2),6,"#ffe097"); c.restore();
-    }
+  if (id === frameTiles.space) {
+    for (const y of [48, 288]) ringedWorld(c, 180, y, 24, t);
   }
   if(id===13){ wing(c,t,162,57,-69,"#962dc7"); wing(c,t,198,57,69,"#962dc7"); }
 }

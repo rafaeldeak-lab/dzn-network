@@ -1,7 +1,8 @@
-import { type Brush, dot, fire, flurry, fract, leaf, light, lightning, plume, random, sprite, turn } from "./effects";
+import { type Brush, fire, flurry, fract, leaf, light, lightning, plume, random, sprite, turn } from "./effects";
+import { drawPlanet, planetScenes } from "./planet";
+import { project } from "./projection";
 
 const { sin, cos, PI } = Math;
-const locations = ["glacier", "wildfire", "phantom", "aurora", "nebula", "sakhal", "livonia", "cherno"];
 
 // Positions here are in 720×480 art space. Sample only inside the relevant
 // quarter of the atlas so refraction cannot pull in the adjacent background.
@@ -84,37 +85,6 @@ function storm(c: Brush,t: number) {
   c.restore();
 }
 
-function debris(c: Brush,t: number,x: number,y: number,r: number) {
-  // Lit sphere with rotating cloud bands and two independently orbiting moons.
-  const sun=c.createRadialGradient(x-r*.6,y-r*.52,r*.08,x-r*.35,y-r*.43,r*1.25);
-  sun.addColorStop(0,"#fff4db"); sun.addColorStop(.26,"#eb98da"); sun.addColorStop(.66,"#714482"); sun.addColorStop(.88,"#211a48"); sun.addColorStop(1,"#080d20");
-  light(c,x,y,r*1.5,"#ac5aff",.58);
-  c.save(); c.translate(x,y); c.rotate(-.32);
-  c.strokeStyle="#f7beec99"; c.lineWidth=r*.1;
-  c.beginPath(); c.ellipse(0,0,1.74*r,.33*r,0,PI,turn); c.stroke();
-  c.restore();
-  c.save(); c.fillStyle=sun; c.beginPath(); c.arc(x,y,r,0,turn); c.fill(); c.clip();
-  c.translate(x,y); c.rotate(-.32); c.scale(r,r);
-  for(let i=0;i<45;i++) {
-    const a=random(i)*turn+t*.54, v=random(i+45)*1.94-.97;
-    if(cos(a)<0) continue;
-    c.fillStyle=i%2?"#250d2d44":"#ffd4ef55";
-    c.beginPath(); c.ellipse(Math.sqrt(1-v*v)*sin(a),v,(.24+.22*sin(i))*cos(a),.008+random(i)*.047,0,0,turn); c.fill();
-  }
-  c.restore();
-  c.save(); c.translate(x,y); c.rotate(-.32);
-  c.strokeStyle="#ffe1dbbc"; c.lineWidth=r*.075;
-  c.beginPath(); c.ellipse(0,0,1.74*r,.33*r,0,0,PI); c.stroke();
-  for(let i=0;i<24;i++) {
-    const a=t*(.4+random(i)*.65)+i*4;
-    if(sin(a)<0 && Math.abs(cos(a))<.55) continue;
-    const size=i<2?.118:.03;
-    const u=r*(1.82+random(i)*.48)*cos(a), v=r*.45*sin(a);
-    dot(c,u,v,r*size,"#785576"); dot(c,u,v-r*size*.28,r*size*.72,"#ffd8ed");
-  }
-  c.restore();
-}
-
 function rain(c: Brush,t: number) {
   flurry(c,t,720,480,true,185);
   c.save();
@@ -166,7 +136,6 @@ function background(c: Brush,t: number,key: string) {
       water(c,t,3,311,284,216); curtains(c,t);
       break;
     case "nebula":
-      debris(c,t,529+13*sin(t*.32),137+17*cos(t*.32),39);
       for(let i=0;i<10;i++) {
         const f=fract(i*.66+t*.32);
         const x=685-329*f,y=12+random(i)*152+80*f;
@@ -187,17 +156,6 @@ function background(c: Brush,t: number,key: string) {
     case "chernarus": case "forest": grove(c,t); break;
     case "neon_city": case "storm": case "night_ops": storm(c,t); rain(c,t); break;
     case "island": case "military": birds(c,t); plume(c,t*.52,672,337,175,46,-578,"#b4ceca",.35); break;
-    case "portal": {
-      // The chamber print is portrait and centre-cropped. Keep the orbit
-      // inside the opening and preserve round geometry across aspect ratios.
-      const ratio = c.canvas.width / c.canvas.height;
-      c.translate(360,220);
-      const zoom = Math.min(1, 1.5 * ratio);
-      c.scale(zoom/(1.5*ratio),zoom);
-      debris(c,t,95*cos(.63*t),42*sin(.63*t),28);
-      break;
-    }
-    case "signal": case "space": debris(c,t,480+46*sin(t*.25),155+23*cos(t*.25),63); break;
     case "apocalypse": case "ember": case "gold":
       plume(c,t,552,437,131,370,115,"#594037",.72);
       fire(c,t,578,456,134,166); fire(c,t*1.13,149,470,109,126); break;
@@ -207,11 +165,10 @@ function background(c: Brush,t: number,key: string) {
 }
 
 export function drawScene(c: Brush, key: string, t: number) {
-  const {width:w,height:h}=c.canvas;
-  const scale=Math.max(w/720,h/480);
-  if (locations.includes(key)) {
-    c.translate((w-720*scale)/2,(h-480*scale)/2);
-    c.scale(scale,scale);
-  } else c.scale(w/720,h/480);
+  if (planetScenes.has(key)) {
+    drawPlanet(c, key, t);
+    if (key !== "nebula") return;
+  }
+  project(c, 720, 480, "cover");
   background(c,t,key);
 }

@@ -1,4 +1,6 @@
-import { drawFrame } from "./frames";
+import { drawFrame, frameTiles } from "./frames";
+import { planetScenes, preparePlanet } from "./planet";
+import { rasterSize } from "./projection";
 import { drawScene } from "./scenes";
 
 // One shared clock. Never create a WebGL context for each portrait in a list.
@@ -15,6 +17,8 @@ export function mount(canvas: HTMLCanvasElement, frame?: string | number, scene?
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  const planetary = (!!scene && planetScenes.has(scene)) || frame === "space" || frame === frameTiles.space;
+  let prepared = false;
   let visible = false, alive = true, last = -Infinity, fps = 24;
   const pieces = canvas.parentElement?.matches(".tide-rim")
     ? Array.from(canvas.parentElement.querySelectorAll("i")) : [];
@@ -34,19 +38,33 @@ export function mount(canvas: HTMLCanvasElement, frame?: string | number, scene?
     }
   };
   function refresh() {
-    if (visible && alive && !document.hidden && !reduce.matches && canvas.width > 1 && canvas.height > 1) {
+    const show = visible && alive && !document.hidden && canvas.width > 1 && canvas.height > 1;
+    if (show && planetary && !prepared) {
+      prepared = true;
+      void preparePlanet().then(() => {
+        if (alive && reduce.matches) refresh();
+      });
+    }
+    if (show && !reduce.matches) {
       active.add(paint);
       if (!request) request = requestAnimationFrame(tick);
     } else {
       active.delete(paint);
       if (request && !active.size) { cancelAnimationFrame(request); request = 0; }
-      if (reduce.matches) ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      if (show && reduce.matches) {
+        last = -Infinity;
+        if (planetary) paint(0);
+        else ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      }
     }
   }
   const size = new ResizeObserver(([{ contentRect: { width, height } }]) => {
-    const scale = Math.min(devicePixelRatio || 1, 2, 760 / Math.max(1, width, height));
-    canvas.width = Math.max(1, Math.round(width * scale));
-    canvas.height = Math.max(1, Math.round(height * scale));
+    const [w, h] = rasterSize(width, height, devicePixelRatio);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      last = -Infinity;
+    }
     if (pieces.length) panels = panelLayout(canvas, pieces);
     fps = Math.max(width, height) < 145 ? 15 : 30;
     refresh();

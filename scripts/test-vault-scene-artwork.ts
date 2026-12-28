@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { VAULT_CATALOG } from "../lib/vault";
+import "./test-motion-proportions";
 
 const art = readFileSync("components/vault/collectible-art.tsx", "utf8");
 const sceneItems = VAULT_CATALOG.filter((item) => item.kind === "scene");
