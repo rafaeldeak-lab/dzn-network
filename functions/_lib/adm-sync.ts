@@ -7487,7 +7487,7 @@ export async function selectAdmWorkerServer(env: Env, cursorKey: string, options
   const force = options.force === true ? 1 : 0;
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const db = requireDb(env);
-  const selectRow = (includeShowcase: boolean) => db
+  const selectRow = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()},` : "WITH"} cursor AS (
          SELECT value FROM adm_worker_state WHERE key = ? LIMIT 1
@@ -7697,7 +7697,7 @@ export async function selectAdmWorkerServer(env: Env, cursorKey: string, options
        LIMIT 1`,
     )
     .bind(
-      ...(includeShowcase ? showcaseAutomationEntitlementBindings() : []),
+      ...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []),
       cursorKey,
       metadataStaleBefore,
       metadataStaleBefore,
@@ -7769,7 +7769,7 @@ async function refreshSelectedAdmWorkerMetadata(env: Env, selected: AdmWorkerMet
 async function refreshOldestStaleAdmWorkerMetadata(env: Env): Promise<ScheduledMetadataSyncResult> {
   const metadataStaleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const db = requireDb(env);
-  const selectRow = (includeShowcase: boolean) => db
+  const selectRow = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT
          linked_servers.id,
@@ -7804,7 +7804,7 @@ async function refreshOldestStaleAdmWorkerMetadata(env: Env): Promise<ScheduledM
          linked_servers.id ASC
        LIMIT 1`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), metadataStaleBefore, metadataStaleBefore)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), metadataStaleBefore, metadataStaleBefore)
     .first<AdmWorkerMetadataRefreshServer>();
   let row;
   try {
@@ -7918,7 +7918,7 @@ function admWorkerResult(values: {
     worker_phase_started_at: values.workerPhaseStartedAtMs ? new Date(values.workerPhaseStartedAtMs).toISOString() : null,
     worker_phase_elapsed_ms: values.workerPhaseStartedAtMs ? Math.max(0, Date.now() - values.workerPhaseStartedAtMs) : 0,
     operation_skipped_due_budget: values.operationSkippedDueBudget ?? /budget/i.test(values.message),
-    pre_read_d1_queries_estimate: values.selectedLinkedServerId ? 1 : 1,
+    pre_read_d1_queries_estimate: 2,
     pre_read_outbound_fetches_estimate: values.selectedAdmFile ? 1 : 0,
     message: values.message,
     processed: (values.processingProcessed ?? 0) + pendingJobs.processedJobs,

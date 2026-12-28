@@ -136,6 +136,7 @@ for (const [category, count] of Object.entries({ badges: 4, frames: 6, wildcards
   const selected = lockerCategory(`#locker-${category}`);
   assert.ok(selected);
   const html = renderToStaticMarkup(createElement(LockerPreview, { selected }));
+  assert.doesNotMatch(html, /dzn-art-orbit/, "Locker previews must not add a rotating ring over the artwork.");
   assert.equal((html.match(/aria-selected="true"/g) ?? []).length, 1);
   assert.equal((html.match(/aria-haspopup="dialog"/g) ?? []).length, count);
   assert.doesNotMatch(html, /Buy with Stripe|Add to showcase|Claim free/);
@@ -149,6 +150,7 @@ for (const current of ["player", "server", "store", "rewards", "locker"] as cons
 }
 assert.match(collectionStyles, /@media \(prefers-reduced-motion: reduce\)/);
 assert.match(collectionStyles, /mask: var\(--cutout\)/);
+assert.doesNotMatch(collectionStyles, /repeating-radial-gradient|dznPing/);
 assert.match(storefront, /hidden=\{section !== "store"\}/);
 const page = readFileSync(path.join(root, "app", "store", "page.tsx"), "utf8");
 assert.match(page, /Reward collections, cosmetics, and fair competition/);

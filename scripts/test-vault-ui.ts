@@ -318,6 +318,21 @@ const rooms = ["supply-room", "tier-room", "collectible-art", "../store/field-ar
   .map(name => readFileSync("components/vault/" + name + ".tsx", "utf8")).join("\n");
 assert.doesNotMatch(rooms, /dzn-case-orbit|Play reveal|Skip reveal|Skip animation|Pause animation|Play animation|setMotion/);
 assert.doesNotMatch(readFileSync("app/vault-supplies.css", "utf8"), /dzn-case-orbit/);
+// Gear can catch the light, but a travelling radial overlay obscures its detail.
+const gearStyles = readFileSync("app/tide-station.css", "utf8");
+assert.doesNotMatch(gearStyles, /repeating-radial-gradient|tide-current/);
+assert.doesNotMatch(readFileSync("app/vault-supplies.css", "utf8"), /repeating-radial-gradient|supply-glint/);
+for (const name of ["Red Dawn", "Black Foundry", "Double Fault", "Night Medic"]) {
+  const item = [...streakGear, ...supplies].find(entry => entry.name === name);
+  assert.ok(item);
+  const preview = renderToStaticMarkup(createElement(SupplyArt, { item, motion: true }));
+  assert.match(preview, /data-current=/, name + " should retain its reactive finish");
+}
+for (const shader of ["tide-effects", "weapon-livery"]) {
+  const source = readFileSync("components/vault/" + shader + ".ts", "utf8");
+  assert.doesNotMatch(source, /(?:sin|cos)\(\s*length\([^;]*(?:time|seconds)/,
+    "3D inspection must not add expanding waves to equipment");
+}
 assert.match(rooms, /role="timer" aria-live="off"/);
 assert.match(rooms, /<CollectibleHero item=\{item\} motion=\{motion\} revealing \/>/);
 const tiers = readFileSync("components/vault/tier-room.tsx", "utf8");

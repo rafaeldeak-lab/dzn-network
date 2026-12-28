@@ -661,7 +661,7 @@ export async function getDueStatusAutomationServers(env: Env, maxServers: number
   const now = new Date().toISOString();
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const db = requireDb(env);
-  const selectRows = (includeShowcase: boolean) => db
+  const selectRows = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT linked_servers.id, linked_servers.user_id, linked_servers.guild_id,
               linked_servers.nitrado_service_id, linked_servers.display_name, linked_servers.hostname,
@@ -696,7 +696,7 @@ export async function getDueStatusAutomationServers(env: Env, maxServers: number
         ORDER BY server_sync_state.next_status_check_due_at ASC, linked_servers.updated_at DESC
         LIMIT ?`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), now, now, maxServers)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), now, now, maxServers)
     .all<AutomationSyncServer>();
   let rows;
   try {
@@ -1062,7 +1062,7 @@ export async function getDueAdmAutomationServers(env: Env, maxServers: number, m
   const now = new Date().toISOString();
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const db = requireDb(env);
-  const selectRows = (includeShowcase: boolean) => db
+  const selectRows = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT linked_servers.id, linked_servers.user_id, linked_servers.guild_id,
               linked_servers.nitrado_service_id, linked_servers.display_name, linked_servers.hostname,
@@ -1112,7 +1112,7 @@ export async function getDueAdmAutomationServers(env: Env, maxServers: number, m
         ORDER BY server_sync_state.next_adm_pull_due_at ASC, linked_servers.updated_at DESC
         LIMIT ?`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), linkedServerId ?? null, linkedServerId ?? null, now, now, linkedServerId ?? null, minSyncIntervalMs, maxServers)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), linkedServerId ?? null, linkedServerId ?? null, now, now, linkedServerId ?? null, minSyncIntervalMs, maxServers)
     .all<AutomationSyncServer>();
   let rows;
   try {
@@ -1130,7 +1130,7 @@ export async function getDueAdmDiscoveryAutomationServers(env: Env, maxServers: 
   const now = new Date().toISOString();
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const db = requireDb(env);
-  const selectRows = (includeShowcase: boolean) => db
+  const selectRows = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT linked_servers.id, linked_servers.user_id, linked_servers.guild_id,
               linked_servers.nitrado_service_id, linked_servers.display_name, linked_servers.hostname,
@@ -1175,7 +1175,7 @@ export async function getDueAdmDiscoveryAutomationServers(env: Env, maxServers: 
         ORDER BY server_sync_state.next_adm_discovery_due_at ASC, linked_servers.updated_at DESC
         LIMIT ?`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), linkedServerId ?? null, linkedServerId ?? null, now, now, linkedServerId ?? null, maxServers)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), linkedServerId ?? null, linkedServerId ?? null, now, now, linkedServerId ?? null, maxServers)
     .all<AutomationSyncServer>();
   let rows;
   try {

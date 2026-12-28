@@ -605,6 +605,26 @@ async function run() {
       }
       const selected = await selectAdmWorkerServer(env, "free-advert");
       assert.deepEqual([selected?.id, selected?.plan_key, selected?.access_source], [id, "free", "advert_free"]);
+      db.sqlite.exec("SAVEPOINT rental_swap");
+      try {
+        grantExpiring(db, 300);
+        // The original rental is valid during the scope lookup but changes
+        // before the single-row query. Neither this nor later ticks may starve the other server.
+        db.beforeFirst = async sql => {
+          if (!sql.includes("WITH complimentary_automation_entitlements")) return;
+          db.beforeFirst = null;
+          db.sqlite.prepare("UPDATE linked_servers SET nitrado_service_id='replacement' WHERE id=?").run(id);
+        };
+        const first = await selectAdmWorkerServer(env, "free-advert");
+        assert.equal((await claim()).ok, false);
+        assert.equal(first?.id, scope.linkedServerId);
+        assert.equal((await selectAdmWorkerServer(env, "free-advert"))?.id, scope.linkedServerId);
+        assert.equal(await selectAdmWorkerServer(env, "free-advert", { linkedServerId: id, force: true }), null);
+        assert.deepEqual((await getDueMetadataRefreshServersFast(env, 1)).map(row => row.id), [scope.linkedServerId]);
+      } finally {
+        db.beforeFirst = null;
+        db.sqlite.exec("ROLLBACK TO rental_swap; RELEASE rental_swap");
+      }
       const context = await getAutomationContextForLinkedServer(env, id);
       assert.equal(context?.showcaseAccess.billingStatus, "canceled");
       assert.equal(context?.showcaseAccess.grantId, null);
