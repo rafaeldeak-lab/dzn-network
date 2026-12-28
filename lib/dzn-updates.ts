@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "store-vault-card-motion",
+    publishedAt: "2026-12-28",
+    audience: "Players",
+    category: "Website",
+    title: "Cleaner action on 13 Store and Player Vault cards",
+    summary: "The smoke canister stays tethered to the runner in Red Extraction, and incoming rounds now explain the sparks on Skull Patrol. Eleven more cards have cleaner loops in both preview sizes.",
+    href: "/store",
+  },
+  {
     id: "ash-company-run",
     publishedAt: "2026-12-28",
     audience: "Players",
