@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "gear-finish-lighting",
+    publishedAt: "2026-12-28",
+    audience: "Players",
+    category: "Website",
+    title: "A clearer view of your gear",
+    summary: "Soft highlights replace moving rings on Vault gear and 3D previews. Locker badges and frames also have cleaner backgrounds so you can see the artwork more clearly.",
+    href: "/player/cabinet",
+  },
+  {
     id: "owner-dashboard-watchtower",
     publishedAt: "2026-12-28",
     audience: "Server owners",

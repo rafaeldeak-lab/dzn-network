@@ -28,7 +28,6 @@ export function ArtworkPreview({ title, detail, label, children, style, effect, 
   const stage = (expanded: boolean) => (
     <span className="dzn-art-stage" data-layout={layout} data-effect={effect} aria-hidden="true">
       {!renderMotion && <span className="dzn-art-aura" />}
-      {!renderMotion && <span className="dzn-art-orbit" />}
       {children}
       {renderMotion ? renderMotion(expanded) : <span className="dzn-art-particles"><i /><i /><i /><i /><i /><i /></span>}
     </span>
