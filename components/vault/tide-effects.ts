@@ -41,6 +41,11 @@ vec3 forgeLight(vec3 paintRGB, vec3 N, vec3 V) {
   float ink=smoothstep(.035,.35,sat);
   float flow, seam, heat;
   float signalLight=0.;
+  #ifdef DZN_WEBBING
+    // Let coloured thread catch the light without washing out the label or the lining.
+    float gleam = pow(.5 + .5 * cos(atan(p.x, p.z) * 2. - time * 1.8), 9.);
+    return accent * ink * grade * (.06 + .42 * gleam + .11 * charge);
+  #endif
   #ifdef DZN_PLATE
     // Microcell armour. Ripples expand from the breastplate / visor.
     vec2 q=vec2(p.x+abs(p.z)*.37,p.y);
@@ -126,6 +131,7 @@ function infuse(root: T.Object3D, item: VaultCatalogItem, finish: Finish, pulse:
     style = "#define DZN_PLATE\n";
     if (item.kind === "helmet" || root.name === "nightshift") style += "#define DZN_VISOR";
     else if (item.kind === "attachment") style += "#define DZN_LENS";
+    if (item.kind === "armband") style += "#define DZN_WEBBING";
     if (item.kind === "vest") style += "#define DZN_VEST";
     if (item.kind === "character") style += "#define DZN_SUIT";
   }
