@@ -990,7 +990,12 @@
     mask-position:var(--col) 70.05%;
   }
   :is(.survivor-body,.dzn-supply-art[data-motion=true]) > .dzn-kit-vest.dzn-kit[data-current]::after { mask-position:var(--col) bottom }
-  .survivor-body > :is(.survivor-tool,.dzn-kit-armband)[data-current] { animation:tide-pilot 2s ease-in-out infinite alternate }
+  .survivor-body > .dzn-kit-armband[data-current] { animation:tide-stitch 2.6s ease-in-out infinite alternate }
+  .survivor-body > .survivor-tool[data-current] { animation:tide-pilot 2s ease-in-out infinite alternate }
+}
+@keyframes tide-stitch {
+  from { filter:drop-shadow(0 1px 1px #000a) brightness(1) }
+  to { filter:drop-shadow(0 1px 1px #000a) brightness(1.17) }
 }
 @keyframes tide-pilot {
   from { opacity:.87 }

@@ -6,6 +6,7 @@ import { supplyCases } from "@/lib/vault-supplies";
 import { gearStyle } from "./supply-art";
 import { sculptWeapon } from "./weapon-sculpt";
 import { block } from "./tide-room";
+import { armband, tuckSleeve } from "./armband";
 
 export type Outfit = Survivor<Item>;
 type Models = Map<string, T.Group>;
@@ -19,11 +20,11 @@ const relicOf = (o: Outfit) => {
   return f && relics[f];
 };
 const fittings = [
-  // Helmet centre, torso width, depth, centre, sleeve centre and height.
-  [0.009, 0.251, 0.233, -0.009, 0.139, 0.71, -0.024, 0.99, 1],
-  [-0.012, 0.223, 0.198, -0.022, 0.123, 0.706, -0.043, 0.84, 0.97],
-  [0.022, 0.257, 0.239, -0.006, 0.142, 0.719, -0.021, 1.03, 1.01],
-  [-0.001, 0.238, 0.207, -0.018, 0.129, 0.702, -0.04, 0.94, 0.935],
+  // Helmet centre, torso width, depth, centre and head scale.
+  [0.009, 0.251, 0.233, -0.009, 1],
+  [-0.012, 0.223, 0.198, -0.022, 0.97],
+  [0.022, 0.257, 0.239, -0.006, 1.01],
+  [-0.001, 0.238, 0.207, -0.018, 0.935],
 ];
 function bodyOf(o: Outfit) {
   return o.character?.artIndex ?? (o.base === "ranger" ? 0 : 1);
@@ -184,61 +185,6 @@ function band(root: T.Group, x: number, y: number, z: number, rx: number, rz: nu
   return mesh;
 }
 
-function armband(item: Item, loose = false) {
-  const sleeve = new T.Group();
-  sleeve.userData.finishItem = item;
-  if (loose) {
-    // A rolled hem, dark lining and a return strap replace the hidden end caps.
-    for (const [rx, rz, tone, side] of [
-      [0.042, 0.054, dye(item), T.FrontSide],
-      [0.04, 0.052, "#20242f", T.BackSide],
-    ] as const) {
-      const cloth = new T.Mesh(
-        new T.CylinderGeometry(1, 1, 0.043, 64, 1, true),
-        new T.MeshStandardMaterial({ color: tone, side, roughness: 0.9 }),
-      );
-      cloth.scale.set(rx, 1, rz);
-      sleeve.add(cloth);
-    }
-    for (const side of [-1, 1]) {
-      const hem = new T.Mesh(
-        new T.TorusGeometry(0.053, 0.0018, 8, 64),
-        new T.MeshStandardMaterial({ color: "#17212a" }),
-      );
-      hem.rotation.x = Math.PI / 2;
-      hem.scale.x = 0.775;
-      hem.position.y = side * 0.021;
-      sleeve.add(hem);
-    }
-    block(sleeve, "#26303b", 0, 0, -0.054, 0.019, 0.041, 0.004);
-    for (const side of [-1, 1]) {
-      block(sleeve, "#888e91", side * 0.008, 0, -0.057, 0.002, 0.037, 0.003);
-      block(sleeve, "#888e91", 0, side * 0.018, -0.057, 0.018, 0.002, 0.003);
-    }
-    block(sleeve, dye(item), 0, 0, -0.058, 0.014, 0.026, 0.003);
-  } else {
-    band(sleeve, 0, 0, 0, 0.042, 0.054, 0.043, dye(item));
-    for (const s of [-1, 1]) band(sleeve, 0, s * 0.021, 0, 0.043, 0.055, 0.003, "#17212a");
-  }
-  block(sleeve, "#151e25", 0, 0, 0.054, 0.022, 0.031, 0.002);
-  const family = gearFamily(item);
-  const tape = (x: number, y: number, width: number, height: number, angle: number, color: string) => {
-    const part = block(sleeve, color, x, y, 0.056, width, height, 0.001);
-    part.rotation.z = angle;
-  };
-  if (family === "rescue") {
-    tape(0, 0, 0.016, 0.005, 0, "#eee6d8");
-    tape(0, 0, 0.005, 0.016, 0, "#eee6d8");
-  } else if (family === "quarantine") {
-    for (const x of [-0.005, 0, 0.005]) tape(x, 0, 0.002, 0.018, -0.35, "#ccfa5e");
-  } else if (family === "ashfall") {
-    tape(0, 0, 0.012, 0.012, Math.PI / 4, dye(item));
-  } else {
-    for (const y of [-0.006, 0, 0.006]) tape(0, y, 0.014, 0.002, 0, dye(item));
-  }
-  return sleeve;
-}
-
 const optics = {
   whiteout: ["glacialglass", 0.264, 0.112, 0.091],
   rescue: ["redline", 0.106, 0.062, 0.054],
@@ -279,7 +225,7 @@ export function looseReward(models: Models, item: Item) {
   const mount = new T.Group();
   pivot.add(mount);
   if (id === "armband") {
-    mount.add(armband(item, true));
+    mount.add(armband(item, dye(item)));
   } else if (item.kind === "insignia") {
     // Seat the actual patch on both faces of a milled metal pin.
     const pin = new T.Group();
@@ -319,7 +265,7 @@ export function looseReward(models: Models, item: Item) {
 // Each avatar includes its own outerwear. Draw in only the fabric beneath
 // equipped pieces and keep the cached body untouched when changing clothes.
 function fitLayers(person: T.Group, o: Outfit, head: number, center: number) {
-  if (!o.vest && !o.helmet) return;
+  if (!o.vest && !o.helmet && !o.armband) return;
   person.traverse((node) => {
     if (!(node instanceof T.Mesh)) return;
     const g = (node.geometry = node.geometry.clone());
@@ -342,6 +288,10 @@ function fitLayers(person: T.Group, o: Outfit, head: number, center: number) {
         coords.setX(i, x * (1 - a * 0.1));
       }
     }
+    if (o.armband) {
+      tuckSleeve(g, bodyOf(o));
+      node.material.vertexColors = true;
+    }
     coords.needsUpdate = true;
     g.computeBoundingBox();
     g.computeBoundingSphere();
@@ -356,7 +306,7 @@ export function rig(models: Models, o: Outfit, bench: boolean) {
     return root;
   }
   const index = bodyOf(o);
-  const [head, width, depth, center, arm, armY, armZ, cuff, headScale] = fittings[index];
+  const [head, width, depth, center, headScale] = fittings[index];
   const person = model(models, bodies[index], root, 0, 0.5, 0, 1);
   person.userData.finishItem = o.character;
   person.scale.setScalar(1);
@@ -396,14 +346,7 @@ export function rig(models: Models, o: Outfit, bench: boolean) {
 
     model(models, "nightshift", root, 0, eyeY + 0.012, z, 0.113 * headScale, 0.076, 0.1, o.eyes);
   }
-  if (o.armband) {
-    const sleeve = armband(o.armband);
-    sleeve.position.set(arm, armY, armZ);
-    sleeve.rotation.x = -0.035;
-    sleeve.scale.set(cuff * 1.025, 1, cuff * 1.025);
-    sleeve.rotation.z = 0.145;
-    root.add(sleeve);
-  }
+  if (o.armband) root.add(armband(o.armband, dye(o.armband), index));
   if (o.insignia) {
     const x = 0.057,
       y = 0.725;
