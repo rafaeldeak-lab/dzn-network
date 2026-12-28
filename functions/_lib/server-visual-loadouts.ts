@@ -519,7 +519,7 @@ function publicFrameVisualsForPlan(planKey: NormalizedPlanKey) {
   return [frames[DEFAULT_FRAME_KEY]].filter(Boolean);
 }
 
-function publicThemeBannerVisualsForPlan(planKey: NormalizedPlanKey) {
+export function publicThemeBannerVisualsForPlan(planKey: NormalizedPlanKey) {
   const themes = getAvailableThemeBannerVisuals();
   const keys = planKey === "premium" || planKey === "pro" ? Object.keys(themes) : [DEFAULT_THEME_KEY];
   return keys.map((key) => themes[key]).filter(Boolean);

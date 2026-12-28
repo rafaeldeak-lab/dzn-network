@@ -1,4 +1,4 @@
-import { getAvailableThemeBannerVisuals } from "../../../lib/badges/visuals";
+import { publicThemeBannerVisualsForPlan } from "../../_lib/server-visual-loadouts";
 import { isModeScene, sceneBanner, sceneBatchSize, sceneMode, type PublicServerScene } from "../../../lib/server-scenes";
 import { json } from "../../_lib/http";
 import { noStoreForErrorHeaders } from "../../_lib/performance";
@@ -34,12 +34,11 @@ export async function readServerScenes(env: Env, slugs: string[]): Promise<Publi
     WHERE linked_servers.public_slug IN (SELECT value FROM json_each(?)) AND ${PUBLIC_SERVER_SQL}
     LIMIT ${sceneBatchSize}`).bind(JSON.stringify(slugs)).all<SceneRow>();
 
-  const themes = getAvailableThemeBannerVisuals();
   return Promise.all((result.results ?? []).map(async row => {
     const access = await readServerShowcaseAccess(env, row.id, row);
     const pro = access.listing.listingPlanKey === "pro";
     const key = row.theme_banner_key?.trim().toLowerCase();
-    const theme = key && (pro || key === "apocalypse") && Object.hasOwn(themes, key) ? themes[key].backgroundUrl : null;
+    const theme = key ? publicThemeBannerVisualsForPlan(access.listing.listingPlanKey).find(item => item.key === key)?.backgroundUrl : undefined;
     return {
       slug: row.slug, mode: sceneMode(row.mode),
       choice: row.scene === "nebula-chamber" ? "nebula" : isModeScene(row.backdrop) ? row.backdrop : undefined,
