@@ -40,6 +40,8 @@ try {
         authenticated: loggedIn, user: loggedIn ? { id: "test", username: "Tester" } : null,
       } });
       if (file === "/api/public/home-stats") {
+        if (state === "failed") return route.fulfill({ status: 400, json: { ok: false } });
+        if (state === "empty") return route.fulfill({ json: { ok: true, totals: {}, source: "fallback_empty" } });
         const servers = rankings.slice(0, state === "extra" ? 3 : 2);
         const built = { ...events[0], source: "build", eventType: "built", title: "Scout built a wall", publicSlug: "test-1", serverName: rankings[1].server_name };
         return route.fulfill({ json: {
@@ -91,6 +93,13 @@ try {
       await board.getByText("No recent activity for this server.").waitFor();
       await board.locator(".frontline-clear").click();
       await rows.first().evaluate(el => { el.dataset.testPreserved = "true"; });
+      const status = board.locator(".frontline-status");
+      for (const response of ["failed", "normal", "empty", "normal"]) {
+        state = response;
+        await page.clock.fastForward(31000);
+        await status.getByText(response === "normal" ? "Live" : "Latest", { exact: true }).waitFor({ timeout: 5000 });
+        assert.equal(await rows.first().getAttribute("data-test-preserved"), "true");
+      }
       state = "extra";
       await page.clock.fastForward(31000);
       await cards.nth(2).waitFor({ timeout: 5000 });

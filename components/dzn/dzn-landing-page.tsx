@@ -412,25 +412,23 @@ function useHomeStats() {
         const shouldKeepVisibleLastKnown = normalized.source === "fallback_empty"
           && !hasMeaningfulHomeStats(normalized)
           && visibleHomeStatsRef.current;
-        if (!shouldKeepVisibleLastKnown) {
+        if (shouldKeepVisibleLastKnown) {
+          setData((current) => ({ ...current, stale: true }));
+        } else {
           setData(normalized);
           setLastUpdated(normalized.generated_at ? new Date(normalized.generated_at) : new Date());
         }
         if (hasMeaningfulHomeStats(normalized)) saveLastGoodHomeStats(normalized);
-        setLoadState("loaded");
+        setLoadState(shouldKeepVisibleLastKnown ? "refresh_failed" : "loaded");
         setError("");
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
         if (active) {
-          const cached = loadLastGoodHomeStats();
-          if (cached) {
-            setData(cached);
-            setLastUpdated((current) => (cached.generated_at ? new Date(cached.generated_at) : current));
+          if (visibleHomeStatsRef.current) {
+            // Keep the current session's rows and stay stale through retries until a usable response arrives.
+            setData((current) => ({ ...current, stale: true }));
             setError("");
-            setLoadState("loaded");
-          } else if (visibleHomeStatsRef.current) {
-            setError("");
-            setLoadState("loaded");
+            setLoadState("refresh_failed");
           } else {
             setError("Waiting for first ADM sync.");
             setLoadState("error_initial");
