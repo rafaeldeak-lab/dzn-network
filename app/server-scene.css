@@ -26,8 +26,8 @@
 }
 .dzn-server-scene[data-art=action][data-mode=survival] .dzn-server-picture,
 .dzn-server-scene[data-art=action][data-mode=pvp] .dzn-server-picture { transform: scaleX(-1); mask-image: linear-gradient(270deg, transparent, #000 27%); }
-.dzn-server-scene[data-mode=survival] { --focus: 42%; }
-.dzn-server-scene[data-mode=pve] { --focus: 32%; }
+.dzn-server-scene[data-mode=survival] { --focus: 12%; }
+.dzn-server-scene[data-mode=pve] { --focus: 14%; }
 .dzn-server-scene[data-mode=pvp] { --focus: 43%; }
 .dzn-server-scene[data-mode=pvp_pve] { --focus: 57%; }
 .dzn-server-scene[data-mode=deathmatch] { --focus: 65%; }
