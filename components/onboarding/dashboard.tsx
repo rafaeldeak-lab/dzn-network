@@ -3896,7 +3896,7 @@ function ServerDashboard({
               {serverDisplayPlan === null ? <p className="mt-4 text-sm text-zinc-400" role="status">Checking server plan...</p> : <>
               <ServerThemeBanner theme={ownerVisuals.themeBanner} className="mt-4">
                 <div className="grid gap-3 p-3">
-                  <div className="flex items-center gap-3">
+                  <div className="dzn-preview-identity flex items-center gap-3">
                     <ServerProfileFrame frame={ownerVisuals.profileFrame} compact>
                       {server.guild_icon_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
