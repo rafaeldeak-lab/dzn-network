@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "space-theme-proportions",
+    publishedAt: "2026-12-28",
+    audience: "Everyone",
+    category: "Website",
+    title: "A new orbit for the Space theme",
+    summary: "The Space theme now has a rotating cloud-covered planet, layered rings and an orbiting moon. The planet stays round from phone screens to wide server banners, with a still view for reduced motion.",
+    href: "/servers",
+  },
+  {
     id: "gear-finish-lighting",
     publishedAt: "2026-12-28",
     audience: "Players",
