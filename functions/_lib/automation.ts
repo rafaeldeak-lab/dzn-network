@@ -16,6 +16,9 @@ import {
 import { rankServers } from "./server-ranking";
 import {
   automationBillingEligibilitySql,
+  hasXboxAdvertAccess,
+  XBOX_ADVERT_SERVER_ID,
+  type AutomationAccessSource,
   isMissingShowcaseSchema,
   readServerShowcaseAccess,
   showcaseAutomationEntitlementBindings,
@@ -74,7 +77,7 @@ export type AutomationSyncServer = {
   player_count_status: string | null;
   plan_key: PlanKey;
   subscription_status: string;
-  access_source?: "billing" | "complimentary_showcase";
+  access_source?: AutomationAccessSource;
   next_status_check_due_at: string | null;
   next_adm_discovery_due_at: string | null;
   next_adm_pull_due_at: string | null;
@@ -658,7 +661,7 @@ export async function getDueStatusAutomationServers(env: Env, maxServers: number
   const now = new Date().toISOString();
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const db = requireDb(env);
-  const selectRows = (includeShowcase: boolean) => db
+  const selectRows = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT linked_servers.id, linked_servers.user_id, linked_servers.guild_id,
               linked_servers.nitrado_service_id, linked_servers.display_name, linked_servers.hostname,
@@ -693,7 +696,7 @@ export async function getDueStatusAutomationServers(env: Env, maxServers: number
         ORDER BY server_sync_state.next_status_check_due_at ASC, linked_servers.updated_at DESC
         LIMIT ?`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), now, now, maxServers)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), now, now, maxServers)
     .all<AutomationSyncServer>();
   let rows;
   try {
@@ -731,6 +734,15 @@ export async function getAutomationContextForLinkedServer(
     plan_key: billing.plan_key,
     subscription_status: billing.status,
   });
+  if (await hasXboxAdvertAccess(env, linkedServerId)) {
+    return {
+      guildId: row.guild_id,
+      planKey: "free" as const,
+      subscriptionStatus: "free",
+      accessSource: "advert_free" as const,
+      showcaseAccess,
+    };
+  }
   return {
     guildId: row.guild_id,
     planKey: showcaseAccess.source === "complimentary_showcase" ? "pro" : normalizePlanKey(billing.plan_key),
@@ -748,13 +760,13 @@ export type AutomationExecutionClaim =
   | {
       ok: true;
       linkedServerId: string;
-      accessSource: "billing" | "complimentary_showcase";
+      accessSource: AutomationAccessSource;
       grantId: string | null;
     }
   | {
       ok: false;
       linkedServerId: string;
-      accessSource: "complimentary_showcase";
+      accessSource: Exclude<AutomationAccessSource, "billing">;
       grantId: null;
     };
 
@@ -766,6 +778,10 @@ export async function claimAutomationServerExecution(
   env: Env,
   server: Pick<AutomationSyncServer, "id" | "access_source">,
 ): Promise<AutomationExecutionClaim> {
+  if (server.access_source === "advert_free") {
+    const ok = await hasXboxAdvertAccess(env, server.id);
+    return { ok, linkedServerId: server.id, accessSource: "advert_free", grantId: null };
+  }
   if (server.access_source !== "complimentary_showcase") {
     return { ok: true, linkedServerId: server.id, accessSource: "billing", grantId: null };
   }
@@ -788,6 +804,7 @@ export async function getDiscordPublishingContextForLinkedServer(
 ) {
   const context = await getAutomationContextForLinkedServer(env, linkedServerId, options);
   if (!context) return null;
+  if (context.accessSource === "advert_free") return { ...context, discordPublishingEligible: false };
   if (context.showcaseAccess.source !== "complimentary_showcase" && isActiveSubscriptionStatus(context.subscriptionStatus)) {
     return { ...context, discordPublishingEligible: true };
   }
@@ -1045,7 +1062,7 @@ export async function getDueAdmAutomationServers(env: Env, maxServers: number, m
   const now = new Date().toISOString();
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const db = requireDb(env);
-  const selectRows = (includeShowcase: boolean) => db
+  const selectRows = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT linked_servers.id, linked_servers.user_id, linked_servers.guild_id,
               linked_servers.nitrado_service_id, linked_servers.display_name, linked_servers.hostname,
@@ -1095,7 +1112,7 @@ export async function getDueAdmAutomationServers(env: Env, maxServers: number, m
         ORDER BY server_sync_state.next_adm_pull_due_at ASC, linked_servers.updated_at DESC
         LIMIT ?`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), linkedServerId ?? null, linkedServerId ?? null, now, now, linkedServerId ?? null, minSyncIntervalMs, maxServers)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), linkedServerId ?? null, linkedServerId ?? null, now, now, linkedServerId ?? null, minSyncIntervalMs, maxServers)
     .all<AutomationSyncServer>();
   let rows;
   try {
@@ -1113,7 +1130,7 @@ export async function getDueAdmDiscoveryAutomationServers(env: Env, maxServers: 
   const now = new Date().toISOString();
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const db = requireDb(env);
-  const selectRows = (includeShowcase: boolean) => db
+  const selectRows = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT linked_servers.id, linked_servers.user_id, linked_servers.guild_id,
               linked_servers.nitrado_service_id, linked_servers.display_name, linked_servers.hostname,
@@ -1158,7 +1175,7 @@ export async function getDueAdmDiscoveryAutomationServers(env: Env, maxServers: 
         ORDER BY server_sync_state.next_adm_discovery_due_at ASC, linked_servers.updated_at DESC
         LIMIT ?`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), linkedServerId ?? null, linkedServerId ?? null, now, now, linkedServerId ?? null, maxServers)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), linkedServerId ?? null, linkedServerId ?? null, now, now, linkedServerId ?? null, maxServers)
     .all<AutomationSyncServer>();
   let rows;
   try {
@@ -2037,6 +2054,7 @@ export async function getAutomationHealth(env: Env) {
   await recoverStuckAutomationLocks(env);
   const db = requireDb(env);
   const now = new Date().toISOString();
+  const advertId = await hasXboxAdvertAccess(env, XBOX_ADVERT_SERVER_ID) ? XBOX_ADVERT_SERVER_ID : null;
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const statusLockCutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const admLockCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
@@ -2142,36 +2160,36 @@ export async function getAutomationHealth(env: Env) {
        FROM server_subscriptions
        JOIN server_sync_state ON server_sync_state.guild_id = server_subscriptions.guild_id
        JOIN linked_servers ON linked_servers.guild_id = server_subscriptions.guild_id
-       WHERE ${automationBillingEligibilitySql("server_subscriptions")}
+       WHERE (${automationBillingEligibilitySql("server_subscriptions")} OR linked_servers.id IS ?)
          AND ${lifecycleStatusSql} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_ACTIVE_METADATA_STATUSES)})
          AND COALESCE(server_sync_state.currently_checking_status, 0) = 0
          AND (${lifecycleStatusSql} = 'active_live' OR COALESCE(server_sync_state.next_retry_after, '1970-01-01T00:00:00.000Z') <= ?)
          AND COALESCE(server_sync_state.next_status_check_due_at, '1970-01-01T00:00:00.000Z') <= ?`,
-      now, now),
+      advertId, now, now),
     countFirst(db,
       `SELECT COUNT(*) AS count
        FROM server_subscriptions
        JOIN server_sync_state ON server_sync_state.guild_id = server_subscriptions.guild_id
        JOIN linked_servers ON linked_servers.guild_id = server_subscriptions.guild_id
-       WHERE ${automationBillingEligibilitySql("server_subscriptions")}
+       WHERE (${automationBillingEligibilitySql("server_subscriptions")} OR linked_servers.id IS ?)
          AND ${lifecycleStatusSql} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_ACTIVE_ADM_STATUSES)})
          AND COALESCE(server_sync_state.currently_syncing_adm, 0) = 0
          AND (${lifecycleStatusSql} NOT IN ('active_degraded', 'nitrado_upstream_down', 'stale_monitoring') OR COALESCE(server_sync_state.next_retry_after, '1970-01-01T00:00:00.000Z') <= ?)
          AND (${lifecycleStatusSql} != 'final_sync_pending' OR linked_servers.final_sync_attempted_at IS NULL)
          AND COALESCE(server_sync_state.next_adm_discovery_due_at, '1970-01-01T00:00:00.000Z') <= ?`,
-      now, now),
+      advertId, now, now),
     countFirst(db,
       `SELECT COUNT(*) AS count
        FROM server_subscriptions
        JOIN server_sync_state ON server_sync_state.guild_id = server_subscriptions.guild_id
        JOIN linked_servers ON linked_servers.guild_id = server_subscriptions.guild_id
-       WHERE ${automationBillingEligibilitySql("server_subscriptions")}
+       WHERE (${automationBillingEligibilitySql("server_subscriptions")} OR linked_servers.id IS ?)
          AND ${lifecycleStatusSql} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_ACTIVE_ADM_STATUSES)})
          AND COALESCE(server_sync_state.currently_syncing_adm, 0) = 0
          AND (${lifecycleStatusSql} NOT IN ('active_degraded', 'nitrado_upstream_down', 'stale_monitoring') OR COALESCE(server_sync_state.next_retry_after, '1970-01-01T00:00:00.000Z') <= ?)
          AND (${lifecycleStatusSql} != 'final_sync_pending' OR linked_servers.final_sync_attempted_at IS NULL)
          AND COALESCE(server_sync_state.next_adm_pull_due_at, '1970-01-01T00:00:00.000Z') <= ?`,
-      now, now),
+      advertId, now, now),
     countFirst(db, "SELECT COUNT(*) AS count FROM automation_jobs WHERE job_type = 'discord-post-update' AND status = 'queued'"),
     countFirst(db, "SELECT COUNT(*) AS count FROM automation_jobs WHERE status = 'failed'"),
     countFirst(db,
@@ -2198,7 +2216,7 @@ export async function getAutomationHealth(env: Env) {
           linked_servers.public_slug,
           COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
           linked_servers.nitrado_service_id,
-          server_subscriptions.plan_key,
+          CASE WHEN linked_servers.id = ? THEN 'free' ELSE server_subscriptions.plan_key END AS plan_key,
           server_subscriptions.status AS subscription_status,
           server_sync_state.next_status_check_due_at,
           server_sync_state.next_adm_discovery_due_at,
@@ -2220,7 +2238,7 @@ export async function getAutomationHealth(env: Env) {
             WHEN ${lifecycleStatusSql} = 'token_needs_resave' THEN 'skipped_token_needs_resave'
             WHEN lower(COALESCE(linked_servers.status, 'pending')) != 'live' THEN 'not_live'
             WHEN linked_servers.nitrado_service_id IS NULL OR linked_servers.nitrado_service_id = '' THEN 'missing_nitrado_token'
-            WHEN NOT ${automationBillingEligibilitySql("server_subscriptions")} THEN 'no_active_subscription'
+            WHEN NOT (${automationBillingEligibilitySql("server_subscriptions")} OR linked_servers.id IS ?) THEN 'no_active_subscription'
             WHEN COALESCE(server_sync_state.currently_checking_status, 0) = 1 THEN 'currently_checking_status'
             WHEN COALESCE(server_sync_state.currently_syncing_adm, 0) = 1 THEN 'currently_syncing_adm'
             WHEN ${lifecycleStatusSql} IN ('active_degraded', 'nitrado_upstream_down', 'stale_monitoring')
@@ -2242,7 +2260,7 @@ export async function getAutomationHealth(env: Env) {
          ORDER BY linked_servers.updated_at DESC
          LIMIT 50`,
       )
-      .bind(now, now, now, now)
+      .bind(advertId, advertId, now, now, now, now)
       .all<{
         linked_server_id: string;
         guild_id: string | null;
