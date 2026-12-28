@@ -8,6 +8,7 @@ import { ArrowRight, Bell, Check, Star, LockKeyhole, Search, X, Plus } from "luc
 import { sendCommsMessage, updateConversation, type CommsChannel, type CommsHistoryMessage } from "./comms-history-client";
 import { ReleasePing } from "./release-alerts";
 import ui from "./chat.module.css";
+import { chatTags } from "@/lib/comms-mentions";
 
 export function ChatPrivacy(){
   return <Link className={ui.privacy} href="/terms#chat" target="_blank" rel="noopener noreferrer">
@@ -55,8 +56,18 @@ function Gif({id}:{id:string}) {
   const label=gifs[id as keyof typeof gifs];
   return <span className={ui.gif}><Image unoptimized src={"/comms/"+id+".gif"} width={240} height={136} alt={label}/><span>{label}</span></span>;
 }
-export function MessageBody({body}:{body:string}) {
-  return <div className={ui.body}>{body.split(/(\[(?:GIF|Sticker):[a-z]+\])/g).map((part,i)=>{
+function highlightTags(text: string) {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const tag of chatTags(text)) {
+    parts.push(text.slice(cursor, tag.start), <mark key={tag.start} className={ui.tag}>{text.slice(tag.start, tag.end)}</mark>);
+    cursor = tag.end;
+  }
+  return [...parts, text.slice(cursor)];
+}
+export function MessageBody({body, tagged, personal}:{body:string;tagged?:boolean;personal?:boolean}) {
+  return <div className={ui.body} data-personal={personal || undefined}>{body.split(/(\[(?:GIF|Sticker):[a-z]+\])/g).map((part,i)=>{
+    if (tagged && !(i%2)) return highlightTags(part);
     const id=part.slice(part.indexOf(":")+1,-1);
     if(i%2 && part.startsWith("[Sticker:"))return Object.hasOwn(stickers,id) && i<8?<Sticker id={id} key={i}/>:part;
     return i%2 && Object.hasOwn(gifs,id) && i<8 ? <Gif key={i} id={id}/> : part;
@@ -113,8 +124,8 @@ export function Picker({mode:initialMode,close,pick,allowed,chosen=[]}:{mode:"em
 }
 
 type Invite={slug:string;sender:string;name:string};
-type Room={slug:string;name:string;activity:string|null;latest:string|null;created_at:string|null;mention:number;members:string;pending:number};
-type Inbox={release?:string;platformOwner?:boolean;rooms:Room[];requests:Invite[]};
+type Room={slug:string;name:string;activity:string|null;latest:string|null;created_at:string|null;mention:number;latest_tag?:string;tag_at?:string;members:string;pending:number};
+type Inbox={me?:string;release?:string;platformOwner?:boolean;rooms:Room[];requests:Invite[]};
 const empty:Inbox={rooms:[],requests:[]};
 const prefKey="dzn.chat.alerts";
 export function useInbox(enabled:boolean,current:string) {
@@ -155,7 +166,13 @@ export function useInbox(enabled:boolean,current:string) {
           const old=prev?.rooms.find(x=>x.slug===r.slug);
           return old && r.slug!==active.current && r.latest && r.latest!==old.latest && (!old.created_at || (r.created_at||"")>=old.created_at);
         });
-        const alert=fresh.find(r=>!muted.includes(r.slug) && (pref==="all" || r.mention || r.slug!=="global-chat"));
+        const alert=fresh.find(r=>{
+          if (muted.includes(r.slug)) return false;
+          const old=prev?.rooms.find(x=>x.slug===r.slug);
+          // Another message may arrive between the tag and the next inbox poll.
+          const tagged=r.latest_tag && r.latest_tag!==old?.latest_tag && (r.tag_at||"")>=(old?.created_at||"");
+          return pref==="all" || r.mention || tagged || r.slug!=="global-chat";
+        });
         if (pref!=="mute" && prev) {
           if(next.requests.some(r=>!prev.requests.some(i=>i.slug===r.slug))) setNotice("requests");
           else if(alert) setNotice(alert.slug);

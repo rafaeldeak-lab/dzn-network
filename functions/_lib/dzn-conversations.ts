@@ -230,18 +230,25 @@ async function inbox(db:D1Database,user:SessionUser,platformOwner:boolean) {
     db.prepare(`SELECT c.slug, c.name,
         (SELECT max(created_at) FROM dzn_comms_messages WHERE channel_id=c.id AND visibility_state='visible'
           AND julianday(expires_at)>julianday('now')) AS activity, m.id AS latest,m.created_at,
-        CASE WHEN instr(lower(m.body),lower(?))>0 OR parent.author_user_id=? THEN 1 ELSE 0 END AS mention,
-        (SELECT group_concat(substr(u.username,1,40),', ') FROM dzn_comms_private_group_members a
+        CASE WHEN parent.author_user_id=? OR EXISTS (SELECT 1 FROM dzn_comms_mentions t
+          WHERE t.message_id=m.id AND t.recipient_user_id=?) THEN 1 ELSE 0 END AS mention,
+        tag.id AS latest_tag, tag.created_at AS tag_at,
+        (SELECT group_concat(substr(u.username,1,60),', ') FROM dzn_comms_private_group_members a
           JOIN users u ON u.id=a.user_id WHERE a.channel_id=c.id AND a.membership_state='active') AS members,
         (SELECT count(*) FROM dzn_comms_invitations WHERE channel_id=c.id AND state='pending' AND created_at>datetime('now','-7 days')) AS pending
       FROM dzn_comms_channels c LEFT JOIN dzn_comms_messages m ON m.id=(
         SELECT id FROM dzn_comms_messages WHERE channel_id=c.id AND visibility_state='visible' AND author_user_id<>?
         AND julianday(expires_at)>julianday('now') ORDER BY created_at DESC,id DESC LIMIT 1)
       LEFT JOIN dzn_comms_messages parent ON parent.id=substr(m.source_label,7) AND m.source_label LIKE 'reply:%' AND parent.channel_id=c.id AND parent.visibility_state='visible'
+      LEFT JOIN dzn_comms_messages tag ON tag.id=(
+        SELECT tagged.id FROM dzn_comms_mentions t JOIN dzn_comms_messages tagged ON tagged.id=t.message_id
+        WHERE c.slug='global-chat' AND t.recipient_user_id=? AND tagged.channel_id=c.id
+          AND tagged.visibility_state='visible' AND julianday(tagged.expires_at)>julianday('now')
+        ORDER BY tagged.created_at DESC,tagged.id DESC LIMIT 1)
       WHERE c.is_readable=1 AND (c.slug='global-chat' OR c.id IN
         (SELECT channel_id FROM dzn_comms_private_group_members WHERE user_id=? AND membership_state='active'))
       AND ((c.slug='global-chat' AND c.visibility='public' AND c.kind='public') OR (c.kind='private_group' AND c.visibility='private_group')) LIMIT 21`)
-      .bind("@"+user.username,user.id,user.id,user.id),
+      .bind(user.id,user.id,user.id,user.id,user.id),
   ]);
-  return reply({requests:requests.results, rooms:rooms.results,platformOwner,release:DZN_OFFICIAL_UPDATES[0].id});
+  return reply({requests:requests.results, rooms:rooms.results,me:user.username,platformOwner,release:DZN_OFFICIAL_UPDATES[0].id});
 }

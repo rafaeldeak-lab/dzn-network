@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import { handleConversations } from "../functions/_lib/dzn-conversations";
+import { activeTag, chatTags, insertTag, suggestedNames, tagProblem } from "../lib/comms-mentions";
 import { hmacSha256 } from "../functions/_lib/crypto";
 import { handleDznCommsModeration, handleDznCommsOwnerArchive, handleDznCommsReport, handleDznCommsSelfDelete, handleDznCommsSend, moderateDznCommsBody, runDznCommsRetention } from "../functions/_lib/dzn-comms-live";
 import type { Env } from "../functions/_lib/types";
@@ -41,6 +42,7 @@ async function fixture() {
   sqlite.exec(readFileSync("migrations/0072_dzn_comms_private_rate_ledgers.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0093_dzn_comms_owner_message_archive.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0122_comms_invitations.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0123_comms_mentions.sql", "utf8"));
   const requiredTables = ["dzn_comms_channels", "dzn_comms_messages", "dzn_comms_send_receipts", "dzn_comms_reports", "dzn_comms_moderation_audit", "dzn_comms_owner_message_archive", "dzn_comms_owner_message_archive_events"];
   const installedTables = new Set(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => String(row.name)));
   assert.deepEqual(requiredTables.filter((table) => !installedTables.has(table)), [], "Both Comms migrations must install the required tables.");
@@ -1118,7 +1120,83 @@ async function testConversations() {
   } finally { f.close(); }
 }
 
+async function testMentions() {
+  const draft = "Sick Website @Wa today";
+  const range = activeTag(draft, 16)!;
+  assert.deepEqual(suggestedNames(["w.a.r.lord.", "Other", "W.A.R.LORD.", "everyone"], range.query, []), ["w.a.r.lord."]);
+  assert.deepEqual(insertTag(draft, range.start, range.end, "w.a.r.lord."), {text:"Sick Website @w.a.r.lord. today",caret:26});
+  assert.deepEqual(chatTags("user@domain.com https://test/@name"), []);
+  assert.equal(activeTag("user@domain", 11), null);
+  assert.equal(chatTags("Hey @w.a.r.lord.!")[0].name, "w.a.r.lord.");
+  for (const body of ["@everyone", "@HERE.", "@all", "＠channel", "<@&12345>", "@one @two @three", "@two @TWO", "@eve\u200bryone"]) {
+    assert.ok(tagProblem(body), body);
+  }
+  const f=await fixture();
+  try {
+    const {sqlite,env}=f;
+    sqlite.exec(`UPDATE users SET username='w.a.r.lord.' WHERE id='other';
+      INSERT INTO users (id,discord_id,username) VALUES ('third','701','Scout'),('fourth','702','Fox');
+      INSERT INTO dzn_comms_messages(id,channel_id,author_user_id,author_display_name,body,expires_at) VALUES
+        ('speaker','dzn-global-chat','other','w.a.r.lord.','Hello',datetime('now','+1 day')),
+        ('speaker2','dzn-global-chat','owner','Owner','Hello',datetime('now','+1 day')),
+        ('speaker3','dzn-global-chat','third','Scout','Hello',datetime('now','+1 day')),
+        ('speaker4','dzn-global-chat','fourth','Fox','Hello',datetime('now','+1 day'));
+      INSERT INTO dzn_comms_channels(id,slug,kind,name,visibility,is_readable)
+        VALUES ('private','crew','private_group','Crew','private_group',1);
+      INSERT INTO dzn_comms_private_group_members(channel_id,user_id,role,membership_state)
+        VALUES ('private','player','owner','active'),('private','other','member','active'),('private','third','member','blocked');`);
+    const send=(body:string,channelSlug="global-chat",clientRequestId:string=crypto.randomUUID(),extras:object={})=>
+      handleDznCommsSend(request("/api/comms/messages","player-token",{channelSlug,clientRequestId,body,...extras}),env);
+    const advance=()=>sqlite.exec("UPDATE dzn_comms_send_slots SET accepted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-8 seconds')");
+    const inbox=async(token:string)=>(await (await handleConversations(getRequest("/api/comms/conversations",token),env)).json() as
+      {rooms:{slug:string;mention:number;latest_tag:string|null}[]}).rooms.find(r=>r.slug==="global-chat")!;
+    for (const name of ["@everyone","@here","@Owner @owner","@Scout @Fox @Owner","@w.a.r","@Nobody"]) {
+      assert.equal((await send(name)).status,400,name);
+    }
+    assert.equal((await send("@Scout","crew")).status,400,"Blocked group members cannot be tagged.");
+    assert.equal((await send("@Owner","crew")).status,400,"A public contact is not a private member.");
+    f.beforeBatch(()=>sqlite.exec("UPDATE dzn_comms_private_group_members SET membership_state='removed' WHERE user_id='other'"));
+    assert.equal((await send("@w.a.r.lord.","crew")).status,400,"Revalidate the recipient at commit.");
+    assert.equal(f.count("dzn_comms_send_slots"),0);
+    sqlite.exec("UPDATE dzn_comms_private_group_members SET membership_state='active' WHERE user_id='other'");
+    const id=crypto.randomUUID();
+    const body="Sick Website @W.a.r.lord.";
+    const first=await send(body,"global-chat",id);
+    const result=await payload(first);
+    assert.equal(first.status,201,JSON.stringify(result));
+    assert.equal((await payload(await send(body,"global-chat",id))).replayed,true);
+    assert.equal(f.count("dzn_comms_mentions"),1);
+    assert.equal((await inbox("other-token")).latest_tag,result.message_id);
+    assert.equal((await inbox("owner-token")).latest_tag,null);
+    const path="/api/comms/messages/"+result.message_id;
+    const edit=(value:string)=>handleDznCommsSelfDelete(new Request(request(path,"player-token",{body:value}),{method:"PATCH"}),env,result.message_id!);
+    assert.equal((await edit("Hello @Owner")).status,400);
+    assert.equal((await edit("Welcome @w.a.r.lord.")).status,200);
+    advance();
+    assert.equal((await send("Ping @w.a.r.lord.","crew")).status,429,"Pair cooldown spans rooms.");
+    assert.equal((await handleDznCommsSelfDelete(deleteRequest(path,"player-token"),env,result.message_id!)).status,200);
+    assert.equal(f.count("dzn_comms_mentions"),0);
+    assert.equal((await send("Again @w.a.r.lord.")).status,429,"Deletion must not reset the cooldown.");
+    assert.equal((await send("Hello @Scout @Owner")).status,201);
+    advance();
+    assert.equal((await send("Welcome @Fox")).status,429,"Sliding cap counts recipients, not sends.");
+    assert.equal(f.count("dzn_comms_mentions"),2,"A rejected batch leaves no recipient links.");
+    assert.equal((await send("We can still chat")).status,201);
+    sqlite.exec("UPDATE dzn_comms_send_slots SET accepted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-61 seconds'),minute_bucket=strftime('%Y-%m-%dT%H:%M','now','-61 seconds')");
+    const privateSend=await payload(await send("Nice @w.a.r.lord.","crew"));
+    assert.ok(privateSend.message_id);
+    advance();
+    assert.equal((await send("Nice @w.a.r.lord.","global-chat",crypto.randomUUID(),{forwardFrom:privateSend.message_id})).status,201);
+    assert.equal(f.count("dzn_comms_mentions"),3,"Forwarded text never creates a second notification.");
+    assert.equal((await inbox("other-token")).latest_tag,null);
+    assert.equal((await inbox("other-token")).mention,0);
+    sqlite.exec("UPDATE dzn_comms_messages SET visibility_state='hidden' WHERE body LIKE 'Hello @%'");
+    assert.equal(f.count("dzn_comms_mentions"),1);
+  } finally { f.close(); }
+}
+
 async function main() {
+  await testMentions();
   await testConversations();
   testPrivateLedgerMigrationRejectsUnexpiredReceipts();
   testPrivateLedgerMigrationRejectsActiveQuotas();

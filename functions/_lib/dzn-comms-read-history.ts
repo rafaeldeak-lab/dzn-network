@@ -31,6 +31,7 @@ type DznCommsAvailableChannelRow = {
 
 type DznCommsMessageRow = {
   id: string;
+  tag_state: number | null;
   source_label: string;
   author_user_id: string | null;
   author_display_name: string | null;
@@ -155,6 +156,7 @@ export async function handleDznCommsMessageHistoryRequest(request: Request, env:
     cursor,
     before,
     channel.visibility === "private_group" ? user!.id : null,
+    user?.id ?? null,
   );
   const availableChannels = await readAvailableChannels(db, user, privateGroupFlags.enabled);
   const pageRows = rows.slice(0, limit);
@@ -418,10 +420,13 @@ async function readMessages(
   cursor: DznCommsHistoryCursor | null,
   before: string | null,
   privateUserId: string | null,
+  viewerId: string | null,
 ): Promise<DznCommsMessageRow[]> {
   const result = await db
     .prepare(
        `SELECT messages.id, messages.author_user_id, messages.author_display_name, messages.author_role_label,
+         (SELECT max(CASE WHEN t.recipient_user_id=? THEN 2 ELSE 1 END)
+          FROM dzn_comms_mentions t WHERE t.message_id=messages.id) AS tag_state,
          public_profile.handle AS author_public_handle,
          profile_privacy.public_profile_enabled AS author_public_profile_enabled,
          discord_identity.enabled AS author_discord_identity_enabled,
@@ -454,7 +459,7 @@ async function readMessages(
        LIMIT ?`,
     )
     .bind(
-      channelId,
+      viewerId, channelId,
       cursor?.createdAt ?? null,
       cursor?.createdAt ?? null,
       cursor?.createdAt ?? null,
@@ -496,6 +501,7 @@ function publicSafeMessage(row: DznCommsMessageRow, reactions: DznCommsReactionS
     read_only: true,
     ...(visible && /^reply:[\w-]{1,120}$/.test(row.source_label) ? { reply_to: row.source_label.slice(6) } : {}),
     ...(visible && row.source_label === "forwarded" ? { forwarded: true } : {}),
+    ...(visible && row.tag_state ? { tagged: true, mentioned_me: row.tag_state === 2 } : {}),
     can_delete: visible && selfDeleteEnabled && currentUserId !== null && row.author_user_id === currentUserId,
     ...(visible && reactions ? { reactions } : {}),
   };
