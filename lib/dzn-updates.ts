@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "ash-company-run",
+    publishedAt: "2026-12-28",
+    audience: "Players",
+    category: "Website",
+    title: "Ash Company is back in stride",
+    summary: "The runner now keeps moving right up to the explosion. Watch the revised Ash Company animation in the Store, your Player Vault or your squad banner.",
+    href: "/store",
+  },
+  {
     id: "server-awards-in-motion",
     publishedAt: "2026-12-27",
     audience: "Everyone",
