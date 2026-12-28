@@ -108,6 +108,14 @@ assert.match(logoVideo, /NotAllowedError[\s\S]*?addEventListener\("click", syncV
 
 assert.equal(layoutSource.includes('import "./dzn-navigation.css";'), true, "The persistent navigation styles must load after the existing site styles.");
 assert.equal(layoutSource.includes('<div className="dzn-app-content">'), true, "The shared content wrapper must leave desktop space for the fixed side navigation.");
+// The persistent sidebar is loaded last and supersedes the original horizontal header.
+const sidebar = sourceBlock(dznNavigationSource, ".dzn-header-nav {", ".dzn-header-nav::before");
+const sidebarLinks = sourceBlock(dznNavigationSource, ".dzn-header-links {", ".dzn-header-links::before");
+const drawer = sourceBlock(dznNavigationSource, "@media (max-width: 900px)", ".dzn-feature-showcase {");
+assert.match(sidebar, /overflow-y:\s*auto;/, "Short windows need one scrollable sidebar.");
+assert.match(sidebarLinks, /flex:\s*1 0 auto;/, "The links must keep their full height above notifications.");
+assert.match(drawer, /\.dzn-header-shell \{[^}]*max-height:\s*100dvh;[^}]*overflow-y:\s*auto;/, "The full menu must fit the visible viewport.");
+assert.doesNotMatch(drawer, /\.dzn-header-links \{[^}]*max-height:/, "Links must not scroll separately from account controls.");
 assert.match(dznNavigationSource, /\.dzn-header-shell \{[\s\S]*?position:\s*fixed;[\s\S]*?width:\s*246px;/, "Desktop navigation must stay fixed on the left.");
 assert.match(dznNavigationSource, /body:has\(\.dzn-header-shell\) \.dzn-app-content \{\s*margin-left:\s*246px;/, "Desktop content must clear the persistent navigation.");
 assert.match(dznNavigationSource, /@media \(max-width: 900px\)[\s\S]*?\.dzn-mobile-quick-nav \{\s*position:\s*fixed;[\s\S]*?bottom:\s*0;/, "Phones and tablets must keep a fixed quick-navigation bar.");

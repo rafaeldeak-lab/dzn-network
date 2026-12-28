@@ -3,7 +3,7 @@ import { isMockAuth } from "./mock";
 import { requireDb } from "./db";
 import { getAdmDiscoveryIntervalMinutes, getAdmPullInterval, getServerStatusInterval, normalizePlanKey, type PlanKey } from "./plans";
 import { upsertServerPublicCache } from "./automation";
-import { isAutomationBillingEligible } from "./server-showcase-access";
+import { hasXboxAdvertAccess, isAutomationBillingEligible } from "./server-showcase-access";
 import type { Env, SessionUser } from "./types";
 
 type AccessCheckResult = {
@@ -115,7 +115,8 @@ export async function getPublicCacheDebugForServer(env: Env, linkedServerId: str
   const cache = rows.server_public_cache;
   const stats = rows.server_stats;
   const adm = rows.adm_sync_state;
-  const planKey = normalizePlanKey(stringValue(subscription?.plan_key));
+  const advertFree = await hasXboxAdvertAccess(env, linkedServerId);
+  const planKey = advertFree ? "free" : normalizePlanKey(stringValue(subscription?.plan_key));
   const subscriptionStatus = stringValue(subscription?.status);
   const now = new Date().toISOString();
   const latestSync = latestTimestampWithSource([
@@ -140,7 +141,7 @@ export async function getPublicCacheDebugForServer(env: Env, linkedServerId: str
     linked,
     sync,
     cache,
-    subscription,
+    subscription: advertFree ? { status: "free" } : subscription,
     metadataAt,
     statusAt,
     admAt,
@@ -180,7 +181,7 @@ export async function getPublicCacheDebugForServer(env: Env, linkedServerId: str
       status_age_minutes: ageMinutes(statusAt, now),
       adm_age_minutes: ageMinutes(admAt, now),
     },
-    plan_due_state: buildPlanDueState(planKey, subscriptionStatus, linked, sync, now),
+    plan_due_state: buildPlanDueState(planKey, advertFree ? "free" : subscriptionStatus, linked, sync, now),
     cron,
     problem_flags: [...new Set(problemFlags)],
   };
