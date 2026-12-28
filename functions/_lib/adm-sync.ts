@@ -46,6 +46,7 @@ import {
 import { getActiveNitradoRateLimit } from "./nitrado-diagnostics";
 import { normalizePlanKey, type PlanKey } from "./plans";
 import {
+  type AutomationAccessSource,
   automationBillingEligibilitySql,
   isMissingShowcaseSchema,
   showcaseAutomationEntitlementBindings,
@@ -76,7 +77,7 @@ function isAutomationExecutionClaimError(error: unknown): error is AutomationExe
 async function requireAutomationExecutionClaim(
   env: Env,
   linkedServerId: string,
-  accessSource?: "billing" | "complimentary_showcase",
+  accessSource?: AutomationAccessSource,
 ) {
   if (!accessSource) return;
   const claim = await claimAutomationServerExecution(env, { id: linkedServerId, access_source: accessSource });
@@ -3290,7 +3291,7 @@ export async function planAdmBackfillJobsForServer(
     chunksToProcess?: number;
     scheduledBudgeted?: boolean;
     skipMetadataRefresh?: boolean;
-    automationAccessSource?: "billing" | "complimentary_showcase";
+    automationAccessSource?: AutomationAccessSource;
     automationPlanKey?: PlanKey;
   } = {},
 ): Promise<AdmBackfillPlanResult> {
@@ -3301,7 +3302,8 @@ export async function planAdmBackfillJobsForServer(
   if (!linkedServer || linkedServer.user_id !== userId) throw new Error("No linked server found");
   const scope = verifyAdmServerScope(linkedServer, crypto.randomUUID());
   const scheduledBudgeted = options.scheduledBudgeted === true;
-  const effectivePlanKey = options.automationAccessSource === "complimentary_showcase" && options.automationPlanKey
+  const effectivePlanKey = options.automationAccessSource === "advert_free" ? "free"
+    : options.automationAccessSource === "complimentary_showcase" && options.automationPlanKey
     ? normalizePlanKey(options.automationPlanKey)
     : linkedServer.plan_key;
   const admBudget = getAdmInvocationBudget(env);
@@ -6614,7 +6616,7 @@ export async function runAdmDiscoveryForLinkedServer(
   env: Env,
   userId: string,
   linkedServerId: string,
-  options: { automationAccessSource?: "billing" | "complimentary_showcase" } = {},
+  options: { automationAccessSource?: AutomationAccessSource } = {},
 ): Promise<AdmDiscoveryResult> {
   await ensureAdmSyncSchema(env);
   const linkedServer = await getOwnedLinkedServer(env, userId, linkedServerId);
@@ -6741,7 +6743,7 @@ type AdmWorkerSelectedServer = SyncLinkedServer & {
   guild_id: string;
   plan_key: string | null;
   subscription_status: string | null;
-  access_source?: "billing" | "complimentary_showcase";
+  access_source?: AutomationAccessSource;
   current_players: number | null;
   max_players: number | null;
   player_count_status: string | null;
@@ -7485,7 +7487,7 @@ export async function selectAdmWorkerServer(env: Env, cursorKey: string, options
   const force = options.force === true ? 1 : 0;
   const lifecycleStatusSql = serverLifecycleSqlExpression("linked_servers");
   const db = requireDb(env);
-  const selectRow = (includeShowcase: boolean) => db
+  const selectRow = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()},` : "WITH"} cursor AS (
          SELECT value FROM adm_worker_state WHERE key = ? LIMIT 1
@@ -7695,7 +7697,7 @@ export async function selectAdmWorkerServer(env: Env, cursorKey: string, options
        LIMIT 1`,
     )
     .bind(
-      ...(includeShowcase ? showcaseAutomationEntitlementBindings() : []),
+      ...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []),
       cursorKey,
       metadataStaleBefore,
       metadataStaleBefore,
@@ -7767,7 +7769,7 @@ async function refreshSelectedAdmWorkerMetadata(env: Env, selected: AdmWorkerMet
 async function refreshOldestStaleAdmWorkerMetadata(env: Env): Promise<ScheduledMetadataSyncResult> {
   const metadataStaleBefore = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const db = requireDb(env);
-  const selectRow = (includeShowcase: boolean) => db
+  const selectRow = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT
          linked_servers.id,
@@ -7802,7 +7804,7 @@ async function refreshOldestStaleAdmWorkerMetadata(env: Env): Promise<ScheduledM
          linked_servers.id ASC
        LIMIT 1`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), metadataStaleBefore, metadataStaleBefore)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), metadataStaleBefore, metadataStaleBefore)
     .first<AdmWorkerMetadataRefreshServer>();
   let row;
   try {
@@ -7916,7 +7918,7 @@ function admWorkerResult(values: {
     worker_phase_started_at: values.workerPhaseStartedAtMs ? new Date(values.workerPhaseStartedAtMs).toISOString() : null,
     worker_phase_elapsed_ms: values.workerPhaseStartedAtMs ? Math.max(0, Date.now() - values.workerPhaseStartedAtMs) : 0,
     operation_skipped_due_budget: values.operationSkippedDueBudget ?? /budget/i.test(values.message),
-    pre_read_d1_queries_estimate: values.selectedLinkedServerId ? 1 : 1,
+    pre_read_d1_queries_estimate: 2,
     pre_read_outbound_fetches_estimate: values.selectedAdmFile ? 1 : 0,
     message: values.message,
     processed: (values.processingProcessed ?? 0) + pendingJobs.processedJobs,
@@ -10497,7 +10499,7 @@ async function getReadableAdmFilesForLinkedServer(
     maxReadAttemptsPerFile?: number;
     adminLogsFirst?: boolean;
     budget?: AdmInvocationBudget;
-    automationAccessSource?: "billing" | "complimentary_showcase";
+    automationAccessSource?: AutomationAccessSource;
   } = {},
 ): Promise<{ files: ReadableAdmFileForSync[]; candidates: DiscoveredAdmFileForSync[]; filesFound: number; newestAdmFileName: string | null; apiStatus: string; message: string; readErrors: string[]; readError: string | null }> {
   const isMock = options.isMock ?? isMockNitrado(env.MOCK_NITRADO);
@@ -10600,7 +10602,7 @@ async function readSpecificAdmFileForBackfill(
   linkedServer: SyncLinkedServer,
   candidate: DiscoveredAdmFileForSync,
   budget: AdmInvocationBudget = getAdmInvocationBudget(env),
-  automationAccessSource?: "billing" | "complimentary_showcase",
+  automationAccessSource?: AutomationAccessSource,
 ): Promise<{
   file: ReadableAdmFileForSync | null;
   error: string | null;
@@ -10734,7 +10736,7 @@ async function retryUnreadableAdmFileStatesForServer(
     limit: number;
     onlyLatest?: boolean;
     budget?: AdmInvocationBudget;
-    automationAccessSource?: "billing" | "complimentary_showcase";
+    automationAccessSource?: AutomationAccessSource;
   },
 ): Promise<{
   createdJobs: AdmImportJobProgressResult[];

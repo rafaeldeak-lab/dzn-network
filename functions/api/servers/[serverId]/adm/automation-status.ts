@@ -5,7 +5,7 @@ import { json, methodNotAllowed } from "../../../../_lib/http";
 import { effectiveEntitlementPlan, getAdmDiscoveryIntervalMinutes, getAdmPullInterval, getServerStatusInterval, normalizePlanKey } from "../../../../_lib/plans";
 import { requireServerOwnerOrDznAdmin } from "../../../../_lib/public-cache";
 import { calculateServerScore } from "../../../../_lib/server-ranking";
-import { isAutomationBillingEligible } from "../../../../_lib/server-showcase-access";
+import { isAutomationBillingEligible, type AutomationAccessSource } from "../../../../_lib/server-showcase-access";
 import { getCanonicalServerStats } from "../../../../_lib/server-stats";
 import type { PagesFunction } from "../../../../_lib/types";
 
@@ -249,7 +249,7 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
       ? effectiveEntitlementPlan(automationContext.planKey, automationContext.subscriptionStatus)
       : effectiveEntitlementPlan(planKey, billingStatus);
     const accessSource = automationContext?.accessSource ?? "billing";
-    const automationEligible = accessSource === "complimentary_showcase"
+    const automationEligible = accessSource === "complimentary_showcase" || accessSource === "advert_free"
       || isAutomationBillingEligible(billingPlanKey, billingStatus);
     const statsSnapshot = canonicalStats ? buildStatsSnapshotFromCanonical(canonicalStats) : buildStatsSnapshot(stats);
     const completedJobs = completedJobsResult.results ?? [];
@@ -458,7 +458,7 @@ function buildProblemFlags(input: {
   missingFilesCount: number;
   unreadableFilesCount: number;
   billingStatus: string | null;
-  accessSource: "billing" | "complimentary_showcase";
+  accessSource: AutomationAccessSource;
   automationEligible: boolean;
   configuredPlanKey: string;
   effectivePlanKey: string;
@@ -473,7 +473,7 @@ function buildProblemFlags(input: {
   if (input.activeJob?.updated_at && ageMinutes(input.activeJob.updated_at, new Date().toISOString()) !== null && ageMinutes(input.activeJob.updated_at, new Date().toISOString())! > 5) flags.push("adm_job_stale");
   if (input.missingFilesCount > 0) flags.push("adm_backfill_missing");
   if (input.unreadableFilesCount > 0 || input.admDiscoveryStatus === "latest_adm_unreadable" || (input.newestAvailable && input.newestAvailable !== input.newestReadable)) flags.push("nitrado_read_waiting");
-  if (input.configuredPlanKey !== "free" && !["active", "trialing"].includes((input.billingStatus ?? "").toLowerCase())) flags.push("subscription_not_active");
+  if (input.accessSource !== "advert_free" && input.configuredPlanKey !== "free" && !["active", "trialing"].includes((input.billingStatus ?? "").toLowerCase())) flags.push("subscription_not_active");
   if (input.accessSource === "complimentary_showcase") flags.push("complimentary_showcase_access");
   if (!input.automationEligible) flags.push("automation_access_inactive");
   if (input.effectivePlanKey === "free") flags.push("adm_processing_limited_by_plan");

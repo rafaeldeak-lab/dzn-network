@@ -1240,9 +1240,9 @@ export async function getDueMetadataRefreshServersFast(
          COALESCE(server_sync_state.next_status_check_due_at, '1970-01-01T00:00:00.000Z') ASC,
          linked_servers.updated_at DESC
        LIMIT ?`;
-  const selectRows = (includeShowcase: boolean) => db
+  const selectRows = async (includeShowcase: boolean) => db
     .prepare(selectDueServersSql(includeShowcase))
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), now, now, livePlayerCountCutoff, staleStatusLockCutoff, unavailableRetryCutoff, staleStatusLockCutoff, maxServers)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), now, now, livePlayerCountCutoff, staleStatusLockCutoff, unavailableRetryCutoff, staleStatusLockCutoff, maxServers)
     .all<AutomationSyncServer>();
   let rows;
   try {
@@ -1255,7 +1255,7 @@ export async function getDueMetadataRefreshServersFast(
   const sanitizedDebugServiceId = cleanServiceId(debugServiceId);
   if (!sanitizedDebugServiceId) return dueRows;
   if (dueRows.some((row) => row.nitrado_service_id === sanitizedDebugServiceId)) return dueRows;
-  const selectDebugRow = (includeShowcase: boolean) => db
+  const selectDebugRow = async (includeShowcase: boolean) => db
     .prepare(
       `${includeShowcase ? `${showcaseAutomationEntitlementCteSql()}\n` : ""}SELECT linked_servers.id, linked_servers.user_id, linked_servers.guild_id,
               linked_servers.nitrado_service_id, linked_servers.display_name, linked_servers.hostname,
@@ -1282,7 +1282,7 @@ export async function getDueMetadataRefreshServersFast(
          AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
        LIMIT 1`,
     )
-    .bind(...(includeShowcase ? showcaseAutomationEntitlementBindings() : []), sanitizedDebugServiceId)
+    .bind(...(includeShowcase ? await showcaseAutomationEntitlementBindings(env) : []), sanitizedDebugServiceId)
     .first<AutomationSyncServer>();
   let debugRow;
   try {
