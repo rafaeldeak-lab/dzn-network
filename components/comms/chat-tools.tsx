@@ -8,6 +8,7 @@ import { ArrowRight, AtSign, Bell, Check, Star, LockKeyhole, Search, X, Plus } f
 import { mentionHash, MentionButton, parseMentionHash, useMentionAlerts, type MentionAlert } from "./mention-alerts";
 import { sendCommsMessage, updateConversation, type CommsChannel, type CommsHistoryMessage } from "./comms-history-client";
 import { ReleasePing } from "./release-alerts";
+import { syncPushPreferences } from "./push-settings";
 import ui from "./chat.module.css";
 import { chatTags } from "@/lib/comms-mentions";
 
@@ -136,6 +137,7 @@ export function useInbox(enabled:boolean,current:string) {
   const [unread,setUnread]=useState<string[]>([]);
   const [mode,setMode]=useState("priority");
   const [quiet,setQuiet]=useState<string[]>([]);
+  const [pushError,setPushError]=useState("");
   const [revision,refresh]=useState(0);
   const before=useRef<Inbox|null>(null);
   const active=useRef(current);
@@ -208,7 +210,12 @@ export function useInbox(enabled:boolean,current:string) {
     return ()=>{controller.abort();window.clearTimeout(timer);document.removeEventListener("visibilitychange",wake);};
   },[enabled,revision,publish]);
   useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(""),6500);return ()=>window.clearTimeout(timer);},[notice]);
+  function syncDevice(value:string,rooms:string[]) {
+    void syncPushPreferences(value==="mute",rooms).then(()=>setPushError(""))
+      .catch(()=>setPushError("Push settings couldn’t sync. Check your connection and try again."));
+  }
   function preference(value:string) {
+    syncDevice(value,quiet);
     try {localStorage.setItem(prefKey,value);} catch {}
     setMode(value); setNotice("");
   }
@@ -216,10 +223,11 @@ export function useInbox(enabled:boolean,current:string) {
   function toggleQuiet(slug:string){
     const next=quiet.includes(slug)?quiet.filter(s=>s!==slug):[slug,...quiet].slice(0,50);
     setQuiet(next); setNotice("");
+    syncDevice(mode,next);
     try{localStorage.setItem("dzn.chat.quiet",JSON.stringify(next));}catch{}
   }
   const visibleNotice=typeof notice==="string" || mentions.some(t=>t.id===notice.id) ? notice : "";
-  return {quiet,toggleQuiet,data:enabled?data:empty,notice:enabled?visibleNotice:"",unread,seen,mode,preference,refresh:()=>refresh(v=>v+1)};
+  return {quiet,toggleQuiet,pushError,data:enabled?data:empty,notice:enabled?visibleNotice:"",unread,seen,mode,preference,refresh:()=>refresh(v=>v+1)};
 }
 export function Notice({slug,close,open}:{slug:string|MentionAlert;close:()=>void;open:(slug:string)=>void}) {
   if(!slug)return null;

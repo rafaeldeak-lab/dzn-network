@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
+import { handlePushDevice, deliverMentions } from "../functions/_lib/dzn-comms-push";
+import { validEndpoint } from "../functions/_lib/web-push";
+import { onRequest as sendRoute } from "../functions/api/comms/messages";
 
 import { handleConversations } from "../functions/_lib/dzn-conversations";
 import { handleDznCommsMessageHistoryRequest } from "../functions/_lib/dzn-comms-read-history";
@@ -45,6 +49,7 @@ async function fixture() {
   sqlite.exec(readFileSync("migrations/0122_comms_invitations.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0123_comms_mentions.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0125_comms_mention_read.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0126_comms_push_devices.sql", "utf8"));
   const requiredTables = ["dzn_comms_channels", "dzn_comms_messages", "dzn_comms_send_receipts", "dzn_comms_reports", "dzn_comms_moderation_audit", "dzn_comms_owner_message_archive", "dzn_comms_owner_message_archive_events"];
   const installedTables = new Set(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => String(row.name)));
   assert.deepEqual(requiredTables.filter((table) => !installedTables.has(table)), [], "Both Comms migrations must install the required tables.");
@@ -1262,7 +1267,109 @@ async function testMentionAlerts() {
   } finally { close(); }
 }
 
+async function testPush() {
+  const f = await fixture();
+  const { env, sqlite } = f;
+  const original = globalThis.fetch;
+  try {
+    const path = "/api/comms/push";
+    const get = (token: string | null) => handlePushDevice(getRequest(path, token), env);
+    const post = (input: object, token = "other-token") => handlePushDevice(request(path, token, input), env);
+    assert.equal((await get("other-token")).status, 404);
+    const pair = await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
+    const vapid = await crypto.subtle.exportKey("jwk",pair.privateKey);
+    env.DZN_COMMS_PUSH_SECRET = JSON.stringify({vapid,storage:randomBytes(32).toString("base64url")});
+    assert.equal((await get(null)).status,401);
+    assert.equal((await handlePushDevice(request(path,"player-token",{},"https://another.example"),env)).status,403);
+    const config = await (await get("other-token")).json() as { publicKey:string };
+    assert.deepEqual(Object.keys(config).sort(),["device","publicKey"]);
+    const receiver = createECDH("prime256v1");
+    const ua = receiver.generateKeys();
+    const auth = randomBytes(16);
+    const endpoint = "https://fcm.googleapis.com/wp/sample-device";
+    for (const value of [endpoint, "https://fcm.googleapis.com/fcm/send/abc:123", "https://web.push.apple.com/abc-12",
+      "https://updates.push.services.mozilla.com/wpush/v2/test", "https://wns2-bl2p.notify.windows.com/w/?token=test"]) {
+      assert.equal(validEndpoint(value),true);
+    }
+    const settings = {muted:false,quiet:[]};
+    const subscription = {endpoint, keys:{auth:auth.toString("base64url"),p256dh:ua.toString("base64url")}};
+    const input = {action:"enable",subscription,...settings};
+    for (const bad of ["http://localhost/", "https://web.push.apple.com.example/123", "https://fcm.googleapis.com/other",
+      "https://user@fcm.googleapis.com/wp/bad", "https://127.0.0.1/wp/no", "https://fcm.googleapis.com:876/wp/123"]) {
+      assert.equal((await post({...input,subscription:{...subscription,endpoint:bad}})).status,400);
+    }
+    assert.equal((await post({...input,subscription:{...subscription,keys:{}}})).status,400);
+    assert.equal((await post(input)).status,200);
+    assert.equal((await post(input)).status,200);
+    assert.equal(f.count("dzn_comms_push_devices"),1);
+    const stored = JSON.stringify(sqlite.prepare("SELECT * FROM dzn_comms_push_devices").get());
+    for (const item of [endpoint,subscription.keys.auth,subscription.keys.p256dh,"other-token"]) assert(!stored.includes(item));
+    const sent: Request[] = [];
+    let status = 201;
+    globalThis.fetch = async (url,init) => { sent.push(new Request(url,init)); return new Response(null,{status}); };
+    sqlite.exec("INSERT INTO dzn_comms_messages(id,channel_id,author_user_id,author_display_name,body,expires_at) VALUES ('speaker','dzn-global-chat','other','Other','Hello',datetime('now','+1 day'))");
+    const message = {channelSlug:"global-chat",clientRequestId:crypto.randomUUID(),body:"Private text for @Other"};
+    const send = () => request("/api/comms/messages","player-token",message);
+    const pending: Promise<unknown>[] = [];
+    const publish = () => sendRoute({request:send(),env,waitUntil:p=>pending.push(p),params:{},data:{},next:async()=>new Response()});
+    const id = (await payload(await publish())).message_id!;
+    assert.ok(id);
+    await publish();
+    await Promise.all(pending);
+    assert.equal(sent.length,1,"Only the committed send pushes, never a receipt replay.");
+    const receipt = sent[0];
+    assert.equal(receipt.url,endpoint);
+    assert.equal(receipt.redirect,"manual");
+    assert.equal(receipt.headers.get("content-encoding"),"aes128gcm");
+    const [,jwt,publicKey] = /^vapid t=([^,]+), k=(.*)$/.exec(receipt.headers.get("authorization")!)!;
+    assert.equal(publicKey,config.publicKey);
+    const [head,body,signature] = jwt.split(".");
+    assert.equal(JSON.parse(Buffer.from(body,"base64url").toString()).aud,"https://fcm.googleapis.com");
+    const verifyKey = createPublicKey({key:{kty:"EC",crv:"P-256",x:vapid.x,y:vapid.y},format:"jwk"});
+    assert.ok(verify("sha256",Buffer.from(head+"."+body),{key:verifyKey,dsaEncoding:"ieee-p1363"},Buffer.from(signature,"base64url")));
+    // Independent recipient implementation using Node/OpenSSL instead of sender Web Crypto.
+    const record = Buffer.from(await receipt.arrayBuffer());
+    assert.equal(record.readUInt32BE(16),4096);
+    assert.equal(record[20],65);
+    const salt = record.subarray(0,16), sender = record.subarray(21,86);
+    const info = Buffer.concat([Buffer.from("WebPush: info\0"),ua,sender]);
+    const ikm = Buffer.from(hkdfSync("sha256",receiver.computeSecret(sender),auth,info,32));
+    const expand = (name:string,size:number) => Buffer.from(hkdfSync("sha256",ikm,salt,"Content-Encoding: "+name+"\0",size));
+    const decipher = createDecipheriv("aes-128-gcm",expand("aes128gcm",16),expand("nonce",12));
+    decipher.setAuthTag(record.subarray(-16));
+    const decoded = Buffer.concat([decipher.update(record.subarray(86,-16)),decipher.final()]);
+    assert.equal(decoded.at(-1),2);
+    assert.deepEqual(JSON.parse(decoded.subarray(0,-1).toString()),{slug:"global-chat",id});
+    const push = () => deliverMentions(send(),env,id);
+    await post({action:"preferences",muted:true,quiet:[]}); await push();
+    await post({action:"preferences",muted:false,quiet:["global-chat"]}); await push();
+    await post({action:"preferences",...settings});
+    sqlite.exec("UPDATE dzn_comms_mentions SET is_read=1"); await push();
+    sqlite.exec("UPDATE dzn_comms_mentions SET is_read=0; UPDATE sessions SET expires_at=datetime('now','-1 day') WHERE user_id='other'"); await push();
+    sqlite.exec("UPDATE sessions SET expires_at=datetime('now','+1 day') WHERE user_id='other'");
+    await post({action:"disable"},"player-token");
+    assert.equal(sent.length,1,"Muted rooms, muted devices, read mentions and expired sessions stay silent.");
+    assert.equal(f.count("dzn_comms_push_devices"),1);
+    sqlite.exec("INSERT INTO dzn_comms_channels(id,slug,kind,name,visibility,is_readable) VALUES ('group','group-"+crypto.randomUUID()+"','private_group','Test','private_group',1)");
+    sqlite.prepare("UPDATE dzn_comms_messages SET channel_id='group' WHERE id=?").run(id);
+    await push();
+    assert.equal(sent.length,1,"No delivery after losing private access.");
+    sqlite.exec("INSERT INTO dzn_comms_private_group_members(channel_id,user_id,role,membership_state) VALUES ('group','other','member','active')");
+    status=410; await push();
+    assert.equal(sent.length,2);
+    assert.equal(f.count("dzn_comms_push_devices"),0);
+    await post(input);
+    await post({action:"disable"});
+    assert.equal(f.count("dzn_comms_push_devices"),0);
+    await post(input);
+    sqlite.exec("DELETE FROM sessions WHERE user_id='other'");
+    assert.equal(f.count("dzn_comms_push_devices"),0);
+    console.log("Push registration, VAPID, recipient decryption, quotas, revocation, mute, replay and logout passed.");
+  } finally { globalThis.fetch=original; f.close(); }
+}
+
 async function main() {
+  await testPush();
   await testMentionAlerts();
   await testMentions();
   await testConversations();
