@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "rankings-feature-tour-consistency",
+    publishedAt: "2026-12-29",
+    audience: "Everyone",
+    category: "Website",
+    title: "Rankings tour for everyone",
+    summary: "The homepage Rankings feature now shows the same video whether you are signed in or browsing as a guest.",
+    href: "/#features",
+  },
+  {
     id: "feature-explorer-artwork-refresh",
     publishedAt: "2026-12-29",
     audience: "Everyone",

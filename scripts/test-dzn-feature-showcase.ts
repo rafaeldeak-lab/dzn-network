@@ -66,8 +66,8 @@ for (const [name, budget] of [["network-hero.mp4", 650_000], ["network-hero-hd.m
 assert.match(artworkSource, /motionArt:[\s\S]*?dzn-feature-artwork__motion/, "Custom scenes must include animated motion layers.");
 assert.match(artworkSource, /variant === "events"[\s\S]*?<FeatureFilm src="\/media\/feature-artwork\/events-bracket\.mp4" poster=\{src\}/, "The events card must use the bracket movie with its own poster.");
 assert.match(homeSource, /<DznFeatureShowcase signedIn=\{isLoggedIn\} checking=\{isAuthLoading\}/);
-assert.match(showcaseSource, /guestRankings = feature\.id === "leaderboards" && !checking && !signedIn/);
-assert.match(showcaseSource, /guestRankings \? \([\s\S]*?rankings-guest\.mp4[\s\S]*?rankings-guest\.webp[\s\S]*?\) : \([\s\S]*?<DznFeatureArtwork/);
+assert.match(showcaseSource, /const rankings = feature\.id === "leaderboards";/, "Rankings must use the same film regardless of sign-in status.");
+assert.match(showcaseSource, /rankings \? \([\s\S]*?rankings-guest\.mp4[\s\S]*?rankings-guest\.webp[\s\S]*?\) : \([\s\S]*?<DznFeatureArtwork/);
 assert.match(artworkSource, /variant === "leaderboards"[\s\S]*?<LeaderboardFeaturePreview/);
 const rankingsFilm = readFileSync("public/media/feature-artwork/rankings-guest.mp4");
 assert.equal(rankingsFilm.toString("ascii", 4, 8), "ftyp");
