@@ -42,10 +42,10 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-pages-runtime-production-deploy]')) }}
     runs-on: ubuntu-latest
     environment: dzn-production
-    env:
-      DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
     steps:
       - name: Validate runtime deploy guard
+        env:
+          DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -88,8 +88,6 @@ jobs:
             echo "::error::Missing protected production Cloudflare token."
             exit 1
           fi
-          echo "::add-mask::${ROLLOUT_CF_TOKEN}"
-          printf "CLOUDFLARE_API_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}" >> "$GITHUB_ENV"
 
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID GitHub secret or repository variable."
@@ -183,6 +181,8 @@ jobs:
           git diff --check
 
       - name: Verify production creator env readiness
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -212,6 +212,8 @@ jobs:
           NODE
 
       - name: Ensure Pages production branch is main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -241,6 +243,8 @@ jobs:
           NODE
 
       - name: Deploy production Pages runtime only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 

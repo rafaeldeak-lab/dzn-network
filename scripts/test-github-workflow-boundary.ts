@@ -713,6 +713,12 @@ assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIF
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("environment: dzn-production"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("secrets.CLOUDFLARE_API_TOKEN"), false);
+assert.equal(countOccurrences(dznPagesRuntimeProductionDeployWorkflow, "secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), 4);
+assert.doesNotMatch(dznPagesRuntimeProductionDeployWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+assert.match(dznPagesRuntimeProductionDeployWorkflow, /- name: Install\s+run: npm ci/);
+for (const step of ["Verify production creator env readiness", "Ensure Pages production branch is main", "Deploy production Pages runtime only"]) {
+  assert.ok(dznPagesRuntimeProductionDeployWorkflow.replace(/\r\n/g, "\n").includes(`- name: ${step}\n        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}`), `${step} must receive its credential only in that step`);
+}
 for (const workerWorkflow of [".github/workflows/dzn-adm-worker-deploy.yml", ".github/workflows/dzn-auto-update-worker-deploy.yml"]) {
   const source = read(workerWorkflow);
   assert.equal(source.includes("environment: dzn-production"), true, `${workerWorkflow} must require the protected environment`);
