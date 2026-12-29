@@ -118,7 +118,9 @@ for (const [file, job] of [
   ["dzn-server-advertising-preview.yml", "server-advertising-preview"],
   ["dzn-server-lifecycle-preview.yml", "server-lifecycle-preview"],
 ] as const) {
-  assert.match(workflowJobBlock(read(`${githubWorkflowDirectory}/${file}`), job), /^    if: \$\{\{ false \}\}\r?$/m, `${file} must remain disabled`);
+  const source = read(`${githubWorkflowDirectory}/${file}`);
+  assert.match(workflowJobBlock(source, job), /^    if: \$\{\{ false \}\}\r?$/m, `${file} must remain disabled`);
+  assert.doesNotMatch(source, /secrets\.(?:CLOUDFLARE_API_TOKEN|CLOUDFLARE_PULSE_PREVIEW_TOKEN|CLOUDFLARE_PREVIEW_D1_CLEANUP_TOKEN)/, `${file} must not receive old upload or cleanup credentials`);
 }
 
 type AutoUpdateEventContext = {
@@ -371,7 +373,7 @@ assert.equal(dznPulsePreviewWorkflow.includes("name: DZN Pulse Preview"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("\n  push:"), false);
 assert.equal(dznPulsePreviewWorkflow.includes("\n  schedule:"), false);
-assert.equal(dznPulsePreviewWorkflow.includes("CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}"), true);
+assert.equal(dznPulsePreviewWorkflow.includes('CLOUDFLARE_PULSE_PREVIEW_TOKEN: ""'), true);
 assert.equal(dznPulsePreviewWorkflow.includes('PULSE_CF_TOKEN="${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-${CLOUDFLARE_API_TOKEN:-}}"'), true);
 assert.equal(dznPulsePreviewWorkflow.includes("Missing CLOUDFLARE_PULSE_PREVIEW_TOKEN or CLOUDFLARE_API_TOKEN GitHub secret"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("Cloudflare preview token is present but too short to be valid"), true);
@@ -455,7 +457,7 @@ assert.equal(dznPulsePreviewWorkflow.includes("db:migrate:remote"), false);
 assert.equal(dznPulsePreviewWorkflow.includes("dzn_network_db --remote"), false);
 assert.equal(dznPulsePreviewWorkflow.includes("echo \"$CLOUDFLARE_API_TOKEN\""), false);
 assert.equal(dznPulsePreviewWorkflow.includes("echo \"${CLOUDFLARE_API_TOKEN}\""), false);
-assert.equal(dznPulsePreviewWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}"), true);
+assert.equal(dznPulsePreviewWorkflow.includes('CLOUDFLARE_API_TOKEN: ""'), true);
 assert.equal(dznPulsePreviewWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("DZN_PULSE_SEED_LOCAL=1 npm run seed:dzn-pulse-demo"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("git check-ignore --quiet tmp/dzn-pulse-demo-seed.sql"), true);
@@ -865,7 +867,7 @@ assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("Preview Pages pro
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("Preview D1 database must not equal production D1 database."), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("dzn-network-discord-phase-2a-preview"), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("dzn_network_db_discord_phase_2a_preview"), true);
-assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}"), true);
+assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes('CLOUDFLARE_PULSE_PREVIEW_TOKEN: ""'), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("DZN_DISCORD_PHASE_2A_PREVIEW_DISCORD_CLIENT_SECRET: ${{ secrets.DZN_DISCORD_PHASE_2A_PREVIEW_DISCORD_CLIENT_SECRET || secrets.DZN_DISCORD_CONTROL_PREVIEW_DISCORD_CLIENT_SECRET || secrets.DZN_OWNER_CONSOLE_PREVIEW_DISCORD_CLIENT_SECRET || secrets.DZN_PULSE_PREVIEW_DISCORD_CLIENT_SECRET }}"), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes('DISCORD_PHASE_2A_PREVIEW_CLIENT_ID="${DZN_DISCORD_PHASE_2A_PREVIEW_DISCORD_CLIENT_ID:-1504270029795885178}"'), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes('DISCORD_PHASE_2A_PREVIEW_REDIRECT_URI="${PREVIEW_BASE_URL}/api/auth/discord/callback"'), true);

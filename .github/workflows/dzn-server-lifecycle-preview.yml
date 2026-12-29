@@ -43,8 +43,8 @@ jobs:
     if: ${{ false }}
     runs-on: ubuntu-latest
     env:
-      CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_PULSE_PREVIEW_TOKEN: ""
+      CLOUDFLARE_API_TOKEN: ""
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       INPUT_BRANCH: ${{ inputs.branch }}
       MODE: ${{ inputs.mode }}
