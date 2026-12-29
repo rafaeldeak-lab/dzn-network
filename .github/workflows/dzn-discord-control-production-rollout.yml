@@ -35,6 +35,9 @@ permissions:
 
 jobs:
   rollout:
+    # Legacy preview evidence does not attest the checked-out source. Keep this path
+    # closed until a replacement evidence source is verified without preview uploads.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     environment: dzn-production
     env:

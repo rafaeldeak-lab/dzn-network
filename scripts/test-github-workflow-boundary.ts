@@ -1098,6 +1098,7 @@ assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("confirm_produc
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("APPROVE_DISCORD_CONTROL_ROLLOUT"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("APPROVED_BRANCH: main"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("environment: dzn-production"), true);
+assert.match(workflowJobBlock(dznDiscordControlProductionRolloutWorkflow, "rollout"), /^    if: \$\{\{ false \}\}\r?$/m);
 assert.equal(countOccurrences(dznDiscordControlProductionRolloutWorkflow, "${{ inputs."), 6, "Dispatch inputs must be passed through environment variables, not interpolated into shell scripts");
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("ref: ${{ github.sha }}"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("persist-credentials: false"), true);
