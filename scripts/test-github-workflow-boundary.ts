@@ -1463,6 +1463,10 @@ for (const match of dznProductionReadonlyDiagnosticsWorkflow.matchAll(/npx wrang
 assert.equal(/npx wrangler d1 execute[\s\S]*--file\b/i.test(dznProductionReadonlyDiagnosticsWorkflow), false);
 
 assert.equal(dznPulseProductionRolloutWorkflow.includes("name: DZN Pulse Production Rollout"), true);
+assert.equal(dznPulseProductionRolloutWorkflow.indexOf("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN") > dznPulseProductionRolloutWorkflow.indexOf("    steps:"), true);
+assert.equal(dznPulseProductionRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_READ_CF_TOKEN"), true);
+assert.doesNotMatch(dznPulseProductionRolloutWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+assert.ok(dznPulseProductionRolloutWorkflow.includes('"$GITHUB_REF" = "refs/heads/main"') && dznPulseProductionRolloutWorkflow.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
 for (const productionWorkflow of [
   ".github/workflows/dzn-archive-test-server.yml",
   ".github/workflows/dzn-production-discord-auth-repair.yml",
