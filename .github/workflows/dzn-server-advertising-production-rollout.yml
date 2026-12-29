@@ -38,11 +38,9 @@ jobs:
   migrate:
     if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'migrate') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-migration]')) }}
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
-      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
@@ -76,23 +74,15 @@ jobs:
             exit 1
           fi
 
-          ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-${CLOUDFLARE_API_TOKEN:-}}}}"
+          ROLLOUT_CF_TOKEN="${DZN_PROTECTED_PRODUCTION_CF_TOKEN:-}"
           if [ -z "${ROLLOUT_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare token. Provide CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PREVIEW_TOKEN, or CLOUDFLARE_API_TOKEN."
+            echo "::error::Missing production Cloudflare token."
             exit 1
           fi
           echo "::add-mask::${ROLLOUT_CF_TOKEN}"
           printf "CLOUDFLARE_API_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}" >> "$GITHUB_ENV"
 
-          if [ -n "${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-}" ]; then
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN" >> "$GITHUB_ENV"
-          elif [ -n "${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-}" ]; then
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_PULSE_PRODUCTION_TOKEN" >> "$GITHUB_ENV"
-          elif [ -n "${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-}" ]; then
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_PULSE_PREVIEW_TOKEN" >> "$GITHUB_ENV"
-          else
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_API_TOKEN" >> "$GITHUB_ENV"
-          fi
+          echo "ROLLOUT_CF_TOKEN_SOURCE=DZN_PROTECTED_PRODUCTION_CF_TOKEN" >> "$GITHUB_ENV"
 
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID GitHub secret or repository variable."
@@ -315,11 +305,9 @@ jobs:
   deploy:
     if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'deploy') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-deploy]')) }}
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
-      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
@@ -355,9 +343,9 @@ jobs:
 
           git merge-base --is-ancestor "${EXPECTED_SERVER_ADVERTISING_SHA}" HEAD
 
-          ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-${CLOUDFLARE_API_TOKEN:-}}}}"
+          ROLLOUT_CF_TOKEN="${DZN_PROTECTED_PRODUCTION_CF_TOKEN:-}"
           if [ -z "${ROLLOUT_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare token. Provide CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PREVIEW_TOKEN, or CLOUDFLARE_API_TOKEN."
+            echo "::error::Missing production Cloudflare token."
             exit 1
           fi
           echo "::add-mask::${ROLLOUT_CF_TOKEN}"

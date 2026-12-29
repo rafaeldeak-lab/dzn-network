@@ -1433,6 +1433,23 @@ for (const match of dznProductionReadonlyDiagnosticsWorkflow.matchAll(/npx wrang
 assert.equal(/npx wrangler d1 execute[\s\S]*--file\b/i.test(dznProductionReadonlyDiagnosticsWorkflow), false);
 
 assert.equal(dznPulseProductionRolloutWorkflow.includes("name: DZN Pulse Production Rollout"), true);
+for (const productionWorkflow of [
+  ".github/workflows/dzn-archive-test-server.yml",
+  ".github/workflows/dzn-production-discord-auth-repair.yml",
+  ".github/workflows/dzn-protected-route-auth-repair.yml",
+  ".github/workflows/dzn-pulse-production-rollout.yml",
+  ".github/workflows/dzn-server-advertising-production-rollout.yml",
+]) {
+  const source = read(productionWorkflow);
+  assert.equal(
+    source.includes("CLOUDFLARE_PULSE_PREVIEW_TOKEN"),
+    false,
+    `${productionWorkflow} must not use the preview credential for production`,
+  );
+  assert.equal(source.includes("environment: dzn-production"), true, `${productionWorkflow} must use the protected production environment`);
+  assert.equal(source.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true, `${productionWorkflow} must use the protected production credential`);
+  assert.equal(source.includes("secrets.CLOUDFLARE_API_TOKEN"), false, `${productionWorkflow} must not fall back to the repository-wide Cloudflare credential`);
+}
 assert.equal(dznPulseProductionRolloutWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("confirm_production_rollout"), true);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("DZN_PULSE_ENABLED = \"true\""), false);
