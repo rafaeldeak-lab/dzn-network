@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 
 import { Picker, Sheet, MessageBody, Conversations, useInbox, Notice, Forward, ChatPrivacy } from "./chat-tools";
 import { MentionInput } from "./mention-input";
+import { MentionList, parseMentionHash, useMentionAlerts } from "./mention-alerts";
 import { activeTag, insertTag, isTagName, tagProblem } from "@/lib/comms-mentions";
 import { FollowUpdates, ReleasePing, useReleaseBadge } from "./release-alerts";
 import { RoomDetails, RoomList } from "./conversation-panel";
@@ -266,6 +267,10 @@ export function DznCommsShell() {
   const [composerMessage, setComposerMessage] = useState("");
   const [loadingEarlierMessages, setLoadingEarlierMessages] = useState(false);
   const [historyPageMode, setHistoryPageMode] = useState<"latest" | "earlier">("latest");
+  const [target,setTarget] = useState<ReturnType<typeof parseMentionHash>>(null);
+  const focusedTarget = useRef<typeof target>(null);
+  const [missingMention,setMissingMention] = useState(false);
+  const {mentions,markRead} = useMentionAlerts();
   const [unseenMessageCount, setUnseenMessageCount] = useState(0);
   const [typingNames, setTypingNames] = useState<string[]>([]);
   const sendAttemptRef = useRef<{ channelSlug: string; draft: string; replyId?:string; requestId: string } | null>(null);
@@ -301,7 +306,10 @@ export function DznCommsShell() {
       const isCurrentRequest = () => retainPrivateEarlierPage
         ? privateAccessRequestGenerationRef.current === requestGeneration
         : historyRequestGenerationRef.current === requestGeneration;
-      return loadCommsHistory(controller.signal, { channelSlug: selectedChannel })
+      const page = target
+        ? loadCommsHistory(controller.signal, { channelSlug: selectedChannel, mention:target.id })
+        : loadCommsHistory(controller.signal, { channelSlug: selectedChannel });
+      return page
       .then((payload) => {
         if (
           controller.signal.aborted
@@ -309,6 +317,9 @@ export function DznCommsShell() {
           || selectedChannelRef.current !== selectedChannel
           || payload.channel.slug !== selectedChannel
         ) return;
+        if (target && !payload.messages.some(m=>m.id===target.id && m.mentioned_me && m.visibility_state==="visible")) {
+          throw new Error("Mention unavailable");
+        }
         setHistory((current) => ({
           status: "ready",
           payload: retainPrivateEarlierPage && current.status === "ready" && current.payload.channel.slug === selectedChannel
@@ -323,6 +334,16 @@ export function DznCommsShell() {
           || !isCurrentRequest()
           || selectedChannelRef.current !== selectedChannel
         ) return;
+        if (target) {
+          // Do not leave stale private content visible on a failed jump.
+          setTarget(null);
+          setMissingMention(true);
+          setHistoryPageMode("latest");
+          setLoadingEarlierMessages(false);
+          setHistory({status:"loading",payload:staticPayload,message:"Checking chat access…"});
+          window.history.replaceState(null,"","#"+selectedChannel);
+          return;
+        }
         if (selectedChannel !== "global-chat") {
           setLoadingEarlierMessages(false);
           setHistoryPageMode("latest");
@@ -361,17 +382,23 @@ export function DznCommsShell() {
       if (poller !== undefined) window.clearInterval(poller);
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [selectedChannel, historyPageMode, liveHistoryRuntimeEnabled]);
+  }, [selectedChannel, historyPageMode, liveHistoryRuntimeEnabled, target]);
 
   useEffect(() => {
     const selectChannelFromHash = () => {
-      const fragment=window.location.hash.slice(1);
+      const tag=parseMentionHash(window.location.hash);
+      const fragment=tag?.slug ?? window.location.hash.slice(1);
+      setMissingMention(false);
+      setTarget(tag);
       setThread(undefined);
       if(fragment==="dzn-assist"){setTool("assist");return;}
       if(fragment==="requests")setTool("new");
       else {setTool(null);setInitial(undefined);}
       const nextChannel = /^(dm|group)-[a-f0-9-]{36}$/.test(fragment) ? fragment : window.location.hash === "#dzn-updates" ? "dzn-updates" : "global-chat";
-      if (selectedChannelRef.current === nextChannel) return;
+      if (!tag && selectedChannelRef.current === nextChannel && !focusedTarget.current) return;
+      focusedTarget.current=null;
+      setLeftDrawerOpen(false);
+      setRightDrawerOpen(false);
       historyRequestGenerationRef.current += 1;
       setDraft(draftsByChannelRef.current[nextChannel] ?? "");
       setComposerMessage("");
@@ -379,7 +406,7 @@ export function DznCommsShell() {
       setHistoryPageMode("latest");
       messageLogChannelRef.current = null;
       messageLogBoundaryRef.current = null;
-      followLatestMessagesRef.current = true;
+      followLatestMessagesRef.current = !tag;
       setUnseenMessageCount(0);
       selectedChannelRef.current = nextChannel;
       setReplyId("");setForwardId("");setMessageSearch("");setMessageFilter("all");setSearchOpen(false);
@@ -516,6 +543,22 @@ export function DznCommsShell() {
     messageLogChannelRef.current = payload.channel.slug;
     messageLogBoundaryRef.current = latestDznCommsMessageRailBoundary(visibleMessages);
 
+    if (target && payload.channel.slug===target.slug) {
+      if (focusedTarget.current===target) return;
+      const row = document.getElementById("chat-"+target.id);
+      if (!row || !log.contains(row) || !row.hasAttribute("data-mention-target")) return;
+      const frame = requestAnimationFrame(()=>{
+        if (!row.isConnected || selectedChannelRef.current!==target.slug) return;
+        focusedTarget.current=target;
+        followLatestMessagesRef.current=false;
+        row.focus({preventScroll:true});
+        const bounds=row.getBoundingClientRect();
+        log.scrollTop+=bounds.top-log.getBoundingClientRect().top-Math.max(0,(log.clientHeight-bounds.height)/2);
+        void markRead([target.id]);
+      });
+      return ()=>cancelAnimationFrame(frame);
+    }
+
     const rememberedRail = channelChanged ? messageRailByChannelRef.current[payload.channel.slug] : undefined;
     if (channelChanged && rememberedRail) {
       followLatestMessagesRef.current = rememberedRail.followLatest;
@@ -540,7 +583,7 @@ export function DznCommsShell() {
     if (historyPageMode === "earlier") return;
     const newlyLoadedMessageCount = countDznCommsMessagesNewerThanBoundary(previousBoundary, visibleMessages);
     if (newlyLoadedMessageCount > 0) setUnseenMessageCount((count) => count + newlyLoadedMessageCount);
-  }, [historyReady, historyPageMode, isUpdatesChannel, payload.channel.slug, visibleMessages]);
+  }, [historyReady, historyPageMode, isUpdatesChannel, payload.channel.slug, visibleMessages, target, markRead]);
 
   const canSend = sendingEnabled && (!replyId || !!reply) && draft.trim().length > 0 && !sending;
   const selectedChannelAccessLabel = isUpdatesChannel
@@ -559,13 +602,17 @@ export function DznCommsShell() {
 
   function selectCommsChannel(nextChannel: string) {
     setThread(undefined);
+    setMissingMention(false);
     if (selectedChannelRef.current === nextChannel) {
+      if (target) returnToLatestMessages();
       setLeftDrawerOpen(false);
       setRightDrawerOpen(false);
       return;
     }
     setReplyId(""); setForwardId(""); setSearchOpen(false); setMessageSearch(""); setMessageFilter("all");
     inbox.seen(nextChannel);
+    setTarget(null);
+    focusedTarget.current=null;
     rememberCurrentChannelWorkspace();
     historyRequestGenerationRef.current += 1;
     setDraft(draftsByChannelRef.current[nextChannel] ?? "");
@@ -775,7 +822,7 @@ export function DznCommsShell() {
   }
 
   function returnToLatestMessages() {
-    if (historyPageMode !== "earlier") return;
+    if (historyPageMode !== "earlier" && !target) return;
     historyRequestGenerationRef.current += 1;
     setLoadingEarlierMessages(false);
     setHistoryPageMode("latest");
@@ -803,6 +850,11 @@ export function DznCommsShell() {
   }
 
   function scrollMessageRailToLatest() {
+    if (target) {
+      setTarget(null);
+      focusedTarget.current=null;
+      window.history.replaceState(null,"","#"+selectedChannel);
+    }
     setAway(false);
     followLatestMessagesRef.current = true;
     setUnseenMessageCount(0);
@@ -888,7 +940,7 @@ export function DznCommsShell() {
             </div>
             <div className={ui.presence}>{!isUpdatesChannel ? <DznLivePresenceCounter /> : null}</div>
             {!isUpdatesChannel && <button aria-label="Search messages" aria-pressed={searchOpen} onClick={()=>{setSearchOpen(!searchOpen);setMessageSearch("");setMessageFilter("all");}}><Search size={18}/></button>}
-            <button aria-label="Notification settings" onClick={()=>setTool("alerts")}><Bell size={18}/>{(inbox.unread.length+inbox.data.requests.length>0 || hasRelease) && <i/>}</button>
+            <button aria-label="Notification settings" onClick={()=>setTool("alerts")}><Bell size={18}/>{(inbox.unread.length+inbox.data.requests.length+mentions.length>0 || hasRelease) && <i/>}</button>
             <button type="button" ref={activityTrigger} aria-controls="comms-activity" aria-expanded={rightDrawerOpen} onClick={()=>setRightDrawerOpen(true)} title="Events and servers" aria-label="Open event and server panel"><PanelRightOpen size={19}/></button>
           </header>
 
@@ -938,6 +990,11 @@ export function DznCommsShell() {
                   <button onClick={()=>setTool("members")}>Details</button>
                 </div>}
                 {(!sendingEnabled || history.message.includes("could not refresh")) && <div role="status" className={ui.status}>{history.message}</div>}
+                {missingMention && <div className={ui.mentionBar} role="status">Couldn’t open that mention. It may no longer be available.<button aria-label="Dismiss mention notice" onClick={()=>setMissingMention(false)}><X size={17}/></button></div>}
+                {target && historyReady && <div className={ui.mentionBar}>
+                  <span role="status">Viewing your mention</span>
+                  <button type="button" onClick={returnToLatestMessages}>Jump to latest <ArrowDown size={16}/></button>
+                </div>}
 
                 <div className={ui.messageWrap}>
                   <div ref={messageLogRef} role="log" aria-live="polite" aria-relevant="additions text" onScroll={handleMessageLogScroll} className={ui.log}>
@@ -948,6 +1005,7 @@ export function DznCommsShell() {
                     </div>}
                     {historyReady && (payload.page.has_more || historyPageMode === "earlier") ? <div className="flex items-center justify-center gap-2 border-b border-white/8 py-3">{historyPageMode === "earlier" ? <button type="button" onClick={returnToLatestMessages} className="min-h-8 rounded-md border border-white/12 bg-white/[0.035] px-3 text-xs font-bold text-zinc-300 transition hover:border-violet-300/35 hover:bg-violet-300/10 hover:text-white">Latest messages</button> : null}{payload.page.has_more ? <button type="button" onClick={() => void loadEarlierMessages()} disabled={loadingEarlierMessages} className="min-h-8 rounded-md border border-violet-300/25 bg-violet-300/8 px-3 text-xs font-bold text-violet-100 transition hover:border-violet-200 hover:bg-violet-300/15 disabled:cursor-wait disabled:opacity-60">{loadingEarlierMessages ? "Loading history..." : "Load earlier messages"}</button> : null}</div> : null}
                     {displayedMessages.length > 0 ? displayedMessages.map((message) => <MessageRow key={message.id} message={message} saved={saved.includes(message.id)} onSave={()=>bookmark(message.id)}
+                      targeted={target?.id===message.id && message.mentioned_me && message.visibility_state==="visible"}
                       onThread={()=>setThread({slug:selectedChannel,id:message.id})}
                       marked={marks[selectedChannel]===message.id} mark={()=>setMarks(old=>({...old,[selectedChannel]:old[selectedChannel]===message.id?"":message.id}))}
                       onMention={sendingEnabled && !message.can_delete && isTagName(message.author_display_name)
@@ -957,7 +1015,7 @@ export function DznCommsShell() {
                       onEdit={applyEdit} onForward={()=>setForwardId(message.id)}
                       onDirect={canChatPrivately && payload.channel.kind==="public" && !message.can_delete ? ()=>{setInitial({id:message.id,name:message.author_display_name});setTool("new");}:undefined} />) : <div className="grid min-h-44 place-items-center px-4 py-7 text-center"><div><p className="text-sm font-black text-zinc-100">{visibleMessages.length > 0 ? "No messages match this view" : payload.channel.kind==="public"?"No public messages yet":"No messages yet"}</p><p className="mt-1 text-xs font-semibold leading-5 text-zinc-400">{visibleMessages.length > 0 ? "Try another search or switch back to everyone." : history.status === "ready" ? "Send the first message below." : history.status === "static" ? "No placeholder conversation is displayed." : "DZN will reconnect automatically when message history returns."}</p></div></div>}
                   </div>
-                  {away && !unseenMessageCount && !searchOpen && <button onClick={scrollMessageRailToLatest} aria-label="Jump to latest" className={ui.jump}><ArrowDown size={18}/></button>}
+                  {!target && away && !unseenMessageCount && !searchOpen && <button onClick={scrollMessageRailToLatest} aria-label="Jump to latest" className={ui.jump}><ArrowDown size={18}/></button>}
                   {unseenMessageCount > 0 ? <div className="pointer-events-none absolute inset-x-0 bottom-6 flex justify-center px-3" aria-live="polite"><button type="button" onClick={scrollMessageRailToLatest} className="pointer-events-auto inline-flex min-h-9 items-center gap-2 rounded-full border border-violet-200/55 bg-[#14112b]/95 px-3 text-xs font-black text-violet-50 shadow-[0_10px_28px_rgba(0,0,0,0.45)] transition hover:border-violet-100 hover:bg-violet-500/24" aria-label={`Jump to the latest message. ${unseenMessageCount} unread ${unseenMessageCount === 1 ? "message" : "messages"}.`}><ArrowDown className="h-4 w-4" aria-hidden="true" />{unseenMessageCount === 1 ? "1 new message" : `${unseenMessageCount} new messages`}</button></div> : null}
                 </div>
 
@@ -1000,6 +1058,7 @@ export function DznCommsShell() {
         {tool==="assist" && <Sheet title="DZN Assist" close={closeTools}><DznAssist /></Sheet>}
         {tool==="safety" && <Sheet title="Chat safety" close={closeTools}><p>Global Chat is public. Chat in English and keep personal information and passwords out of messages.</p><p>To report abuse, open the message menu and select <strong>Report this message</strong>.</p><ChatPrivacy/></Sheet>}
         {tool==="alerts" && <Sheet title="Notifications" close={closeTools}>
+          <MentionList close={closeTools}/>
           <FollowUpdates/>
           {hasRelease && <button className={ui.support} onClick={()=>openRoom("dzn-updates")}><Megaphone size={18}/> What’s new in DZN</button>}
           <p>Show pop-ups on this device while you’re browsing DZN. Message text stays private.</p>
@@ -1033,8 +1092,9 @@ export function recentVisibleSpeakers(messages: readonly CommsHistoryMessage[]) 
   return newestDistinct.reverse();
 }
 
-function MessageRow({ message, onThread, saved, onSave, marked, mark, onMention, reportEnabled, deleteEnabled, reactionsEnabled, reactionsWriteEnabled, customEmojiReactionsEnabled, customEmojiReactionsWriteEnabled, onReactionChanged, onMessageDeleted, onReply, onForward, onDirect, onEdit, parent }: {
+function MessageRow({ message, targeted, onThread, saved, onSave, marked, mark, onMention, reportEnabled, deleteEnabled, reactionsEnabled, reactionsWriteEnabled, customEmojiReactionsEnabled, customEmojiReactionsWriteEnabled, onReactionChanged, onMessageDeleted, onReply, onForward, onDirect, onEdit, parent }: {
   message: CommsHistoryMessage;
+  targeted?:boolean;
   onThread:()=>void;
   saved:boolean;
   onSave:()=>void;
@@ -1130,7 +1190,7 @@ function MessageRow({ message, onThread, saved, onSave, marked, mark, onMention,
   const canEdit=canDelete && !message.forwarded;
   const quick=["😂","🔥","💜","👍","🫡"].filter(symbol=>customEmojiReactionsEnabled && customEmojiReactionsWriteEnabled || message.reactions?.available_reactions.some(r=>r.emoji===symbol));
   return (
-    <article id={"chat-"+message.id} tabIndex={-1} className={ui.message}
+    <article id={"chat-"+message.id} data-mention-target={targeted || undefined} tabIndex={-1} className={ui.message}
       onContextMenu={e=>{if(!muted && !editing && !(e.target as HTMLElement).closest("a,input,textarea,button")){e.preventDefault();setMore(true);}}}
       onTouchStart={e=>{if(!muted && !editing && !(e.target as HTMLElement).closest("a,input,textarea,button"))hold.current=window.setTimeout(()=>setMore(true),500);}}
       onTouchMove={()=>{window.clearTimeout(hold.current);hold.current=undefined;}}

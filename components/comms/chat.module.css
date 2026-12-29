@@ -118,6 +118,12 @@
 .gifs button:hover {filter:brightness(1.2);}
 .notice {position:fixed;top:max(env(safe-area-inset-top),4.5rem);right:1rem;z-index:60;background:#181830;color:white;border:1px solid #9784eb87;border-radius:12px;padding:.4rem;box-shadow:0 14px 45px #0008;max-width:calc(100vw - 2rem);font-size:.85rem;font-weight:700;}
 .notice button:first-child {padding:0 .5rem;}
+.notice .tagAlert {min-height:48px;text-align:left;gap:.7rem;color:white;}
+.tagAlert>svg,.tagAlert strong {color:#75efff;flex-shrink:0;}
+.tagAlert strong {display:flex;gap:.4rem;align-items:center;font-size:.77rem;}
+.log .message[data-mention-target=true] {box-shadow:inset 3px 0 #7aefff;background:linear-gradient(100deg,#19d9f626,#8771f51f);outline:1px solid #7aefff52;outline-offset:-1px;}
+.mentionBar {display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:0 .8rem;background:#17223c;color:#91f2ff;font-size:.8rem;font-weight:700;}
+.mentionBar button {min-height:44px;display:flex;align-items:center;gap:.3rem;color:#fff;}
 @media (prefers-reduced-motion: reduce) {
   .gif img {display:none;}
   .gif span {display:block;color:#cdbaff;background:#2c2448;padding:.7rem;}

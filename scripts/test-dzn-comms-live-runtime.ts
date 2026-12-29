@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import { handleConversations } from "../functions/_lib/dzn-conversations";
+import { handleDznCommsMessageHistoryRequest } from "../functions/_lib/dzn-comms-read-history";
 import { activeTag, chatTags, insertTag, suggestedNames, tagProblem } from "../lib/comms-mentions";
 import { hmacSha256 } from "../functions/_lib/crypto";
 import { handleDznCommsModeration, handleDznCommsOwnerArchive, handleDznCommsReport, handleDznCommsSelfDelete, handleDznCommsSend, moderateDznCommsBody, runDznCommsRetention } from "../functions/_lib/dzn-comms-live";
@@ -43,6 +44,7 @@ async function fixture() {
   sqlite.exec(readFileSync("migrations/0093_dzn_comms_owner_message_archive.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0122_comms_invitations.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0123_comms_mentions.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0125_comms_mention_read.sql", "utf8"));
   const requiredTables = ["dzn_comms_channels", "dzn_comms_messages", "dzn_comms_send_receipts", "dzn_comms_reports", "dzn_comms_moderation_audit", "dzn_comms_owner_message_archive", "dzn_comms_owner_message_archive_events"];
   const installedTables = new Set(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => String(row.name)));
   assert.deepEqual(requiredTables.filter((table) => !installedTables.has(table)), [], "Both Comms migrations must install the required tables.");
@@ -1195,7 +1197,73 @@ async function testMentions() {
   } finally { f.close(); }
 }
 
+async function testMentionAlerts() {
+  const {sqlite,env,close}=await fixture();
+  try {
+    for (const migration of ["0062_player_profile_privacy_preferences","0063_player_public_profiles","0076_public_profile_discord_identity_consent"]) {
+      sqlite.exec(readFileSync("migrations/"+migration+".sql","utf8"));
+    }
+    sqlite.exec(`INSERT INTO dzn_comms_channels(id,slug,kind,name,visibility,is_readable)
+        VALUES('team','squad-room','private_group','Squad','private_group',1);
+      INSERT INTO dzn_comms_private_group_members(channel_id,user_id) VALUES('team','player');
+      INSERT INTO dzn_comms_messages(id,channel_id,author_user_id,author_display_name,body,created_at,expires_at) VALUES
+        ('public-tag','dzn-global-chat','other','Other','Hello @Player','2026-12-28 10:00:00',datetime('now','+1 day')),
+        ('private-tag','team','other','Other','Hello @Player','2026-12-28 11:00:00',datetime('now','+1 day'));
+      INSERT INTO dzn_comms_mentions(message_id,recipient_user_id) VALUES('public-tag','player'),('private-tag','player');
+      WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<80)
+      INSERT INTO dzn_comms_messages(id,channel_id,author_user_id,author_display_name,body,created_at,expires_at)
+        SELECT (CASE WHEN n<30 THEN 'a' ELSE 'z' END)||n,'dzn-global-chat','other','Other','Later',
+         '2026-12-28 10:00:00',datetime('now','+1 day') FROM seq;`);
+    const url="/api/comms/conversations";
+    const alerts=async(token="player-token")=>(await (await handleConversations(getRequest(url,token),env)).json() as
+      {mentions:{id:string;slug:string;created_at:string}[]}).mentions;
+    const ack=(ids:unknown[],token:string|null="player-token",origin?:string)=>
+      handleConversations(request(url,token,{action:"read-mentions",messageIds:ids},origin),env);
+    const tags=await alerts();
+    assert.deepEqual(Object.keys(tags[0]).sort(),["created_at","id","slug"]);
+    assert.deepEqual(tags.map(t=>[t.id,t.slug]),[["private-tag","squad-room"],["public-tag","global-chat"]]);
+    assert.deepEqual(await alerts("owner-token"),[]);
+    assert.equal((await ack(["public-tag"],null)).status,401);
+    assert.equal((await ack(["public-tag"],"player-token","https://evil.example")).status,403);
+    assert.equal((await ack(["bad/id"])).status,400);
+    assert.equal((await ack(Array(31).fill("public-tag"))).status,400);
+    await ack(["public-tag"],"owner-token");
+    assert.equal((await alerts()).length,2,"Another account cannot clear your alerts.");
+    assert.equal((await ack(["public-tag"])).status,200);
+    assert.equal((await ack(["public-tag"])).status,200);
+    assert.deepEqual((await alerts()).map(t=>t.id),["private-tag"]);
+    const history=(query:string,token:string|null="player-token")=>handleDznCommsMessageHistoryRequest(
+      getRequest("/api/comms/message-history?"+query,token),env);
+    const rows=async(query:string)=>(await (await history(query)).json() as {messages:{id:string;mentioned_me?:boolean}[]}).messages;
+    const tag="channel=global-chat&mention=public-tag";
+    assert.equal((await rows("channel=global-chat")).some(m=>m.id==="public-tag"),false);
+    const jumped=await rows(tag);
+    assert.equal(jumped.length,30);
+    assert.equal(jumped[14]?.id,"public-tag","Equal timestamps use message IDs to keep context on both sides.");
+    assert.equal(jumped[14]?.mentioned_me,true,"Reading a tag preserves the message and highlight.");
+    assert.equal((await rows(tag+"&limit=1"))[0]?.id,"public-tag");
+    assert.equal((await history(tag,null)).status,401);
+    assert.equal((await history(tag,"other-token")).status,404);
+    assert.equal((await history(tag+"&before=2026-12-29")).status,404);
+    assert.equal((await history("channel=global-chat&mention=private-tag")).status,404);
+    const privateTag="channel=squad-room&mention=private-tag";
+    assert.equal((await history(privateTag)).status,200);
+    sqlite.exec("UPDATE dzn_comms_private_group_members SET membership_state='removed'");
+    assert.equal((await history(privateTag)).status,403);
+    assert.deepEqual(await alerts(),[]);
+    await ack(["private-tag"]);
+    sqlite.exec("UPDATE dzn_comms_private_group_members SET membership_state='active'");
+    assert.equal((await alerts()).length,1);
+    sqlite.exec("UPDATE dzn_comms_messages SET expires_at=datetime('now','-1 second') WHERE channel_id='team'");
+    assert.deepEqual(await alerts(),[]);
+    assert.equal((await history(privateTag)).status,404);
+    sqlite.exec("UPDATE dzn_comms_messages SET visibility_state='hidden' WHERE id='public-tag'");
+    assert.equal((await history(tag)).status,404);
+  } finally { close(); }
+}
+
 async function main() {
+  await testMentionAlerts();
   await testMentions();
   await testConversations();
   testPrivateLedgerMigrationRejectsUnexpiredReceipts();
