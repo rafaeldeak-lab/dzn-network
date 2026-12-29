@@ -18,6 +18,11 @@ for (const workflowName of readdirSync(githubWorkflowDirectory)) {
     workflowBytes <= githubWorkflowMaximumBytes,
     `${workflowPath} is ${workflowBytes} bytes; GitHub rejects workflow files larger than 500 KB.`,
   );
+  const source = read(workflowPath);
+  assert.doesNotMatch(source, /secrets\.CLOUDFLARE_[A-Z0-9_]*TOKEN/, `${workflowPath} must not use legacy repository-wide Cloudflare tokens`);
+  if (/secrets\.DZN_PROTECTED_[A-Z0-9_]*TOKEN/.test(source)) {
+    assert.match(source, /^    environment: dzn-production\r?$/m, `${workflowPath} must use the protected production environment`);
+  }
 }
 
 function countOccurrences(source: string, needle: string) {
@@ -121,6 +126,17 @@ for (const [file, job] of [
   const source = read(`${githubWorkflowDirectory}/${file}`);
   assert.match(workflowJobBlock(source, job), /^    if: \$\{\{ false \}\}\r?$/m, `${file} must remain disabled`);
   assert.doesNotMatch(source, /secrets\.(?:CLOUDFLARE_API_TOKEN|CLOUDFLARE_PULSE_PREVIEW_TOKEN|CLOUDFLARE_PREVIEW_D1_CLEANUP_TOKEN)/, `${file} must not receive old upload or cleanup credentials`);
+}
+
+for (const file of [
+  "dzn-discord-control-phase-2a-production-rollout.yml",
+  "dzn-discord-server-announcements-production-rollout.yml",
+  "dzn-server-lifecycle-production-rollout.yml",
+] as const) {
+  const source = read(`${githubWorkflowDirectory}/${file}`);
+  assert.match(workflowJobBlock(source, "rollout"), /^    if: \$\{\{ false \}\}\r?$/m, `${file} must remain closed until replaced`);
+  assert.match(workflowJobBlock(source, "rollout"), /^    environment: dzn-production\r?$/m, `${file} must remain protected`);
+  assert.doesNotMatch(source, /secrets\.CLOUDFLARE_[A-Z0-9_]*TOKEN/, `${file} must not receive legacy Cloudflare tokens`);
 }
 
 type AutoUpdateEventContext = {
