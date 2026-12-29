@@ -20,8 +20,8 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     publishedAt: "2026-12-29",
     audience: "Everyone",
     category: "Website",
-    title: "A fresh look at DZN features",
-    summary: "Explore new survival-themed artwork for Player Hub, server owner tools, network stats, community support and the Games Hub preview.",
+    title: "See DZN features in action",
+    summary: "Watch short screen tours of Player Hub, server owner tools, network stats, community support and the Games Hub maintenance page. The tours use example data.",
     href: "/#features",
   },
   {

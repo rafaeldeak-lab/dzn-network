@@ -207,6 +207,7 @@ function FeatureStage({ feature, signedIn, checking = false, connected, preview 
   const signIn = feature.requiresLogin && !signedIn;
   const destination = setup ? "/setup" : feature.id === "network-stats" && signIn ? "/#stats" : feature.href;
   const action = setup ? "Set up a server" : feature.actionLabel;
+  const exampleTour = ["player-hub", "owner-tools", "network-stats", "community", "games-hub"].includes(feature.id);
 
   return (
     <article id="guide-preview" className="dzn-guide-stage">
@@ -221,6 +222,7 @@ function FeatureStage({ feature, signedIn, checking = false, connected, preview 
         ) : (
           <DznFeatureArtwork variant={feature.artwork} src={feature.artworkSrc} sizes={sizes} />
         )}
+        {exampleTour && <span className="dzn-guide-demo-label">Screen tour · example data</span>}
       </div>
       <div className="dzn-guide-details">
         <div aria-live="polite" aria-atomic="true">

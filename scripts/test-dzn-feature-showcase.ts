@@ -75,8 +75,22 @@ assert.ok(rankingsFilm.length < 2_000_000, "Keep the guest reel under 2 MB.");
 assert.ok(rankingsFilm.indexOf("moov") > 0 && rankingsFilm.indexOf("moov") < rankingsFilm.indexOf("mdat"));
 assert.equal(rankingsFilm.includes("soun"), false, "The silent guest preview must not bundle an audio track.");
 assert.match(showcaseSource, /hdSrc="\/media\/feature-artwork\/rankings-guest-hd\.mp4"/);
-assert.match(artworkSource, /connection\?\.saveData[\s\S]*?effectiveType[\s\S]*?!limited && !retryStandard \? hdSrc : standardSrc/);
-assert.match(artworkSource, /src !== standardSrc\) setRetryStandard\(true\)/);
+assert.match(artworkSource, /connection\?\.saveData[\s\S]*?effectiveType[\s\S]*?!limited && !retryStandard \? hdSrc : baseSrc/);
+assert.match(artworkSource, /src !== baseSrc\) setRetryStandard\(true\)/);
+
+// The examples are recordings of the real screens with fictional data.
+// Keep both viewport versions local and bounded so previews cannot load a
+// third-party video or unexpectedly download a large file.
+for (const name of ["player-hub", "owner-tools", "network-stats", "community", "games-hub"]) {
+  for (const suffix of ["-tour.webm", "-tour-mobile.webm"]) {
+    const relative = "/media/feature-artwork/" + name + suffix;
+    assert.ok(artworkSource.includes(relative), "Missing feature tour: " + relative);
+    const film = readFileSync("public" + relative);
+    assert.deepEqual([...film.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3], "Feature tour must be WebM: " + relative);
+    assert.ok(film.length < 1_200_000, "Feature tour exceeds its download budget: " + relative);
+  }
+}
+assert.match(showcaseSource, /Screen tour · example data/, "Fictional accounts and values must be labelled.");
 const rankingsHD = readFileSync("public/media/feature-artwork/rankings-guest-hd.mp4");
 assert.equal(rankingsHD.toString("ascii", 4, 8), "ftyp");
 assert.ok(rankingsHD.length < 12_000_000, "Keep HD playback under 12 MB.");

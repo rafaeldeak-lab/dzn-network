@@ -432,6 +432,10 @@
 .dzn-guide-preview { width: min(100%, 52rem); justify-self: center; }
 .dzn-guide-stage { border: 1px solid #b3a7fc47; border-radius: 1rem; overflow: hidden; background: #0e1426; }
 .dzn-guide-scene { position: relative; isolation: isolate; width: 100%; min-width: 0; aspect-ratio: 16 / 9; animation: dzn-hub-in .32s ease-out; }
+.dzn-guide-demo-label { position: absolute; z-index: 3; left: .55rem; bottom: .55rem; padding: .3rem .48rem; border: 1px solid #a7a5de80; border-radius: .4rem; background: #080d1de8; color: #f3efff; font-size: .68rem; font-weight: 750; line-height: 1.2; pointer-events: none; }
+@media (max-width: 640px) {
+  .dzn-guide-scene:has(.dzn-feature-film--responsive) { aspect-ratio: 390 / 844; }
+}
 .dzn-guide-scene.dzn-guide-film { aspect-ratio: 256 / 135; min-height: 0; background: #070b19; }
 .dzn-guide-details, .dzn-hub-pricing { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.25rem; }
 .dzn-guide-details h2, .dzn-hub-pricing h2 { color: white; font-size: 1.3rem; font-weight: 850; line-height: 1.25; margin: .3rem 0; }

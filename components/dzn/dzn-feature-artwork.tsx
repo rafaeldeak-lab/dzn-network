@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import dynamic from "next/dynamic";
-import { ArrowLeft, ArrowUpRight, UserRound } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
@@ -27,6 +26,14 @@ type DznFeatureArtworkProps = {
   src: string;
   sizes: string;
   priority?: boolean;
+};
+
+const featureFilms: Partial<Record<DznFeatureArtworkVariant, { desktop: string; mobile: string }>> = {
+  "player-hub": { desktop: "/media/feature-artwork/player-hub-tour.webm", mobile: "/media/feature-artwork/player-hub-tour-mobile.webm" },
+  "owner-tools": { desktop: "/media/feature-artwork/owner-tools-tour.webm", mobile: "/media/feature-artwork/owner-tools-tour-mobile.webm" },
+  "network-stats": { desktop: "/media/feature-artwork/network-stats-tour.webm", mobile: "/media/feature-artwork/network-stats-tour-mobile.webm" },
+  community: { desktop: "/media/feature-artwork/community-tour.webm", mobile: "/media/feature-artwork/community-tour-mobile.webm" },
+  "games-hub": { desktop: "/media/feature-artwork/games-hub-tour.webm", mobile: "/media/feature-artwork/games-hub-tour-mobile.webm" },
 };
 
 const motionArt: Record<DznFeatureArtworkVariant, ReactNode> = {
@@ -161,15 +168,6 @@ function LeaderboardFeaturePreview() {
 }
 
 
-type PlayerHubTourView = "profile" | "records" | "communities" | "community";
-
-const PLAYER_HUB_TOUR_VIEWS: PlayerHubTourView[] = [
-  "profile",
-  "records",
-  "communities",
-  "community",
-];
-
 const PLAYER_HUB_REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 function subscribeToReducedMotion(onChange: () => void) {
@@ -182,9 +180,20 @@ function getReducedMotionPreference() {
   return window.matchMedia(PLAYER_HUB_REDUCED_MOTION_QUERY).matches;
 }
 
-export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "contain", priority = false, posterOnSaveData = false }: {
+function subscribeToNarrowViewport(onChange: () => void) {
+  const query = window.matchMedia("(max-width: 640px)");
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+function getNarrowViewport() {
+  return window.matchMedia("(max-width: 640px)").matches;
+}
+
+export function FeatureFilm({ src: standardSrc, hdSrc, mobileSrc, poster, sizes, fit = "contain", priority = false, posterOnSaveData = false }: {
   src: string;
   hdSrc?: string;
+  mobileSrc?: string;
   posterOnSaveData?: boolean;
   poster: string;
   sizes: string;
@@ -195,6 +204,7 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "con
   const [retryStandard, setRetryStandard] = useState(false);
   const [failed, setFailed] = useState(false);
   const reducedMotion = useSyncExternalStore(subscribeToReducedMotion, getReducedMotionPreference, () => true);
+  const narrow = useSyncExternalStore(subscribeToNarrowViewport, getNarrowViewport, () => false);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -204,10 +214,11 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "con
       connection?: EventTarget & { saveData?: boolean; effectiveType?: string };
     }).connection;
     const limited = connection?.saveData || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType ?? "");
-    const src = hdSrc && !limited && !retryStandard ? hdSrc : standardSrc;
+    const baseSrc = mobileSrc && narrow ? mobileSrc : standardSrc;
+    const src = hdSrc && !(mobileSrc && narrow) && !limited && !retryStandard ? hdSrc : baseSrc;
     function playbackError() {
       if (video !== videoRef.current) return;
-      if (src !== standardSrc) setRetryStandard(true);
+      if (src !== baseSrc) setRetryStandard(true);
       else setFailed(true);
     }
 
@@ -244,7 +255,7 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "con
       document.removeEventListener("visibilitychange", updatePlayback);
       video.pause();
     };
-  }, [failed, hdSrc, posterOnSaveData, reducedMotion, retryStandard, standardSrc]);
+  }, [failed, hdSrc, mobileSrc, narrow, posterOnSaveData, reducedMotion, retryStandard, standardSrc]);
 
   if (failed || reducedMotion) {
     return <Image src={poster} alt="" sizes={sizes} fill priority={priority} style={{ objectFit: fit }} />;
@@ -252,7 +263,8 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "con
 
   return (
     <video
-      key={retryStandard ? "retry" : "primary"}
+      key={(retryStandard ? "retry" : "primary") + (mobileSrc && narrow ? "-mobile" : "-desktop")}
+      className={mobileSrc ? "dzn-feature-film--responsive" : undefined}
       ref={videoRef}
       aria-hidden="true"
       muted
@@ -266,181 +278,17 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "con
   );
 }
 
-function PlayerHubFeaturePreview({ src, sizes, priority }: Pick<DznFeatureArtworkProps, "src" | "sizes" | "priority">) {
-  const [view, setView] = useState<PlayerHubTourView>("profile");
-  const [tourPlaying, setTourPlaying] = useState(true);
-  const prefersReducedMotion = useSyncExternalStore(
-    subscribeToReducedMotion,
-    getReducedMotionPreference,
-    () => false,
-  );
-  const isTourPlaying = tourPlaying && !prefersReducedMotion;
-  const activeTab = view === "community" ? "communities" : view;
-
-  useEffect(() => {
-    if (!isTourPlaying) return;
-
-    let timer: number | undefined;
-    const updatePlayback = () => {
-      window.clearInterval(timer);
-      if (document.hidden) return;
-      timer = window.setInterval(() => {
-        setView((current) => {
-          const index = PLAYER_HUB_TOUR_VIEWS.indexOf(current);
-          return PLAYER_HUB_TOUR_VIEWS[(index + 1) % PLAYER_HUB_TOUR_VIEWS.length];
-        });
-      }, 3100);
-    };
-
-    updatePlayback();
-    document.addEventListener("visibilitychange", updatePlayback);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", updatePlayback);
-    };
-  }, [isTourPlaying]);
-
-  const selectView = (nextView: PlayerHubTourView) => {
-    setView(nextView);
-    setTourPlaying(false);
-  };
-
-  return (
-    <div className="dzn-hub-tour" role="group" aria-label="Interactive DZN Player Hub preview" data-tour-playing={isTourPlaying}>
-      <Image src={src} alt="" fill priority={priority} sizes={sizes} className="dzn-feature-artwork__image dzn-hub-tour__background" />
-      <div className="dzn-hub-tour__window">
-        <aside className="dzn-hub-tour__rail" aria-hidden="true">
-          <span className="dzn-hub-tour__rail-mark">D</span>
-          <i className="dzn-hub-tour__rail-icon dzn-hub-tour__rail-icon--active" />
-          <i className="dzn-hub-tour__rail-icon" />
-          <i className="dzn-hub-tour__rail-icon" />
-          <span className="dzn-hub-tour__rail-spacer" />
-          <i className="dzn-hub-tour__rail-icon dzn-hub-tour__rail-icon--small" />
-        </aside>
-
-        <div className="dzn-hub-tour__app">
-          <header className="dzn-hub-tour__topbar">
-            <div className="dzn-hub-tour__brand">
-              <span>DZN / PLAYER HUB</span>
-              <strong>PLAYER SPACE</strong>
-            </div>
-            <div className="dzn-hub-tour__top-actions">
-              <span className="dzn-hub-tour__sync"><i /> SAMPLE PREVIEW</span>
-            </div>
-          </header>
-
-          <div className="dzn-hub-tour__nav" role="group" aria-label="Player Hub demo sections">
-            <button type="button" aria-pressed={activeTab === "profile"} onClick={() => selectView("profile")}>
-              Profile
-            </button>
-            <button type="button" aria-pressed={activeTab === "records"} onClick={() => selectView("records")}>
-              Records
-            </button>
-            <button type="button" aria-pressed={activeTab === "communities"} onClick={() => selectView("communities")}>
-              Communities
-            </button>
-          </div>
-
-          <section
-            className="dzn-hub-tour__view dzn-hub-tour__profile"
-            aria-label="Sample player profile"
-            aria-hidden={activeTab !== "profile"}
-            hidden={activeTab !== "profile"}
-          >
-            <div className="dzn-hub-tour__profile-main">
-              <span className="dzn-hub-tour__avatar"><UserRound aria-hidden="true" /></span>
-              <div className="dzn-hub-tour__identity">
-                <span>DAYZ / EU CONSOLE</span>
-                <strong>RAVEN_07</strong>
-                <small><i /> DZN PROFILE LINKED</small>
-              </div>
-              <span className="dzn-hub-tour__rank"><b>III</b><small>SEASON<br />RANK</small></span>
-            </div>
-            <div className="dzn-hub-tour__profile-stats">
-              <span><b>128</b><small>COMBAT</small></span>
-              <span><b>94h</b><small>SURVIVAL</small></span>
-              <span><b>36</b><small>BUILDS</small></span>
-            </div>
-          </section>
-
-          <section
-            className="dzn-hub-tour__view dzn-hub-tour__records"
-            aria-label="Sample player records"
-            aria-hidden={activeTab !== "records"}
-            hidden={activeTab !== "records"}
-          >
-            <div className="dzn-hub-tour__view-heading"><strong>SEASON RECORDS</strong><span>VERIFIED ACTIVITY</span></div>
-            <div className="dzn-hub-tour__record"><span>Combat <b>128 KILLS</b></span><i><em className="dzn-hub-tour__record-fill--one" /></i></div>
-            <div className="dzn-hub-tour__record"><span>Survival <b>94 HOURS</b></span><i><em className="dzn-hub-tour__record-fill--two" /></i></div>
-            <div className="dzn-hub-tour__record"><span>Building <b>36 BUILDS</b></span><i><em className="dzn-hub-tour__record-fill--three" /></i></div>
-          </section>
-
-          <section
-            className="dzn-hub-tour__view dzn-hub-tour__communities"
-            aria-label="Connected DayZ communities"
-            aria-hidden={activeTab !== "communities"}
-            hidden={activeTab !== "communities"}
-          >
-            {view === "community" ? (
-              <>
-                <button className="dzn-hub-tour__back" type="button" onClick={() => selectView("communities")}>
-                  <ArrowLeft aria-hidden="true" /> BACK TO COMMUNITIES
-                </button>
-                <div className="dzn-hub-tour__server-detail">
-                  <span className="dzn-hub-tour__server-crest">F</span>
-                  <div><strong>FROSTLINE / EU</strong><small>PVP · CONSOLE · SURVIVAL</small></div>
-                  <span className="dzn-hub-tour__online"><i /> LIVE</span>
-                </div>
-                <div className="dzn-hub-tour__server-metrics">
-                  <span><b>42 / 60</b><small>PLAYERS ONLINE</small></span>
-                  <span><b>CONNECTED</b><small>PLAYER PROFILE</small></span>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="dzn-hub-tour__view-heading"><strong>YOUR COMMUNITIES</strong><span>2 CONNECTED</span></div>
-                <button
-                  className="dzn-hub-tour__community-row"
-                  type="button"
-                  aria-label="Open Frostline EU community preview"
-                  onClick={() => selectView("community")}
-                >
-                  <span className="dzn-hub-tour__server-crest">F</span>
-                  <span className="dzn-hub-tour__community-name"><strong>FROSTLINE / EU</strong><small>PVP · CONSOLE</small></span>
-                  <span className="dzn-hub-tour__community-players"><i />42 ONLINE</span>
-                  <ArrowUpRight aria-hidden="true" />
-                </button>
-                <div className="dzn-hub-tour__community-row dzn-hub-tour__community-row--secondary">
-                  <span className="dzn-hub-tour__server-crest">N</span>
-                  <span className="dzn-hub-tour__community-name"><strong>NORTHSTAR</strong><small>PVE · EU CONSOLE</small></span>
-                  <span className="dzn-hub-tour__community-players"><i />18 ONLINE</span>
-                </div>
-              </>
-            )}
-          </section>
-
-          {isTourPlaying ? (
-            <span className="dzn-hub-tour__cursor" aria-hidden="true">
-              <svg viewBox="0 0 19 25" focusable="false"><path d="M1.5 1.5 2.2 21l5-4.8 3.1 6.5 3.1-1.5-3-6.6 6.6-.4L1.5 1.5Z" /></svg>
-              <i />
-            </span>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function DznFeatureArtwork({
   variant,
   src,
   sizes,
   priority = false,
 }: DznFeatureArtworkProps) {
+  const film = featureFilms[variant];
   return (
     <div
       className={"dzn-feature-artwork dzn-feature-artwork--" + variant}
-      aria-hidden={variant === "player-hub" || variant === "discovery" ? undefined : true}
+      aria-hidden={variant === "discovery" ? undefined : true}
     >
       {variant === "network" ? (
         <FeatureFilm
@@ -456,8 +304,8 @@ export function DznFeatureArtwork({
         <DiscoveryEarth />
       ) : variant === "leaderboards" ? (
         <LeaderboardFeaturePreview />
-      ) : variant === "player-hub" ? (
-        <PlayerHubFeaturePreview src={src} sizes={sizes} priority={priority} />
+      ) : film ? (
+        <FeatureFilm src={film.desktop} mobileSrc={film.mobile} poster={src} sizes={sizes} priority={priority} fit="cover" posterOnSaveData />
       ) : variant === "events" ? (
         <FeatureFilm src="/media/feature-artwork/events-bracket.mp4" poster={src} sizes={sizes} />
       ) : (
