@@ -54,6 +54,29 @@ assert.equal(protectedSecretsUseOnlyProtectedJobs("jobs:\n  good:\n    environme
 assert.equal(protectedSecretsUseOnlyProtectedJobs("jobs:\n  good:\n    environment: dzn-production\n  bad:\n    env:\n      TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\n"), false);
 assert.equal(protectedSecretsUseOnlyProtectedJobs("env:\n  TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\njobs:\n  good:\n    environment: dzn-production\n"), false);
 
+const guardedPagesSteps: Record<string, string[]> = {
+  "dzn-pages-runtime-production-deploy.yml": ["Deploy production Pages runtime only"],
+  "dzn-production-discord-auth-repair.yml": ["Provision production Discord authorize bindings", "Redeploy production Pages with Discord auth bindings"],
+  "dzn-protected-route-auth-repair.yml": ["Provision production Pages cron secret", "Redeploy production Pages with existing flags"],
+  "dzn-pulse-production-rollout.yml": ["Enable Pulse and deploy production Pages"],
+  "dzn-server-advertising-production-rollout.yml": ["Deploy production Pages"],
+};
+for (const [file, steps] of Object.entries(guardedPagesSteps)) {
+  const source = read(join(githubWorkflowDirectory, file));
+  for (const name of steps) {
+    const start = source.indexOf(`      - name: ${name}\n`);
+    assert.notEqual(start, -1, `${file}: missing ${name}`);
+    const end = source.indexOf("\n      - name:", start + 1);
+    const block = source.slice(start, end === -1 ? undefined : end);
+    const guard = block.indexOf("node scripts/verify-pages-production-target.mjs");
+    assert.notEqual(guard, -1, `${file}: missing Pages target verification`);
+    for (const operation of ["wrangler pages deploy", "wrangler pages secret put"]) {
+      const position = block.indexOf(operation);
+      assert.ok(position === -1 || guard < position, `${file}: verify target before ${operation}`);
+    }
+  }
+}
+
 for (const workflowName of readdirSync(githubWorkflowDirectory)) {
   if (!/\.ya?ml$/i.test(workflowName)) continue;
   const workflowPath = join(githubWorkflowDirectory, workflowName);

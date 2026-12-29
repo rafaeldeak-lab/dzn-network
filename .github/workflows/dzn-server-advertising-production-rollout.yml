@@ -445,6 +445,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
+          node scripts/verify-pages-production-target.mjs
 
           npx wrangler pages secret list --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" > server-advertising-production-pages-secrets.txt
           grep -q "DZN_PLATFORM_CREATOR_DISCORD_ID" server-advertising-production-pages-secrets.txt
