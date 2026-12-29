@@ -1490,6 +1490,14 @@ assert.equal(archiveWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN
 assert.ok(archiveWorkflow.indexOf("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN") > archiveWorkflow.indexOf("    steps:"));
 assert.ok(archiveWorkflow.includes('"$GITHUB_REF" = "refs/heads/main"') && archiveWorkflow.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
 assert.doesNotMatch(archiveWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+for (const source of [protectedRouteAuthRepairWorkflow, productionDiscordAuthRepairWorkflow]) {
+  const stepsStart = source.indexOf("    steps:");
+  for (const credential of ["secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN", "secrets.DZN_CRON_SECRET", "secrets.SYNC_CRON_SECRET"]) {
+    assert.ok(source.indexOf(credential) > stepsStart, `${credential} must be scoped to the steps that require it`);
+  }
+  assert.doesNotMatch(source, /printf "(?:CLOUDFLARE_API_TOKEN|PROTECTED_CRON_SECRET|PROTECTED_CALLBACK_DIAGNOSTIC_SECRET)=%s/);
+  assert.ok(source.includes('"$GITHUB_REF" = "refs/heads/main"') && source.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
+}
 assert.equal(dznPulseProductionRolloutWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("confirm_production_rollout"), true);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("DZN_PULSE_ENABLED = \"true\""), false);
@@ -1525,7 +1533,7 @@ assert.equal(protectedRouteAuthRepairWorkflow.includes("should_repair=false"), t
 assert.equal(protectedRouteAuthRepairWorkflow.includes("Repair action: skipped"), true);
 assert.equal(protectedRouteAuthRepairWorkflow.includes("Skipping protected route auth repair because this push did not include the explicit repair marker."), true);
 assert.equal(protectedRouteAuthRepairWorkflow.includes('echo "should_repair=true" >> "$GITHUB_OUTPUT"'), true);
-assert.equal(countOccurrences(protectedRouteAuthRepairWorkflow, "if: steps.repair-guard.outputs.should_repair == 'true'"), 4);
+assert.equal(countOccurrences(protectedRouteAuthRepairWorkflow, "if: steps.repair-guard.outputs.should_repair == 'true'"), 5);
 assert.equal(protectedRouteAuthRepairWorkflow.includes("CRON_SECRET=\"${DZN_CRON_SECRET:-${SYNC_CRON_SECRET:-}}\""), true);
 assert.equal(protectedRouteAuthRepairWorkflow.includes("DZN_CRON_SECRET present:"), true);
 assert.equal(protectedRouteAuthRepairWorkflow.includes("SYNC_CRON_SECRET present:"), true);
@@ -1558,7 +1566,7 @@ assert.equal(productionDiscordAuthRepairWorkflow.includes("should_repair=false")
 assert.equal(productionDiscordAuthRepairWorkflow.includes("Repair action: skipped"), true);
 assert.equal(productionDiscordAuthRepairWorkflow.includes("Skipping production Discord auth repair because this push did not include the explicit repair marker."), true);
 assert.equal(productionDiscordAuthRepairWorkflow.includes('echo "should_repair=true" >> "$GITHUB_OUTPUT"'), true);
-assert.equal(countOccurrences(productionDiscordAuthRepairWorkflow, "if: steps.repair-guard.outputs.should_repair == 'true'"), 5);
+assert.equal(countOccurrences(productionDiscordAuthRepairWorkflow, "if: steps.repair-guard.outputs.should_repair == 'true'"), 6);
 assert.equal(productionDiscordAuthRepairWorkflow.includes("Production Discord auth repair may only run on main."), true);
 assert.equal(productionDiscordAuthRepairWorkflow.includes("DZN_PRODUCTION_DISCORD_CLIENT_ID: ${{ vars.DZN_PRODUCTION_DISCORD_CLIENT_ID }}"), true);
 assert.equal(productionDiscordAuthRepairWorkflow.includes("DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}"), true);

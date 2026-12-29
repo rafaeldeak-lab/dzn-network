@@ -25,10 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: dzn-production
     env:
-      DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-      DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}
-      SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
       DZN_PRODUCTION_DISCORD_CLIENT_ID: ${{ vars.DZN_PRODUCTION_DISCORD_CLIENT_ID }}
       PRODUCTION_PAGES_PROJECT_NAME: dzn-network
       PRODUCTION_D1_DATABASE_NAME: dzn_network_db
@@ -38,6 +35,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Verify protected main checkout
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "::error::Expected the exact triggering main commit."; exit 1; }
 
       - name: Node setup
         uses: actions/setup-node@v7
@@ -50,6 +52,10 @@ jobs:
 
       - name: Validate production Discord auth repair guard
         id: repair-guard
+        env:
+          DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+          DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}
+          SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
         run: |
           set -euo pipefail
 
@@ -82,16 +88,12 @@ jobs:
             echo "::error::Missing production Cloudflare token."
             exit 1
           fi
-          echo "::add-mask::${REPAIR_CF_TOKEN}"
-          printf "CLOUDFLARE_API_TOKEN=%s\n" "${REPAIR_CF_TOKEN}" >> "$GITHUB_ENV"
 
           CRON_SECRET="${DZN_CRON_SECRET:-${SYNC_CRON_SECRET:-}}"
           if [ -z "${CRON_SECRET:-}" ]; then
             echo "::error::Missing DZN_CRON_SECRET or SYNC_CRON_SECRET GitHub secret for protected callback diagnostics."
             exit 1
           fi
-          echo "::add-mask::${CRON_SECRET}"
-          printf "PROTECTED_CALLBACK_DIAGNOSTIC_SECRET=%s\n" "${CRON_SECRET}" >> "$GITHUB_ENV"
           if [ -n "${DZN_CRON_SECRET:-}" ]; then
             echo "PROTECTED_CALLBACK_DIAGNOSTIC_SECRET_SOURCE=DZN_CRON_SECRET" >> "$GITHUB_ENV"
           else
@@ -138,6 +140,8 @@ jobs:
 
       - name: Verify existing production auth secret names
         if: steps.repair-guard.outputs.should_repair == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler pages secret list --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" | tee pages-secrets-before.txt
@@ -153,6 +157,8 @@ jobs:
 
       - name: Provision production Discord authorize bindings
         if: steps.repair-guard.outputs.should_repair == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -180,6 +186,8 @@ jobs:
 
       - name: Ensure Pages production branch is main
         if: steps.repair-guard.outputs.should_repair == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -208,7 +216,7 @@ jobs:
           console.log("Pages production branch verified: main");
           NODE
 
-      - name: Redeploy production Pages with Discord auth bindings
+      - name: Prepare Discord auth repair Pages bundle
         if: steps.repair-guard.outputs.should_repair == 'true'
         run: |
           set -euo pipefail
@@ -230,6 +238,13 @@ jobs:
           NODE
 
           DZN_PULSE_ENABLED=true DZN_DISCORD_NOTIFICATIONS_ENABLED=false npm run build
+
+      - name: Redeploy production Pages with Discord auth bindings
+        if: steps.repair-guard.outputs.should_repair == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+        run: |
+          set -euo pipefail
           npx wrangler pages deploy out \
             --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" \
             --branch main \
@@ -240,6 +255,8 @@ jobs:
 
       - name: Verify production Discord authorize route
         if: steps.repair-guard.outputs.should_repair == 'true'
+        env:
+          PROTECTED_CALLBACK_DIAGNOSTIC_SECRET: ${{ secrets.DZN_CRON_SECRET || secrets.SYNC_CRON_SECRET }}
         run: |
           set -euo pipefail
 
