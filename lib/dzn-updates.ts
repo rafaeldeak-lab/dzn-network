@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "player-link-video-guides",
+    publishedAt: "2026-12-29",
+    audience: "Players",
+    category: "Website",
+    title: "Follow the steps to link your DayZ stats",
+    summary: "Open Game Stats for a PlayStation walkthrough with desktop and mobile instructions. Jump straight to any step. Xbox and Steam guides cover Discord setup while public stats linking is unavailable on those platforms.",
+    href: "/player/profile#game-account",
+  },
+  {
     id: "player-link-status-and-handle-sharing",
     publishedAt: "2026-12-29",
     audience: "Players",

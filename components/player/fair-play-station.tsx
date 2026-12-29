@@ -8,6 +8,7 @@ import { formatPublicServerName } from "@/lib/public-display-text";
 import { supplies } from "@/lib/vault-supplies";
 import { psnMessages } from "@/lib/player-link-status";
 import { useActiveProof } from "./use-active-proof";
+import { GameLinkGuide } from "./game-link-guide";
 import s from "./fair-play-station.module.css";
 
 type Status={tier:"Trusted"|"Verified"|"Explorer"|"Review";days:number;seconds?:number;connected?:number;handle?:string;previous?:string;pending?:number;proofExpires?:string|null;checked_at?:string};
@@ -150,6 +151,8 @@ export function FairPlayStation(){
               <p>{selected.platform==="Xbox"?"Xbox verification is in testing. This server has no active test access.":
                 selected.platform==="PC"?"PC tracking is coming soon. You don’t need to link an account yet.":
                 "DZN couldn’t confirm this server for verification. Check the Nitrado service in your dashboard."}</p>
+              {selected.platform==="Xbox" ? <GameLinkGuide mode="xbox" fairPlay/> :
+                selected.platform==="PC" ? <GameLinkGuide mode="pc" fairPlay/> : null}
               <Link className={s.secondary} href="/dashboard">Open dashboard <ArrowRight/></Link>
             </div>}
           <footer><LockKeyhole/> Private</footer>
@@ -190,6 +193,7 @@ function Xbox({pilot:p}:{pilot:Pilot}){
   const m=p.match, ranked=m?m.pvp+m.suicides:0;
   return <div className={s.enter}>
     <h2><Gamepad2/> Xbox test <b className={s.tag}>Private pilot</b></h2>
+    {!p.expires && <GameLinkGuide mode="pilot" fairPlay/>}
     <div className={s.server} data-warning={!!p.failures||!p.synced}><span className={s.beacon}/><div><strong>{p.server}</strong><em>{p.failures>0?"Last read failed":p.synced?"Last sync · "+stamp(p.synced):"Waiting for a sync"}</em></div>
       <Signal/></div>
     {!p.expires&&<>
@@ -220,6 +224,7 @@ function PlayStation({status:t,busy,send,server}:{status:Status;busy:boolean;sen
   return <div className={s.enter}>
     <h2><Gamepad2/> PlayStation</h2>
     <div className={s.steps}>{["Connect","Find player",verified?"Verified":"Verify"].map((v,i)=><span data-done={step>i} aria-current={step===i?"step":undefined} key={v}><b>{step>i?<Check/>:i+1}</b>{v}</span>)}</div>
+    {step < 2 && <GameLinkGuide mode="standard" confirmed={step===1} fairPlay/>}
     {step===0?<><p><strong>Discord signed in.</strong> {t.handle ? "Your PlayStation check needs renewing." : "PlayStation hasn’t been confirmed yet."}</p>
       <p>In Discord, open Settings → Connections → PlayStation Network. Sign in with your main PSN, then return here. Authorise DZN to read your connections. This keeps your existing DZN login.</p>
       <a href={oauth("psn",server?.id)} className={s.cta}><ShieldCheck/> Check PSN with Discord <ArrowRight/></a></>:
