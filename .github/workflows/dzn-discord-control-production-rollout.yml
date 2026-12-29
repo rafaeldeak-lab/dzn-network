@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Approved Discord Control branch to deploy
+        description: Protected production branch
         required: true
-        default: feature/discord-control-centre
+        default: main
       approved_commit:
         description: Exact Discord Control feature commit SHA approved in preview
         required: true
@@ -36,27 +36,28 @@ permissions:
 jobs:
   rollout:
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
-      APPROVED_BRANCH: feature/discord-control-centre
+      APPROVED_BRANCH: main
       PRODUCTION_D1_DATABASE_NAME: dzn_network_db
       PRODUCTION_PAGES_PROJECT_NAME: dzn-network
       PRODUCTION_BASE_URL: https://dzn-network.pages.dev
-      GITHUB_TOKEN: ${{ github.token }}
-      CLOUDFLARE_DISCORD_CONTROL_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_DISCORD_CONTROL_PRODUCTION_TOKEN }}
-      CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_API_TOKEN_FALLBACK: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      INPUT_CONFIRM_ROLLOUT: ${{ inputs.confirm_production_rollout }}
+      INPUT_BRANCH: ${{ inputs.branch }}
+      INPUT_PAGES_PROJECT: ${{ inputs.production_pages_project_name }}
+      INPUT_DB_NAME: ${{ inputs.production_db_name }}
+      INPUT_APPROVED_COMMIT: ${{ inputs.approved_commit }}
+      INPUT_PREVIEW_RUN_URL: ${{ inputs.approved_preview_run_url }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       DZN_DISCORD_NOTIFICATIONS_ENABLED: "false"
 
     steps:
-      - name: Checkout approved Discord Control branch
+      - name: Checkout protected production commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Node setup
         uses: actions/setup-node@v7
@@ -65,32 +66,39 @@ jobs:
           cache: npm
 
       - name: Validate Discord Control production rollout guards
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
-          if [ "${{ inputs.confirm_production_rollout }}" != "APPROVE_DISCORD_CONTROL_ROLLOUT" ]; then
+          if [ "${INPUT_CONFIRM_ROLLOUT}" != "APPROVE_DISCORD_CONTROL_ROLLOUT" ]; then
             echo "::error::confirm_production_rollout must equal APPROVE_DISCORD_CONTROL_ROLLOUT."
             exit 1
           fi
-          if [ "${{ inputs.branch }}" != "${APPROVED_BRANCH}" ]; then
+          if [ "${INPUT_BRANCH}" != "${APPROVED_BRANCH}" ]; then
             echo "::error::Discord Control rollout may only deploy ${APPROVED_BRANCH}."
             exit 1
           fi
-          if [ "${{ inputs.production_pages_project_name }}" != "${PRODUCTION_PAGES_PROJECT_NAME}" ]; then
+          if [ "$GITHUB_REF" != "refs/heads/main" ] || [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "::error::Rollout requires the exact protected main commit."
+            exit 1
+          fi
+          if [ "${INPUT_PAGES_PROJECT}" != "${PRODUCTION_PAGES_PROJECT_NAME}" ]; then
             echo "::error::production_pages_project_name must equal dzn-network."
             exit 1
           fi
-          if [ "${{ inputs.production_db_name }}" != "${PRODUCTION_D1_DATABASE_NAME}" ]; then
+          if [ "${INPUT_DB_NAME}" != "${PRODUCTION_D1_DATABASE_NAME}" ]; then
             echo "::error::production_db_name must equal dzn_network_db."
             exit 1
           fi
-          case "${{ inputs.production_pages_project_name }}" in
+          case "${INPUT_PAGES_PROJECT}" in
             *preview*)
               echo "::error::Refusing preview Pages project for Discord Control production rollout."
               exit 1
               ;;
           esac
-          case "${{ inputs.production_db_name }}" in
+          case "${INPUT_DB_NAME}" in
             *preview*)
               echo "::error::Refusing preview D1 database name for Discord Control production rollout."
               exit 1
@@ -101,8 +109,8 @@ jobs:
             exit 1
           fi
 
-          APPROVED_COMMIT="${{ inputs.approved_commit }}"
-          APPROVED_PREVIEW_RUN_URL="${{ inputs.approved_preview_run_url }}"
+          APPROVED_COMMIT="${INPUT_APPROVED_COMMIT}"
+          APPROVED_PREVIEW_RUN_URL="${INPUT_PREVIEW_RUN_URL}"
           if ! [[ "${APPROVED_COMMIT}" =~ ^[0-9a-fA-F]{40}$ ]]; then
             echo "::error::approved_commit must be the exact 40-character SHA that passed DZN Discord Control Preview."
             exit 1
@@ -135,6 +143,10 @@ jobs:
             echo "::error::Selected branch HEAD ${ROLLOUT_COMMIT_SHA} does not match preview-approved commit ${APPROVED_COMMIT}; rerun preview for the current branch head."
             exit 1
           fi
+          if [ "${ROLLOUT_COMMIT_SHA}" != "$(git rev-parse origin/main)" ]; then
+            echo "::error::The protected main branch advanced; restart the rollout."
+            exit 1
+          fi
 
           APPROVED_COMMIT="${APPROVED_COMMIT}" APPROVED_PREVIEW_RUN_ID="${APPROVED_PREVIEW_RUN_ID}" node <<'NODE'
           (async () => {
@@ -158,6 +170,9 @@ jobs:
             if (run.conclusion !== "success") {
               throw new Error(`Approved preview run is not green; conclusion=${run.conclusion || "missing"}.`);
             }
+            if (run.head_sha !== process.env.APPROVED_COMMIT || run.head_branch !== "main") {
+              throw new Error("Approved preview evidence must match the exact protected main commit.");
+            }
             console.log(`Approved preview run verified: ${run.html_url}`);
           })().catch((error) => {
             console.error(`::error::${error.message}`);
@@ -165,34 +180,12 @@ jobs:
           });
           NODE
 
-          ROLLOUT_CF_TOKEN=""
-          ROLLOUT_CF_TOKEN_SOURCE=""
-          if [ -n "${CLOUDFLARE_DISCORD_CONTROL_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_DISCORD_CONTROL_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_DISCORD_CONTROL_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_PULSE_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_PULSE_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_API_TOKEN_FALLBACK:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_API_TOKEN_FALLBACK}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_API_TOKEN"
-          fi
-          if [ -z "${ROLLOUT_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare token. Provide CLOUDFLARE_DISCORD_CONTROL_PRODUCTION_TOKEN, CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN, CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN, CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PRODUCTION_TOKEN, or CLOUDFLARE_API_TOKEN."
+          if [ -z "${DZN_PROTECTED_PRODUCTION_CF_TOKEN:-}" ]; then
+            echo "::error::Missing protected production Cloudflare token."
             exit 1
           fi
-          echo "::add-mask::${ROLLOUT_CF_TOKEN}"
+          ROLLOUT_CF_TOKEN_SOURCE="DZN_PROTECTED_PRODUCTION_CF_TOKEN"
           {
-            printf "CLOUDFLARE_API_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}"
             printf "ROLLOUT_CF_TOKEN_SOURCE=%s\n" "${ROLLOUT_CF_TOKEN_SOURCE}"
             printf "ROLLOUT_COMMIT_SHA=%s\n" "${ROLLOUT_COMMIT_SHA}"
             printf "APPROVED_PREVIEW_RUN_URL=%s\n" "${APPROVED_PREVIEW_RUN_URL}"
@@ -224,11 +217,11 @@ jobs:
 
           {
             echo "## DZN Discord Control Production Rollout"
-            echo "- Branch: ${{ inputs.branch }}"
+            echo "- Branch: ${INPUT_BRANCH}"
             echo "- Commit: ${ROLLOUT_COMMIT_SHA}"
             echo "- Approved preview: ${APPROVED_PREVIEW_RUN_URL}"
-            echo "- Production Pages project: ${{ inputs.production_pages_project_name }}"
-            echo "- Production D1 guard: ${{ inputs.production_db_name }}"
+            echo "- Production Pages project: ${INPUT_PAGES_PROJECT}"
+            echo "- Production D1 guard: ${INPUT_DB_NAME}"
             echo "- Cloudflare token source: ${ROLLOUT_CF_TOKEN_SOURCE}"
             echo "- DZN_DISCORD_NOTIFICATIONS_ENABLED: false"
             echo "- D1 migration: not run"
@@ -251,23 +244,32 @@ jobs:
           npm run test:server-lifecycle-resource-control
           npm run test:server-advertising-packages
           git diff --check
+          git diff --exit-code
+          git diff --cached --exit-code
 
       - name: Verify production Pages env names
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
-          npx wrangler pages secret list --project-name "${{ inputs.production_pages_project_name }}" | tee discord-control-production-pages-secrets.txt
+          npx wrangler pages secret list --project-name "${INPUT_PAGES_PROJECT}" | tee discord-control-production-pages-secrets.txt
           grep -q "DZN_PLATFORM_OWNER_DISCORD_IDS" discord-control-production-pages-secrets.txt
           grep -q "DZN_PLATFORM_CREATOR_DISCORD_ID" discord-control-production-pages-secrets.txt
           echo "DZN_PLATFORM_OWNER_DISCORD_IDS listed in production Pages secrets: true"
           echo "DZN_PLATFORM_CREATOR_DISCORD_ID listed in production Pages secrets: true"
 
       - name: Deploy production Pages from approved Discord Control commit
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
-          DZN_PULSE_ENABLED=true DZN_DISCORD_NOTIFICATIONS_ENABLED=false npm run build
+          git fetch origin main
+          [ "$(git rev-parse origin/main)" = "${ROLLOUT_COMMIT_SHA}" ] || { echo "::error::The protected main branch advanced; restart the rollout."; exit 1; }
+          git diff --exit-code
+          git diff --cached --exit-code
           npx wrangler pages deploy out \
-            --project-name "${{ inputs.production_pages_project_name }}" \
+            --project-name "${INPUT_PAGES_PROJECT}" \
             --branch main \
             --commit-hash "${ROLLOUT_COMMIT_SHA}" \
             --commit-message "Deploy Discord Control Phase 1" \
