@@ -10,6 +10,50 @@ function read(path: string) {
 const githubWorkflowDirectory = ".github/workflows";
 const githubWorkflowMaximumBytes = 500 * 1024;
 
+// GitHub substitutes expressions before passing a run block to the shell.
+// Pass event values through env instead so quotes and command substitutions are data.
+function hasExpressionInRun(source: string) {
+  let blockIndent = -1;
+  for (const line of source.split(/\r?\n/)) {
+    const indent = line.length - line.trimStart().length;
+    if (blockIndent >= 0 && line.trim() && indent <= blockIndent) blockIndent = -1;
+    const run = line.match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
+    if (run) {
+      if (run[2].includes("${{")) return true;
+      blockIndent = /^[|>]/.test(run[2]) ? run[1].length : -1;
+      continue;
+    }
+    if (blockIndent >= 0 && line.includes("${{")) return true;
+  }
+  return false;
+}
+
+function protectedSecretsUseOnlyProtectedJobs(source: string) {
+  const secret = /secrets\.DZN_PROTECTED_[A-Z0-9_]*TOKEN/i;
+  if (!secret.test(source)) return true;
+  const start = source.match(/^jobs:[ \t]*\r?$/m);
+  if (!start || start.index === undefined) return false;
+  const beforeJobs = source.slice(0, start.index);
+  const afterHeader = source.slice(start.index + start[0].length);
+  const nextTopLevel = afterHeader.search(/^\S/m);
+  const jobs = nextTopLevel < 0 ? afterHeader : afterHeader.slice(0, nextTopLevel);
+  const afterJobs = nextTopLevel < 0 ? "" : afterHeader.slice(nextTopLevel);
+  if (secret.test(beforeJobs) || secret.test(afterJobs)) return false;
+  const headers = [...jobs.matchAll(/^  [A-Za-z0-9_-]+:[ \t]*\r?$/gm)];
+  if (!headers.length || secret.test(jobs.slice(0, headers[0].index))) return false;
+  return headers.every((header, index) => {
+    const block = jobs.slice(header.index, headers[index + 1]?.index ?? jobs.length);
+    return !secret.test(block) || /^    environment:[ \t]+dzn-production[ \t]*\r?$/m.test(block);
+  });
+}
+
+assert.equal(hasExpressionInRun("steps:\n  - run: echo '${{ inputs.value }}'\n"), true);
+assert.equal(hasExpressionInRun("steps:\n  - run: |\n      echo '${{ github.event.head_commit.message }}'\n"), true);
+assert.equal(hasExpressionInRun("steps:\n  - env:\n      VALUE: ${{ inputs.value }}\n    run: |\n      printf '%s' \"$VALUE\"\n"), false);
+assert.equal(protectedSecretsUseOnlyProtectedJobs("jobs:\n  good:\n    environment: dzn-production\n    env:\n      TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\n"), true);
+assert.equal(protectedSecretsUseOnlyProtectedJobs("jobs:\n  good:\n    environment: dzn-production\n  bad:\n    env:\n      TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\n"), false);
+assert.equal(protectedSecretsUseOnlyProtectedJobs("env:\n  TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\njobs:\n  good:\n    environment: dzn-production\n"), false);
+
 for (const workflowName of readdirSync(githubWorkflowDirectory)) {
   if (!/\.ya?ml$/i.test(workflowName)) continue;
   const workflowPath = join(githubWorkflowDirectory, workflowName);
@@ -19,9 +63,13 @@ for (const workflowName of readdirSync(githubWorkflowDirectory)) {
     `${workflowPath} is ${workflowBytes} bytes; GitHub rejects workflow files larger than 500 KB.`,
   );
   const source = read(workflowPath);
-  assert.doesNotMatch(source, /secrets\.CLOUDFLARE_[A-Z0-9_]*TOKEN/, `${workflowPath} must not use legacy repository-wide Cloudflare tokens`);
-  if (/secrets\.DZN_PROTECTED_[A-Z0-9_]*TOKEN/.test(source)) {
-    assert.match(source, /^    environment: dzn-production\r?$/m, `${workflowPath} must use the protected production environment`);
+  assert.doesNotMatch(source, /secrets\.CLOUDFLARE_[A-Z0-9_]*TOKEN/i, `${workflowPath} must not use legacy repository-wide Cloudflare tokens`);
+  for (const expression of source.match(/\$\{\{[\s\S]*?\}\}/g) ?? []) {
+    assert.equal(/\bsecrets\s*(?:\[|\}\}|\))/i.test(expression), false, `${workflowPath} must not use dynamic or whole-context secret access`);
+  }
+  if (/secrets\.DZN_PROTECTED_[A-Z0-9_]*TOKEN/i.test(source)) {
+    assert.equal(protectedSecretsUseOnlyProtectedJobs(source), true, `${workflowPath} must keep every protected token inside a protected production job`);
+    assert.equal(hasExpressionInRun(source), false, `${workflowPath} must pass GitHub expressions to shell scripts through environment variables`);
   }
 }
 

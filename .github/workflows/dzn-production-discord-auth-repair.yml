@@ -56,16 +56,18 @@ jobs:
           DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
           DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}
           SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
+          REPAIR_CONFIRMATION: ${{ inputs.confirm_discord_auth_repair || '' }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.confirm_discord_auth_repair }}" != "DZN_PRODUCTION_DISCORD_AUTH_REPAIR" ]; then
+            if [ "$REPAIR_CONFIRMATION" != "DZN_PRODUCTION_DISCORD_AUTH_REPAIR" ]; then
               echo "::error::Manual dispatch must confirm DZN_PRODUCTION_DISCORD_AUTH_REPAIR."
               exit 1
             fi
           else
-            if ! echo "${{ github.event.head_commit.message }}" | grep -q "\[run-dzn-production-discord-auth-repair\]"; then
+            if ! printf '%s\n' "$HEAD_COMMIT_MESSAGE" | grep -Fq -- "[run-dzn-production-discord-auth-repair]"; then
               echo "::notice::Skipping production Discord auth repair because this push did not include the explicit repair marker."
               echo "should_repair=false" >> "$GITHUB_OUTPUT"
               {

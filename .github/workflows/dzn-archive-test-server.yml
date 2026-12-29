@@ -51,6 +51,7 @@ jobs:
         env:
           DZN_PROTECTED_D1_WRITE_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
           DZN_PROTECTED_D1_READ_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
+          ARCHIVE_CONFIRMATION: ${{ inputs.confirm_archive_test_server || '' }}
         run: |
           set -euo pipefail
 
@@ -58,7 +59,7 @@ jobs:
             echo "::error::Archive cleanup may only run on main."
             exit 1
           fi
-          if [ "${{ inputs.confirm_archive_test_server }}" != "ARCHIVE_TEST_SERVER_900002" ]; then
+          if [ "$ARCHIVE_CONFIRMATION" != "ARCHIVE_TEST_SERVER_900002" ]; then
             echo "::error::Manual dispatch must confirm ARCHIVE_TEST_SERVER_900002."
             exit 1
           fi

@@ -56,16 +56,18 @@ jobs:
       - name: Validate rollout guard
         env:
           DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+          ROLLOUT_CONFIRMATION: ${{ inputs.confirm_production_rollout || '' }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.confirm_production_rollout }}" != "DZN_PULSE_PRODUCTION_ROLLOUT" ]; then
+            if [ "$ROLLOUT_CONFIRMATION" != "DZN_PULSE_PRODUCTION_ROLLOUT" ]; then
               echo "::error::Manual dispatch must confirm DZN_PULSE_PRODUCTION_ROLLOUT."
               exit 1
             fi
           else
-            if ! echo "${{ github.event.head_commit.message }}" | grep -q "\[run-dzn-pulse-production-rollout\]"; then
+            if ! printf '%s\n' "$HEAD_COMMIT_MESSAGE" | grep -Fq -- "[run-dzn-pulse-production-rollout]"; then
               echo "::error::Push-triggered rollout requires the explicit rollout marker."
               exit 1
             fi

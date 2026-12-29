@@ -65,11 +65,12 @@ jobs:
         env:
           DZN_PROTECTED_D1_READ_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
           DZN_PROTECTED_D1_WRITE_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          ROLLOUT_CONFIRMATION: ${{ inputs.confirm_production_rollout || '' }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ "${{ github.event.inputs.confirm_production_rollout || '' }}" != "DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT" ]; then
+            if [ "$ROLLOUT_CONFIRMATION" != "DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT" ]; then
               echo "::error::Manual dispatch must confirm DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT."
               exit 1
             fi
@@ -342,11 +343,12 @@ jobs:
         env:
           DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
           DZN_PROTECTED_D1_READ_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
+          ROLLOUT_CONFIRMATION: ${{ inputs.confirm_production_rollout || '' }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ "${{ github.event.inputs.confirm_production_rollout || '' }}" != "DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT" ]; then
+            if [ "$ROLLOUT_CONFIRMATION" != "DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT" ]; then
               echo "::error::Manual dispatch must confirm DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT."
               exit 1
             fi
