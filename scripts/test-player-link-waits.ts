@@ -15,7 +15,7 @@ const profile = "INSERT INTO player_profiles(id,linked_server_id,player_id,playe
 const setup = () => {
   const f = fairFixture();
   f.sqlite.exec(readFileSync("migrations/0073_player_link_notification_delivery.sql","utf8"));
-  f.sqlite.exec(readFileSync("migrations/0126_player_link_waits.sql","utf8"));
+  f.sqlite.exec(readFileSync("migrations/0127_player_link_waits.sql","utf8"));
   f.sqlite.exec(`DELETE FROM player_profiles;
     INSERT INTO dzn_fair_accounts(user_id,provider_key,handle,checked_at) VALUES ('player-a','proof-a','Survivor',CURRENT_TIMESTAMP);`);
   f.env.DZN_CRON_SECRET="synthetic-cron";

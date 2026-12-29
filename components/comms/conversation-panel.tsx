@@ -81,6 +81,7 @@ export function RoomDetails({inbox,slug,title,close,invite,leave}:{
   return <Sheet title={room?.name||title} close={close}>
     <div className={ui.list}>
       <button onClick={()=>inbox.toggleQuiet(slug)}>{quiet?"Unmute conversation":"Mute conversation"}{quiet?<Bell size={16}/>:<BellOff size={16}/>}</button>
+      {inbox.pushError && <p role="alert">{inbox.pushError}</p>}
       {owner && <button disabled={busy || list.length>=10} onClick={invite}>Invite a player <UserPlus size={18}/></button>}
     </div>
     {owner && <div className={ui.rename}>

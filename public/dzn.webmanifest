@@ -1,0 +1,14 @@
+{
+  "id": "/",
+  "name": "DZN Network",
+  "short_name": "DZN",
+  "start_url": "/community",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#101428",
+  "background_color": "#02030a",
+  "icons": [
+    { "src": "/dzn-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/dzn-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
