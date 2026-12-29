@@ -266,7 +266,7 @@ export function FeatureFilm({ src: standardSrc, hdSrc, poster, sizes, fit = "con
   );
 }
 
-function PlayerHubFeaturePreview() {
+function PlayerHubFeaturePreview({ src, sizes, priority }: Pick<DznFeatureArtworkProps, "src" | "sizes" | "priority">) {
   const [view, setView] = useState<PlayerHubTourView>("profile");
   const [tourPlaying, setTourPlaying] = useState(true);
   const prefersReducedMotion = useSyncExternalStore(
@@ -280,14 +280,24 @@ function PlayerHubFeaturePreview() {
   useEffect(() => {
     if (!isTourPlaying) return;
 
-    const timer = window.setInterval(() => {
-      setView((current) => {
-        const index = PLAYER_HUB_TOUR_VIEWS.indexOf(current);
-        return PLAYER_HUB_TOUR_VIEWS[(index + 1) % PLAYER_HUB_TOUR_VIEWS.length];
-      });
-    }, 3100);
+    let timer: number | undefined;
+    const updatePlayback = () => {
+      window.clearInterval(timer);
+      if (document.hidden) return;
+      timer = window.setInterval(() => {
+        setView((current) => {
+          const index = PLAYER_HUB_TOUR_VIEWS.indexOf(current);
+          return PLAYER_HUB_TOUR_VIEWS[(index + 1) % PLAYER_HUB_TOUR_VIEWS.length];
+        });
+      }, 3100);
+    };
 
-    return () => window.clearInterval(timer);
+    updatePlayback();
+    document.addEventListener("visibilitychange", updatePlayback);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", updatePlayback);
+    };
   }, [isTourPlaying]);
 
   const selectView = (nextView: PlayerHubTourView) => {
@@ -297,6 +307,7 @@ function PlayerHubFeaturePreview() {
 
   return (
     <div className="dzn-hub-tour" role="group" aria-label="Interactive DZN Player Hub preview" data-tour-playing={isTourPlaying}>
+      <Image src={src} alt="" fill priority={priority} sizes={sizes} className="dzn-feature-artwork__image dzn-hub-tour__background" />
       <div className="dzn-hub-tour__window">
         <aside className="dzn-hub-tour__rail" aria-hidden="true">
           <span className="dzn-hub-tour__rail-mark">D</span>
@@ -314,7 +325,7 @@ function PlayerHubFeaturePreview() {
               <strong>PLAYER SPACE</strong>
             </div>
             <div className="dzn-hub-tour__top-actions">
-              <span className="dzn-hub-tour__sync"><i /> SYNCED</span>
+              <span className="dzn-hub-tour__sync"><i /> SAMPLE PREVIEW</span>
             </div>
           </header>
 
@@ -446,7 +457,7 @@ export function DznFeatureArtwork({
       ) : variant === "leaderboards" ? (
         <LeaderboardFeaturePreview />
       ) : variant === "player-hub" ? (
-        <PlayerHubFeaturePreview />
+        <PlayerHubFeaturePreview src={src} sizes={sizes} priority={priority} />
       ) : variant === "events" ? (
         <FeatureFilm src="/media/feature-artwork/events-bracket.mp4" poster={src} sizes={sizes} />
       ) : (

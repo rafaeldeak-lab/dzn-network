@@ -1542,6 +1542,13 @@ body:has(.dzn-header-shell) .dzn-app-content {
   animation-duration: 15s;
 }
 
+/* The refreshed cinematic scenes use gentle camera motion. The old neon
+   diagrams were aligned to the previous illustrations, not these images. */
+:is(.dzn-feature-artwork--owner-tools, .dzn-feature-artwork--network-stats,
+    .dzn-feature-artwork--community, .dzn-feature-artwork--games-hub) .dzn-feature-artwork__motion {
+  display: none;
+}
+
 .dzn-art__trace {
   fill: none;
   stroke: #a3e635;
@@ -2249,6 +2256,10 @@ body:has(.dzn-header-shell) .dzn-app-content {
     linear-gradient(145deg, rgba(9, 12, 18, 0.4), rgba(10, 9, 17, 0.18));
 }
 
+.dzn-hub-tour__background {
+  z-index: -1;
+}
+
 .dzn-hub-tour::before {
   content: "";
   position: absolute;
@@ -2265,7 +2276,7 @@ body:has(.dzn-header-shell) .dzn-app-content {
 .dzn-hub-tour__window {
   position: absolute;
   z-index: 1;
-  inset: 40px 13px 10px;
+  inset: 19% 4% 19% 48%;
   display: flex;
   min-height: 0;
   gap: 6px;
@@ -2340,7 +2351,7 @@ body:has(.dzn-header-shell) .dzn-app-content {
   min-width: 0;
   min-height: 0;
   flex: 1 1 auto;
-  grid-template-rows: 19px 18px minmax(0, 1fr);
+  grid-template-rows: 30px 28px minmax(0, 1fr);
   gap: 4px;
 }
 
@@ -2375,12 +2386,12 @@ body:has(.dzn-header-shell) .dzn-app-content {
 
 .dzn-hub-tour__brand > span {
   color: rgba(196, 181, 253, 0.68);
-  font-size: 0.34rem;
+  font-size: clamp(0.55rem, 0.8vw, 0.7rem);
 }
 
 .dzn-hub-tour__brand > strong {
   color: #f8fafc;
-  font-size: 0.55rem;
+  font-size: clamp(0.7rem, 1vw, 0.95rem);
   font-weight: 950;
   letter-spacing: 0.035em;
   line-height: 1;
@@ -2461,7 +2472,7 @@ body:has(.dzn-header-shell) .dzn-app-content {
   background: rgba(255, 255, 255, 0.025);
   color: rgba(203, 213, 225, 0.58);
   font-family: var(--font-geist-mono), monospace;
-  font-size: 0.34rem;
+  font-size: clamp(0.6rem, 0.85vw, 0.8rem);
   font-weight: 850;
   letter-spacing: 0.025em;
   line-height: 1;
@@ -2638,6 +2649,32 @@ body:has(.dzn-header-shell) .dzn-app-content {
   color: rgba(196, 181, 253, 0.62);
   font-size: 0.26rem;
   letter-spacing: 0.07em;
+}
+
+/* The original mini UI was drawn for a thumbnail; keep its controls legible
+   in the larger feature explorer while letting the artwork remain visible. */
+.dzn-hub-tour__view { gap: 10px; padding: clamp(8px, 1.4vw, 18px); }
+.dzn-hub-tour__profile-main { gap: 10px; }
+.dzn-hub-tour__avatar { width: 46px; height: 46px; flex-basis: 46px; }
+.dzn-hub-tour__avatar svg { width: 22px; height: 22px; }
+.dzn-hub-tour__identity > strong { font-size: clamp(0.8rem, 1.3vw, 1.1rem); }
+.dzn-hub-tour__identity > :is(span, small),
+.dzn-hub-tour__profile-stats small { font-size: clamp(0.48rem, 0.7vw, 0.65rem); }
+.dzn-hub-tour__profile-stats > span { gap: 5px; padding: 8px; }
+.dzn-hub-tour__profile-stats b { font-size: clamp(0.75rem, 1vw, 0.95rem); }
+.dzn-hub-tour :is(.dzn-hub-tour__view-heading, .dzn-hub-tour__view-heading span,
+  .dzn-hub-tour__record, .dzn-hub-tour__record b,
+  .dzn-hub-tour__community-name strong, .dzn-hub-tour__community-name small,
+  .dzn-hub-tour__community-players, .dzn-hub-tour__online) {
+  font-size: clamp(0.5rem, 0.75vw, 0.7rem);
+}
+.dzn-hub-tour .dzn-hub-tour__community-row { min-height: 36px; }
+
+@media (max-width: 600px) {
+  .dzn-hub-tour__window { inset: 13% 3% 13% 30%; }
+  .dzn-hub-tour__view { gap: 6px; padding: 8px; }
+  .dzn-hub-tour__avatar { width: 34px; height: 34px; flex-basis: 34px; }
+  .dzn-hub-tour__profile-stats > span { padding: 4px; }
 }
 
 .dzn-hub-tour__view-heading {
@@ -2966,10 +3003,19 @@ body:has(.dzn-header-shell) .dzn-app-content {
 }
 
 @media (max-width: 480px) {
+  .dzn-guide-scene:has(.dzn-feature-artwork--player-hub) {
+    min-height: 275px;
+  }
+
   .dzn-hub-tour__window {
-    inset: 38px 8px 8px;
+    inset: 13% 4% 13% 27%;
     gap: 4px;
     padding: 6px;
+  }
+
+  .dzn-hub-tour__nav button {
+    font-size: 0.52rem;
+    letter-spacing: 0;
   }
 
   .dzn-hub-tour__rail {
