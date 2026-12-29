@@ -5,6 +5,7 @@ import { playerPlatform, serverForCheck, type PlayerServer } from "@/lib/player-
 import { serverModeLabel } from "@/lib/server-modes";
 import { AlertTriangle, CheckCircle2, Gamepad2, KeyRound, Loader2, Search, ShieldCheck } from "lucide-react";
 import { useActiveProof } from "./use-active-proof";
+import { GameLinkGuide } from "./game-link-guide";
 import field from "./profile-station.module.css";
 import { publicMapLabel } from "@/lib/showcase-labels";
 import Link from "next/link";
@@ -296,6 +297,10 @@ export function PlayerGameIdentityLinks() {
         <a className={field.textLink} href={fairLink}><ShieldCheck aria-hidden="true" /> Fair Play</a>
       </div>
 
+      {data && data.source !== "unavailable" && data.servers && !linkedHere && accountState !== "review" &&
+        mode !== "hidden" && mode !== "unconfirmed" &&
+        <GameLinkGuide mode={mode} confirmed={!!matchName && !nameMismatch} pending={pendingHere} />}
+
       {identityState.status === "loading" ? (
         <div className="mt-5 flex items-center gap-3 rounded-md border border-white/10 bg-white/6 p-4 text-sm font-semibold text-slate-300">
           <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-cyan-100" />
@@ -500,7 +505,7 @@ export function PlayerGameIdentityLinks() {
               </a>
               <p className={field.hint}><a href={psnLink}>Check your PSN in Fair Play →</a> or <a href="/player/fair-play#help">Get help</a></p>
             </> : nameMismatch ? <p role="alert" className={field.hint}>Your saved name differs from confirmed PSN <strong>{matchName}</strong>. <a href={fixName}>Correct the name</a> or <a href={checkHref}>recheck PSN</a>.</p> : <>
-            <p className={field.hint}>PlayStation confirmed. Join this server in DayZ first. After the next sync, a unique recent match links automatically.</p>
+            <p className={field.hint}>PlayStation confirmed. Play on this server, wait for the next sync, then choose {pendingHere ? "Check for new activity" : "Link my stats"}.</p>
             <label className="mt-4 block text-xs font-black uppercase text-cyan-100" htmlFor="game-identity-player-id">
               DayZ gamertag on this server
             </label>

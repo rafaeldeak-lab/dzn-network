@@ -6,7 +6,7 @@ import { resolve, sep } from "node:path";
 import { chromium } from "playwright";
 
 const root = resolve("out");
-const browser = await chromium.launch();
+const browser = await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||undefined});
 const mime = { html:"text/html", js:"text/javascript", css:"text/css", woff2:"font/woff2", webp:"image/webp", png:"image/png", svg:"image/svg+xml", txt:"text/x-component" };
 const origin = "https://qa.example";
 const ps = { id: "ps", slug: "red", name: "Red Forest", platform: "PlayStation", psn:true };
@@ -54,12 +54,16 @@ try {
     await go(fair+"?result=missing#psn");
     await xbox.waitFor();
     assert.equal(await selector.count(),0);
+    await page.getByRole("button",{name:/Xbox setup in Discord/}).click();
+    await page.getByText(/Private Xbox test only/).waitFor();
     assert.doesNotMatch(await page.locator("main").innerText(),/PSN|PlayStation|PC coming/i);
     await check("xbox");
     servers=[ps];access=false;
     await go(fair+"?serverId=xb&result=xbox_missing#xbox");
     await psn.waitFor();
     assert.equal(await selector.count(),0);
+    await page.getByRole("button",{name:/How to link PlayStation stats/}).click();
+    await page.getByText(/Select a step to play it/).waitFor();
     assert.doesNotMatch(await page.locator("main").innerText(),/Xbox|PC coming/i);
     await check("ps");
     servers=[ps,xb,pc];access=true;
@@ -71,6 +75,8 @@ try {
     assert.equal(await xbox.count(),0);
     await selector.selectOption("pc");
     await page.getByText(/PC tracking is coming soon/).waitFor();
+    await page.getByRole("button",{name:/Steam setup in Discord/}).click();
+    await page.getByText(/Connecting Steam won’t link/).waitFor();
     assert.equal(await psn.count()+await xbox.count(),0);
     await check("multi");
     servers=[ps,{...ps,id:"second",slug:"second",name:"East Forest"}];access=false;
@@ -95,6 +101,8 @@ try {
     assert.equal(await selector.count(),0);
     servers=[xb];await go(fair+"?result=xbox");
     await page.getByText(/no active test access/).waitFor();
+    await page.getByRole("button",{name:/Xbox setup in Discord/}).click();
+    await page.getByText(/Public Xbox stats linking is paused/).waitFor();
     assert.equal(await xbox.count()+await psn.count(),0);
     servers=[unknown];await go(fair);
     await page.getByText("Platform unconfirmed").waitFor();
@@ -121,6 +129,8 @@ try {
     assert.equal(await open.getAttribute("href"),fair+"?serverId=xb");
     await game.getByRole("button",{name:/Ice Lake/i}).click();
     await game.getByText("PC coming soon").waitFor();
+    await game.getByRole("button",{name:/Steam setup in Discord/}).click();
+    await game.getByText(/Connecting Steam won’t link/).waitFor();
     assert.equal(await game.getByPlaceholder("Your PSN online ID").count(),0);
     await check("stats-multi");
     await page.close();
