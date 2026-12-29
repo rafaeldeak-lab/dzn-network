@@ -64,5 +64,10 @@
 }
 @media (max-height:650px) {
   .media {position:static}
-  .media video {max-height:65svh}
+  .media video:not(:fullscreen) {
+    margin-inline:auto;
+    max-width:max(190px, calc((100svh - 206px - env(safe-area-inset-bottom)) * 1.208));
+    max-height:calc(100svh - 156px - env(safe-area-inset-bottom));
+    scroll-margin-block:78px calc(78px + env(safe-area-inset-bottom));
+  }
 }

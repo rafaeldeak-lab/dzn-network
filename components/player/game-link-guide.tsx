@@ -42,7 +42,7 @@ export function GameLinkGuide({mode, fairPlay = false, confirmed = false, pendin
   const id = useId();
   const platform = mode === "choose" ? choice : mode === "standard" ? "psn" : mode === "pc" ? "steam" : "xbox";
 
-  return <div className={s.guide}>
+  return <div className={s.guide} data-link-guide-open={open}>
     <button type="button" ref={toggle} className={s.toggle} aria-controls={id} aria-expanded={open} onClick={() => setOpen(!open)}>
       <CirclePlay aria-hidden="true"/>
       <span>{mode === "choose" ? "How to link your stats" : platform === "psn" ? "How to link PlayStation stats" : platforms[platform] + " setup in Discord"}
@@ -83,11 +83,17 @@ function Tutorial({platform, steps, hint}: {platform: Platform; steps: Step[]; h
 
   useEffect(() => {
     const player = video.current;
+    if (!player) return;
     const pauseHidden = () => { if (document.hidden) player?.pause(); };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting && !document.fullscreenElement) player.pause();
+    });
+    observer.observe(player);
     document.addEventListener("visibilitychange", pauseHidden);
     return () => {
+      observer.disconnect();
       document.removeEventListener("visibilitychange", pauseHidden);
-      player?.pause();
+      player.pause();
     };
   }, []);
 

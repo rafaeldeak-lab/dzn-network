@@ -10,8 +10,8 @@ const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL 
 const game = "/player/profile#game-account";
 const back = "/player/profile?gameServer=coast&psnResult=";
 try {
-  for (const [width,height] of [[320,568],[390,844],[768,1024],[1440,854]]) {
-    const page = await browser.newPage({viewport:{width,height},isMobile:width<800,hasTouch:width<800,reducedMotion:"reduce"});
+  for (const [width,height] of [[320,568],[390,844],[667,375],[844,390],[768,1024],[1440,854]]) {
+    const page = await browser.newPage({viewport:{width,height},isMobile:width<900,hasTouch:width<900,reducedMotion:"reduce"});
     page.setDefaultTimeout(6500);
     const errors = [];
     let verification="missing", sent=0, links=0, state="declared", guideRequests=0;
@@ -73,7 +73,7 @@ try {
     const check=async tag=>{
       assert.deepEqual(errors,[]);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),tag+" overflow "+width);
-      if(process.env.DZN_LINK_QA_OUTPUT && [390,1440].includes(width)) await page.screenshot({path:resolve(process.env.DZN_LINK_QA_OUTPUT,tag+"-"+width+".png"),animations:"disabled"});
+      if(process.env.DZN_LINK_QA_OUTPUT && [390,667,844,1440].includes(width)) await page.screenshot({path:resolve(process.env.DZN_LINK_QA_OUTPUT,tag+"-"+width+".png"),animations:"disabled"});
     };
     await go("/");
     await region.getByText(/DayZ name saved/).waitFor();
@@ -100,6 +100,10 @@ try {
         const v=document.querySelector("#game-account video[controls]");
         return v && !v.paused && v.currentTime>time+0.05 && v.currentTime<time+4 && Math.abs(v.duration-duration)<0.25;
       },{time:start,duration:file==="psn"?76:46},{timeout:8000});
+      assert.ok(await player.evaluate(v=>{
+        const rect=v.getBoundingClientRect(), x=rect.left+rect.width/2;
+        return [rect.top+4,rect.bottom-4].every(y=>document.elementFromPoint(x,y)===v);
+      }),"Navigation covers the tutorial at "+width+"x"+height);
       await check("guide-"+file);
     }
     await button(/Close guide and return to Game Stats/).click();
