@@ -1481,9 +1481,15 @@ for (const productionWorkflow of [
     `${productionWorkflow} must not use the preview credential for production`,
   );
   assert.equal(source.includes("environment: dzn-production"), true, `${productionWorkflow} must use the protected production environment`);
-  assert.equal(source.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true, `${productionWorkflow} must use the protected production credential`);
+  const productionCredential = productionWorkflow.endsWith("dzn-archive-test-server.yml") ? "secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN" : "secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN";
+  assert.equal(source.includes(productionCredential), true, `${productionWorkflow} must use its protected production credential`);
   assert.equal(source.includes("secrets.CLOUDFLARE_API_TOKEN"), false, `${productionWorkflow} must not fall back to the repository-wide Cloudflare credential`);
 }
+const archiveWorkflow = read(".github/workflows/dzn-archive-test-server.yml");
+assert.equal(archiveWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), false);
+assert.ok(archiveWorkflow.indexOf("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN") > archiveWorkflow.indexOf("    steps:"));
+assert.ok(archiveWorkflow.includes('"$GITHUB_REF" = "refs/heads/main"') && archiveWorkflow.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
+assert.doesNotMatch(archiveWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("confirm_production_rollout"), true);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("DZN_PULSE_ENABLED = \"true\""), false);
