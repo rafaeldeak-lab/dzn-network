@@ -21,7 +21,9 @@ const scenarios = {
       "Rafael DZN",
       "Player Vault",
       "Crates",
-      "Discord verified",
+      "Signed in with Discord",
+      "DayZ name saved",
+      "Share handle with a server owner",
       "Server Network",
       "Command Centre",
       "Survival Command",
@@ -186,6 +188,7 @@ async function main() {
       await page.send("Network.enable");
       await page.send("Fetch.enable", {
         patterns: [
+          { urlPattern: `${BASE_URL}/api/player/main-account*`, requestStage: "Request" },
           { urlPattern: `${BASE_URL}/api/player/vault*`, requestStage: "Request" },
           { urlPattern: `${BASE_URL}/api/auth/me*`, requestStage: "Request" },
           { urlPattern: `${BASE_URL}/api/dzn-pulse/config*`, requestStage: "Request" },
@@ -213,6 +216,13 @@ async function main() {
         text = await inspectHubPanels(page, capture, ready);
       } else {
         await waitForText(page, scenario.mustContain[0]);
+        if (capture.scenario === "profileStats") {
+          await waitForText(page, "Player progression & K/D");
+          await page.send("Runtime.evaluate", {
+            expression: "[...document.querySelectorAll('details summary')].find(s => s.textContent.includes('Player progression'))?.click()",
+          });
+          await waitForText(page, "Ranked K/D counts");
+        }
         if (capture.scenario === "profilePrivacy") {
           await waitForText(page, "How privacy works");
           await page.send("Runtime.evaluate", {
@@ -304,6 +314,12 @@ async function startNext() {
 
 async function fulfillOrContinue(page, event, scenario) {
   const url = event.request.url;
+  if (url.startsWith(`${BASE_URL}/api/player/main-account`)) {
+    await page.send("Fetch.fulfillRequest", jsonResponse(event.requestId, 200, {
+      ok: true, state: "declared", name: "Fixture", verification: "missing", mismatch: false,
+    }));
+    return;
+  }
   if (url.startsWith(`${BASE_URL}/api/player/vault`)) {
     await page.send("Fetch.fulfillRequest", jsonResponse(event.requestId, 200, { ok: true }));
     return;

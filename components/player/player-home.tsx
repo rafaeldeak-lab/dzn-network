@@ -35,6 +35,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { DznCommsLauncher } from "@/components/comms/dzn-comms-launcher";
+import { PlayerLinkStatus } from "./player-link-status";
 import { PlayerGameIdentityLinks } from "@/components/player/player-game-identity-links";
 import field from "./profile-station.module.css";
 import { PrivateSupporterCards } from "@/components/player/private-supporter-cards";
@@ -617,6 +618,7 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
 
         {mode === "profile" && authState.status === "logged_in" ? (
           <div className={field.panels}>
+            <div className="mb-4"><PlayerLinkStatus inGame={activeProfileSection === "game-account"} /></div>
             {visitedProfileSections.has("profile-summary") ? (
               <div hidden={activeProfileSection !== "profile-summary"}><ProfileProgressionPanel state={hubState} showPrivateSupporterCards /></div>
             ) : null}
@@ -708,7 +710,7 @@ function TacticalPlayerHub({
                 <DiscordIdentityAvatar displayName={profileName} avatarUrl={profileAvatarUrl} size="hero" />
                 <div>
                   <strong title={profileName} dir="auto">{profileName}</strong>
-                  <span><ShieldCheck size={15} aria-hidden="true" /> Discord verified</span>
+                  <span><ShieldCheck size={15} aria-hidden="true" /> Signed in with Discord</span>
                 </div>
               </div>
               <nav className={hub.actions} aria-label="My profile actions">
@@ -745,6 +747,7 @@ function TacticalPlayerHub({
           )}
         </section>
 
+        {isLoggedIn && <PlayerLinkStatus share />}
         {isLoggedIn && <div className={hub.workspace} data-links={showLinks}>
           <div className={hub.switcher} role="group" aria-label="Player Hub sections">
             {sections.map(({ id, label, icon: Icon, total, source }) => (
@@ -850,7 +853,7 @@ function ProfilePageIntro({ displayName, section }: { displayName: string; secti
       <div className={field.nameplate}>
         <span><i/> DZN &nbsp; / &nbsp; Private Player Profile</span>
         <h1>{displayName}</h1>
-        <p><ShieldCheck aria-hidden="true" /> Discord verified</p>
+        <p><ShieldCheck aria-hidden="true" /> Signed in with Discord</p>
       </div>
       <span className={field.caption}>Manage My Player Profile</span>
     </header>

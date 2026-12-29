@@ -49,7 +49,11 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   }));
   // This optional navigation hint stays on DZN. It never changes Discord scopes.
   const serverId = url.searchParams.get("serverId");
-  const returnPath = returnTo === consoleReturn && serverId && /^[A-Za-z0-9_-]{1,96}$/.test(serverId)
+  // Only a public server reference can accompany a Game Stats check.
+  const gameServer = url.searchParams.get("gameServer");
+  const returnPath = returnTo === consoleReturn && gameServer && /^[a-zA-Z0-9_-]{1,96}$/.test(gameServer)
+    ? consoleReturn + "&gameServer=" + gameServer
+    : returnTo === consoleReturn && serverId && /^[A-Za-z0-9_-]{1,96}$/.test(serverId)
     ? consoleReturn + "&serverId=" + serverId : returnTo;
   headers.append("set-cookie", setCookie(OAUTH_RETURN_COOKIE, returnPath, {
     maxAge: 60 * 10,
