@@ -724,6 +724,11 @@ for (const workerWorkflow of [".github/workflows/dzn-adm-worker-deploy.yml", ".g
   assert.equal(source.includes("environment: dzn-production"), true, `${workerWorkflow} must require the protected environment`);
   assert.equal(source.includes("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), true, `${workerWorkflow} must use the dedicated worker credential`);
   assert.equal(source.includes("secrets.CLOUDFLARE_API_TOKEN"), false, `${workerWorkflow} must not use the repository-wide credential`);
+  const stepsStart = source.indexOf("    steps:");
+  for (const credential of ["secrets.DZN_PROTECTED_WORKER_CF_TOKEN", "secrets.DZN_CRON_SECRET", "secrets.SYNC_CRON_SECRET"]) {
+    assert.ok(source.indexOf(credential) > stepsStart, `${workerWorkflow} must keep ${credential} out of the job-wide environment`);
+  }
+  assert.ok(source.includes('"$GITHUB_REF" = "refs/heads/main"') && source.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'), `${workerWorkflow} must use the exact triggering main commit`);
 }
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("echo \"${ROLLOUT_CF_TOKEN}\""), false);
