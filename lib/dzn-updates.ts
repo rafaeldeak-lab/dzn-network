@@ -17,7 +17,7 @@ export type DznOfficialUpdate = {
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
     id: "player-link-status-and-handle-sharing",
-    publishedAt: "2026-12-28",
+    publishedAt: "2026-12-29",
     audience: "Players",
     category: "Community",
     title: "Check your game link and share your handle",
