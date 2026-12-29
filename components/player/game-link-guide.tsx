@@ -23,7 +23,7 @@ function instructions(platform: Platform, pilot: boolean, fairPlay: boolean): St
     [52, "Confirm PlayStation", fairPlay
       ? "Choose Check PSN with Discord here or Check PlayStation with Discord in Game Stats. Allow DZN to see your connections."
       : "Choose Check PlayStation with Discord below. Allow DZN to see your connections, then return to Game Stats."],
-    [63, "Link your stats", "Choose Link my stats once. Pending? Wait for the next server sync, then choose Check for new activity. Already linked? You’re done."],
+    [63, "Link your stats", "Choose Link my stats once. Waiting for activity? Join that server with the same PSN. DZN will link your stats and notify you when the server syncs a unique match."],
   ];
   if (pilot) return [...steps, [40, "Check your gamertag", "Play on your test server, wait for a sync and choose Check my Xbox connection in Fair Play. This compares your gamertag for 30 minutes without linking stats."]];
   return [...steps, [40, "Check Discord", "Look for " + network + " in your connections. That’s all you can do for now."]];

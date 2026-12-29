@@ -3,7 +3,7 @@
 import { psnMessages } from "@/lib/player-link-status";
 import { playerPlatform, serverForCheck, type PlayerServer } from "@/lib/player-server-platform";
 import { serverModeLabel } from "@/lib/server-modes";
-import { AlertTriangle, CheckCircle2, Gamepad2, KeyRound, Loader2, Search, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock3, Gamepad2, KeyRound, Loader2, Search, ShieldCheck } from "lucide-react";
 import { useActiveProof } from "./use-active-proof";
 import { GameLinkGuide } from "./game-link-guide";
 import field from "./profile-station.module.css";
@@ -11,7 +11,7 @@ import { publicMapLabel } from "@/lib/showcase-labels";
 import Link from "next/link";
 import { formatPublicServerName } from "@/lib/public-display-text";
 import { DZN_SUPPORT_EMAIL_HREF } from "@/lib/support";
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 type IdentityLinkRow = {
   id: string;
@@ -48,6 +48,7 @@ type IdentityClaimRow = {
 type DiscordDeliveryStatus = "queued" | "processing" | "retry" | "delivered" | "failed" | "skipped";
 
 type IdentityPayload = {
+  waits?: {id:string; public_slug:string; server_name:string; expires_at:string}[] | null;
   servers: PlayerServer[] | null;
   pilotId?: string | null;
   console_name?: string | null;
@@ -138,6 +139,7 @@ export function PlayerGameIdentityLinks() {
   const [declared, setDeclared] = useState("");
   const [accountState, setAccountState] = useState("checking");
   const [psnNotice, setPsnNotice] = useState("");
+  const waitPanel = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -167,6 +169,8 @@ export function PlayerGameIdentityLinks() {
           window.history.replaceState(window.history.state, "", url);
         }
         if (requestedGame) setSelectedServerRef(requestedGame);
+        else if (result.status === "ready" && result.data.waits?.length && !url.searchParams.has("serverId"))
+          setSelectedServerRef(result.data.waits[0].public_slug);
         else if (result.status === "ready" && result.data.servers?.length) {
           const requested = new URL(location.href).searchParams.get("serverId");
           const server = serverForCheck(result.data.servers, requested);
@@ -207,7 +211,36 @@ export function PlayerGameIdentityLinks() {
   const claims = data?.claims ?? [];
   const pending = claims.filter(claim => claim.status === "pending");
   const history = claims.filter(claim => claim.status !== "pending");
-  const hasRows = activeLinks.length > 0 || claims.length > 0;
+  const waits = data?.waits ?? [];
+  const hasRows = activeLinks.length > 0 || claims.length > 0 || waits.length > 0;
+  // The scheduled server check owns completion. This read only updates an open tab.
+  useEffect(() => {
+    if (!data?.waits?.length || submitState.status === "submitting") return;
+    let closed = false, busy = false;
+    async function refresh() {
+      if (document.hidden || closed || busy) return;
+      busy = true;
+      try {
+        const next = await loadIdentityLinks();
+        if (closed || next.status !== "ready" || !next.data.waits) return;
+        if (data?.waits?.some(w => !next.data.waits?.some(n => n.id === w.id))) {
+          setIdentityState(next);
+          setSubmitState({status:"idle", message:null});
+          window.dispatchEvent(new Event("dzn:game-link"));
+        }
+      } catch { /* Keep the saved wait visible across temporary connection loss. */ }
+      finally { busy = false; }
+    }
+    const interval = window.setInterval(refresh, 60000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      closed = true;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [data,submitState.status]);
   const serverOptions = useMemo(() => {
     if (!data?.servers) return [];
     if (!data.servers.length) return serverPickerState.options;
@@ -247,18 +280,22 @@ export function PlayerGameIdentityLinks() {
   );
   const linkedHere = activeLinks.some(selectedRow);
   const pendingHere = pending.some(selectedRow);
+  const waitHere = waits.find(w => w.public_slug === resolvedServerRef);
   const checkHref = "/api/auth/discord/start?returnTo=" + encodeURIComponent("/player/fair-play?connect=psn")
     + (selectedServer ? "&gameServer=" + encodeURIComponent(selectedServer.ref) : "");
   const fixName = "/player/main-account?next=" + encodeURIComponent("/player/profile" +
     (selectedServer ? "?gameServer=" + encodeURIComponent(selectedServer.ref) : "") + "#game-account");
-  const canSubmit = !!data && data.source !== "unavailable" && !linkedHere &&
+  const canSubmit = !!data && data.source !== "unavailable" && data.waits !== null && !waitHere && !linkedHere &&
     !["unavailable", "checking", "required", "review"].includes(accountState) && Boolean(matchName) && !nameMismatch && mode === "standard" && serverPickerState.status !== "loading" && resolvedServerRef.length > 0 && normalizedPlayerId.length > 0 && submitState.status !== "submitting";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit) return;
+    await submit();
+  }
 
-    setSubmitState({ status: "submitting", message: "Finding this gamertag on the selected server." });
+  async function submit(cancelId?:string) {
+    setSubmitState({ status: "submitting", message: cancelId ? "Cancelling automatic link…" : "Checking for your PSN on this server…" });
     try {
       const response = await fetch("/api/player/game-identities", {
         method: "POST",
@@ -268,25 +305,35 @@ export function PlayerGameIdentityLinks() {
           accept: "application/json",
           "content-type": "application/json",
         },
-        body: JSON.stringify({
+        body: JSON.stringify(cancelId ? {action:"cancel_wait", wait_id:cancelId} : {
           server_slug: resolvedServerRef,
           player_reference: normalizedPlayerId,
         }),
       });
-      const payload = (await response.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
+      const payload = (await response.json().catch(() => null)) as { ok?: boolean; message?: string; waiting?:boolean } | null;
       if (!response.ok || !payload?.ok) {
         setSubmitState({ status: "error", message: friendlyIdentityMessage(payload?.message ?? "This link request could not be created.") });
         return;
       }
 
-      setSubmitState({ status: "success", message: friendlyIdentityMessage(payload.message ?? "Request sent. A server owner or DZN admin will check it.") });
-      setManualServerRef("");
+      if (!payload.waiting) setManualServerRef("");
       setServerSearch("");
       const nextState = await loadIdentityLinks();
+      if (payload.waiting) requestAnimationFrame(() => {
+        const panel = waitPanel.current;
+        if (!panel) return;
+        panel.focus({preventScroll:true});
+        const bounds = panel.getBoundingClientRect();
+        if (bounds.top < 145 || bounds.bottom > innerHeight - 72)
+          panel.scrollIntoView({block:"start",behavior:"instant"});
+      });
+      setSubmitState(payload.waiting && nextState.status === "ready" && nextState.data.waits?.length
+        ? {status:"idle",message:null}
+        : { status:"success", message:friendlyIdentityMessage(payload.message ?? "Request sent. A server owner or DZN admin will check it.") });
       setIdentityState(nextState);
       window.dispatchEvent(new Event("dzn:game-link"));
     } catch {
-      setSubmitState({ status: "error", message: "This link request could not be created right now." });
+      setSubmitState({ status: "error", message: "Couldn't confirm the latest status. Refresh Game Stats before trying again." });
     }
   }
 
@@ -297,7 +344,7 @@ export function PlayerGameIdentityLinks() {
         <a className={field.textLink} href={fairLink}><ShieldCheck aria-hidden="true" /> Fair Play</a>
       </div>
 
-      {data && data.source !== "unavailable" && data.servers && !linkedHere && accountState !== "review" &&
+      {data && data.source !== "unavailable" && data.servers && !linkedHere && !waitHere && accountState !== "review" &&
         mode !== "hidden" && mode !== "unconfirmed" &&
         <GameLinkGuide mode={mode} confirmed={!!matchName && !nameMismatch} pending={pendingHere} />}
 
@@ -320,6 +367,10 @@ export function PlayerGameIdentityLinks() {
         <div className={field.linkGrid} data-pending={pending.length > 0}>
           <div className={field.connections}>
             <h3>Linked game profiles <b>{activeLinks.length}</b></h3>
+            {data.waits === null && <p role="alert">Couldn’t check automatic links. Refresh Game Stats to try again.</p>}
+            {waits.map(w => <a key={w.id} className={field.waitRow} href={"/player/profile?gameServer="+encodeURIComponent(w.public_slug)+"#game-account"}>
+              <Clock3 size={16} aria-hidden="true"/><span>{formatPublicServerName(w.server_name)} · Waiting for activity</span>
+            </a>)}
             {data.revoked_links?.length ? <section aria-label="Revoked game stats links" className="border-l-2 border-rose-400 pl-3">
               <h3 className="text-sm font-bold text-white">Revoked links</h3>
               {data.revoked_links.map(link => <div key={link.id} className="border-b border-white/10 py-3 text-sm [overflow-wrap:anywhere]">
@@ -494,7 +545,18 @@ export function PlayerGameIdentityLinks() {
               accountState === "review" ? <a href="/player/fair-play#cases" className={field.textLink}>View your Fair Play review</a> :
               accountState === "checking" ? <p role="status">Checking your saved name…</p> :
               accountState === "unavailable" ? <p role="alert">Couldn’t check your saved name. <button type="button" onClick={() => location.reload()}>Refresh</button></p> :
-              accountState === "required" ? <a className={field.textLink} href={fixName}>Save your main DayZ name</a> : <>
+              accountState === "required" ? <a className={field.textLink} href={fixName}>Save your main DayZ name</a> :
+              waitHere ? <section className={field.waiting} ref={waitPanel} tabIndex={-1} aria-label="Automatic stats link">
+                <div role="status">
+                  <h4><Clock3 aria-hidden="true" size={18}/> Waiting for server activity</h4>
+                  <p>PlayStation confirmed. We haven’t seen recent activity for <strong>{matchName}</strong> on <strong>{formatPublicServerName(waitHere.server_name)}</strong>. Your last visit may have been before tracking started.</p>
+                  <p><strong>Join that server in DayZ with this PSN.</strong> No kills needed. If you’ve just played, give the server time to sync.</p>
+                  <p>You can close this page. Once we find a unique match, we’ll link your stats automatically and notify you in DZN.</p>
+                  <small>Checking until {formatDate(waitHere.expires_at.replace(" ","T")+"Z")}, when your PSN check expires.</small>
+                </div>
+                <button type="button" disabled={submitState.status==="submitting"} onClick={() => void submit(waitHere.id)}>Cancel automatic link</button>
+                <a href="/player/fair-play#help">Need help?</a>
+              </section> : <>
             {pendingHere && <p role="status" className={field.hint}>Request pending. You can check for new server activity without sending another request.</p>}
             {declared && <p className={field.hint}>Saved DayZ name · <strong>{declared}</strong> · <a href={fixName}>Correct my main name</a></p>}
             {!matchName ? <>
@@ -505,7 +567,7 @@ export function PlayerGameIdentityLinks() {
               </a>
               <p className={field.hint}><a href={psnLink}>Check your PSN in Fair Play →</a> or <a href="/player/fair-play#help">Get help</a></p>
             </> : nameMismatch ? <p role="alert" className={field.hint}>Your saved name differs from confirmed PSN <strong>{matchName}</strong>. <a href={fixName}>Correct the name</a> or <a href={checkHref}>recheck PSN</a>.</p> : <>
-            <p className={field.hint}>PlayStation confirmed. Play on this server, wait for the next sync, then choose {pendingHere ? "Check for new activity" : "Link my stats"}.</p>
+            <p className={field.hint}>{pendingHere ? "PlayStation confirmed. You can check again after the server syncs." : "PlayStation confirmed. Choose Link my stats once. If we haven’t seen you play yet, we’ll keep checking and notify you in DZN when your stats link."}</p>
             <label className="mt-4 block text-xs font-black uppercase text-cyan-100" htmlFor="game-identity-player-id">
               DayZ gamertag on this server
             </label>

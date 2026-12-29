@@ -1,4 +1,5 @@
 import { playerServers } from "../../_lib/player-server-options";
+import { playerLinkWaits } from "../../_lib/player-link-waits";
 import { xboxPanel } from "../../_lib/fair-xbox";
 import { getSessionUser } from "../../_lib/db";
 import { award, scanKills, standing, submitCase } from "../../_lib/fair-play";
@@ -39,6 +40,8 @@ export const onRequest: PagesFunction = async ({request,env}) => {
     ]);
     const panel=servers?.some(s=>s.platform==="Xbox") ? await xboxPanel(env,request,user).catch(()=>null) : null;
     const pilot=panel && servers?.some(s=>s.platform==="Xbox" && s.id===panel.serverId) ? panel : null;
-    return send({status,cases:history.results,awards:awards.results,servers,pilot});
+    const waiting=status.connected && status.tier==="Explorer"
+      ? (await playerLinkWaits(db,user).catch(()=>[])).map(w=>w.public_slug) : [];
+    return send({status:waiting.length?{...status,waiting}:status,cases:history.results,awards:awards.results,servers,pilot});
   } catch { return send({message:"Fair Play is temporarily unavailable. Please retry."},503); }
 };
