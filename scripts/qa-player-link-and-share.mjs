@@ -1,7 +1,7 @@
 // Run after static export. Synthetic sessions, Discord and API responses only.
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, sep } from "node:path";
 
 const root = resolve("out");
@@ -10,17 +10,18 @@ const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL 
 const game = "/player/profile#game-account";
 const back = "/player/profile?gameServer=coast&psnResult=";
 try {
-  for (const [width,height] of [[320,568],[390,844],[768,1024],[1440,854]]) {
-    const page = await browser.newPage({viewport:{width,height},isMobile:width<800,hasTouch:width<800,reducedMotion:"reduce"});
+  for (const [width,height] of [[320,568],[390,844],[667,375],[844,390],[768,1024],[1440,854]]) {
+    const page = await browser.newPage({viewport:{width,height},isMobile:width<900,hasTouch:width<900,reducedMotion:"reduce"});
     page.setDefaultTimeout(6500);
     const errors = [];
-    let verification="missing", sent=0, links=0, state="declared";
+    let verification="missing", sent=0, links=0, state="declared", guideRequests=0;
     page.on("pageerror",e=>errors.push(e.message));
     const server = {server_name:"Coast Survival",public_slug:"coast",platform:"PlayStation",linked_server_id:"map-1"};
     await page.route("**/*",route=>{
       const request=route.request();
       const {origin:site,pathname}=new URL(request.url());
       if(site!==origin) return route.abort();
+      if(pathname.startsWith("/guides/")) guideRequests++;
       const reply=data=>route.fulfill({json:{ok:true,...data}});
       if(pathname==="/api/auth/me") return reply({authenticated:true,user:{id:"test",username:"Robin"},linkedServers:[]});
       if(pathname==="/api/player/main-account") return reply({state,name:"Ranger",verification,next:"/player"});
@@ -54,6 +55,16 @@ try {
       if(pathname.startsWith("/api/dzn-pulse/")) return reply({unreadCount:0,notifications:[],items:[],popups:[]});
       if(pathname.startsWith("/api/")) return route.fulfill({status:503,json:{ok:false}});
       const file=resolve(root,"."+(pathname==="/"?"/index.html":pathname+(request.isNavigationRequest()?".html":"")));
+      // A 200 response to a Range request makes the video unseekable in Chrome.
+      if(file.startsWith(root+sep) && pathname.startsWith("/guides/") && pathname.endsWith(".mp4")) {
+        const bytes=readFileSync(file);
+        const range=/^bytes=(\d+)-(\d*)$/.exec(request.headers().range??"");
+        const start=Number(range?.[1]??0);
+        const end=Math.min(Number(range?.[2]||bytes.length-1),bytes.length-1);
+        const headers={"accept-ranges":"bytes","content-length":String(end-start+1)};
+        if(range) headers["content-range"]="bytes "+start+"-"+end+"/"+bytes.length;
+        return route.fulfill({status:range?206:200,headers,contentType:"video/mp4",body:bytes.subarray(start,end+1)});
+      }
       return file.startsWith(root+sep)&&existsSync(file)&&statSync(file).isFile()?route.fulfill({path:file}):route.fulfill({status:404});
     });
     const go=path=>page.goto(origin+path,{waitUntil:"domcontentloaded"});
@@ -62,13 +73,43 @@ try {
     const check=async tag=>{
       assert.deepEqual(errors,[]);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),tag+" overflow "+width);
-      if(process.env.DZN_LINK_QA_OUTPUT && [390,1440].includes(width)) await page.screenshot({path:resolve(process.env.DZN_LINK_QA_OUTPUT,tag+"-"+width+".png"),animations:"disabled"});
+      if(process.env.DZN_LINK_QA_OUTPUT && [390,667,844,1440].includes(width)) await page.screenshot({path:resolve(process.env.DZN_LINK_QA_OUTPUT,tag+"-"+width+".png"),animations:"disabled"});
     };
     await go("/");
     await region.getByText(/DayZ name saved/).waitFor();
     await check("homepage");
     await go(game);
     const panel=page.locator("#game-account");
+    const guide=button(/How to link your stats/);
+    await guide.waitFor();
+    assert.equal(guideRequests,0,"No tutorial media before opening the guide");
+    await guide.click();
+    const picker=panel.getByRole("group",{name:"Choose a guide"});
+    const player=panel.locator("video[controls]");
+    await player.waitFor();
+    assert.equal(await player.getAttribute("src"),"/guides/link-psn.mp4");
+    assert.ok(await player.evaluate(v=>v.paused && !v.autoplay));
+    assert.equal(await panel.locator('input[type="password"],input[type="email"]').count(),0);
+    await check("guide");
+    for(const [label,file,start] of [["Xbox","xbox",24],["PC · Steam","steam",24],["PlayStation","psn",63]]){
+      await picker.getByRole("button",{name:label}).click();
+      assert.equal(await player.getAttribute("src"),"/guides/link-"+file+".mp4");
+      if(file!=="psn") await panel.getByText(/Discord setup only/).waitFor();
+      await panel.getByRole("button",{name:start===63?/Link your stats/:/Connect your account/}).click();
+      await page.waitForFunction(({time,duration})=>{
+        const v=document.querySelector("#game-account video[controls]");
+        return v && !v.paused && v.currentTime>time+0.05 && v.currentTime<time+4 && Math.abs(v.duration-duration)<0.25;
+      },{time:start,duration:file==="psn"?76:46},{timeout:8000});
+      assert.ok(await player.evaluate(v=>{
+        const rect=v.getBoundingClientRect(), x=rect.left+rect.width/2;
+        return [rect.top+4,rect.bottom-4].every(y=>document.elementFromPoint(x,y)===v);
+      }),"Navigation covers the tutorial at "+width+"x"+height);
+      await check("guide-"+file);
+    }
+    await button(/Close guide and return to Game Stats/).click();
+    assert.equal(await player.count(),0);
+    assert.ok(await guide.evaluate(el=>el===document.activeElement));
+    assert.equal(links+sent,0,"Watching never calls the claim or DM endpoint");
     await button(/Coast Survival/).click();
     const checkPSN=panel.getByRole("link",{name:"Check PlayStation with Discord"});
     const start=new URL(await checkPSN.getAttribute("href"),origin);
@@ -85,10 +126,14 @@ try {
     assert.equal(await button("Link my stats").count(),0,"Query string must never verify an account");
     verification="confirmed";
     await go(back+"connected#game-account");
+    await button(/How to link PlayStation stats/).click();
+    await panel.getByText(/Start at step 4 to match/).waitFor();
+    await button(/How to link PlayStation stats/).click();
     await button("Link my stats").click();
     await panel.getByText(/Stats already linked/).waitFor();
     await region.getByText(/DayZ verified/).waitFor();
     assert.equal(links,1);
+    assert.equal(await button(/How to link PlayStation stats/).count(),0);
     assert.equal(await button("Link my stats").count(),0);
     await check("verified");
     await go("/player");
