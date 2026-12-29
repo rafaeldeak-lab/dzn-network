@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "comms-device-mention-push",
+    publishedAt: "2026-12-29",
+    audience: "Players",
+    category: "Community",
+    title: "Get @mention alerts with DZN closed",
+    summary: "Open the bell in DZN Comms and turn on push for this device. Tap an alert to jump to the highlighted message. On iPhone and iPad, add DZN to your Home Screen and open it there first.",
+    href: "/community",
+  },
+  {
     id: "comms-mention-alerts",
     publishedAt: "2026-12-29",
     audience: "Players",

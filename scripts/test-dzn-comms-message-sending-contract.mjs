@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 
 const root = new URL("../", import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), "utf8");
@@ -15,6 +16,38 @@ const deletionNotices = read("components/comms/deletion-notices.ts");
 const client = read("components/comms/comms-history-client.ts");
 const env = read(".env.example");
 const cloudflareEnv = read("cloudflare-env.d.ts");
+
+test("device alerts open only a validated DZN message when every tab is closed", async () => {
+  const listeners = new Map(), notifications = [], opened = [];
+  const origin = "https://dayz-network.com";
+  const self = {
+    location: { origin },
+    addEventListener: (name, handler) => listeners.set(name, handler),
+    registration: { showNotification: async (title, options) => notifications.push({ title, ...options }) },
+    clients: { matchAll: async () => [], openWindow: async url => opened.push(url) },
+  };
+  runInNewContext(read("public/dzn-push.js"), { self, URL });
+  assert.deepEqual([...listeners.keys()].sort(), ["notificationclick", "push"]);
+  const emit = (name, event) => {
+    let done;
+    listeners.get(name)({ ...event, waitUntil(promise) { done = promise; } });
+    return done;
+  };
+  for (const slug of ["global-chat", "group-01234567-89ab-cdef-0123-456789abcdef", "dm-01234567-89ab-cdef-0123-456789abcdef"]) {
+    const data = { slug, id: "older-mention" };
+    await emit("push", { data: { json: () => ({ ...data, body: "Never show this" }) } });
+    const notification = notifications.at(-1);
+    assert.ok(!JSON.stringify(notification).includes("Never show this"));
+    await emit("notificationclick", { notification: { ...notification, close() {} } });
+    assert.equal(opened.at(-1), origin + "/community#" + slug + "/mention/" + data.id);
+  }
+  for (const data of [{ slug: "//example.org", id: "test" }, { slug: "global-chat", id: "../escape" }, null]) {
+    await emit("push", { data: { json: () => data } });
+    await emit("notificationclick", { notification: { data, close() {} } });
+  }
+  assert.equal(opened.length, 3);
+  assert.equal(notifications.length, 3);
+});
 
 test("live Comms implementation remains default-off and migration-gated", () => {
   assert.match(env, /^DZN_COMMS_LIVE_ENABLED=false$/m);

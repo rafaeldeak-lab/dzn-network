@@ -212,7 +212,7 @@ export function moderateDznCommsBody(value: unknown, options: { recentBodies?: r
   return { decision: "allow" as const, code: "MESSAGE_ALLOWED", body };
 }
 
-export async function handleDznCommsSend(request: Request, env: Env) {
+export async function handleDznCommsSend(request: Request, env: Env, onMention?: (id: string) => void) {
   if (request.method !== "POST") return methodNotAllowed();
   if (!readDznCommsLiveFlags(env, request).enabled) return unavailable();
   if (!sameOrigin(request)) return error(403, "CROSS_ORIGIN", "Cross-origin chat requests are not allowed.");
@@ -359,6 +359,8 @@ export async function handleDznCommsSend(request: Request, env: Env) {
     if (isQuotaConstraintError(cause)) return error(429, "RATE_LIMITED", "Wait five seconds before sending another message.");
     return error(503, "CHAT_STORAGE_UNAVAILABLE", "Global Chat could not store that message. Retry shortly.");
   }
+  // Only an accepted, committed new message can schedule delivery. Receipt replays return above.
+  if (tags.length) onMention?.(messageId);
   return json({ ok: true, code: "MESSAGE_SENT", message_id: messageId, replayed: false }, { status: 201, headers: privateNoStoreHeaders() });
 }
 
@@ -716,7 +718,7 @@ export async function runDznCommsRetention(db: D1Database, now = new Date()) {
   const timestamp = now.toISOString();
   const slotCutoff = new Date(now.getTime() - RATE_SLOT_RETENTION_DAYS * 86_400_000).toISOString();
   const installedReactionTables = await db.prepare(`SELECT name FROM sqlite_master
-    WHERE type = 'table' AND name IN ('dzn_comms_reaction_mutations', 'dzn_comms_reaction_rate_slots', 'dzn_comms_invitations')`).all<{ name: string }>();
+    WHERE type = 'table' AND name IN ('dzn_comms_reaction_mutations', 'dzn_comms_reaction_rate_slots', 'dzn_comms_invitations', 'dzn_comms_push_devices')`).all<{ name: string }>();
   const reactionTables = new Set((installedReactionTables.results ?? []).map((row) => row.name));
   const ownerArchiveTable = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'dzn_comms_owner_message_archive'").first<{ name: string }>();
   const statements = [
@@ -744,6 +746,10 @@ export async function runDznCommsRetention(db: D1Database, now = new Date()) {
   }
   if (reactionTables.has("dzn_comms_invitations")) {
     statements.push(db.prepare("DELETE FROM dzn_comms_invitations WHERE created_at <= datetime(?, '-7 days')").bind(timestamp));
+  }
+  if (reactionTables.has("dzn_comms_push_devices")) {
+    statements.push(db.prepare(`DELETE FROM dzn_comms_push_devices WHERE NOT EXISTS (
+      SELECT 1 FROM sessions WHERE sessions.id=session_id AND julianday(expires_at)>julianday(?))`).bind(timestamp));
   }
   if (ownerArchiveTable) {
     statements.push(db.prepare(`UPDATE dzn_comms_reports

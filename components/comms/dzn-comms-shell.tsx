@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Picker, Sheet, MessageBody, Conversations, useInbox, Notice, Forward, ChatPrivacy } from "./chat-tools";
 import { MentionInput } from "./mention-input";
 import { MentionList, parseMentionHash, useMentionAlerts } from "./mention-alerts";
+import { PushSettings } from "./push-settings";
 import { activeTag, insertTag, isTagName, tagProblem } from "@/lib/comms-mentions";
 import { FollowUpdates, ReleasePing, useReleaseBadge } from "./release-alerts";
 import { RoomDetails, RoomList } from "./conversation-panel";
@@ -420,8 +421,21 @@ export function DznCommsShell() {
       setSelectedChannel(nextChannel);
     };
     selectChannelFromHash();
+    function openPush(event: MessageEvent) {
+      if (event.origin !== location.origin || event.data?.type !== "dzn-open-mention" ||
+          typeof event.data.hash !== "string" || !parseMentionHash(event.data.hash)) return;
+      // Apply the target synchronously. A preceding "Jump to latest" may still
+      // be settling when the OS hands us a new notification click.
+      window.history.replaceState(window.history.state, "", event.data.hash);
+      selectChannelFromHash();
+      event.ports[0]?.postMessage(true);
+    }
+    navigator.serviceWorker?.addEventListener("message", openPush);
     window.addEventListener("hashchange", selectChannelFromHash);
-    return () => window.removeEventListener("hashchange", selectChannelFromHash);
+    return () => {
+      navigator.serviceWorker?.removeEventListener("message", openPush);
+      window.removeEventListener("hashchange", selectChannelFromHash);
+    };
   }, []);
 
   useEffect(()=>{if(isUpdatesChannel)window.scrollTo(0,0);},[isUpdatesChannel]);
@@ -1059,6 +1073,8 @@ export function DznCommsShell() {
         {tool==="safety" && <Sheet title="Chat safety" close={closeTools}><p>Global Chat is public. Chat in English and keep personal information and passwords out of messages.</p><p>To report abuse, open the message menu and select <strong>Report this message</strong>.</p><ChatPrivacy/></Sheet>}
         {tool==="alerts" && <Sheet title="Notifications" close={closeTools}>
           <MentionList close={closeTools}/>
+          {privateUiActive && <PushSettings muted={inbox.mode==="mute"} quiet={inbox.quiet}/>}
+          {inbox.pushError && <p role="alert">{inbox.pushError}</p>}
           <FollowUpdates/>
           {hasRelease && <button className={ui.support} onClick={()=>openRoom("dzn-updates")}><Megaphone size={18}/> What’s new in DZN</button>}
           <p>Show pop-ups on this device while you’re browsing DZN. Message text stays private.</p>

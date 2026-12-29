@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="25 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="29 December 2026">
       <PolicySection title="Who is responsible for your data">
         <p>DZN Network is responsible for the personal data used to operate this website and its DZN services. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
@@ -31,6 +31,7 @@ export default function PrivacyPage() {
       </PolicySection>
 
       <PolicySection id="chat" title="Chat messages and reports">
+        <p>If you turn on push alerts in the DZN Comms bell, we store an encrypted browser subscription, its endpoint fingerprint and mute settings for that sign-in. Your browser’s push service delivers an encrypted link when someone tags you. Lock screen alerts omit names and message text. Turn off push in the bell or sign out on that device to remove the subscription from DZN. Delivery stops when your session expires and expired records are removed during routine cleanup.</p>
         <p>Global Chat is public. Direct messages and private groups require an accepted invitation. Invitations expire after seven days. Members can forward copies elsewhere. New group members can see earlier messages still visible in the group.</p>
         <p>DZN automatically checks messages for spam, abuse and other rule violations. We do not routinely read conversations. Only the DZN platform owner can search the full chat archive, including private chats. The owner uses that access only to investigate a report and may review related messages for context.</p>
         <p>We keep original messages, deleted messages and versions captured when reported for up to 30 days from the time the message was sent. Deleting a message removes it from the conversation. Copies already forwarded may still be visible in other chats. See <a className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#chat">chat terms and reporting</a>.</p>
