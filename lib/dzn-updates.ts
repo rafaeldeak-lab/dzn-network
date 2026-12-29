@@ -25,6 +25,15 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     href: "/player",
   },
   {
+    id: "comms-personal-tags",
+    publishedAt: "2026-12-28",
+    audience: "Players",
+    category: "Community",
+    title: "Tag someone in DZN Comms",
+    summary: "Type @ and pick a name in Global Chat or a private chat. Find messages for you under Mentions. Tag up to two people per message and three per minute, each person once.",
+    href: "/community",
+  },
+  {
     id: "server-vault-network-scenes",
     publishedAt: "2026-12-28",
     audience: "Everyone",

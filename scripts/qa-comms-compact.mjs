@@ -9,7 +9,7 @@ const browser=await chromium.launch({headless:true});
 const slug="group-88792012-9a4a-4613-9397-3caf68494076";
 const group={name:"Night patrol",kind:"private_group",slug,visibility:"private_group",description:"Private group",current_user_member_role:"owner"};
 const texts=["Heading up to the airfield.","Is the road clear?","All clear at the bridge.","Meet you at the red barn.","Found a spare helmet.","Anyone need a lift?"];
-const speakers=["Rook","Bluejay","Northstar","Scout","Blaze","Pine"];
+const speakers=["Rook","Bluejay","Northstar","Scout","w.a.r.lord.","Pine"];
 try {
 for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],[1440,940],[360,604],[393,660],[1024,768]]){
   const mobile=width<=900;
@@ -17,12 +17,17 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
   const page=await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile});
   page.setDefaultTimeout(3500);
   const errors=[];
+  const sent=[];
   page.on("pageerror",e=>errors.push(e.message));
   let release;
   await page.route("**/*",route=>{
     const req=route.request();
     const {pathname,searchParams}=new URL(req.url());
     if(req.method()==="HEAD")return route.fulfill({status:200,body:""});
+    if(req.method()==="POST" && pathname==="/api/comms/messages"){
+      sent.push(req.postDataJSON());
+      return route.fulfill({status:201,json:{ok:true,code:"MESSAGE_SENT",message_id:"qa-send",replayed:false}});
+    }
     if(req.method()==="POST" && ["/api/comms/presence","/api/player/vault"].includes(pathname))return route.fulfill({json:{ok:true}});
     if(req.method()!=="GET"){errors.push("Unexpected write to "+pathname);return route.abort();}
     if(pathname==="/api/comms/message-history"){
@@ -36,6 +41,8 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
       f.messages=Array.from({length:20},(_,i)=>({...f.messages[0],id:"local-"+i,author_display_name:speakers[i%6],body:texts[i%6],created_at:"2026-12-25 18:"+String(10+i)+":00"}));
       Object.assign(f.feature_flags,{reactions_enabled:true,reactions_write_enabled:true,reactions_custom_emoji_enabled:true,reactions_custom_emoji_write_enabled:true,self_delete_enabled:true});
       f.messages.forEach((m,i)=>{
+        if(i===17)Object.assign(m,{body:"Need a ride @Rook?",tagged:true,mentioned_me:true});
+        if(i===18)Object.assign(m,{body:"Coming @Scout",tagged:true,mentioned_me:false});
         if(mixed && i%3===0)m.body="I can bring the supplies to the old barn. Anyone around the northern edge of the village?";
         if(mixed && i%4===0)m.author_display_name="VeryLongSurvivorName123456789";
         m.reactions={revision:"sample",available_reactions:[],counts:mixed && i%4===0?[{key:"emoji:1f44d",emoji:"👍",label:"Emoji",count:2,current_user_reacted:false}]:[]};
@@ -44,7 +51,7 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
     }
     if(pathname==="/api/comms/conversations"){
       if(searchParams.has("members"))return route.fulfill({json:{roster:[{key:"1",name:"Rook",self:true,role:"owner"},{key:"2",name:"Scout",self:false,role:"member"}]}});
-      return route.fulfill({json:{ok:true,rooms:[{slug:"global-chat",name:"Global Chat"},{...group,members:"Rook, Scout",activity:"2026-12-25 18:45:00"}],requests:[],release}});
+      return route.fulfill({json:{ok:true,me:"Rook",rooms:[{slug:"global-chat",name:"Global Chat"},{...group,members:"Rook, Scout",activity:"2026-12-25 18:45:00"}],requests:[],release}});
     }
     if(pathname==="/api/auth/me")return route.fulfill({json:{ok:true,authenticated:true}});
     if(pathname==="/api/dzn-pulse/config")return route.fulfill({json:{ok:true,dznPulseEnabled:true}});
@@ -74,6 +81,40 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
     assert.ok(metrics.composer<=height);
     assert.ok(metrics.visible>=(mixed?4:height<450?3:height<600?5:7));
     assert.equal(await page.locator("#dzn-assist").count(),0);
+    const input=page.getByLabel("Message",{exact:true});
+    const people=page.getByRole("listbox",{name:"People to tag"});
+    await input.fill("Sick Website @Wa");
+    const option=people.getByRole("option",{name:"@w.a.r.lord.",exact:true});
+    await option.waitFor();
+    const rect=await option.boundingBox();
+    assert.ok(rect.x>=0 && rect.y>=0 && rect.x+rect.width<=width && rect.y+rect.height<=(await input.boundingBox()).y);
+    if(process.env.MENTION_SCREEN)await page.screenshot({path:"../mt28-mentions-"+width+".png"});
+    if(mobile)await option.tap();else await input.press("Enter");
+    assert.equal(await input.inputValue(),"Sick Website @w.a.r.lord. ");
+    assert.equal(sent.length,0);
+    await input.fill("@");
+    await people.waitFor();
+    assert.equal(await people.getByText("@Rook").count(),0);
+    await input.press("ArrowDown");
+    const selected=await people.locator('[aria-selected="true"] span').innerText();
+    await input.press("Tab");
+    assert.equal(await input.inputValue(),selected+" ");
+    await input.fill("Reach me at name@Wa");
+    assert.equal(await people.count(),0);
+    await input.fill("@everyone");
+    await tap("Send message");
+    await page.getByText(/Group and role tags are disabled/).waitFor();
+    assert.equal(sent.length,0);
+    await input.fill("@Wa");
+    await input.press("Escape");
+    assert.equal(await people.count(),0);
+    await input.fill("Hey @Wa");
+    await input.press("Enter");
+    await input.press("Enter");
+    await page.waitForFunction(()=>!document.querySelector('textarea[aria-label="Message"]').value);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].body,"Hey @w.a.r.lord. ");
+    assert.equal(sent[0].channelSlug,"global-chat");
     if(mobile){
       await log.getByRole("article").last().locator("div").getByText("Is the road clear?",{exact:true}).last().dispatchEvent("touchstart");
       await page.getByRole("dialog",{name:"Message actions"}).waitFor();
@@ -91,7 +132,8 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
     assert.equal(await button("Favourite GG good game win").getAttribute("aria-pressed"),"true");
     await tap("Stickers");await tap("Base camp");
     assert.equal(await page.getByLabel("Message",{exact:true}).inputValue(),"[Sticker:camp]");
-    await button("Player details for Bluejay").last().click();await button("Mention").waitFor();await tap("Close");
+    await button("Player details for Bluejay").last().click();await tap("Mention");
+    assert.match(await input.inputValue(),/@Bluejay /);
     const policyLink=page.getByRole("dialog").getByRole("link",{name:/Chat terms & privacy/});
     async function checkChatTerms(){
       await policyLink.waitFor();
