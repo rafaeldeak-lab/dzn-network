@@ -41,6 +41,8 @@ permissions:
 
 jobs:
   dzn-pulse-preview:
+    # Preview uploads remain disabled until their production-data boundary is enforced externally.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}

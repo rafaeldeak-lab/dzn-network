@@ -109,6 +109,18 @@ function workflowJobBlock(source: string, job: string) {
   return nextJob === -1 ? rest : rest.slice(0, nextJob);
 }
 
+for (const [file, job] of [
+  ["dzn-discord-control-phase-2a-preview.yml", "discord-control-phase-2a-preview"],
+  ["dzn-discord-control-preview.yml", "discord-control-preview"],
+  ["dzn-discord-server-announcements-preview.yml", "discord-server-announcements-preview"],
+  ["dzn-owner-console-preview.yml", "owner-console-preview"],
+  ["dzn-pulse-preview.yml", "dzn-pulse-preview"],
+  ["dzn-server-advertising-preview.yml", "server-advertising-preview"],
+  ["dzn-server-lifecycle-preview.yml", "server-lifecycle-preview"],
+] as const) {
+  assert.match(workflowJobBlock(read(`${githubWorkflowDirectory}/${file}`), job), /^    if: \$\{\{ false \}\}\r?$/m, `${file} must remain disabled`);
+}
+
 type AutoUpdateEventContext = {
   eventName: string;
   confirmProductionUpdates?: string;
