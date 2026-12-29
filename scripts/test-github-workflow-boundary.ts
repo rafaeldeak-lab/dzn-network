@@ -1490,6 +1490,14 @@ assert.equal(archiveWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN
 assert.ok(archiveWorkflow.indexOf("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN") > archiveWorkflow.indexOf("    steps:"));
 assert.ok(archiveWorkflow.includes('"$GITHUB_REF" = "refs/heads/main"') && archiveWorkflow.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
 assert.doesNotMatch(archiveWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+const advertisingRolloutWorkflow = read(".github/workflows/dzn-server-advertising-production-rollout.yml");
+assert.equal(countOccurrences(advertisingRolloutWorkflow, '"$(git rev-parse HEAD)" = "$GITHUB_SHA"'), 2);
+assert.ok(advertisingRolloutWorkflow.includes('git merge-base --is-ancestor "${EXPECTED_SERVER_ADVERTISING_SHA}" HEAD'));
+assert.ok(advertisingRolloutWorkflow.includes('$(git rev-parse "HEAD:${FEATURE_MIGRATION_PATH}")'));
+assert.ok(advertisingRolloutWorkflow.includes('$(git hash-object "${FEATURE_MIGRATION_PATH}")'));
+assert.doesNotMatch(advertisingRolloutWorkflow, /git (?:show|fetch).*FEATURE_BRANCH/);
+assert.doesNotMatch(advertisingRolloutWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+assert.ok(advertisingRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_READ_CF_TOKEN") && advertisingRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN"));
 for (const source of [protectedRouteAuthRepairWorkflow, productionDiscordAuthRepairWorkflow]) {
   const stepsStart = source.indexOf("    steps:");
   for (const credential of ["secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN", "secrets.DZN_CRON_SECRET", "secrets.SYNC_CRON_SECRET"]) {
