@@ -1352,6 +1352,16 @@ assert.equal(dznDiscordServerAnnouncementsProductionRolloutWorkflow.includes("co
 assert.equal(dznDiscordServerAnnouncementsProductionRolloutWorkflow.includes("https://discord.com/api/v10/channels"), false);
 
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("name: DZN Production Read-Only Diagnostics"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("environment: dzn-production"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("${GITHUB_REF}"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes('"$(git rev-parse HEAD)" != "${GITHUB_SHA}"'), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("secrets.DZN_PROTECTED_PAGES_READ_CF_TOKEN"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("secrets.DZN_PROTECTED_D1_READ_CF_TOKEN"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("secrets.CLOUDFLARE_API_TOKEN"), false);
+assert.doesNotMatch(dznProductionReadonlyDiagnosticsWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+for (const [step, credential] of [["Cloudflare Pages read-only inspection", "DZN_PROTECTED_PAGES_READ_CF_TOKEN"], ["D1 read-only verification", "DZN_PROTECTED_D1_READ_CF_TOKEN"]]) {
+  assert.ok(dznProductionReadonlyDiagnosticsWorkflow.replace(/\r\n/g, "\n").includes(`- name: ${step}\n        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.${credential} }}`), `${step} must receive only its dedicated credential`);
+}
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("\n  push:"), false);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("\n  schedule:"), false);
@@ -1372,13 +1382,14 @@ assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("production_pages
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("production_db_name must equal dzn_network_db"), true);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Refusing preview Pages project."), true);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Refusing preview D1 database."), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Missing Cloudflare read credential."), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Missing protected Pages read credential."), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Missing protected D1 read credential."), true);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Missing CLOUDFLARE_ACCOUNT_ID."), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN"), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN"), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_PULSE_PRODUCTION_TOKEN"), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_API_TOKEN_FALLBACK"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN"), false);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN"), false);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_PULSE_PRODUCTION_TOKEN"), false);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), false);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_API_TOKEN_FALLBACK"), false);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("echo \"${DIAGNOSTIC_CF_TOKEN}\""), false);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("echo \"$DIAGNOSTIC_CF_TOKEN\""), false);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("\"test:github-workflows\""), true);
