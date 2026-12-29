@@ -18,12 +18,20 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
   page.setDefaultTimeout(3500);
   const errors=[];
   const sent=[];
+  let mentions=[];
+  const reads=[];
   page.on("pageerror",e=>errors.push(e.message));
   let release;
   await page.route("**/*",route=>{
     const req=route.request();
     const {pathname,searchParams}=new URL(req.url());
     if(req.method()==="HEAD")return route.fulfill({status:200,body:""});
+    if(req.method()==="POST" && pathname==="/api/comms/conversations" && req.postDataJSON().action==="read-mentions"){
+      const {messageIds}=req.postDataJSON();
+      reads.push(...messageIds);
+      mentions=mentions.filter(item=>!messageIds.includes(item.id));
+      return route.fulfill({json:{ok:true}});
+    }
     if(req.method()==="POST" && pathname==="/api/comms/messages"){
       sent.push(req.postDataJSON());
       return route.fulfill({status:201,json:{ok:true,code:"MESSAGE_SENT",message_id:"qa-send",replayed:false}});
@@ -47,11 +55,17 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
         if(mixed && i%4===0)m.author_display_name="VeryLongSurvivorName123456789";
         m.reactions={revision:"sample",available_reactions:[],counts:mixed && i%4===0?[{key:"emoji:1f44d",emoji:"👍",label:"Emoji",count:2,current_user_reacted:false}]:[]};
       });
+      const target=searchParams.get("mention");
+      if(target){
+        if(target==="removed")return route.fulfill({status:404,json:{ok:false}});
+        if((target==="crew-tag")!==(f.channel.slug===slug))errors.push("Wrong room for "+target);
+        Object.assign(f.messages[9],{id:target,body:"Join us @Rook",tagged:true,mentioned_me:true});
+      }
       return route.fulfill({json:f});
     }
     if(pathname==="/api/comms/conversations"){
       if(searchParams.has("members"))return route.fulfill({json:{roster:[{key:"1",name:"Rook",self:true,role:"owner"},{key:"2",name:"Scout",self:false,role:"member"}]}});
-      return route.fulfill({json:{ok:true,me:"Rook",rooms:[{slug:"global-chat",name:"Global Chat"},{...group,members:"Rook, Scout",activity:"2026-12-25 18:45:00"}],requests:[],release}});
+      return route.fulfill({json:{ok:true,me:"Rook",rooms:[{slug:"global-chat",name:"Global Chat"},{...group,members:"Rook, Scout",activity:"2026-12-25 18:45:00"}],requests:[],release,mentions}});
     }
     if(pathname==="/api/auth/me")return route.fulfill({json:{ok:true,authenticated:true}});
     if(pathname==="/api/dzn-pulse/config")return route.fulfill({json:{ok:true,dznPulseEnabled:true}});
@@ -203,6 +217,54 @@ for(const [width,height] of [[390,640],[320,568],[412,846],[844,390],[820,1180],
       assert.match(await terms.innerText(),/up to 30 days/i);
       assert.match(await terms.innerText(),/only to investigate a report/i);
       assert.equal(await terms.getByRole("link").getAttribute("href"),"/terms#chat");
+    }
+    if([320,390,844,1440].includes(width)){
+      const activate=locator=>mobile?locator.tap():locator.click();
+      const toast=page.getByRole("button",{name:/You were mentioned/});
+      const checkJump=async(id,room)=>{
+        const row=page.locator("#chat-"+id+"[data-mention-target=true]");
+        await row.waitFor();
+        await page.waitForFunction(id=>document.activeElement?.id==="chat-"+id,id);
+        assert.equal(new URL(page.url()).hash,"#"+room+"/mention/"+id);
+        const box=await row.boundingBox(),rail=await log.boundingBox();
+        assert.ok(box.y>=rail.y-1 && box.y+box.height<=rail.y+rail.height+1 && box.y+box.height<=height && box.x+box.width<=width,JSON.stringify({width,box,rail}));
+        assert.equal(await page.evaluate(()=>document.body.scrollWidth>innerWidth),false);
+        if(process.env.TAG_SCREEN)await page.screenshot({path:"../ping29-"+id+"-"+width+".png"});
+      };
+      await page.evaluate(()=>localStorage.setItem("dzn.chat.alerts","priority"));
+      await page.goto("http://localhost/community#global-chat");
+      await page.reload();
+      await button("Choose GIF").waitFor();
+      await input.fill("Draft for later");
+      mentions=[{slug:"global-chat",id:"public-tag",created_at:"2026-12-29 09:30:00"},{slug,id:"crew-tag",created_at:"2026-12-29 09:27:30"}];
+      await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+      await toast.waitFor();
+      if(process.env.TAG_SCREEN)await page.screenshot({path:"../ping29-toast-"+width+".png"});
+      await activate(toast);
+      await checkJump("public-tag","global-chat");
+      assert.equal(await input.inputValue(),"Draft for later");
+      await activate(button("Notification settings"));
+      const list=page.getByRole("region",{name:"Unread mentions"});
+      await activate(list.getByRole("button",{name:/Night patrol/}));
+      await checkJump("crew-tag",slug);
+      await activate(button("Jump to latest"));
+      await page.locator("#chat-crew-tag").waitFor({state:"detached"});
+      assert.deepEqual(reads,["public-tag","crew-tag"]);
+      await page.goto("http://localhost/community#global-chat/mention/removed");
+      await button("Dismiss mention notice").waitFor();
+      assert.equal(await page.locator("[data-mention-target=true]").count(),0);
+      assert.equal(reads.length,2);
+      mentions=[{slug:"global-chat",id:"pulse-tag",created_at:"2026-12-29 09:37:00"}];
+      await page.evaluate(()=>localStorage.setItem("dzn.chat.alerts","mute"));
+      await page.goto("http://localhost/terms");
+      const menu=page.locator("summary.dzn-header-menu-button");
+      if(await menu.isVisible())await menu.click();
+      await page.locator('[data-dzn-pulse-bell][aria-label*="1 unread"]').click();
+      assert.equal(await toast.count(),0);
+      await activate(list.getByRole("button",{name:/Global Chat/}));
+      await checkJump("pulse-tag","global-chat");
+      assert.equal(sent.length,1,"Opening alerts never posts messages.");
+      console.log("Verified mention pop-up, missed tags, exact focus, stale link, draft and muted site bell",width);
     }
     assert.deepEqual(errors,[]);
   } catch(error) {

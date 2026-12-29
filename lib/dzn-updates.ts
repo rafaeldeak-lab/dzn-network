@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "comms-mention-alerts",
+    publishedAt: "2026-12-29",
+    audience: "Players",
+    category: "Community",
+    title: "Jump straight to your mentions",
+    summary: "Tap a mention alert to see the exact message highlighted in its conversation. Missed a tag? Open the bell in DZN Comms or DZN Pulse to find unread mentions.",
+    href: "/community",
+  },
+  {
     id: "player-link-status-and-handle-sharing",
     publishedAt: "2026-12-29",
     audience: "Players",

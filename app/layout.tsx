@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import { NavigationProgress } from "@/components/site/navigation-progress";
 import { DznCommsLauncher } from "@/components/comms/dzn-comms-launcher";
+import { MentionProvider } from "@/components/comms/mention-alerts";
 import { BetaStatusBanner } from "@/components/dzn/beta-status-banner";
 import { SiteHeaderRoot } from "@/components/site-header";
 import "./globals.css";
@@ -39,12 +40,14 @@ export default function RootLayout({
         <Suspense fallback={null}>
           <NavigationProgress />
         </Suspense>
-        <SiteHeaderRoot />
-        <div className="dzn-app-content">
-          <BetaStatusBanner />
-          {children}
-          <DznCommsLauncher />
-        </div>
+        <MentionProvider>
+          <SiteHeaderRoot />
+          <div className="dzn-app-content">
+            <BetaStatusBanner />
+            {children}
+            <DznCommsLauncher />
+          </div>
+        </MentionProvider>
       </body>
     </html>
   );

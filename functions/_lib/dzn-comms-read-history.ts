@@ -117,7 +117,7 @@ export async function handleDznCommsMessageHistoryRequest(request: Request, env:
       { status: 400, headers: noStoreForErrorHeaders() },
     );
   }
-  const cursor = decodeHistoryCursor(url.searchParams.get("cursor"));
+  let cursor = decodeHistoryCursor(url.searchParams.get("cursor"));
   if (url.searchParams.has("cursor") && !cursor) {
     return json(
       { ok: false, code: "INVALID_CURSOR", message: "The message-history cursor is invalid." },
@@ -148,6 +148,27 @@ export async function handleDznCommsMessageHistoryRequest(request: Request, env:
   }
   if (!channel || channel.visibility === "support_private") return unavailableChannel();
 
+  const mention = url.searchParams.get("mention");
+  if (mention !== null) {
+    if (!user) return authenticationRequired();
+    if (cursor || before || !/^[\w-]{1,120}$/.test(mention)) return unavailableChannel();
+    // Find the exclusive upper bound for a normal history page centred on
+    // the recipient's message. Use the same timestamp/id ordering as pagination.
+    const anchor = await db.prepare(`SELECT m.created_at FROM dzn_comms_messages m
+      JOIN dzn_comms_mentions t ON t.message_id=m.id
+      WHERE m.channel_id=? AND m.id=? AND t.recipient_user_id=? AND m.visibility_state='visible'
+        AND julianday(m.expires_at)>julianday('now')`)
+      .bind(channel.id,mention,user.id).first<{created_at:string}>();
+    if (!anchor) return unavailableChannel();
+    const after = await db.prepare(`SELECT id, created_at FROM dzn_comms_messages
+      WHERE channel_id=? AND visibility_state NOT IN ('deleted','expired')
+        AND (expires_at IS NULL OR expires_at='' OR julianday(expires_at)>julianday('now'))
+        AND length(id) BETWEEN 1 AND 120
+        AND (julianday(created_at), id) > (julianday(?), ?)
+      ORDER BY julianday(created_at), id LIMIT 1 OFFSET ?`)
+      .bind(channel.id,anchor.created_at,mention,Math.floor(limit/2)).first<{id:string;created_at:string}>();
+    if (after) cursor = { createdAt:after.created_at, messageId:after.id };
+  }
 
   const rows = await readMessages(
     db,
@@ -176,6 +197,7 @@ export async function handleDznCommsMessageHistoryRequest(request: Request, env:
     ? await readMembership(db, channel.id, user!.id)
     : membership;
   if (channel.visibility === "private_group" && !finalMembership) return accessDenied();
+  if (mention && !messages.some(m=>m.id===mention && m.mentioned_me)) return unavailableChannel();
 
   return json(
     {
