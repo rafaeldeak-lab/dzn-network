@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "feature-explorer-artwork-refresh",
+    publishedAt: "2026-12-29",
+    audience: "Everyone",
+    category: "Website",
+    title: "See DZN features in action",
+    summary: "Watch short screen tours of Player Hub, server owner tools, network stats, community support and the Games Hub maintenance page. The tours use example data.",
+    href: "/#features",
+  },
+  {
     id: "automatic-playstation-stat-links",
     publishedAt: "2026-12-29",
     audience: "Players",
