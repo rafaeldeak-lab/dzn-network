@@ -329,7 +329,7 @@ assert.equal(admWorkerDeployWorkflow.includes("name: DZN ADM Worker Deploy"), tr
 assert.equal(admWorkerDeployWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(admWorkerDeployWorkflow.includes("\n  push:"), false);
 assert.equal(admWorkerDeployWorkflow.includes("\n  schedule:"), false);
-assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}"), true);
+assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}"), true);
 assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(admWorkerDeployWorkflow.includes("wrangler.adm-sync.toml"), true);
 assert.equal(admWorkerDeployWorkflow.includes("dzn-adm-sync-worker"), true);
@@ -710,7 +710,15 @@ assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("release/dzn-runti
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("be250c5e4732565e24e1ef3dad68c121b6f11b5a"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED: \"false\""), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED must remain false."), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("environment: dzn-production"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("secrets.CLOUDFLARE_API_TOKEN"), false);
+for (const workerWorkflow of [".github/workflows/dzn-adm-worker-deploy.yml", ".github/workflows/dzn-auto-update-worker-deploy.yml"]) {
+  const source = read(workerWorkflow);
+  assert.equal(source.includes("environment: dzn-production"), true, `${workerWorkflow} must require the protected environment`);
+  assert.equal(source.includes("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), true, `${workerWorkflow} must use the dedicated worker credential`);
+  assert.equal(source.includes("secrets.CLOUDFLARE_API_TOKEN"), false, `${workerWorkflow} must not use the repository-wide credential`);
+}
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("echo \"${ROLLOUT_CF_TOKEN}\""), false);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("echo \"$ROLLOUT_CF_TOKEN\""), false);
