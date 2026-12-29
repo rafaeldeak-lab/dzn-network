@@ -14,6 +14,7 @@ function nextStep(info: LinkSummary) {
   if (state === "required") return ["DayZ name needed", "Save main name", "/player/main-account"];
   if (mismatch) return ["Saved name differs from your confirmed PSN", "Check name", "/player/main-account"];
   if (verification === "expired") return [state === "linked" ? "Stats linked · PSN check expired" : "PSN check expired", "Recheck PSN", fair + "#psn"];
+  if (info.waiting) return ["PlayStation confirmed · Waiting for server activity", "View automatic link", game];
   if (state === "pending") return ["Game link pending review", "View request", game];
   if (state === "linked") return ["Stats linked · Fair Play incomplete", "Check Fair Play", fair];
   if (verification === "confirmed") return ["PlayStation confirmed · Stats not linked", "Match server stats", game];

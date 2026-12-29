@@ -14,4 +14,5 @@ export type LinkSummary = {
   name: string | null;
   verification: "review" | "verified" | "confirmed" | "expired" | "missing";
   mismatch: boolean;
+  waiting?: boolean;
 };

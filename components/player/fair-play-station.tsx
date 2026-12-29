@@ -11,7 +11,7 @@ import { useActiveProof } from "./use-active-proof";
 import { GameLinkGuide } from "./game-link-guide";
 import s from "./fair-play-station.module.css";
 
-type Status={tier:"Trusted"|"Verified"|"Explorer"|"Review";days:number;seconds?:number;connected?:number;handle?:string;previous?:string;pending?:number;proofExpires?:string|null;checked_at?:string};
+type Status={tier:"Trusted"|"Verified"|"Explorer"|"Review";days:number;seconds?:number;connected?:number;handle?:string;previous?:string;pending?:number;proofExpires?:string|null;checked_at?:string;waiting?:string[]};
 type Pilot={serverId:string;server:string;players:number;samples:number;latest?:string;synced?:string;failures:number;expires?:number;
   match?:{name:string;kills:number;deaths:number;pvp:number;suicides:number;joins:number;observations:number;lastSeen?:string}};
 type Panel={servers:PlayerServer[]|null;status:Status;pilot?:Pilot;cases:{id:string;kind:string;created_at:string;decision?:string;detail:string;response?:string}[];
@@ -217,6 +217,7 @@ function PlayStation({status:t,busy,send,server}:{status:Status;busy:boolean;sen
   const verified=t.tier==="Verified"||t.tier==="Trusted";
   const hasCode=useActiveProof(t.proofExpires);
   const step=verified?3:!t.connected?0:t.previous||t.pending?2:1;
+  const waiting=step===1 && t.waiting?.find(slug=>!server || server.slug===slug);
   if(t.tier==="Review")return <div className={s.enter}><h2><ShieldCheck/>Under review</h2>
     <p>Check My cases or request an appeal in Get help.</p>
     <Link href={profile} className={s.secondary}>View linked servers <ArrowRight/></Link>
@@ -224,12 +225,14 @@ function PlayStation({status:t,busy,send,server}:{status:Status;busy:boolean;sen
   return <div className={s.enter}>
     <h2><Gamepad2/> PlayStation</h2>
     <div className={s.steps}>{["Connect","Find player",verified?"Verified":"Verify"].map((v,i)=><span data-done={step>i} aria-current={step===i?"step":undefined} key={v}><b>{step>i?<Check/>:i+1}</b>{v}</span>)}</div>
-    {step < 2 && <GameLinkGuide mode="standard" confirmed={step===1} fairPlay/>}
+    {step < 2 && !waiting && <GameLinkGuide mode="standard" confirmed={step===1} fairPlay/>}
     {step===0?<><p><strong>Discord signed in.</strong> {t.handle ? "Your PlayStation check needs renewing." : "PlayStation hasn’t been confirmed yet."}</p>
       <p>In Discord, open Settings → Connections → PlayStation Network. Sign in with your main PSN, then return here. Authorise DZN to read your connections. This keeps your existing DZN login.</p>
       <a href={oauth("psn",server?.id)} className={s.cta}><ShieldCheck/> Check PSN with Discord <ArrowRight/></a></>:
       <><p className={s.success}><BadgeCheck/>{t.handle} · {verified?"DayZ stats linked":"PSN confirmed"}</p>
-        {step===1&&<><p>{server?"Open your game account to match your recent DayZ activity on this server.":"Choose a server you’ve played on. A unique match with recent DayZ activity links automatically."}</p>
+        {waiting&&<><p>Waiting for server activity. Play with your confirmed PSN and we’ll notify you in DZN when your stats link. No need to submit again.</p>
+          <Link href={"/player/profile?gameServer="+encodeURIComponent(waiting)+"#game-account"} className={s.cta}>View automatic link <ArrowRight/></Link></>}
+        {step===1&&!waiting&&<><p>{server?"Open your game account to match your recent DayZ activity on this server.":"Choose a server and press Link my stats once. DZN can keep checking while you play."}</p>
           <Link href={profile} className={s.cta}>{server?"Link my stats":"Find my server"} <ArrowRight/></Link></>}
         {step===2&&(!t.previous||!hasCode)&&<>
           <p>{t.previous?"A reviewer needs to check this link. If you haven’t heard from them, open Get help.":"Check your request for updates or retry after the next server sync."}</p>

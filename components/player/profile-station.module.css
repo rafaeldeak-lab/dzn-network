@@ -152,6 +152,19 @@
 .options button[aria-pressed=true]{background:#153647;border-color:#74edff}
 .chip{font-size:10px;letter-spacing:.02em;padding:4px 7px;color:#bcffac}
 .linkForm button[type=submit]{border-radius:10px;min-height:46px;font-size:14px;text-transform:none}
+.waiting,.waitRow{margin-top:14px;padding:14px;background:#0c2432;border:1px solid #60dced47;border-radius:12px;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+.waiting h4,.waitRow{display:flex;align-items:center;gap:8px;color:var(--accent);font-weight:750}
+.waiting svg,.waitRow svg{flex:none}
+.waiting p{margin:10px 0;color:#d2e1eb}
+.waiting strong{color:#fff}
+.waiting{scroll-margin-top:150px}
+@media (max-height:650px) {
+  .tabs:has(+ .panels>div:not([hidden]) .waiting){position:static}
+  .waiting{scroll-margin-top:80px}
+}
+.waiting small{display:block;color:var(--dim)}
+.waiting button,.waiting a{display:inline-flex;align-items:center;min-height:44px;margin:6px 14px 0 0;font-size:13px;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.waiting button{color:#d2e1eb}
 .pilot{background:linear-gradient(110deg,#12352d,#0d2228);border:1px solid #8cebc64a;border-radius:12px;padding:16px;animation:rise .3s}
 .pilot a{display:inline-flex;align-items:center;justify-content:center;width:100%;margin-top:12px}
 .hint a{color:var(--accent);font-weight:700;text-decoration:underline}

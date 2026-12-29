@@ -15,6 +15,8 @@ try {
     page.setDefaultTimeout(6500);
     const errors = [];
     let verification="missing", sent=0, links=0, state="declared", guideRequests=0;
+    let waiting=false, requests=0, notice=false;
+    const wait={id:"11111111-1111-1111-1111-111111111111",public_slug:"coast",server_name:"Coast Survival",expires_at:"2027-01-20 18:00:00"};
     page.on("pageerror",e=>errors.push(e.message));
     const server = {server_name:"Coast Survival",public_slug:"coast",platform:"PlayStation",linked_server_id:"map-1"};
     await page.route("**/*",route=>{
@@ -24,7 +26,7 @@ try {
       if(pathname.startsWith("/guides/")) guideRequests++;
       const reply=data=>route.fulfill({json:{ok:true,...data}});
       if(pathname==="/api/auth/me") return reply({authenticated:true,user:{id:"test",username:"Robin"},linkedServers:[]});
-      if(pathname==="/api/player/main-account") return reply({state,name:"Ranger",verification,next:"/player"});
+      if(pathname==="/api/player/main-account") return reply({state,name:"Ranger",verification,waiting,next:"/player"});
       if(pathname==="/api/player/profile/privacy") return reply({settings:{public_profile_enabled:true},public_profile_status:"published",
         public_profile_handle:"robin-qa",public_profile_href:"/players/robin-qa",
         sections:[{key:"public_profile_enabled",label:"Public profile",enabled:true}],fairness_boundary:[]});
@@ -45,14 +47,25 @@ try {
       if(pathname==="/api/public/servers")return reply({servers:[server]});
       if(pathname==="/api/player/game-identities"){
         if(request.method()==="POST"){
+          if(request.postDataJSON().action==="cancel_wait"){
+            assert.equal(request.postDataJSON().wait_id,wait.id);
+            waiting=false;
+            return reply({message:"Automatic linking cancelled."});
+          }
           if(request.postDataJSON().player_reference!=="Ranger"||request.postDataJSON().server_slug!=="coast") errors.push("Wrong player or server");
-          links++;state="linked";verification="verified";
-          return reply({message:"PSN matched. Your stats are linked."});
+          requests++;
+          waiting=true;
+          return route.fulfill({status:202,json:{ok:true,waiting:true,message:"Waiting for server activity."}});
         }
-        return reply({source:"player_game_identity_links",servers:[],console_name:verification==="missing"?null:"Ranger",
+        return reply({source:"player_game_identity_links",servers:[],waits:waiting?[wait]:[],console_name:verification==="missing"?null:"Ranger",
           active_links:links?[{...server,id:"link",player_id:"***",verified_source:"discord_psn",player_name:"Ranger"}]:[],claims:[],boundary:""});
       }
-      if(pathname.startsWith("/api/dzn-pulse/")) return reply({unreadCount:0,notifications:[],items:[],popups:[]});
+      if(pathname==="/api/dzn-pulse/config")return reply({dznPulseEnabled:true});
+      if(pathname==="/api/dzn-pulse/notifications/auto-notice/read"){notice=false;return reply({})}
+      if(pathname.startsWith("/api/dzn-pulse/")) return reply({unreadCount:notice?1:0,notifications:[],items:notice?[{
+        id:"auto-notice",type:"player_link_approved",title:"Your DayZ stats are linked",body:"Your stats matched on Coast Survival.",
+        action_url:"/player/profile?gameServer=coast#game-account"
+      }]:[],popups:[]});
       if(pathname.startsWith("/api/")) return route.fulfill({status:503,json:{ok:false}});
       const file=resolve(root,"."+(pathname==="/"?"/index.html":pathname+(request.isNavigationRequest()?".html":"")));
       // A 200 response to a Range request makes the video unseekable in Chrome.
@@ -130,12 +143,42 @@ try {
     await panel.getByText(/Start at step 4 to match/).waitFor();
     await button(/How to link PlayStation stats/).click();
     await button("Link my stats").click();
+    const cancel=button("Cancel automatic link");
+    await cancel.waitFor();
+    await panel.getByText(/No kills needed/).waitFor();
+    await region.getByText(/Waiting for server activity/).waitFor();
+    const heading=panel.getByRole("heading",{name:"Waiting for server activity"});
+    assert.ok(await heading.evaluate(h=>{
+      const r=h.getBoundingClientRect();
+      return h.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }),"Waiting instructions covered by navigation at "+width);
+    assert.equal(await button("Link my stats").count(),0);
+    await check("waiting");
+    await go(game);
+    await cancel.waitFor();
+    assert.equal(requests,1);
+    await cancel.click();
+    await panel.getByText("Automatic linking cancelled.").waitFor();
+    await button("Link my stats").click();
+    await cancel.waitFor();
+    assert.equal(requests,2);
+    waiting=false;links=1;state="linked";verification="verified";
+    await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
     await panel.getByText(/Stats already linked/).waitFor();
     await region.getByText(/DayZ verified/).waitFor();
+    assert.equal(requests,2,"Finishing a saved wait must never resubmit a claim");
     assert.equal(links,1);
     assert.equal(await button(/How to link PlayStation stats/).count(),0);
     assert.equal(await button("Link my stats").count(),0);
     await check("verified");
+    notice=true;
+    await go("/player/profile#profile-settings");
+    await button(/View game account/).waitFor();
+    await check("link-notice");
+    await button(/View game account/).click();
+    await page.waitForURL(origin+"/player/profile?gameServer=coast#game-account");
+    await panel.getByText(/Stats already linked/).waitFor();
+    assert.equal(notice,false,"Opening the confirmation must mark it read");
     await go("/player");
     await button(/Share handle with/).click();
     await page.getByRole("combobox",{name:"Choose a server"}).selectOption("map-1");
@@ -153,6 +196,6 @@ try {
     assert.equal(sent,1);
     await check("privacy");
     await page.close();
-    console.log(width,"sign-in, server selection, missing PSN, fabricated result, verified, preview, send, cooldown and privacy OK");
+    console.log(width,"sign-in, server selection, missing PSN, fabricated result, wait, cancel, automatic match, preview, send, cooldown and privacy OK");
   }
 } finally {await browser.close();}

@@ -984,7 +984,8 @@ function AccountDecisionPopupManager() {
       retries: 0,
       timeoutMs: 8000,
     }).catch(() => undefined);
-    navigateToInternal(isPlayerLinkDecision(current.type) ? "/player/profile#game-account" : current.action_url || "/player/profile#game-account");
+    const serverLink = current.action_url && /^\/player\/profile\?gameServer=[a-z0-9_-]{1,96}#game-account$/i.test(current.action_url);
+    navigateToInternal(serverLink && current.action_url ? current.action_url : "/player/profile#game-account");
   }
 
   return (

@@ -1,4 +1,5 @@
 import { playerServers } from "../../_lib/player-server-options";
+import { cancelPlayerLinkWait, playerLinkWaits, waitForPlayerActivity } from "../../_lib/player-link-waits";
 import { xboxRental } from "../../_lib/fair-xbox";
 import { ensureMockUser, getSessionUser } from "../../_lib/db";
 import { json, methodNotAllowed, readBoundedJson } from "../../_lib/http";
@@ -12,6 +13,8 @@ import { dispatchQueuedOwnerRequestNotifications } from "../../_lib/player-game-
 import type { Env, PagesFunction, SessionUser } from "../../_lib/types";
 
 type ClaimBody = {
+  action?: unknown;
+  wait_id?: unknown;
   linked_server_id?: unknown;
   server_id?: unknown;
   public_slug?: unknown;
@@ -39,7 +42,8 @@ async function handleGet(request: Request, env: Env) {
   const [identity, servers] = await Promise.all([readPlayerGameIdentityReadModel(env, user), playerServers(env, user)]);
   const rental = servers?.some(s => s.platform === "Xbox") ? await xboxRental(env, user).catch(() => null) : null;
   const pilotId = rental && servers?.some(s => s.platform === "Xbox" && s.id === rental.id) ? rental.id : null;
-  return json({ ...identity, servers, pilotId }, { headers: privateNoStoreHeaders() });
+  const waits = identity.console_name ? await playerLinkWaits(env.DB,user).catch(() => null) : [];
+  return json({ ...identity, servers, pilotId, waits }, { headers: privateNoStoreHeaders() });
 }
 
 async function handlePost(request: Request, env: Env, waitUntil: (promise: Promise<unknown>) => void) {
@@ -65,7 +69,23 @@ async function handlePost(request: Request, env: Env, waitUntil: (promise: Promi
     );
   }
 
-  const result = await createPlayerGameIdentityClaim(env, user, bodyResult.value, true);
+  const body = bodyResult.value;
+  const reply = (data: object, status: number) => json(data, { status, headers: privateNoStoreHeaders() });
+  if (!body || typeof body !== "object") return reply({ok:false,message:"Choose a server."},400);
+  try {
+    if (body.action === "cancel_wait") {
+      if (typeof body.wait_id !== "string" || !/^[a-f0-9-]{36}$/i.test(body.wait_id)) {
+        return reply({ok:false,message:"Choose a waiting request."},400);
+      }
+      const removed = await cancelPlayerLinkWait(env.DB,user,body.wait_id);
+      return reply({ok:true,message:removed ? "Automatic linking cancelled." : "This request has already finished. Check your linked profiles."},200);
+    }
+    const wait = await waitForPlayerActivity(env,user,body);
+    if (wait) return reply(wait,wait.status);
+  } catch {
+    return reply({ok:false,message:"We couldn't check your automatic link. Refresh Game Stats before trying again."},503);
+  }
+  const result = await createPlayerGameIdentityClaim(env, user, body, true);
   if (result.ok && result.status === 201 && result.owner_delivery_ids?.length) {
     waitUntil(dispatchQueuedOwnerRequestNotifications(env, { deliveryIds: result.owner_delivery_ids, maxJobs: result.owner_delivery_ids.length }));
   }

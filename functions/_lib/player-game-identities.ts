@@ -184,7 +184,7 @@ export type ReviewPlayerGameIdentityClaimResult =
 const MAX_PENDING_IDENTITY_CLAIMS_PER_USER = 5;
 // A main can be reviewed on several servers. Each review still needs an
 // exact local profile match. Names alone never establish the identity.
-function mainIdentityGate(discordId: string, playerId: string, requesting: boolean) {
+export function mainIdentityGate(discordId: string, playerId: string, requesting: boolean) {
   const sql = `NOT EXISTS (
       SELECT 1 FROM player_game_identity_links
       WHERE discord_id = ? AND status = 'active' AND revoked_at IS NULL AND player_id <> ?
@@ -213,7 +213,7 @@ function mainConflict() {
 
 const MAX_REVIEW_NOTE_LENGTH = 240;
 const OWNER_HISTORY_PAGE_SIZE = 50;
-const publicServerWhere = `
+export const publicServerWhere = `
   lower(COALESCE(linked_servers.status, 'pending')) NOT IN ('deleted', 'merged')
   AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'
   AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')
@@ -413,12 +413,17 @@ export async function readPlayerGameIdentityReadModel(env: Env, user: SessionUse
   }
 }
 
-// This path is only called by the authenticated console flow. The selected
+export const recentConsoleActivity = `EXISTS (SELECT 1 FROM player_events e WHERE e.linked_server_id=s.id AND e.player_id=p.player_id
+      AND e.event_type IN ('playerlist_entry','player_connected')
+      AND unixepoch(e.occurred_at) BETWEEN unixepoch('now','-30 days') AND unixepoch())`;
+
+// Both immediate and deferred matches require the same console proof. The selected
 // profile, account, server and safety checks are evaluated together at write
 // time. A pending case with any proof history stays with its reviewer.
-async function matchVerifiedConsole(
-  db: D1Database, user: SessionUser, profile: PlayerProfileCandidateRow,
+export async function matchVerifiedConsole(
+  db: D1Database, user: Pick<SessionUser, "id" | "discord_id">, profile: PlayerProfileCandidateRow,
   main: { sql: string; args: string[] }, pendingId?: string,
+  onLinked?: (linkId: string) => D1PreparedStatement[],
 ) {
   const claimId = pendingId ?? crypto.randomUUID();
   const linkId = "psn-" + crypto.randomUUID();
@@ -429,9 +434,7 @@ async function matchVerifiedConsole(
     WHERE a.user_id=? AND u.discord_id=? AND s.id=? AND p.player_id=? AND p.player_name=?
     AND s.id IN (SELECT id FROM linked_servers WHERE ${publicServerWhere})
     AND ${main.sql} AND ${clearForVerification} AND ${uniqueConsoleProfile}
-    AND EXISTS (SELECT 1 FROM player_events e WHERE e.linked_server_id=s.id AND e.player_id=p.player_id
-      AND e.event_type IN ('playerlist_entry','player_connected')
-      AND unixepoch(e.occurred_at) BETWEEN unixepoch('now','-30 days') AND unixepoch())
+    AND ${recentConsoleActivity}
     AND NOT EXISTS (SELECT 1 FROM player_game_identity_links old WHERE
       old.player_profile_id=p.id OR (old.linked_server_id=s.id AND old.player_id=p.player_id)
       OR (old.status='revoked' AND (old.user_id=a.user_id OR old.player_id=p.player_id)))
@@ -467,7 +470,7 @@ async function matchVerifiedConsole(
     SELECT ?,?,id,user_id,?,linked_server_id,player_profile_id,player_id,?,'accepted',?
     FROM player_game_identity_links WHERE id=?`)
     .bind(crypto.randomUUID(),claimId,action==="claim_requested" ? user.id : null,action,note,linkId));
-  const results = await db.batch([approve,link,bindMain,...audit]);
+  const results = await db.batch([approve,link,bindMain,...audit,...(onLinked?.(linkId) ?? [])]);
   return results[1].meta.changes===1 ? claimId : null;
 }
 
@@ -1113,7 +1116,7 @@ export async function reviewPlayerGameIdentityClaim(
   }
 }
 
-async function readPublicIdentityServer(db: D1Database, serverRef: string) {
+export async function readPublicIdentityServer(db: D1Database, serverRef: string) {
   const result = await db
     .prepare(
       `SELECT

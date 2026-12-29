@@ -892,6 +892,14 @@ body:has(.dzn-header-shell) .dzn-app-content {
 }
 
 @media (max-width: 900px) {
+  body:has(.dzn-mobile-quick-nav) [data-dzn-account-decision-popup] {
+    bottom: calc(max(82px, 3rem) + env(safe-area-inset-bottom));
+    max-height: calc(100dvh - max(82px, 3rem) - 76px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    overscroll-behavior: contain;
+  }
+
   body:has(.dzn-header-shell) .dzn-app-content {
     margin-left: 0;
     --dzn-quick-nav-space: calc(max(82px, 3rem) + env(safe-area-inset-bottom));

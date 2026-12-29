@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "automatic-playstation-stat-links",
+    publishedAt: "2026-12-29",
+    audience: "Players",
+    category: "Website",
+    title: "Link your PlayStation stats after your next game",
+    summary: "Choose Link my stats once. If DZN is waiting for activity, join that server with your confirmed PSN. We’ll notify you in DZN when your stats link, even if you’ve closed the page.",
+    href: "/player/profile#game-account",
+  },
+  {
     id: "comms-mention-alerts",
     publishedAt: "2026-12-29",
     audience: "Players",
