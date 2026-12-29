@@ -37,6 +37,7 @@ async function fixture(includeReactionMigration = true) {
   sqlite.exec(readFileSync("migrations/0065_dzn_comms_read_history.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0071_dzn_comms_live_moderation.sql", "utf8"));
   sqlite.exec(readFileSync("migrations/0072_dzn_comms_private_rate_ledgers.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0123_comms_mentions.sql", "utf8"));
   if (includeReactionMigration) {
     sqlite.exec(readFileSync("migrations/0078_dzn_comms_reactions.sql", "utf8"));
     sqlite.exec(readFileSync("migrations/0114_dzn_comms_chat_interactions.sql", "utf8"));
@@ -142,7 +143,7 @@ async function payload(response: Response) {
     replayed?: boolean;
     reaction?: { key: string; emoji: string; label: string; count: number; current_user_reacted: boolean };
     counts?: { key: string; emoji: string; label: string; count: number; current_user_reacted: boolean }[];
-    messages?: { id: string; reactions?: { counts: { count: number; current_user_reacted: boolean }[] } }[];
+    messages?: { id: string; tagged?: boolean; mentioned_me?: boolean; reactions?: { counts: { count: number; current_user_reacted: boolean }[] } }[];
   };
 }
 
@@ -200,12 +201,23 @@ async function testPublicReactionLifecycle() {
     assert.deepEqual(anonymous.counts, [{ key: "heart", emoji: "\u{1F49C}", label: "Heart", count: 2, current_user_reacted: false }]);
     const signedIn = await payload(await handleDznCommsReactions(request("GET", path, "player-token"), f.env, "public-message"));
     assert.equal(signedIn.counts?.[0]?.current_user_reacted, true);
+    f.sqlite.exec(`UPDATE dzn_comms_messages SET body='Hello @Player' WHERE id='public-message';
+      INSERT INTO dzn_comms_mentions VALUES ('public-message','player');`);
     f.resetQueryCount();
     const history = await payload(await handleDznCommsMessageHistoryRequest(
       request("GET", "/api/comms/message-history?channel=global-chat", "player-token"), f.env,
     ));
     assert.ok(f.queryCount() <= 8, `History plus all reaction summaries must stay bounded; observed ${f.queryCount()} D1 queries.`);
     const historyMessage = history.messages?.find((message) => message.id === "public-message");
+    assert.equal(historyMessage?.tagged,true);
+    assert.equal(historyMessage?.mentioned_me,true);
+    for (const token of [null,"other-token"]) {
+      const view = await payload(await handleDznCommsMessageHistoryRequest(
+        request("GET", "/api/comms/message-history?channel=global-chat", token), f.env,
+      ));
+      assert.equal(view.messages?.find(m=>m.id==="public-message")?.mentioned_me,false);
+      assert.doesNotMatch(JSON.stringify(view),/recipient_user_id/);
+    }
     assert.equal(historyMessage?.reactions?.counts[0]?.count, 2);
     assert.equal(historyMessage?.reactions?.counts[0]?.current_user_reacted, true);
 

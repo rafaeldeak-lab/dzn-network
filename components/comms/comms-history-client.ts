@@ -27,6 +27,8 @@ export type CommsHistoryMessage = {
   can_delete: boolean;
   reply_to?: string;
   forwarded?: boolean;
+  tagged?: boolean;
+  mentioned_me?: boolean;
   reactions?: CommsReactionSummary;
 };
 
@@ -247,6 +249,8 @@ export function parseCommsHistory(value: unknown): CommsHistoryPayload {
       id, visibility_state: state, public_safe: true as const, read_only: true as const,
       ...(state === "visible" && typeof row.reply_to === "string" && /^[\w-]{1,120}$/.test(row.reply_to) ? { reply_to: row.reply_to } : {}),
       ...(state === "visible" && row.forwarded === true ? { forwarded: true } : {}),
+      ...(state === "visible" && row.tagged === true && !row.forwarded
+        ? { tagged: true, mentioned_me: row.mentioned_me === true } : {}),
       can_delete: state === "visible" && row.can_delete === true,
       author_display_name: state === "visible" ? name : "DZN Safety",
       author_role_label: state === "visible" ? role : "System",

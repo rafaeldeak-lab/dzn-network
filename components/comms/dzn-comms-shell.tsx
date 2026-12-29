@@ -24,9 +24,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { Picker, Sheet, MessageBody, Conversations, useInbox, Notice, Forward, ChatPrivacy } from "./chat-tools";
+import { MentionInput } from "./mention-input";
+import { activeTag, insertTag, isTagName, tagProblem } from "@/lib/comms-mentions";
 import { FollowUpdates, ReleasePing, useReleaseBadge } from "./release-alerts";
 import { RoomDetails, RoomList } from "./conversation-panel";
 import ui from "./chat.module.css";
@@ -412,7 +414,7 @@ export function DznCommsShell() {
     const query = messageSearch.trim().toLocaleLowerCase();
     return visibleMessages.filter((message) => {
       if(messageFilter==="saved" && (!saved.includes(message.id)||message.visibility_state!=="visible"))return false;
-      if (messageFilter === "mentions" && !message.body.includes("@")) return false;
+      if (messageFilter === "mentions" && (!message.mentioned_me || message.visibility_state!=="visible")) return false;
       if (!query) return true;
       return [message.author_display_name, message.author_role_label, message.body]
         .some((value) => value.toLocaleLowerCase().includes(query));
@@ -426,6 +428,14 @@ export function DznCommsShell() {
   const hasRelease=useReleaseBadge(inbox.data.release);
   const canChatPrivately=privateUiActive && (inbox.data.rooms.length>0 || payload.available_channels.some(c=>c.kind==="private_group"));
   const room=inbox.data.rooms.find(r=>r.slug===selectedChannel);
+  const tagNames = useMemo(() => {
+    if (payload.channel.slug !== selectedChannel) return [];
+    const names = payload.channel.kind === "private_group"
+      ? (room?.members ?? "").split(", ")
+      : [...visibleMessages].reverse().filter(m=>m.visibility_state==="visible" && !m.can_delete && m.author_role_label!=="System")
+          .map(m=>m.author_display_name);
+    return names.filter(name=>name && name.toLowerCase()!==inbox.data.me?.toLowerCase());
+  }, [payload.channel, selectedChannel, room?.members, visibleMessages, inbox.data.me]);
   const reply=visibleMessages.find(m=>m.id===replyId && m.visibility_state==="visible");
   const forward=visibleMessages.find(m=>m.id===forwardId && m.visibility_state==="visible");
   const reportActionsEnabled = historyReady && payload.feature_flags.report_actions_enabled;
@@ -581,12 +591,13 @@ export function DznCommsShell() {
     });
   }
 
-  function updateDraft(nextDraft: string) {
+  const updateDraft = useCallback((nextDraft: string) => {
+    setComposerMessage("");
     const bounded = [...nextDraft].slice(0, 2_000).join("");
     draftsByChannelRef.current[selectedChannelRef.current] = bounded;
     typingLastInputAtRef.current = Date.now();
     setDraft(bounded);
-  }
+  }, []);
 
   function closeTools(){
     setThread(undefined);
@@ -613,6 +624,22 @@ export function DznCommsShell() {
   function replyToMessage(message:CommsHistoryMessage){
     setReplyId(message.id); setComposerMessage(""); composerRef.current?.focus();
   }
+  function chooseTag(name: string) {
+    const field = composerRef.current;
+    if (!field || !sendingEnabled || sending || selectedChannelRef.current !== payload.channel.slug) return;
+    const range = field.selectionStart === field.selectionEnd ? activeTag(draft,field.selectionStart) : null;
+    const next = insertTag(draft, range?.start ?? field.selectionStart, range?.end ?? field.selectionEnd, name);
+    const issue = tagProblem(next.text);
+    if (issue || [...next.text].length > 2000) {
+      setComposerMessage(issue || "Shorten the message to fit this tag.");
+      return;
+    }
+    updateDraft(next.text);
+    requestAnimationFrame(()=>{
+      if (field !== composerRef.current) return;
+      field.focus();field.setSelectionRange(next.caret,next.caret);
+    });
+  }
   function applyEdit(id:string,body:string){
     if(selectedChannelRef.current!==payload.channel.slug)return;
     historyRequestGenerationRef.current++;
@@ -622,6 +649,8 @@ export function DznCommsShell() {
   async function handleSend(event: FormEvent) {
     event.preventDefault();
     if (!canSend) return;
+    const issue = tagProblem(draft);
+    if (issue) {setComposerMessage(issue);return;}
     const targetChannel = payload.channel.slug;
     if (selectedChannelRef.current !== targetChannel) {
       setComposerMessage("The selected channel changed. Review the channel and send again.");
@@ -921,7 +950,8 @@ export function DznCommsShell() {
                     {displayedMessages.length > 0 ? displayedMessages.map((message) => <MessageRow key={message.id} message={message} saved={saved.includes(message.id)} onSave={()=>bookmark(message.id)}
                       onThread={()=>setThread({slug:selectedChannel,id:message.id})}
                       marked={marks[selectedChannel]===message.id} mark={()=>setMarks(old=>({...old,[selectedChannel]:old[selectedChannel]===message.id?"":message.id}))}
-                      onMention={()=>appendEmoji("@"+message.author_display_name+" ")}
+                      onMention={sendingEnabled && !message.can_delete && isTagName(message.author_display_name)
+                        && tagNames.includes(message.author_display_name) ? ()=>chooseTag(message.author_display_name) : undefined}
                       reportEnabled={reportActionsEnabled} deleteEnabled={selfDeleteUiEnabled} reactionsEnabled={reactionsEnabled} reactionsWriteEnabled={reactionsWriteEnabled} customEmojiReactionsEnabled={customEmojiReactionsEnabled} customEmojiReactionsWriteEnabled={customEmojiReactionsWriteEnabled} onReactionChanged={(mutation) => applyReactionMutation(message.id, mutation)} onMessageDeleted={(messageId) => handleMessageDeleted(messageId, payload.channel.slug)} onReply={()=>replyToMessage(message)}
                       parent={visibleMessages.find(m=>m.id===message.reply_to && m.visibility_state==="visible")}
                       onEdit={applyEdit} onForward={()=>setForwardId(message.id)}
@@ -938,7 +968,9 @@ export function DznCommsShell() {
                   <form onSubmit={handleSend} className={ui.composer} aria-label="DZN Comms message composer">
                     <button type="button" disabled={!sendingEnabled||sending} title="Emoji" aria-label="Choose emoji" onClick={()=>setTool("emoji")}><Smile size={22}/></button>
                     <button type="button" disabled={!sendingEnabled||sending} aria-label="Choose GIF" onClick={()=>setTool("gif")}><b>GIF</b></button>
-                    <textarea ref={composerRef} aria-label="Message" disabled={!sendingEnabled || sending} value={draft} onChange={(event) => updateDraft(event.target.value)} onKeyDown={(event) => { if(event.key==="Escape"){setReplyId("");return;} if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || !canSend) return; event.preventDefault(); event.currentTarget.form?.requestSubmit(); }} placeholder={sendingEnabled ? `Message ${payload.channel.name}` : "Sending unavailable"} rows={1} className="min-h-10 max-h-28 min-w-0 flex-1 resize-none bg-transparent px-1 py-2 text-sm font-semibold leading-5 text-zinc-200 placeholder:text-zinc-600 focus:outline-none" />
+                    <MentionInput key={payload.channel.slug} field={composerRef} draft={draft} onChange={updateDraft}
+                      names={tagNames} onChoose={name=>chooseTag(name)} disabled={!sendingEnabled || sending} canSend={canSend}
+                      onEscape={()=>setReplyId("")} placeholder={sendingEnabled ? `Message ${payload.channel.name} · @ to tag` : "Sending unavailable"} />
                     <button type="submit" disabled={!canSend} className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-black uppercase transition ${canSend ? "border-violet-300/50 bg-violet-500/65 text-white hover:bg-violet-500/80" : "border-white/8 bg-white/[0.03] text-zinc-600"}`} aria-label={sendingEnabled ? "Send message" : "Send is unavailable"}><Send className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Send</span></button>
                   </form>
                   <div className={ui.hint}><span>Enter to send · Shift + Enter for a new line</span><button onClick={()=>setTool("safety")}><ShieldCheck size={13}/> Chat safety</button></div>
@@ -1008,7 +1040,7 @@ function MessageRow({ message, onThread, saved, onSave, marked, mark, onMention,
   onSave:()=>void;
   marked:boolean;
   mark:()=>void;
-  onMention:()=>void;
+  onMention?:()=>void;
   reportEnabled: boolean;
   deleteEnabled: boolean;
   reactionsEnabled: boolean;
@@ -1132,7 +1164,7 @@ function MessageRow({ message, onThread, saved, onSave, marked, mark, onMention,
             <button disabled={saving||!edit.trim()} onClick={save}>Save changes</button>
             <button onClick={()=>setEditing(false)}>Cancel</button>
             {editError && <p role="alert">{editError}</p>}
-          </div>:<MessageBody body={message.body}/>}
+          </div>:<MessageBody body={message.body} tagged={message.tagged} personal={message.mentioned_me}/>}
           {!muted && !editing && <div className={ui.actions}>
             {canReact && <button aria-label="Add an emoji reaction" title="Add an emoji reaction" onClick={()=>setReactionInputOpen(true)}><Smile size={18}/></button>}
             <button title="Reply" aria-label={`Reply to ${message.author_display_name}`} onClick={onReply}><Reply size={18}/></button>
@@ -1146,7 +1178,7 @@ function MessageRow({ message, onThread, saved, onSave, marked, mark, onMention,
             {message.author_public_profile_url && <Link className={ui.support} href={message.author_public_profile_url}><UserRound size={16}/>View public profile</Link>}
             <div className={ui.list}>
               {onDirect && <button onClick={()=>{setProfile(false);onDirect();}}>Send a direct message<MessageCircle size={16}/></button>}
-              <button onClick={()=>{setProfile(false);onMention();}}>Mention<AtSign size={16}/></button>
+              {onMention && <button onClick={()=>{setProfile(false);onMention();}}>Mention<AtSign size={16}/></button>}
               <button onClick={()=>{setProfile(false);setMore(true);}}>Message actions<Ellipsis size={16}/></button>
             </div>
           </Sheet>}
