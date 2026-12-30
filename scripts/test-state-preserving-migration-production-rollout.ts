@@ -14,6 +14,9 @@ assert.doesNotMatch(workflow, /\n  push:/);
 assert.doesNotMatch(workflow, /\n  pull_request:/);
 assert.doesNotMatch(workflow, /\n  schedule:/);
 assert.match(workflow, /if: github\.ref_name == 'main'/);
+assert.match(workflow, /^    environment: dzn-production$/m);
+assert.equal((workflow.match(/secrets\.DZN_PROTECTED_D1_WRITE_CF_TOKEN/g) ?? []).length, 6, "Only the six migration steps should receive the protected D1 credential.");
+assert.doesNotMatch(workflow, /secrets\.CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN/);
 assert.match(workflow, /APPLY_EXACTLY_ONE_DZN_STATE_PRESERVING_MIGRATION/);
 assert.match(workflow, /0106_games_hub_cipher_grid_specialist\.sql/);
 assert.match(workflow, /d1 time-travel info/);
@@ -57,7 +60,10 @@ assert.doesNotMatch(controller, /CLOUDFLARE_API_TOKEN/);
 
 const migrations = readdirSync("migrations").filter((name) => /^\d{4}_.+\.sql$/.test(name)).sort();
 assert.equal(migrations[migrations.indexOf("0106_games_hub_cipher_grid_specialist.sql") - 1], "0105_games_hub_night_run_recon.sql");
-assert.equal(createHash("sha256").update(migration).digest("hex"), "80554d1d221ce9eeb560c202b978e8376f4f1bd0315681a44e78627f347afb47");
+// Git may check text files out with CRLF on Windows. Compare the canonical Git
+// content here; the production rollout retains its exact-byte hash check.
+const canonicalMigration = migration.toString("utf8").replace(/\r\n/g, "\n");
+assert.equal(createHash("sha256").update(canonicalMigration).digest("hex"), "80554d1d221ce9eeb560c202b978e8376f4f1bd0315681a44e78627f347afb47");
 
 const directory = mkdtempSync(join(process.cwd(), ".dzn-state-migration-test-"));
 const wrappedRows = (rows: unknown[]) => JSON.stringify([{ results: rows }]);

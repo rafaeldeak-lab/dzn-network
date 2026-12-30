@@ -4,13 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Approved runtime branch to deploy
+        description: Production branch to deploy (must be main)
         required: true
-        default: release/dzn-runtime-20261222
+        default: main
       approved_commit:
         description: Exact approved runtime commit SHA
         required: true
-        default: be250c5e4732565e24e1ef3dad68c121b6f11b5a
       confirm_runtime_deploy:
         description: Must equal APPROVE_PAGES_RUNTIME_DEPLOY
         required: true
@@ -30,46 +29,49 @@ permissions:
   contents: read
 
 env:
-  APPROVED_BRANCH: release/dzn-runtime-20261222
-  APPROVED_COMMIT: be250c5e4732565e24e1ef3dad68c121b6f11b5a
+  APPROVED_BRANCH: main
+  APPROVED_COMMIT: ${{ github.sha }}
   PRODUCTION_PAGES_PROJECT_NAME: dzn-network
   PRODUCTION_BASE_URL: https://dzn-network.pages.dev
   DZN_DISCORD_NOTIFICATIONS_ENABLED: "false"
-  CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN }}
-  CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-  CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-  CLOUDFLARE_API_TOKEN_FALLBACK: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
 
 jobs:
   deploy:
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-pages-runtime-production-deploy]')) }}
     runs-on: ubuntu-latest
+    environment: dzn-production
     steps:
       - name: Validate runtime deploy guard
+        env:
+          DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+          REQUESTED_CONFIRM: ${{ inputs.confirm_runtime_deploy || '' }}
+          REQUESTED_BRANCH: ${{ inputs.branch || '' }}
+          REQUESTED_COMMIT: ${{ inputs.approved_commit || '' }}
+          REQUESTED_PROJECT: ${{ inputs.production_pages_project_name || '' }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.confirm_runtime_deploy || '' }}" != "APPROVE_PAGES_RUNTIME_DEPLOY" ]; then
+            if [ "$REQUESTED_CONFIRM" != "APPROVE_PAGES_RUNTIME_DEPLOY" ]; then
               echo "::error::confirm_runtime_deploy must equal APPROVE_PAGES_RUNTIME_DEPLOY."
               exit 1
             fi
-            if [ "${{ inputs.branch || '' }}" != "${APPROVED_BRANCH}" ]; then
+            if [ "$REQUESTED_BRANCH" != "${APPROVED_BRANCH}" ]; then
               echo "::error::Runtime deploy may only deploy ${APPROVED_BRANCH}."
               exit 1
             fi
-            if [ "${{ inputs.approved_commit || '' }}" != "${APPROVED_COMMIT}" ]; then
+            if [ "$REQUESTED_COMMIT" != "${APPROVED_COMMIT}" ]; then
               echo "::error::approved_commit must equal ${APPROVED_COMMIT}."
               exit 1
             fi
-            if [ "${{ inputs.production_pages_project_name || '' }}" != "${PRODUCTION_PAGES_PROJECT_NAME}" ]; then
+            if [ "$REQUESTED_PROJECT" != "${PRODUCTION_PAGES_PROJECT_NAME}" ]; then
               echo "::error::production_pages_project_name must equal ${PRODUCTION_PAGES_PROJECT_NAME}."
               exit 1
             fi
           fi
 
-          if [ "${GITHUB_REF_NAME}" != "main" ]; then
+          if [ "${GITHUB_REF}" != "refs/heads/main" ] || [ "${GITHUB_REPOSITORY}" != "rafaeldeak-lab/dzn-network" ] || [[ ! "${APPROVED_COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::Production Pages runtime deploy may only be triggered from main."
             exit 1
           fi
@@ -84,13 +86,11 @@ jobs:
             exit 1
           fi
 
-          ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN:-${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-${CLOUDFLARE_API_TOKEN_FALLBACK:-}}}}"
+          ROLLOUT_CF_TOKEN="${DZN_PROTECTED_PRODUCTION_CF_TOKEN:-}"
           if [ -z "${ROLLOUT_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare token. Provide CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN, CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PRODUCTION_TOKEN, or CLOUDFLARE_API_TOKEN."
+            echo "::error::Missing protected production Cloudflare token."
             exit 1
           fi
-          echo "::add-mask::${ROLLOUT_CF_TOKEN}"
-          printf "CLOUDFLARE_API_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}" >> "$GITHUB_ENV"
 
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID GitHub secret or repository variable."
@@ -100,17 +100,17 @@ jobs:
       - name: Checkout approved runtime commit
         uses: actions/checkout@v7
         with:
-          ref: ${{ env.APPROVED_BRANCH }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Confirm approved commit
         run: |
           set -euo pipefail
 
-          git fetch origin "${APPROVED_BRANCH}"
           RUNTIME_COMMIT="$(git rev-parse HEAD)"
           if [ "${RUNTIME_COMMIT}" != "${APPROVED_COMMIT}" ]; then
-            echo "::error::Selected runtime branch HEAD ${RUNTIME_COMMIT} does not match approved commit ${APPROVED_COMMIT}."
+            echo "::error::Checked-out commit does not match the triggering main commit."
             exit 1
           fi
 
@@ -136,6 +136,7 @@ jobs:
       - name: Validate runtime build
         run: |
           set -euo pipefail
+          npm test
           npm run lint
           DZN_PULSE_ENABLED=true DZN_DISCORD_NOTIFICATIONS_ENABLED=false npm run build
           test -s out/_worker.js
@@ -184,6 +185,8 @@ jobs:
           git diff --check
 
       - name: Verify production creator env readiness
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -213,6 +216,8 @@ jobs:
           NODE
 
       - name: Ensure Pages production branch is main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -222,18 +227,11 @@ jobs:
           const projectName = process.env.PRODUCTION_PAGES_PROJECT_NAME;
           const url = `https://api.cloudflare.com/client/v4/accounts/${accountId}/pages/projects/${projectName}`;
 
-          const response = await fetch(url, {
-            method: "PATCH",
-            headers: {
-              authorization: `Bearer ${token}`,
-              "content-type": "application/json",
-            },
-            body: JSON.stringify({ production_branch: "main" }),
-          });
+          const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
           const body = await response.json().catch(() => null);
-          if (!response.ok || body?.success === false) {
+          if (!response.ok || body?.success !== true || body?.result?.name !== projectName) {
             const firstError = Array.isArray(body?.errors) ? body.errors[0] : null;
-            throw new Error(`Failed to set Pages production branch. status=${response.status} code=${firstError?.code ?? "unknown"}`);
+            throw new Error(`Failed to verify Pages production branch. status=${response.status} code=${firstError?.code ?? "unknown"}`);
           }
           if (body?.result?.production_branch !== "main") {
             throw new Error("Pages production branch did not resolve to main.");
@@ -242,14 +240,23 @@ jobs:
           NODE
 
       - name: Deploy production Pages runtime only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
+          node scripts/verify-pages-production-target.mjs
+
+          REMOTE_MAIN="$(git ls-remote --exit-code origin refs/heads/main | awk '{print $1}')"
+          if [ "$REMOTE_MAIN" != "$APPROVED_COMMIT" ] || [ "$(git rev-parse HEAD)" != "$APPROVED_COMMIT" ]; then
+            echo "::error::Main changed after validation; refusing to deploy an outdated commit."
+            exit 1
+          fi
 
           npx wrangler pages deploy out \
             --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" \
             --branch main \
             --commit-hash "${APPROVED_COMMIT}" \
-            --commit-message "Deploy approved DZN feature artwork" \
+            --commit-message "Deploy verified DZN main commit" \
             | tee pages-runtime-production-deploy.txt
 
           DEPLOY_URL="$(grep -Eo 'https://[a-zA-Z0-9.-]+\.pages\.dev' pages-runtime-production-deploy.txt | head -n 1 || true)"

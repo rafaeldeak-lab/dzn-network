@@ -25,10 +25,8 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       contains(github.event.head_commit.message, '[run-dzn-pulse-production-rollout]')
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       PRODUCTION_PAGES_PROJECT_NAME: dzn-network
       PRODUCTION_D1_DATABASE_NAME: dzn_network_db
@@ -41,6 +39,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Verify protected main checkout
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "::error::Expected the exact triggering main commit."; exit 1; }
+
       - name: Node setup
         uses: actions/setup-node@v7
         with:
@@ -51,16 +54,20 @@ jobs:
         run: npm ci
 
       - name: Validate rollout guard
+        env:
+          DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+          ROLLOUT_CONFIRMATION: ${{ inputs.confirm_production_rollout || '' }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ "${{ inputs.confirm_production_rollout }}" != "DZN_PULSE_PRODUCTION_ROLLOUT" ]; then
+            if [ "$ROLLOUT_CONFIRMATION" != "DZN_PULSE_PRODUCTION_ROLLOUT" ]; then
               echo "::error::Manual dispatch must confirm DZN_PULSE_PRODUCTION_ROLLOUT."
               exit 1
             fi
           else
-            if ! echo "${{ github.event.head_commit.message }}" | grep -q "\[run-dzn-pulse-production-rollout\]"; then
+            if ! printf '%s\n' "$HEAD_COMMIT_MESSAGE" | grep -Fq -- "[run-dzn-pulse-production-rollout]"; then
               echo "::error::Push-triggered rollout requires the explicit rollout marker."
               exit 1
             fi
@@ -71,23 +78,13 @@ jobs:
             exit 1
           fi
 
-          ROLLOUT_CF_TOKEN="${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-${CLOUDFLARE_API_TOKEN:-}}}"
+          ROLLOUT_CF_TOKEN="${DZN_PROTECTED_PRODUCTION_CF_TOKEN:-}"
           if [ -z "${ROLLOUT_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare token. Provide CLOUDFLARE_PULSE_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PREVIEW_TOKEN, or CLOUDFLARE_API_TOKEN."
+            echo "::error::Missing production Cloudflare token."
             exit 1
           fi
-          echo "::add-mask::${ROLLOUT_CF_TOKEN}"
-          if [ -n "${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_PULSE_PRODUCTION_TOKEN"
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_PULSE_PRODUCTION_TOKEN" >> "$GITHUB_ENV"
-          elif [ -n "${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_PULSE_PREVIEW_TOKEN"
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_PULSE_PREVIEW_TOKEN" >> "$GITHUB_ENV"
-          else
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_API_TOKEN"
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_API_TOKEN" >> "$GITHUB_ENV"
-          fi
-          printf "CLOUDFLARE_API_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}" >> "$GITHUB_ENV"
+          ROLLOUT_CF_TOKEN_SOURCE="DZN_PROTECTED_PRODUCTION_CF_TOKEN"
+          echo "ROLLOUT_CF_TOKEN_SOURCE=DZN_PROTECTED_PRODUCTION_CF_TOKEN" >> "$GITHUB_ENV"
 
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID GitHub secret or repository variable."
@@ -193,8 +190,14 @@ jobs:
           NODE
 
       - name: Verify production Pulse schema already exists
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Missing protected D1 read credential."
+            exit 1
+          fi
 
           npx wrangler d1 migrations list "${PRODUCTION_D1_DATABASE_NAME}" --remote | tee migrations-before.txt
 
@@ -278,13 +281,9 @@ jobs:
           console.log("Production D1 Pulse schema already exists; no migration was run.");
           NODE
 
-      - name: Enable Pulse and deploy production Pages
+      - name: Prepare Pulse production Pages bundle
         run: |
           set -euo pipefail
-
-          npx wrangler pages secret list --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" > pulse-production-pages-secrets.txt
-          grep -q "DZN_PLATFORM_CREATOR_DISCORD_ID" pulse-production-pages-secrets.txt
-          echo "DZN_PLATFORM_CREATOR_DISCORD_ID listed in production Pages secrets: true"
 
           node <<'NODE'
           const fs = require("node:fs");
@@ -303,6 +302,22 @@ jobs:
           console.log("Prepared production Pages runtime config for DZN Pulse.");
           NODE
 
+          DZN_PULSE_ENABLED=true DZN_DISCORD_NOTIFICATIONS_ENABLED=false npm run build
+
+      - name: Enable Pulse and deploy production Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/verify-pages-production-target.mjs
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Missing protected Pages deployment credential."
+            exit 1
+          fi
+          npx wrangler pages secret list --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" > pulse-production-pages-secrets.txt
+          grep -q "DZN_PLATFORM_CREATOR_DISCORD_ID" pulse-production-pages-secrets.txt
+          echo "DZN_PLATFORM_CREATOR_DISCORD_ID listed in production Pages secrets: true"
+
           printf "true" |
             npx wrangler pages secret put DZN_PULSE_ENABLED \
               --project-name "${PRODUCTION_PAGES_PROJECT_NAME}"
@@ -310,7 +325,6 @@ jobs:
             npx wrangler pages secret put DZN_DISCORD_NOTIFICATIONS_ENABLED \
               --project-name "${PRODUCTION_PAGES_PROJECT_NAME}"
 
-          DZN_PULSE_ENABLED=true DZN_DISCORD_NOTIFICATIONS_ENABLED=false npm run build
           npx wrangler pages deploy out \
             --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" \
             --branch main \

@@ -39,16 +39,19 @@ permissions:
 
 jobs:
   rollout:
+    # Historical one-time migration path; keep closed until replaced by a trusted release.
+    if: ${{ false }}
+    environment: dzn-production
     runs-on: ubuntu-latest
     env:
       APPROVED_BRANCH: feature/server-lifecycle-resource-control
       PRODUCTION_D1_DATABASE_ID: 37515c66-2787-49e4-8568-a461517e975e
       PRODUCTION_BASE_URL: https://dzn-network.pages.dev
       GITHUB_TOKEN: ${{ github.token }}
-      CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_API_TOKEN_FALLBACK: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN: ""
+      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ""
+      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ""
+      CLOUDFLARE_API_TOKEN_FALLBACK: ""
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
       DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}
       SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
