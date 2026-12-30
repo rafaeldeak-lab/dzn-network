@@ -557,6 +557,10 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
           <>
           {authState.status === "logged_in" ? (
             <ProfilePageIntro displayName={profileHandlePreview} section={activeProfileSection} />
+          ) : authState.status === "loading" ? (
+            <div role="status" className="rounded-lg border border-cyan-300/25 bg-slate-950/78 p-5 text-sm font-semibold text-slate-200">
+              Checking your Discord session...
+            </div>
           ) : (
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)]">
           <div className="rounded-lg border border-cyan-300/25 bg-slate-950/78 p-5 shadow-[0_0_42px_rgba(34,211,238,0.12)] backdrop-blur">
@@ -593,11 +597,6 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
 
           <aside className="rounded-lg border border-violet-300/25 bg-slate-950/78 p-5 backdrop-blur">
             <p className="text-xs font-black uppercase text-cyan-100">Account State</p>
-            {authState.status === "loading" ? (
-              <div className="mt-4 rounded-md border border-cyan-300/20 bg-cyan-300/8 p-4 text-sm font-semibold text-slate-200">
-                Checking your Discord session...
-              </div>
-            ) : null}
             {authState.status === "logged_out" || authState.status === "error" ? (
               <div className="mt-4 rounded-md border border-amber-300/30 bg-amber-300/10 p-4">
                 <p className="font-black text-white">Login required</p>
@@ -612,7 +611,7 @@ export function PlayerHome({ mode }: { mode: PlayerHomeMode }) {
 
         {authState.status === "logged_in" ? (
           <ProfileWorkspaceNavigation activeSection={activeProfileSection} onSelect={openProfileSection} />
-        ) : (
+        ) : authState.status === "loading" ? null : (
           <LoggedOutHubPreview />
         )}
 

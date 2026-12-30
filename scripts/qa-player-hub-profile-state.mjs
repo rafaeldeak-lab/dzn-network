@@ -49,7 +49,7 @@ function api(pathname, publicState = "published", statsState = "stats_available"
   if (pathname === "/api/player/supporter-cards") return { ok: true, private: true, scope: "current_user", cards: [{ product_key: "founding-supporter", product_name: "Founding Supporter", granted_at: "2026-10-02T20:00:00.000Z", order_number: "DZN-S-PRIVATE-001", receipt_number: "DZN-R-PRIVATE001", receipt_status: "issued" }] };
   if (pathname === "/api/player/community-directory") return { ok: true, source: "server_community_directory", invitations: [], private: true, presentation_only: true };
   if (pathname === "/api/player/profile/privacy") return privacy(publicState === "published");
-  if (pathname === "/api/player/game-identities") return { ok: true, source: "player_game_identity_links", active_links: [], claims: [], revoked_links: [{ id: "revoked-fixture", player_name: "Example Game Account", server_name: "Example Server", revoked_at: "2026-09-09 12:00:00", reason: "The proof did not match this game account. Contact support to submit current evidence." }], proof_flow: { player_step: "Choose your server.", owner_step: "Request approval.", match_rule: "A server owner checks the link." }, boundary: "Fixture game account data" };
+  if (pathname === "/api/player/game-identities") return { ok: true, source: "player_game_identity_links", servers: [], waits: [], console_name: "ProfileQA_PSN", active_links: [], claims: [], revoked_links: [{ id: "revoked-fixture", player_name: "Example Game Account", server_name: "Example Server", revoked_at: "2026-09-09 12:00:00", reason: "The proof did not match this game account. Contact support to submit current evidence." }], proof_flow: { player_step: "Choose your server.", owner_step: "Request approval.", match_rule: "A server owner checks the link." }, boundary: "Fixture game account data" };
   if (pathname === "/api/player/main-account") return { ok: true, state: "unverified" };
   if (pathname === "/api/public/servers") return { ok: true, servers: [
     { public_slug:"frost", server_name:"Frost Coast", platform:"PlayStation", map_name:"dayzOffline.chernarusplus" },
@@ -62,6 +62,7 @@ function api(pathname, publicState = "published", statsState = "stats_available"
       ...Object.fromEntries(["xp_progress", "challenge_progress", "calling_cards", "award_dates"].map(key => [key, { visible: false, status: "hidden", message: "Not available yet" }])) }, privacy: { public_profile_enabled: true, visible_sections: ["display_name", "gameplay_summary"] }, fairness_boundary: [] };
   if (pathname === "/api/dzn-pulse/config") return { ok: true, config: { enabled: false, billingRemindersEnabled: false, billingTrialRemindersEnabled: false } };
   if (pathname === "/api/dzn-pulse/notifications/unread-count") return { ok: true, unread_count: 0 };
+  if (pathname === "/api/comms/conversations") return { ok: true, rooms: [], requests: [], mentions: [] };
   return null;
 }
 
@@ -95,8 +96,39 @@ if (process.argv.includes("--serve")) {
   const browser = await chromium.launch({ headless: true });
   const results = [];
   try {
+    if (!process.argv.includes("--followup-only")) {
+      for (const signedIn of [true, false]) {
+        const context = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+        const page = await context.newPage();
+        let releaseAuth;
+        const pendingAuth = new Promise(resolve => { releaseAuth = resolve; });
+        await page.route("**/*", async route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== origin) return route.abort();
+          if (!url.pathname.startsWith("/api/")) return route.continue();
+          if (url.pathname === "/api/auth/me") {
+            await pendingAuth;
+            return route.fulfill({ json: signedIn ? api(url.pathname) : { authenticated: false } });
+          }
+          return route.fulfill({ json: api(url.pathname) ?? { ok: true } });
+        });
+        try {
+          await page.goto(`${origin}/player/profile`, { waitUntil: "domcontentloaded" });
+          const main = page.locator("main");
+          await main.getByText("Checking your Discord session...", { exact: true }).waitFor();
+          assert.equal(await main.getByRole("link", { name: "Login With Discord" }).count(), 0, "Profile must not show a login prompt while checking the session");
+          releaseAuth();
+          if (signedIn) await main.getByRole("heading", { name, exact: true }).waitFor();
+          else await main.getByRole("link", { name: "Login With Discord" }).waitFor();
+          results.push({ scenario: signedIn ? "session-loading-signed-in" : "session-loading-signed-out", ok: true });
+        } finally { releaseAuth(); await context.close(); }
+      }
+      if (process.argv.includes("--session-loading-only")) {
+        console.log("Player profile session-loading checks passed.");
+      }
+    }
     if (process.argv.includes("--followup-only")) results.push(...await checkProfileFollowups(browser));
-    for (const width of process.argv.includes("--followup-only") ? [] : qaWidths) {
+    for (const width of process.argv.includes("--followup-only") || process.argv.includes("--session-loading-only") ? [] : qaWidths) {
       for (const [publicState, statsState] of [["published", "stats_available"], ["private", "zero"], ["private", "empty"], ["not_published", "empty"], ["unavailable", "stats_available"], ["published", "unavailable"]]) {
         const context = await browser.newContext({ viewport: { width, height: 1000 }, reducedMotion: width < 400 ? "reduce" : "no-preference", timezoneId: "America/Los_Angeles" });
         const page = await context.newPage();
@@ -160,25 +192,26 @@ if (process.argv.includes("--serve")) {
             await revoked.getByText("The proof did not match this game account. Contact support to submit current evidence.").waitFor();
             assert.equal(await revoked.getByRole("link", { name: "Contact support" }).getAttribute("href"), "mailto:dznnetworksupport@gmail.com");
             assert.ok(await revoked.evaluate(el => el.scrollWidth <= el.clientWidth));
-            const draftGamertag = `Draft-${width}`;
-            await page.getByPlaceholder("For example: xAKA-MINI_KickAs").fill(draftGamertag);
+            const game = page.locator("#game-account");
+            const draftServerSearch = "frost";
             if (publicState === "published" && statsState === "stats_available") {
-              const game=page.locator("#game-account");
               await game.getByRole("button",{name:/North Point/}).click();
-              assert.equal(await game.getByRole("link",{name:"Open Fair Play",exact:false}).getAttribute("href"),"/player/fair-play");
-              assert.equal(await game.getByRole("button",{name:/Send For Check/i}).count(),0);
+              await game.getByText("Xbox is in testing. New links are paused.",{exact:true}).waitFor();
+              assert.equal(await game.getByRole("button",{name:/Link my stats/i}).count(),0);
               await page.screenshot({ animations: "disabled", path:path.join(output, "xbox-" + width + ".png") });
               await game.getByRole("button",{name:/Bridge Camp/}).click();
               await game.getByText("PC coming soon", {exact:true}).waitFor();
-              assert.equal(await game.getByRole("button",{name:/Send For Check/i}).count(),0);
+              assert.equal(await game.getByRole("button",{name:/Link my stats/i}).count(),0);
               await game.getByRole("button",{name:/Frost Coast/}).click();
-              assert.equal(await game.getByPlaceholder("For example: xAKA-MINI_KickAs").inputValue(),draftGamertag);
-              assert.equal(await game.getByRole("button",{name:/Send For Check/i}).isEnabled(),true);
+              assert.equal(await game.getByPlaceholder("Your PSN online ID").inputValue(),"ProfileQA_PSN");
+              assert.equal(await game.getByPlaceholder("Your PSN online ID").getAttribute("readonly"),"");
+              assert.equal(await game.getByRole("button",{name:/Link my stats/i}).isEnabled(),true);
               await game.getByPlaceholder("Search for your server").fill("north");
-              assert.equal(await game.getByRole("button",{name:/Send For Check/i}).isEnabled(),false);
+              assert.equal(await game.getByRole("button",{name:/Link my stats/i}).count(),0);
               assert.equal(await game.getByRole("button",{name:/Frost Coast/}).count(),0);
               assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
             }
+            await game.getByPlaceholder("Search for your server").fill(draftServerSearch);
             await page.getByRole("button", { name: /Privacy & Sharing/ }).click();
             await assertAnchorInView(page, "profile-settings");
             const sectionPositions = await page.evaluate(() => {
@@ -191,7 +224,7 @@ if (process.argv.includes("--serve")) {
             assert.equal(await page.locator("#game-account").isHidden(), true, "Unselected profile sections must be hidden");
             assert.equal(await page.locator("main").evaluate(element => getComputedStyle(element).overflowY), "visible", "The page shell must not trap sticky profile navigation");
             await page.getByRole("button", { name: /Game Stats/ }).click();
-            assert.equal(await page.getByPlaceholder("For example: xAKA-MINI_KickAs").inputValue(), draftGamertag, "Switching sections must preserve an in-progress link request");
+            assert.equal(await page.getByPlaceholder("Search for your server").inputValue(), draftServerSearch, "Switching sections must preserve an in-progress link request");
             const historyLength = await page.evaluate(() => history.length);
             await page.getByRole("button", { name: /Game Stats/ }).click();
             assert.equal(await page.evaluate(() => history.length), historyLength, "Selecting the active section must not add a duplicate history entry");
@@ -241,7 +274,7 @@ if (process.argv.includes("--serve")) {
       }
     }
     await writeFile(path.join(output, "results.json"), JSON.stringify({ synthetic: true, productionActions: false, checkedAt: new Date().toISOString(), results }, null, 2));
-    console.log(`Passed ${results.length} built scenarios (${process.argv.includes("--followup-only") ? "profile empty states and delayed navigation" : process.argv.includes("--profile-only") ? "player profile, console routing, draft persistence and privacy rollback" : "two routes per scenario, privacy-save refresh and failure handling"}).`);
+    console.log(`Passed ${results.length} built scenarios (${process.argv.includes("--session-loading-only") ? "signed-in and signed-out session loading" : process.argv.includes("--followup-only") ? "profile empty states and delayed navigation" : process.argv.includes("--profile-only") ? "player profile, console routing, draft persistence and privacy rollback" : "two routes per scenario, privacy-save refresh and failure handling"}).`);
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
 }
 
