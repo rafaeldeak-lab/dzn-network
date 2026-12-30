@@ -138,7 +138,7 @@ export function AuthShell({
       .then((response) => response.json() as Promise<{ mockAuth?: boolean }>)
       .then((data) => {
         if (!active) return;
-        setStartBaseHref(data.mockAuth ? "/api/auth/mock/start" : "/api/auth/discord/start");
+        setStartBaseHref(data.mockAuth === true ? "/api/auth/mock/start" : "/api/auth/discord/start");
       })
       .catch(() => null);
 

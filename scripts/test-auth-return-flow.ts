@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import LoginPage from "../app/login/page";
+import SignupPage from "../app/signup/page";
 
 import { safeReturnTo } from "../functions/_lib/oauth";
 
@@ -17,6 +21,12 @@ assert.equal(safeReturnTo("javascript:alert(1)"), "/");
 assert.equal(safeReturnTo("data:text/html,owned"), "/");
 assert.equal(safeReturnTo(null, "/setup"), "/setup");
 assert.equal(safeReturnTo("https://evil.example/setup", "/setup"), "/setup");
+
+for (const page of [LoginPage, SignupPage]) {
+  const html = renderToStaticMarkup(createElement(page));
+  assert.match(html, /href="\/api\/auth\/discord\/start"/);
+  assert.doesNotMatch(html, /href="\/api\/auth\/mock\/start"/);
+}
 
 const loginPageSource = readFileSync("app/login/page.tsx", "utf8");
 const signupPageSource = readFileSync("app/signup/page.tsx", "utf8");
