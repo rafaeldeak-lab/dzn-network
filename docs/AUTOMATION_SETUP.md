@@ -37,19 +37,20 @@ DZN_APP_URL=https://dzn-network.pages.dev
 
 The auto-update Worker runs every minute. It calls the protected metadata/player-count route on every tick, and calls Server Wars refresh/finalization/challenge expiry plus Discord post dispatch only on five-minute ticks. It must not run ADM imports and it does not need `TOKEN_ENCRYPTION_KEY`.
 
-The manual deployment workflow `.github/workflows/dzn-auto-update-worker-deploy.yml` can deploy `dzn-auto-update-worker` and provision `DZN_CRON_SECRET` into that Worker from GitHub Actions without printing the secret. It requires a narrowly scoped `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+The manual deployment workflow `.github/workflows/dzn-auto-update-worker-deploy.yml` can deploy `dzn-auto-update-worker` and provision `DZN_CRON_SECRET` into that Worker from GitHub Actions without printing the secret. It uses `DZN_PROTECTED_WORKER_CF_TOKEN` from the protected `dzn-production` GitHub environment and `CLOUDFLARE_ACCOUNT_ID`. The environment is restricted to `main`; do not restore a repository-wide Cloudflare write token.
 
 ## 3. GitHub manual backup trigger
 
 GitHub Actions is not the primary automatic ADM sync, metadata, Server Wars, or Discord runner. Normal automatic ADM sync runs through the Cloudflare ADM Worker scheduled trigger. Normal metadata, Server Wars, and Discord automation runs through the Cloudflare auto-update Worker scheduled trigger.
 
-Set only these GitHub Actions secrets if you need to run the manual health/backup workflows:
+The manual health/backup workflows use these GitHub Actions secrets when needed:
 
 ```text
 DZN_CRON_SECRET=the-same-long-random-secret
 SYNC_CRON_SECRET=legacy-fallback-secret-if-needed
-CLOUDFLARE_API_TOKEN=worker-deploy-token-for-the-auto-update-worker-workflow
 ```
+
+The Worker deployment credential belongs only in the protected `dzn-production` environment as `DZN_PROTECTED_WORKER_CF_TOKEN`, not in repository-wide secrets. Follow the existing guarded workflows and never print or paste credential values.
 
 Optional repository variable:
 
@@ -60,7 +61,7 @@ CLOUDFLARE_ACCOUNT_ID=cloudflare-account-id
 
 The DZN ADM GitHub workflow is manual-only. The DZN Auto Update Schedulers workflow is backup/monitoring only. Do not add Cloudflare runtime secrets such as Discord, Stripe, session, token encryption, or Nitrado tokens to GitHub unless a specific workflow explicitly requires them.
 
-For the manual `DZN Pulse Preview` workflow, prefer a separate `CLOUDFLARE_PULSE_PREVIEW_TOKEN` secret. It needs Account -> D1 -> Edit and Account -> Cloudflare Pages -> Edit for the DZN Cloudflare account only. The workflow falls back to `CLOUDFLARE_API_TOKEN` if the preview token is not present, verifies the token before D1 work, and refuses production D1 and production Pages targets.
+Preview upload workflows are disabled. Do not restore `CLOUDFLARE_PULSE_PREVIEW_TOKEN` or a repository-wide `CLOUDFLARE_API_TOKEN`, enable preview builds, or upload a preview until an independently enforced production-data boundary is in place. The Pages Write credential is account-scoped and can create deployments outside the GitHub guards if exposed. Existing preview access controls and separate preview databases reduce exposure; they do not limit what a holder of that credential can upload or reconfigure.
 
 ## 4. Stripe environment variables
 
@@ -80,21 +81,9 @@ Live checkout stays paused unless `DZN_LIVE_CHECKOUT_ENABLED=true` is set in a s
 
 DZN Premium, Network, and Partner are legacy-only. Keep `STRIPE_PRICE_PREMIUM`, `STRIPE_PRICE_NETWORK`, and `STRIPE_PRICE_PARTNER` only while existing legacy subscriptions can still emit Stripe webhook events using archived Price IDs; they map to effective Pro compatibility and are not used for new checkout. The old `NEXT_PUBLIC_STRIPE_PREMIUM_PRICE_ID`, `NEXT_PUBLIC_STRIPE_NETWORK_PRICE_ID`, and `NEXT_PUBLIC_STRIPE_PARTNER_PRICE_ID` variables are not needed by new DZN checkout.
 
-## 5. Run the D1 migration after account access is fixed
+## 5. Production D1 migrations
 
-Run:
-
-```bash
-npm run db:migrate:remote
-```
-
-If this fails with Cloudflare API code `7403`, the code is not the issue. The Cloudflare API token or account permissions need fixing.
-
-Until that migration history is clean, the app can runtime-create the automation table and the dashboard will show a warning:
-
-```text
-Automation is running, but D1 migration history needs attention. Rerun npm run db:migrate:remote once Cloudflare account permissions are fixed.
-```
+Do not run a blanket remote migration command against production. For each explicitly authorised migration, use the tracked, guarded production release workflow, verify the target and pending migration in order, and perform the associated read-only verification. Never use a preview migration path against the production database.
 
 ## 6. Local verification commands
 
@@ -119,7 +108,7 @@ Confirm:
 - Pro ADM processing interval is 30 minutes
 - No failed jobs are building up
 - Stuck locks are zero
-- Migration warning is gone after `npm run db:migrate:remote` succeeds
+- Migration warnings are investigated against the recorded production migration history and resolved only through an authorised guarded release
 
 Healthy wording should say:
 
