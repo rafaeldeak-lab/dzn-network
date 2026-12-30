@@ -200,7 +200,19 @@ function workflowJobBlock(source: string, job: string) {
   return nextJob === -1 ? rest : rest.slice(0, nextJob);
 }
 
-for (const [file, job] of [
+// Preview jobs must not inherit production-scoped credentials even if someone
+// later tries to re-enable one of these retired workflows.
+const previewCredential = /(?:secrets|vars)\.(?:CLOUDFLARE_(?!ACCOUNT_ID\b)[A-Z0-9_]+|DZN_PROTECTED_[A-Z0-9_]+|DZN_CRON_SECRET|SYNC_CRON_SECRET)\b/i;
+assert.equal(previewCredential.test("secrets.CLOUDFLARE_ACCOUNT_ID"), false);
+assert.equal(previewCredential.test("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.CLOUDFLARE_NEW_UPLOAD_TOKEN"), true);
+assert.equal(previewCredential.test("vars.DZN_PROTECTED_D1_WRITE_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.DZN_CRON_SECRET"), true);
+assert.equal(previewCredential.test("secrets.SYNC_CRON_SECRET"), true);
+
+const pausedPreviewJobs = [
   ["dzn-discord-control-phase-2a-preview.yml", "discord-control-phase-2a-preview"],
   ["dzn-discord-control-preview.yml", "discord-control-preview"],
   ["dzn-discord-server-announcements-preview.yml", "discord-server-announcements-preview"],
@@ -208,10 +220,16 @@ for (const [file, job] of [
   ["dzn-pulse-preview.yml", "dzn-pulse-preview"],
   ["dzn-server-advertising-preview.yml", "server-advertising-preview"],
   ["dzn-server-lifecycle-preview.yml", "server-lifecycle-preview"],
-] as const) {
+] as const;
+assert.deepEqual(
+  readdirSync(githubWorkflowDirectory).filter((name) => /-preview\.ya?ml$/i.test(name)).sort(),
+  pausedPreviewJobs.map(([file]) => file).sort(),
+  "New preview workflows require an explicit security review before they can be added",
+);
+for (const [file, job] of pausedPreviewJobs) {
   const source = read(`${githubWorkflowDirectory}/${file}`);
   assert.match(workflowJobBlock(source, job), /^    if: \$\{\{ false \}\}\r?$/m, `${file} must remain disabled`);
-  assert.doesNotMatch(source, /secrets\.(?:CLOUDFLARE_API_TOKEN|CLOUDFLARE_PULSE_PREVIEW_TOKEN|CLOUDFLARE_PREVIEW_D1_CLEANUP_TOKEN)/, `${file} must not receive old upload or cleanup credentials`);
+  assert.doesNotMatch(source, previewCredential, `${file} must not receive Cloudflare or protected production credentials`);
 }
 
 for (const file of [

@@ -156,7 +156,7 @@
     "test:store-catalog-foundation": "tsx scripts/test-store-catalog-foundation.ts && tsx scripts/test-store-catalog-admin.ts && tsx scripts/test-store-catalog-activation-checklist.ts && tsx scripts/test-store-rewards-cabinet.ts",
     "test:store-order-inventory-foundation": "tsx scripts/test-store-order-inventory-foundation.ts",
     "test:store-fulfilment-receipt-foundation": "tsx scripts/test-store-fulfilment-receipt-foundation.ts",
-    "test:store-commerce-runtime": "tsx scripts/test-store-commerce-runtime.ts",
+    "test:store-commerce-runtime": "node --test scripts/test-store-test-runtime.mjs && node scripts/run-store-commerce-runtime.mjs",
     "test:store-manual-review": "tsx scripts/test-store-manual-review.ts",
     "qa:store-manual-review": "node scripts/qa-store-manual-review.mjs",
     "test:private-supporter-cards": "tsx scripts/test-private-supporter-cards.ts",
