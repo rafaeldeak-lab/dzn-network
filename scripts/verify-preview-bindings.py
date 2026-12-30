@@ -15,6 +15,8 @@ def check_bindings(config, expected):
     db = bindings[0]
     if not isinstance(db, dict) or db.get("binding") != "DB" or db.get("database_id") != expected:
         raise ValueError("database binding is not the approved database")
+    if db.get("preview_database_id") not in (None, "DB", PREVIEW, SANDBOX_PREVIEW):
+        raise ValueError("remote development preview database is not isolated")
 
 
 def check_mock(config):
@@ -26,6 +28,13 @@ def check_mock(config):
 def verify(main, sandbox):
     if main.get("name") != "dzn-network" or sandbox.get("name") != "dzn-network-checkout-sandbox":
         raise ValueError("unexpected Pages project")
+    for project in (main, sandbox):
+        environments = project.get("env", {})
+        if (not isinstance(environments, dict) or set(environments) - {"production", "preview"}
+                or any(not isinstance(value, dict) for value in environments.values())):
+            raise ValueError("unapproved environment")
+        if "unsafe" in project or any("unsafe" in env for env in environments.values() if isinstance(env, dict)):
+            raise ValueError("unsafe bindings are not allowed")
     check_mock(main)
     check_bindings(main, PREVIEW)
     prod = main.get("env", {}).get("production", {})

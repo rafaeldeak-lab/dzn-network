@@ -1,7 +1,7 @@
 name: DZN preview binding check
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -9,9 +9,12 @@ permissions:
 
 jobs:
   check:
+    name: Trusted preview binding check
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
-      # The PR supplies this workflow; execute the validator from the protected base.
+      # Use only protected-base code. Candidate configuration is downloaded as
+      # data and is never checked out, imported, executed, or given credentials.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -27,5 +30,6 @@ jobs:
           for file in wrangler.toml wrangler.checkout-sandbox.toml; do
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/$GITHUB_REPOSITORY/contents/$file?ref=$HEAD_SHA" > "$RUNNER_TEMP/$file"
+            [ "$(wc -c < "$RUNNER_TEMP/$file")" -le 65536 ] || exit 1
           done
           python3 scripts/verify-preview-bindings.py "$RUNNER_TEMP/wrangler.toml" "$RUNNER_TEMP/wrangler.checkout-sandbox.toml"

@@ -41,6 +41,20 @@ class PreviewGuardTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             guard.verify(self.main, self.sandbox)
 
+    def test_remote_development_cannot_point_to_production(self):
+        self.main["d1_databases"][0]["preview_database_id"] = guard.PRODUCTION
+        with self.assertRaises(ValueError):
+            guard.verify(self.main, self.sandbox)
+
+    def test_unapproved_environment_and_unsafe_bindings_rejected(self):
+        self.main["env"]["unreviewed"] = {"d1_databases": [{"binding": "DB", "database_id": guard.PRODUCTION}]}
+        with self.assertRaises(ValueError):
+            guard.verify(self.main, self.sandbox)
+        del self.main["env"]["unreviewed"]
+        self.main["unsafe"] = {"bindings": [{"name": "DB", "type": "d1", "id": guard.PRODUCTION}]}
+        with self.assertRaises(ValueError):
+            guard.verify(self.main, self.sandbox)
+
 
 if __name__ == "__main__":
     unittest.main()
