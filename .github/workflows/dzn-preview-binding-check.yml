@@ -18,7 +18,9 @@ jobs:
       # data and is never checked out, imported, executed, or given credentials.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          # pull_request.base.sha can lag behind main on an old PR. The event
+          # SHA is the protected default-branch commit that supplied this workflow.
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Check candidate configuration without executing it
         env:
