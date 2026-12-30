@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="29 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="30 December 2026">
       <PolicySection title="Who is responsible for your data">
         <p>The data controller is the sole trader who operates DZN Network. The controller&apos;s published name and business correspondence address are listed under <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#seller">seller details in the Terms of Service</Link>. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
