@@ -5,6 +5,7 @@ import { ServerScene } from "@/components/servers/server-scene";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { explorationPreviewCells, formatPublicVisibilitySummary, publicListingPlanLabel, publicMapLabel, publicMapPresentation, publicVisibilityTierLabel, showcasePlanLabel } from "@/lib/showcase-labels";
 import { publicServerPlatform } from "@/lib/public-server-platform";
+import { assertPublicServersAvailable } from "@/lib/public-server-response";
 import pf from "./server-profile.module.css";
 import {
   Activity,
@@ -568,6 +569,7 @@ function PublicNetworkView({ slug }: { slug: string | null }) {
           signal: controller.signal,
         });
         if (controller.signal.aborted || requestedSlug !== slug) return;
+        assertPublicServersAvailable(data);
         const payload = data.data && !data.servers && !data.server ? data.data : data;
 
         if (requestedSlug) {
@@ -3155,6 +3157,7 @@ async function fetchPublicServerFallback(slug: string, signal?: AbortSignal) {
     headers: { accept: "application/json" },
     signal,
   });
+  assertPublicServersAvailable(data);
   const payload = data.data && !data.servers ? data.data : data;
   if (!Array.isArray(payload.servers)) return null;
   return payload.servers.find((server) => publicServerMatchesSlug(server, slug)) ?? null;
