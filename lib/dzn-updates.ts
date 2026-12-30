@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "comms-context-safety",
+    publishedAt: "2026-12-30",
+    audience: "Everyone",
+    category: "Community",
+    title: "Clearer chat safety checks",
+    summary: "Comms checks messages and display names for abuse, contact details and unsafe links. Open Chat safety to report a mistake.",
+    href: "/community#global-chat",
+  },
+  {
     id: "store-expired-checkout-receipt-status",
     publishedAt: "2026-12-30",
     audience: "Players",

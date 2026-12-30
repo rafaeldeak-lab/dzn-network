@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { runOwnerConsolePreviewWorkflowBoundaryAssertions } from "./test-github-workflow-boundary/owner-console-preview";
 
 function read(path: string) {
+  // Git may check workflow files out with CRLF on Windows. Evaluate their
+  // content consistently without changing the files or their protections.
   return readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 }
 

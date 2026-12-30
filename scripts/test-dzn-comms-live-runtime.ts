@@ -10,7 +10,7 @@ import { handleConversations } from "../functions/_lib/dzn-conversations";
 import { handleDznCommsMessageHistoryRequest } from "../functions/_lib/dzn-comms-read-history";
 import { activeTag, chatTags, insertTag, suggestedNames, tagProblem } from "../lib/comms-mentions";
 import { hmacSha256 } from "../functions/_lib/crypto";
-import { handleDznCommsModeration, handleDznCommsOwnerArchive, handleDznCommsReport, handleDznCommsSelfDelete, handleDznCommsSend, moderateDznCommsBody, runDznCommsRetention } from "../functions/_lib/dzn-comms-live";
+import { handleDznCommsModeration, handleDznCommsOwnerArchive, handleDznCommsReport, handleDznCommsSelfDelete, handleDznCommsSend, moderateDznCommsBody, safeDznCommsDisplayName, runDznCommsRetention } from "../functions/_lib/dzn-comms-live";
 import type { Env } from "../functions/_lib/types";
 
 type Row = Record<string, unknown>;
@@ -900,6 +900,31 @@ function testPrivateLedgerMigrationRejectsActiveQuotas() {
 function testAutomaticLanguageFilter() {
   assert.equal(moderateDznCommsBody("A friendly patrol report").decision, "allow");
   assert.deepEqual(moderateDznCommsBody("Damn"), { decision: "allow", code: "MESSAGE_ALLOWED", body: "Damn" }, "Everyday mild language must not be blocked.");
+  for (const body of ["bloody hell", "This is crap", "Bollocks, that was close", "Bugger, I missed the shot", "I was pissed after the raid"]) {
+    assert.equal(moderateDznCommsBody(body).decision, "allow", `Everyday mild wording must stay allowed: ${body}`);
+  }
+  for (const body of ["piss off", "sod off", "bugger off", "you're talking bollocks"]) {
+    assert.equal(moderateDznCommsBody(body).decision, "block", `Targeted mild abuse must stay blocked: ${body}`);
+  }
+  assert.equal(moderateDznCommsBody("Read the rules at https://dayz-network.com/terms").decision, "allow", "First-party DZN links remain usable.");
+  for (const link of ["example.xyz/test", "example.co.uk", "example.fr", "example.today", "https://dayz-network.com.example.com", "fake.pages.dev"]) {
+    assert.equal(moderateDznCommsBody(link).code, "EXTERNAL_LINK_BLOCKED");
+  }
+  assert.equal(moderateDznCommsBody("Join 192.168.0.1:2302 on version 1.26").decision, "allow", "Numeric game server addresses and version numbers remain usable.");
+  assert.equal(moderateDznCommsBody("Preview the site at https://dzn-network.pages.dev").decision, "allow", "DZN's Pages preview alias remains usable.");
+  assert.deepEqual(moderateDznCommsBody("Check this out: https://example.com/news"), { decision: "block", code: "EXTERNAL_LINK_BLOCKED", body: "" }, "External links must be blocked before a user can redirect chat members.");
+  assert.deepEqual(moderateDznCommsBody("Join us at discord.gg/example"), { decision: "block", code: "EXTERNAL_LINK_BLOCKED", body: "" }, "Discord invite links remain blocked.");
+  assert.deepEqual(moderateDznCommsBody("Email me at player@example.com"), { decision: "block", code: "PERSONAL_INFO_BLOCKED", body: "" }, "Email addresses must not be posted in chat.");
+  assert.deepEqual(moderateDznCommsBody("Call me on 07123 456789"), { decision: "block", code: "PERSONAL_INFO_BLOCKED", body: "" }, "UK phone numbers must not be posted in chat.");
+  assert.equal(moderateDznCommsBody("Server is 193.12.15.21:2302").decision, "allow", "A public game server address must not be mistaken for a phone number.");
+  assert.deepEqual(moderateDznCommsBody("password: hunter2-secret"), { decision: "block", code: "SECRET_DETECTED", body: "" }, "Labeled credentials must be blocked without storing their text.");
+  assert.equal(safeDznCommsDisplayName("Damn"), "Damn", "Mild language in a chat name should remain intact.");
+  assert.equal(safeDznCommsDisplayName("f.u.c.k"), "DZN Player", "Unsafe display names must be replaced with a neutral label.");
+  assert.equal(moderateDznCommsBody("Sorry about that.", { recentBodies: ["fuck"] }).decision, "allow", "A past blocked word must not keep blocking later harmless messages.");
+  assert.equal(moderateDznCommsBody("ck", { recentBodies: ["f", "u"] }).decision, "block", "Check all three fragments in order.");
+  assert.equal(moderateDznCommsBody("pussy", { recentBodies: ["you", "are a"] }).decision, "block", "Check a directed insult spread over three messages.");
+  assert.equal(moderateDznCommsBody("Thanks for the help.", { recentBodies: ["fu", "ck"] }).decision, "allow", "A match confined to older fragments cannot block new text.");
+  assert.equal(moderateDznCommsBody("uck", { recentBodies: ["f", "back at spawn"] }).decision, "allow", "Do not join fragments across an intervening message.");
   assert.equal(moderateDznCommsBody("Gay pride event details are available in the DZN Updates feed.").decision, "allow", "Identity terms must not be treated as abuse without a hostile context.");
   assert.equal(moderateDznCommsBody("Your gay teammate is welcome.").decision, "allow", "Possessive identity references must not be treated as abuse without hostile context.");
   assert.equal(moderateDznCommsBody("Lesbian, gay, bi, trans and queer members are welcome here.").decision, "allow", "Neutral identity and inclusion language must remain allowed.");
@@ -1001,6 +1026,8 @@ function testAutomaticLanguageFilter() {
   assert.equal(moderateDznCommsBody("She explained that hola means hello.").decision, "allow", "Greeting words inside an English sentence must not trigger the English-only filter.");
   assert.equal(moderateDznCommsBody("The cafe is named Bonsoir.").decision, "allow", "A borrowed greeting used as a name must not trigger the English-only filter.");
   assert.equal(moderateDznCommsBody("uck you", { recentBodies: ["f"] }).decision, "block", "Cross-message character splitting must not bypass the safety filter.");
+  assert.equal(moderateDznCommsBody("uck you", { recentBodies: ["fuck ending in f"] }).decision, "block", "A prior profanity must not hide a new cross-message split attempt.");
+  assert.equal(moderateDznCommsBody("yourself", { recentBodies: ["kill"] }).decision, "timeout", "A severe threat split across messages must still trigger the short timeout.");
   assert.equal(moderateDznCommsBody("vagy", { recentBodies: ["hogy"] }).decision, "block", "Cross-message foreign-language phrases must not bypass English-only enforcement.");
   assert.equal(moderateDznCommsBody("Thanks for the help.", { recentBodies: ["She explained that hola amigos means hello."] }).decision, "allow", "An earlier English explanation of a foreign phrase must not block a later English message.");
   assert.equal(moderateDznCommsBody("Please kill yourself").decision, "timeout", "Severe abuse remains the stricter timeout path.");
