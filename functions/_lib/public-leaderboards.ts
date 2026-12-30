@@ -528,8 +528,11 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
   try {
     const distanceResult = await db
       .prepare(
-        `SELECT
+        `WITH selected_kills AS MATERIALIZED (
+         SELECT
           COALESCE(kill_events.killer_id, lower(kill_events.killer_name)) AS player_key,
+          kill_events.linked_server_id,
+          kill_events.killer_id,
           kill_events.killer_name AS player_name,
           kill_events.victim_name,
           COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
@@ -537,8 +540,7 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
           kill_events.weapon,
           kill_events.distance,
           COALESCE(kill_events.occurred_at, kill_events.created_at) AS occurred_at,
-          kill_events.created_at,
-          ${playerProfileDiscordLookupSql("kill_events", "killer_id", includeVerifiedLinks)} AS discord_id
+          kill_events.created_at
          FROM kill_events
          INNER JOIN linked_servers ON linked_servers.id = kill_events.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
@@ -551,15 +553,25 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
            AND ${mockNameFilterSql("kill_events.killer_name")}
            AND ${mockNameFilterSql("kill_events.victim_name")}
          ORDER BY kill_events.distance DESC, occurred_at DESC
-         LIMIT ?`,
+         LIMIT ?
+        )
+        SELECT kill_events.player_key, kill_events.player_name, kill_events.victim_name,
+          kill_events.server_name, kill_events.server_slug, kill_events.weapon, kill_events.distance,
+          kill_events.occurred_at, kill_events.created_at,
+          ${playerProfileDiscordLookupSql("kill_events", "killer_id", includeVerifiedLinks)} AS discord_id
+        FROM selected_kills AS kill_events
+        ORDER BY kill_events.distance DESC, kill_events.occurred_at DESC`,
       )
       .bind(Math.max(limit * 8, 100))
       .all<PublicLongestKillRow>();
 
     const latestKill = await db
       .prepare(
-        `SELECT
+        `WITH selected_kills AS MATERIALIZED (
+         SELECT
           COALESCE(kill_events.killer_id, lower(kill_events.killer_name)) AS player_key,
+          kill_events.linked_server_id,
+          kill_events.killer_id,
           kill_events.killer_name AS player_name,
           kill_events.victim_name,
           COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
@@ -567,8 +579,7 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
           kill_events.weapon,
           kill_events.distance,
           COALESCE(kill_events.occurred_at, kill_events.created_at) AS occurred_at,
-          kill_events.created_at,
-          ${playerProfileDiscordLookupSql("kill_events", "killer_id", includeVerifiedLinks)} AS discord_id
+          kill_events.created_at
          FROM kill_events
          INNER JOIN linked_servers ON linked_servers.id = kill_events.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
@@ -580,7 +591,13 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
            AND ${mockNameFilterSql("kill_events.killer_name")}
            AND ${mockNameFilterSql("kill_events.victim_name")}
          ORDER BY datetime(COALESCE(kill_events.occurred_at, kill_events.created_at)) DESC, kill_events.created_at DESC
-         LIMIT 1`,
+         LIMIT 1
+        )
+        SELECT kill_events.player_key, kill_events.player_name, kill_events.victim_name,
+          kill_events.server_name, kill_events.server_slug, kill_events.weapon, kill_events.distance,
+          kill_events.occurred_at, kill_events.created_at,
+          ${playerProfileDiscordLookupSql("kill_events", "killer_id", includeVerifiedLinks)} AS discord_id
+        FROM selected_kills AS kill_events`,
       )
       .first<PublicLongestKillRow>();
 
