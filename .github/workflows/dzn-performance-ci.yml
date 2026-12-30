@@ -33,6 +33,9 @@ jobs:
       - name: Run workflow boundary tests
         run: npm run test:github-workflows
 
+      - name: Run preview binding isolation tests
+        run: python3 scripts/test-preview-bindings.py
+
       - name: Run isolated credential probe tests
         run: node --test scripts/test-protected-write-probe.mjs
 
