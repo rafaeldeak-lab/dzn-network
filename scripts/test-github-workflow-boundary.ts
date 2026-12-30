@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { runOwnerConsolePreviewWorkflowBoundaryAssertions } from "./test-github-workflow-boundary/owner-console-preview";
 
 function read(path: string) {
-  return readFileSync(path, "utf8");
+  return readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 }
 
 const githubWorkflowDirectory = ".github/workflows";
@@ -62,8 +62,14 @@ assert.equal((credentialPreflight.match(/run: node scripts\/verify-protected-cre
 assert.doesNotMatch(credentialPreflight, /DZN_PROTECTED_PRODUCTION_CF_TOKEN/);
 
 const bindingCheck = read(join(githubWorkflowDirectory, "dzn-preview-binding-check.yml"));
-assert.match(bindingCheck, /^  pull_request:$/m);
-assert.doesNotMatch(bindingCheck, /pull_request_target|secrets\./);
+assert.match(bindingCheck, /^  pull_request_target:$/m);
+assert.match(bindingCheck, /^    branches: \[main\]$/m);
+assert.match(bindingCheck, /^    types: \[opened, synchronize, reopened, edited\]$/m);
+assert.doesNotMatch(bindingCheck, /secrets\./);
+assert.match(bindingCheck, /^  contents: read$/m);
+assert.match(bindingCheck, /^    name: Trusted preview binding check$/m);
+assert.doesNotMatch(bindingCheck, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+assert.match(bindingCheck, /wc -c/);
 assert.match(bindingCheck, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
 assert.match(bindingCheck, /persist-credentials: false/);
 assert.match(bindingCheck, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);

@@ -41,6 +41,24 @@ const automationFiles = [
     .filter((path) => /(?:^|\/)wrangler[^/]*\.(?:toml|jsonc?)$/i.test(path)),
 ].filter((path) => path !== "scripts/test-store-catalog-activation-checklist.ts");
 const remoteMigrationScripts = Object.keys(scripts).filter((name) => resolvesRemoteMigration(name));
+// Shared dependencies and cycles must neither hide a reachable remote migration
+// nor cause repeated expansion of the same npm scripts.
+const traversalFixture: Record<string, string> = {
+  "dzn-guard-root": "npm run dzn-guard-left && npm run dzn-guard-right",
+  "dzn-guard-left": "npm run dzn-guard-shared",
+  "dzn-guard-right": "npm run dzn-guard-shared && npm run dzn-guard-remote",
+  "dzn-guard-shared": "npm run dzn-guard-root",
+  "dzn-guard-remote": "wrangler d1 migrations apply DB --remote",
+  "dzn-guard-cycle-a": "npm run dzn-guard-cycle-b",
+  "dzn-guard-cycle-b": "npm run dzn-guard-cycle-a",
+};
+Object.assign(scripts, traversalFixture);
+try {
+  assert.equal(resolvesRemoteMigration("dzn-guard-root"), true, "A reachable remote migration must survive shared dependencies and cycles.");
+  assert.equal(resolvesRemoteMigration("dzn-guard-cycle-a"), false, "A cycle without a remote migration must terminate.");
+} finally {
+  for (const name of Object.keys(traversalFixture)) delete scripts[name];
+}
 const storeFlagAssignmentPattern = /(?:^|[\s|;&])DZN_STORE_(?:ENABLED|ADMIN_ENABLED)\s*=/im;
 const storeFlagConfigPattern = /["']?DZN_STORE_(?:ENABLED|ADMIN_ENABLED)["']?\s*(?:=|:)/i;
 const storeFlagWranglerMutationPattern = /wrangler[^\r\n]*(?:pages\s+)?secret\s+(?:put|bulk)[^\r\n]*DZN_STORE_(?:ENABLED|ADMIN_ENABLED)\b/i;
@@ -213,15 +231,18 @@ function resolvesRemoteMigration(name: string, seen = new Set<string>()): boolea
   if (seen.has(name)) return false;
   const command = scripts[name];
   if (!command) return false;
-  const nextSeen = new Set(seen).add(name);
+  // A script's reachable commands are independent of the route taken to it.
+  // Share the visited set across this traversal to avoid repeatedly expanding
+  // large, overlapping npm-script graphs while retaining cycle protection.
+  seen.add(name);
   if (hasRemoteMigrationInvocation(command)
     || hasRemoteStoreMigrationExecute(command, isStoreTarget(name, command))
-    || callsRemoteMigrationHelper(command, {}, new Set(), nextSeen)) return true;
+    || callsRemoteMigrationHelper(command, {}, new Set(), seen)) return true;
   for (const hook of [`pre${name}`, `post${name}`]) {
-    if (scripts[hook] && resolvesRemoteMigration(hook, nextSeen)) return true;
+    if (scripts[hook] && resolvesRemoteMigration(hook, seen)) return true;
   }
   for (const target of extractNpmRunTargets(command)) {
-    if (resolvesRemoteMigration(target, nextSeen)) return true;
+    if (resolvesRemoteMigration(target, seen)) return true;
   }
   return false;
 }
@@ -245,11 +266,11 @@ function callsRemoteMigrationHelper(
       ? readFileSync(absolutePath, "utf8")
       : null);
     if (helperSource === null) continue;
-    const nextSeen = new Set(seen).add(referencedPath);
+    seen.add(referencedPath);
     if (hasRemoteMigrationInvocation(helperSource)
       || hasRemoteStoreMigrationExecute(helperSource, true)
       || extractNpmRunTargets(helperSource).some((target) => resolvesRemoteMigration(target, packageSeen))
-      || callsRemoteMigrationHelper(helperSource, fixtureFiles, nextSeen, packageSeen, referencedPath)) return true;
+      || callsRemoteMigrationHelper(helperSource, fixtureFiles, seen, packageSeen, referencedPath)) return true;
   }
   return false;
 }
