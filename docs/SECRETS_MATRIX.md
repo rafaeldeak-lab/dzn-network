@@ -2,7 +2,7 @@
 
 ## AutoDev scope
 
-DZN AutoDev is platform-wide. It can investigate and prepare PR-only branch fixes for normal DZN systems when risk policy allows.
+DZN AutoDev is planned as a platform-wide assistant. Keep unfinished autonomous execution disabled until its safeguards and real service operation have been verified.
 
 ADM monitoring remains a specialist subsystem for ADM tracking, Nitrado log reading, file-read diagnostics, import jobs, retry/backoff, Sync Health, and ADM production verification.
 
@@ -10,7 +10,7 @@ ADM monitoring remains a specialist subsystem for ADM tracking, Nitrado log read
 
 GitHub Actions should only contain secrets needed by GitHub workflows.
 
-Current allowed GitHub Actions secrets:
+Current workflow credentials include:
 
 - `DZN_CRON_SECRET`
   Used by manual GitHub workflows to call protected DZN cron/admin endpoints.
@@ -18,14 +18,13 @@ Current allowed GitHub Actions secrets:
 - `SYNC_CRON_SECRET`
   Legacy/fallback cron secret for manual GitHub workflows.
 
-- `CLOUDFLARE_API_TOKEN`
-  Only for the manual `DZN Auto Update Worker Deploy` and `DZN ADM Worker Deploy` workflows. Scope it narrowly to deploy the intended Worker, manage that Worker's `DZN_CRON_SECRET`, list Worker secret names, and read Worker schedules.
-
-- `CLOUDFLARE_PULSE_PREVIEW_TOKEN`
-  Optional least-privilege token for the manual `DZN Pulse Preview` workflow. If present, that workflow uses it instead of `CLOUDFLARE_API_TOKEN`; otherwise it falls back to `CLOUDFLARE_API_TOKEN`. Full preview requires Account -> D1 -> Edit and Account -> Cloudflare Pages -> Edit on the DZN Cloudflare account only. Add Account -> Workers Scripts -> Edit only if Cloudflare Pages preview deployment requires worker-style deployment. Do not grant Zone permissions unless a workflow step explicitly uses a Zone API.
+- `DZN_PROTECTED_WORKER_CF_TOKEN`, `DZN_PROTECTED_D1_READ_CF_TOKEN`, `DZN_PROTECTED_D1_WRITE_CF_TOKEN`, `DZN_PROTECTED_PAGES_READ_CF_TOKEN`, and `DZN_PROTECTED_PRODUCTION_CF_TOKEN`
+  Separate Cloudflare credentials stored in the `dzn-production` environment, restricted to `main`. Grant each only the permission it requires. Cloudflare's Pages Write permission is account-scoped: the GitHub environment limits which branches receive the stored credential but cannot restrict a holder's direct API calls to production deployments.
 
 - `CLOUDFLARE_ACCOUNT_ID`
-  Only for the manual `DZN Auto Update Worker Deploy`, `DZN ADM Worker Deploy`, and `DZN Pulse Preview` workflows. This may be a repository variable instead of a secret.
+  Cloudflare account identifier used by guarded workflows. This may be a repository variable instead of a secret.
+
+Do not recreate the retired repository-wide `CLOUDFLARE_API_TOKEN` or `CLOUDFLARE_PULSE_PREVIEW_TOKEN` secrets.
 
 Do not copy all Cloudflare runtime secrets into GitHub.
 
@@ -37,9 +36,7 @@ Do not assume OpenAI/Codex credits, prepaid balances, pay-as-you-go billing, or 
 
 ## DZN Pulse preview workflow
 
-The manual `DZN Pulse Preview` GitHub workflow is preview-only. It may create or reuse a D1 database whose name contains `pulse_preview` or `dzn_pulse_preview`, apply migrations to that preview database, seed synthetic preview data, and deploy a dedicated preview Pages project. It refuses the production D1 name/id and refuses the production Pages project for feature-on preview.
-
-Use `CLOUDFLARE_PULSE_PREVIEW_TOKEN` for least privilege where possible. The token must verify through Cloudflare `/user/tokens/verify` and must be able to list/create/edit D1 databases in the DZN Cloudflare account. If token verification fails, replace the token. If token verification passes but D1 list/create fails, add Account -> D1 -> Edit for the DZN Cloudflare account. If Pages deploy/configuration fails after D1 succeeds, add Account -> Cloudflare Pages -> Edit for the DZN Cloudflare account.
+The manual `DZN Pulse Preview` workflow and the other preview upload workflows are disabled. Do not enable them, create preview credentials, run preview migrations, or upload previews until the direct-upload and production-data boundaries are independently enforced. A workflow's own name and database checks do not constrain a leaked account-scoped Cloudflare token.
 
 Do not add these to GitHub unless a workflow explicitly requires them:
 
