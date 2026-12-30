@@ -39,6 +39,9 @@ jobs:
       - name: Run creator governance regression tests
         run: npm run test:creator-event-governance
 
+      - name: Run automation scheduler deployment checks
+        run: npm run test:automation-schedulers
+
       - name: Run full local test suite
         run: npm run test
 
