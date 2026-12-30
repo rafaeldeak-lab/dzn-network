@@ -32,7 +32,7 @@ try {
       input: prefix,
       encoding: "utf8",
       timeout: 10_000,
-      env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, GITHUB_EVENT_NAME: event, GITHUB_REF_NAME: "main", GITHUB_SHA: "fixture", GITHUB_OUTPUT: "output.txt", GITHUB_STEP_SUMMARY: "summary.txt", [guard.variable]: confirmation, HEAD_COMMIT_MESSAGE: message },
+      env: { NODE_ENV: "test", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, GITHUB_EVENT_NAME: event, GITHUB_REF_NAME: "main", GITHUB_SHA: "fixture", GITHUB_OUTPUT: "output.txt", GITHUB_STEP_SUMMARY: "summary.txt", [guard.variable]: confirmation, HEAD_COMMIT_MESSAGE: message },
     });
     const accepted = invoke("workflow_dispatch", guard.expected);
     assert.equal(accepted.status, 0, `${guard.file}: expected confirmation must pass: ${accepted.stderr}`);

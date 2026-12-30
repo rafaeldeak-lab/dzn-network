@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isProtectedAppPagePath } from "../functions/_middleware";
 
@@ -18,11 +18,11 @@ for (const scenario of ["main", "wrong-branch", "api-failure", "wrong-project", 
       return Response.json(body);
     };
   `;
-  const result = spawnSync(process.execPath, ["--input-type=module", "-"], {
+  const result: SpawnSyncReturns<string> = spawnSync(process.execPath, ["--input-type=module", "-"], {
     input: fixture + branchScript,
     encoding: "utf8",
     timeout: 10_000,
-    env: { CLOUDFLARE_ACCOUNT_ID: "fixture", CLOUDFLARE_API_TOKEN: "fixture", PRODUCTION_PAGES_PROJECT_NAME: "dzn-network", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR },
+    env: { NODE_ENV: "test", CLOUDFLARE_ACCOUNT_ID: "fixture", CLOUDFLARE_API_TOKEN: "fixture", PRODUCTION_PAGES_PROJECT_NAME: "dzn-network", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR },
   });
   assert.equal(result.status === 0, scenario === "main", `Production branch check failed for ${scenario}: ${result.stderr}`);
 }
