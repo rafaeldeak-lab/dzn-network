@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describeMissingHeartbeat } from "./autodev/adm-heartbeat-diagnostic";
+import { readCompleteAdmHealth } from "./autodev/adm-health-read-retry";
 
 assert.equal(describeMissingHeartbeat(["ADM Worker heartbeat: D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window."]).title, "ADM database overloaded");
 assert.equal(describeMissingHeartbeat(["ADM Worker heartbeat: query failed"]).title, "ADM heartbeat query failed");
@@ -46,4 +47,28 @@ async function verifyWatchKeepsFailingOnDatabaseOverload() {
     rmSync(temp, { recursive: true, force: true });
   }
 }
-verifyWatchKeepsFailingOnDatabaseOverload().then(() => console.log("ADM heartbeat diagnostics: passed")).catch((error) => { console.error(error); process.exitCode = 1; });
+async function verifyIncompleteHealthRetries() {
+  const incomplete = { worker: { heartbeatState: "missing", heartbeatAgeSeconds: null }, services: [], retiredServices: [] };
+  const healthy = { worker: { heartbeatState: "fresh", heartbeatAgeSeconds: 8 }, services: [{ serviceId: "active" }], retiredServices: [{ serviceId: "retired" }] };
+  let reads = 0;
+  const waits: number[] = [];
+  const recovered = await readCompleteAdmHealth(async () => (++reads === 1 ? incomplete : healthy), ["active", "retired"], async (ms) => { waits.push(ms); });
+  assert.equal(recovered, healthy);
+  assert.equal(reads, 2);
+  assert.deepEqual(waits, [1000]);
+
+  reads = 0;
+  const exhausted = await readCompleteAdmHealth(async () => { reads += 1; return incomplete; }, ["active"], async () => {});
+  assert.equal(exhausted, incomplete);
+  assert.equal(reads, 3, "Persistent missing health remains missing after bounded retries");
+
+  reads = 0;
+  const stale = { ...healthy, worker: { heartbeatState: "stale", heartbeatAgeSeconds: 1000 } };
+  const stillStale = await readCompleteAdmHealth(async () => { reads += 1; return stale; }, ["active", "retired"], async () => {});
+  assert.equal(stillStale.worker.heartbeatState, "stale");
+  assert.equal(reads, 1, "A real stale heartbeat is not replaced with a later healthy observation");
+  reads = 0;
+  await readCompleteAdmHealth(async () => { reads += 1; return { ...stale, services: [] }; }, ["active"], async () => {});
+  assert.equal(reads, 1, "Missing service data must not hide a stale heartbeat");
+}
+Promise.all([verifyWatchKeepsFailingOnDatabaseOverload(), verifyIncompleteHealthRetries()]).then(() => console.log("ADM heartbeat diagnostics: passed")).catch((error) => { console.error(error); process.exitCode = 1; });
