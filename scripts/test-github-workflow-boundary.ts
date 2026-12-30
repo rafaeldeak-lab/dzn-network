@@ -54,6 +54,12 @@ assert.equal(protectedSecretsUseOnlyProtectedJobs("jobs:\n  good:\n    environme
 assert.equal(protectedSecretsUseOnlyProtectedJobs("jobs:\n  good:\n    environment: dzn-production\n  bad:\n    env:\n      TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\n"), false);
 assert.equal(protectedSecretsUseOnlyProtectedJobs("env:\n  TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\njobs:\n  good:\n    environment: dzn-production\n"), false);
 
+const credentialPreflight = read(join(githubWorkflowDirectory, "dzn-protected-credential-preflight.yml"));
+assert.match(credentialPreflight, /github\.ref == 'refs\/heads\/main'/);
+assert.match(credentialPreflight, /^    environment: dzn-production$/m);
+assert.doesNotMatch(credentialPreflight, /wrangler|\bcurl\b|fetch\(/i);
+assert.equal((credentialPreflight.match(/run: node scripts\/verify-protected-credential\.mjs (?:pages|d1|worker)/g) ?? []).length, 5);
+
 const guardedPagesSteps: Record<string, string[]> = {
   "dzn-pages-runtime-production-deploy.yml": ["Deploy production Pages runtime only"],
   "dzn-production-discord-auth-repair.yml": ["Provision production Discord authorize bindings", "Redeploy production Pages with Discord auth bindings"],
