@@ -61,7 +61,7 @@ CLOUDFLARE_ACCOUNT_ID=cloudflare-account-id
 
 The DZN ADM GitHub workflow is manual-only. The DZN Auto Update Schedulers workflow is backup/monitoring only. Do not add Cloudflare runtime secrets such as Discord, Stripe, session, token encryption, or Nitrado tokens to GitHub unless a specific workflow explicitly requires them.
 
-Preview upload workflows are disabled. Do not restore `CLOUDFLARE_PULSE_PREVIEW_TOKEN` or a repository-wide `CLOUDFLARE_API_TOKEN`, enable preview builds, or upload a preview until an independently enforced production-data boundary is in place. The Pages Write credential is account-scoped and can create deployments outside the GitHub guards if exposed. Existing preview access controls and separate preview databases reduce exposure; they do not limit what a holder of that credential can upload or reconfigure.
+Preview upload workflows are disabled. Do not restore `CLOUDFLARE_PULSE_PREVIEW_TOKEN`, `DZN_PROTECTED_PRODUCTION_CF_TOKEN`, or a repository-wide `CLOUDFLARE_API_TOKEN`, enable preview builds, or upload a preview until an independently enforced production-data boundary is in place. Normal releases use the Git-backed production deployment. Pages configuration repairs use the owner-controlled procedure in `docs/OWNER_CONTROLLED_PAGES_REPAIR.md`.
 
 ## 4. Stripe environment variables
 

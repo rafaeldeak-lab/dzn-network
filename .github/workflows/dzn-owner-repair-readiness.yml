@@ -1,0 +1,23 @@
+name: DZN owner repair readiness
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'rafaeldeak-lab/dzn-network' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check production readiness without changing configuration
+        run: node scripts/verify-owner-repair-readiness.mjs
+      - name: Explain the owner-controlled repair path
+        run: |
+          echo 'This check does not perform a repair. See docs/OWNER_CONTROLLED_PAGES_REPAIR.md for the protected operator procedure.' >> "$GITHUB_STEP_SUMMARY"

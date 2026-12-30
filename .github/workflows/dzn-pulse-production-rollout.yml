@@ -22,8 +22,8 @@ permissions:
 jobs:
   rollout:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.head_commit.message, '[run-dzn-pulse-production-rollout]')
+      false && (github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[run-dzn-pulse-production-rollout]'))
     runs-on: ubuntu-latest
     environment: dzn-production
     env:

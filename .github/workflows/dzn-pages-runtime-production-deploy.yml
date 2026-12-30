@@ -38,7 +38,7 @@ env:
 
 jobs:
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-pages-runtime-production-deploy]')) }}
+    if: ${{ false && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-pages-runtime-production-deploy]'))) }}
     runs-on: ubuntu-latest
     environment: dzn-production
     steps:

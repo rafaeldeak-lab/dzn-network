@@ -22,6 +22,7 @@ permissions:
 
 jobs:
   repair:
+    if: ${{ false }}
     runs-on: ubuntu-latest
     environment: dzn-production
     env:

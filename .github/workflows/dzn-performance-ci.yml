@@ -36,6 +36,9 @@ jobs:
       - name: Run isolated credential probe tests
         run: node --test scripts/test-protected-write-probe.mjs
 
+      - name: Run owner repair readiness tests
+        run: node --test scripts/test-owner-repair-readiness.mjs
+
       - name: Run performance foundation tests
         run: npm run test:performance-foundation
 

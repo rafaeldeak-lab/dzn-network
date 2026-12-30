@@ -18,8 +18,8 @@ Current workflow credentials include:
 - `SYNC_CRON_SECRET`
   Legacy/fallback cron secret for manual GitHub workflows.
 
-- `DZN_PROTECTED_WORKER_CF_TOKEN`, `DZN_PROTECTED_D1_READ_CF_TOKEN`, `DZN_PROTECTED_D1_WRITE_CF_TOKEN`, `DZN_PROTECTED_PAGES_READ_CF_TOKEN`, and `DZN_PROTECTED_PRODUCTION_CF_TOKEN`
-  Separate Cloudflare credentials stored in the `dzn-production` environment, restricted to `main`. Grant each only the permission it requires. Cloudflare's Pages Write permission is account-scoped: the GitHub environment limits which branches receive the stored credential but cannot restrict a holder's direct API calls to production deployments.
+- `DZN_PROTECTED_WORKER_CF_TOKEN`, `DZN_PROTECTED_D1_READ_CF_TOKEN`, `DZN_PROTECTED_D1_WRITE_CF_TOKEN`, and `DZN_PROTECTED_PAGES_READ_CF_TOKEN`
+  Separate Cloudflare credentials stored in the `dzn-production` environment, restricted to `main`. Grant each only the permission it requires. Do not restore `DZN_PROTECTED_PRODUCTION_CF_TOKEN` in GitHub: Pages Write is account-scoped and a holder can upload or reconfigure preview deployments outside the GitHub guards.
 
 - `CLOUDFLARE_ACCOUNT_ID`
   Cloudflare account identifier used by guarded workflows. This may be a repository variable instead of a secret.
