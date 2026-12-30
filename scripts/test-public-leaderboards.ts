@@ -428,12 +428,38 @@ async function testLeaderboardStatParity() {
     const other = await getPublicLeaderboardsPayload(env, true, { mode: "deathmatch" });
     assert.equal(other.best_overall_kill?.distance, 47.6);
     assert.equal(other.top_players[0]?.server_slug, "nuketown-deathmatch");
+    sqlite.exec(`
+      CREATE TABLE player_game_identity_links(linked_server_id TEXT, player_profile_id TEXT, player_id TEXT, discord_id TEXT, status TEXT, revoked_at TEXT);
+      CREATE TABLE users(id TEXT, discord_id TEXT, avatar TEXT);
+      CREATE TABLE player_public_profiles(user_id TEXT, handle TEXT, status TEXT);
+      CREATE TABLE player_profile_privacy_preferences(user_id TEXT, public_profile_enabled INTEGER);
+      CREATE TABLE player_public_discord_identity_preferences(user_id TEXT, enabled INTEGER);
+      UPDATE player_profiles SET player_id='aka-mini' WHERE id='b';
+      INSERT INTO player_game_identity_links VALUES ('nuketown','b','aka-mini','fixture-discord','active',NULL);
+      INSERT INTO users VALUES ('fixture-user','fixture-discord',NULL);
+      INSERT INTO player_public_profiles VALUES ('fixture-user','fixture-player','active');
+      INSERT INTO player_profile_privacy_preferences VALUES ('fixture-user',1);
+      INSERT INTO player_public_discord_identity_preferences VALUES ('fixture-user',0);
+      INSERT INTO kill_events(id,linked_server_id,killer_id,killer_name,victim_id,victim_name,distance,occurred_at,created_at)
+        VALUES ('latest-fixture','nuketown','aka-mini','xAKA-MINI_KickAs','v','Victim',1.5,NULL,'2026-12-30T17:00:00Z');
+    `);
+    const linked = await getPublicLeaderboardsPayload(env, true, { mode: "deathmatch" });
+    assert.equal(linked.latest_kill?.player_name, "xAKA-MINI_KickAs");
+    assert.equal(linked.latest_kill?.distance, 1.5);
+    assert.equal(linked.latest_kill?.player_public_profile_href, "/players/fixture-player");
+    assert.equal(linked.best_overall_kill?.distance, 47.6, "The latest event must not replace the longest-kill result.");
+    assert.equal(linked.personal_best_kills[0]?.player_public_profile_href, "/players/fixture-player");
+    sqlite.exec("UPDATE player_profile_privacy_preferences SET public_profile_enabled=0 WHERE user_id='fixture-user'");
+    const hidden = await getPublicLeaderboardsPayload(env, true, { mode: "deathmatch" });
+    assert.equal(hidden.latest_kill?.player_public_profile_href, null, "Disabled public profiles must not be linked from latest kills.");
+    assert.equal(hidden.personal_best_kills[0]?.player_public_profile_href, null, "Disabled public profiles must not be linked from records.");
     for (const mode of ["pvp","pve","pvp_pve"] as const) {
       const empty = await getPublicLeaderboardsPayload(env, true, { mode });
       assert.deepEqual(empty.top_servers, []);
       assert.equal(empty.latest_kill, null);
       assert.deepEqual(empty.player_leaderboards.total_survival_time_alive, []);
     }
+    sqlite.exec("DELETE FROM kill_events WHERE id='latest-fixture'");
     const compactPlayers = await getPublicServerLeaderboardById(leaderboardStatParityFixture.env, "nuketown", 10);
     const fullPlayers = await getPublicServerLeaderboardById(leaderboardStatParityFixture.env, "nuketown", 250);
     const compactLeader = compactPlayers.find((player) => player.player_name === "xAKA-MINI_KickAs");
