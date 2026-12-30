@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "store-expired-checkout-receipt-status",
+    publishedAt: "2026-12-30",
+    audience: "Players",
+    category: "Website",
+    title: "Clearer store purchase history",
+    summary: "Expired checkout attempts now show when no receipt was issued.",
+    href: "/store#purchase-history",
+  },
+  {
     id: "rankings-feature-tour-consistency",
     publishedAt: "2026-12-29",
     audience: "Everyone",

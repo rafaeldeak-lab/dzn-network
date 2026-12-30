@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SupporterCardCabinetLink } from "../components/store/storefront";
+import { purchaseReceiptText, SupporterCardCabinetLink } from "../components/store/storefront";
 
 import {
   createOrResumeStoreCheckout,
@@ -28,6 +28,10 @@ const owner: SessionUser = { id: "owner", discord_id: "100000000000000001", user
 const buyer: SessionUser = { id: "buyer", discord_id: "100000000000000002", username: "buyer", avatar: null };
 
 async function run() {
+  assert.equal(purchaseReceiptText("expired", null), "No receipt issued");
+  assert.equal(purchaseReceiptText("checkout_ready", null), "Receipt pending");
+  assert.equal(purchaseReceiptText("fulfilled", "DZN-R-EXAMPLE"), "DZN-R-EXAMPLE");
+  assert.equal(purchaseReceiptText("expired", "DZN-R-EXAMPLE"), "DZN-R-EXAMPLE");
   const cardLink = (fulfilmentKind: string, entitlementStatus: "active" | "reversed" | null) =>
     renderToStaticMarkup(createElement(SupporterCardCabinetLink, { fulfilmentKind, entitlementStatus }));
   assert.match(cardLink("supporter_card", "active"), /href="\/player\/cabinet"[^>]*>View in Player Vault<\/a>/);

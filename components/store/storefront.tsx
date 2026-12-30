@@ -223,7 +223,7 @@ export function Storefront() {
             {purchases.map((purchase) => <div key={purchase.id} className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
               <div><p className="font-black text-white">{purchase.product_name}</p><p className="mt-1 text-xs font-bold text-zinc-500">{purchase.order_number}</p></div>
               <p className="text-sm font-black text-cyan-100">{money(purchase.total_amount_minor, purchase.currency)}</p>
-              <div className="sm:text-right"><p className="text-xs font-black uppercase text-emerald-200">{purchase.entitlement_status === "active" ? "Entitlement active" : label(purchase.status)}</p><p className="mt-1 text-xs text-zinc-500">{purchase.receipt_number ?? "Receipt pending"}</p><SupporterCardCabinetLink fulfilmentKind={purchase.fulfilment_kind} entitlementStatus={purchase.entitlement_status} /></div>
+              <div className="sm:text-right"><p className="text-xs font-black uppercase text-emerald-200">{purchase.entitlement_status === "active" ? "Entitlement active" : label(purchase.status)}</p><p className="mt-1 text-xs text-zinc-500">{purchaseReceiptText(purchase.status, purchase.receipt_number)}</p><SupporterCardCabinetLink fulfilmentKind={purchase.fulfilment_kind} entitlementStatus={purchase.entitlement_status} /></div>
             </div>)}
           </div>
         </div>
@@ -244,6 +244,10 @@ function StoreStatus({ icon: Icon, title, detail, spinning = false }: { icon: ty
 }
 function money(amount: number, currency: string) { return new Intl.NumberFormat("en-GB", { style: "currency", currency: currency.toUpperCase() }).format(amount / 100); }
 function label(value: string) { return value.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase()); }
+export function purchaseReceiptText(status: string, receiptNumber: string | null) {
+  if (receiptNumber) return receiptNumber;
+  return status === "expired" ? "No receipt issued" : "Receipt pending";
+}
 function storedRetryKey(key: string) { try { return window.sessionStorage.getItem(key); } catch { return null; } }
 function persistRetryKey(key: string, value: string) { try { window.sessionStorage.setItem(key, value); } catch { /* in-memory retry still applies */ } }
 function clearRetryKey(key: string) { try { window.sessionStorage.removeItem(key); } catch { /* in-memory key was already cleared */ } }
