@@ -55,6 +55,16 @@ class PreviewGuardTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             guard.verify(self.main, self.sandbox)
 
+    def test_additional_service_binding_rejected(self):
+        self.main["services"] = [{"binding": "PROD", "service": "production-service"}]
+        with self.assertRaises(ValueError):
+            guard.verify(self.main, self.sandbox)
+
+    def test_preview_service_binding_rejected(self):
+        self.sandbox["env"]["preview"]["services"] = [{"binding": "PROD", "service": "production-service"}]
+        with self.assertRaises(ValueError):
+            guard.verify(self.main, self.sandbox)
+
 
 if __name__ == "__main__":
     unittest.main()
