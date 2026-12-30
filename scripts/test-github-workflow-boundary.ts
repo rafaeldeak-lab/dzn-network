@@ -60,6 +60,14 @@ assert.match(credentialPreflight, /^    environment: dzn-production$/m);
 assert.doesNotMatch(credentialPreflight, /wrangler|\bcurl\b|fetch\(/i);
 assert.equal((credentialPreflight.match(/run: node scripts\/verify-protected-credential\.mjs (?:pages|d1|worker)/g) ?? []).length, 5);
 
+const bindingCheck = read(join(githubWorkflowDirectory, "dzn-preview-binding-check.yml"));
+assert.match(bindingCheck, /^  pull_request:$/m);
+assert.doesNotMatch(bindingCheck, /pull_request_target|secrets\./);
+assert.match(bindingCheck, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+assert.match(bindingCheck, /persist-credentials: false/);
+assert.match(bindingCheck, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+assert.match(bindingCheck, /python3 scripts\/verify-preview-bindings\.py/);
+
 const guardedPagesSteps: Record<string, string[]> = {
   "dzn-pages-runtime-production-deploy.yml": ["Deploy production Pages runtime only"],
   "dzn-production-discord-auth-repair.yml": ["Provision production Discord authorize bindings", "Redeploy production Pages with Discord auth bindings"],
