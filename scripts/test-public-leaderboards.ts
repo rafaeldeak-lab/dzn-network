@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-import { getPublicLeaderboardsPayload, calculateKd, calculateServerScore, calculateServerScoreBreakdown, filterRankedPublicServersByMode, getPublicServerLeaderboardById, mergePublicPlayerRows, normalizePublicLeaderboardMode, rankLongestKills, rankPublicPlayers, selectLatestKill, type PublicLeaderboardServer } from "../functions/_lib/public-leaderboards";
+import { applyLeaderboardsAccess, getPublicLeaderboardsPayload, calculateKd, calculateServerScore, calculateServerScoreBreakdown, filterRankedPublicServersByMode, getPublicServerLeaderboardById, mergePublicPlayerRows, normalizePublicLeaderboardMode, rankLongestKills, rankPublicPlayers, selectLatestKill, type PublicLeaderboardServer } from "../functions/_lib/public-leaderboards";
 import { RANKED_DEATHS_SQL, RANKED_JOINS_SQL, PLAYER_RANKED_DEATHS_JOIN } from "../functions/_lib/ranked-deaths";
 import { rankServers } from "../functions/_lib/server-ranking";
 import { formatPublicServerName } from "../lib/public-display-text";
@@ -372,7 +372,27 @@ async function testLeaderboardStatParity() {
       sqlite.exec(`ALTER TABLE player_profiles ADD COLUMN ${column} INTEGER DEFAULT 0`);
     }
     sqlite.exec("UPDATE player_profiles SET total_time_alive_seconds=10101 WHERE id='b'; UPDATE player_profiles SET total_time_alive_seconds=5400, deaths=1 WHERE id='a'");
-    const scoped = await getPublicLeaderboardsPayload(env, true, { mode: "survival" });
+    sqlite.exec(readFileSync("migrations/0011_build_events_and_event_stats.sql", "utf8"));
+    let activeMetrics = 0;
+    let peakMetrics = 0;
+    let metricQueries = 0;
+    const measuredEnv = { ...env, DB: { prepare(sql: string) {
+      const statement = env.DB!.prepare(sql);
+      if (!sql.includes(" AS metric_value")) return statement;
+      return { bind(...args: unknown[]) {
+        const bound = statement.bind(...args);
+        return { async all() {
+          activeMetrics += 1;
+          peakMetrics = Math.max(peakMetrics, activeMetrics);
+          metricQueries += 1;
+          try { await new Promise((resolve) => setTimeout(resolve, 1)); return await bound.all(); }
+          finally { activeMetrics -= 1; }
+        } };
+      } };
+    } } } as unknown as Env;
+    const scoped = await getPublicLeaderboardsPayload(measuredEnv, true, { mode: "survival" });
+    assert.ok(peakMetrics <= 2, `Expected at most two telemetry queries at once, got ${peakMetrics}.`);
+    assert.ok(metricQueries >= 11 && metricQueries <= 22, `Expected one query per metric, allowing missing-link fallback; got ${metricQueries}.`);
     assert.deepEqual(scoped.top_servers.map(s => [s.slug, s.rank, s.deaths, s.ranked_deaths]), [["campfire", 2, 1, 0]]);
     assert.equal(scoped.best_overall_kill, null);
     assert.equal(scoped.latest_kill, null);
@@ -380,11 +400,31 @@ async function testLeaderboardStatParity() {
     assert.deepEqual(scoped.personal_best_kills, []);
     assert.deepEqual(scoped.build_leaderboard.map(row => row.slug), ["campfire"]);
     assert.deepEqual(scoped.player_leaderboards.total_survival_time_alive.map(p => [p.rank,p.player_name,p.total_time_alive_seconds,p.kd_label]), [[1,"Solo",5400,"Awaiting data"]]);
+    assert.deepEqual(scoped.selected_metric_leaderboard, scoped.player_leaderboards.total_kills, "The selected board must reuse the identical computed metric board.");
     for (const rows of Object.values(scoped.player_leaderboards)) assert.ok(rows.every(row => row.server_slug === "campfire"));
     const directory = await getPublicLeaderboardsPayload(env, true, { mode: "survival", directory: "players", metric: "total_survival_time_alive" });
     assert.deepEqual(directory.top_players, scoped.player_leaderboards.total_survival_time_alive);
-    const preview = await getPublicLeaderboardsPayload(env, false, { mode: "survival" });
+    const guestSql: string[] = [];
+    const guestEnv = { ...env, DB: { prepare(sql: string) { guestSql.push(sql); return env.DB!.prepare(sql); } } } as unknown as Env;
+    const preview = await getPublicLeaderboardsPayload(guestEnv, false, { mode: "survival" });
     assert.deepEqual(preview.player_leaderboards.total_survival_time_alive, []);
+    assert.deepEqual(preview.top_servers, scoped.top_servers.map((server) => ({ ...server, score_breakdown: null })));
+    assert.deepEqual({ ...preview, updated_at: null }, { ...applyLeaderboardsAccess(scoped, false), updated_at: null }, "The fast guest response must match the existing redacted contract.");
+    assert.equal(guestSql.length, 1, "A guest overview needs only the server ranking query.");
+    assert.doesNotMatch(guestSql.join("\n"), /CREATE\s+(TABLE|INDEX)/i, "Guest leaderboard requests must not attempt schema writes.");
+    let failedMetricAttempts = 0;
+    const failingEnv = { ...env, DB: { prepare(sql: string) {
+      if (!sql.includes(" AS metric_value")) return env.DB!.prepare(sql);
+      return { bind() { return { async all() {
+        failedMetricAttempts += 1;
+        if (failedMetricAttempts === 1) throw new Error("simulated metric failure");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return { results: [] };
+      } }; } };
+    } } } as unknown as Env;
+    await assert.rejects(getPublicLeaderboardsPayload(failingEnv, true, { mode: "survival" }), /simulated metric failure/);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(failedMetricAttempts, 2, "A failed metric must stop the queue after the two in-flight queries settle.");
     const other = await getPublicLeaderboardsPayload(env, true, { mode: "deathmatch" });
     assert.equal(other.best_overall_kill?.distance, 47.6);
     assert.equal(other.top_players[0]?.server_slug, "nuketown-deathmatch");

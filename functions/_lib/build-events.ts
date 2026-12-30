@@ -414,7 +414,7 @@ export async function rebuildServerBuildStats(env: Env, linkedServerId: string) 
 }
 
 export async function getRankedBuildServers(env: Env, limit = 10, mode: LeaderboardMode = "all"): Promise<PublicBuildLeaderboardRow[]> {
-  await ensureBuildEventSchema(env);
+  // Migration 0011 provisions these tables; public reads must not run DDL.
   const db = requireDb(env);
   const result = await db
     .prepare(

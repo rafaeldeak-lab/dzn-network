@@ -95,7 +95,7 @@
     "test:server-war-automation": "tsx scripts/test-server-war-automation.ts",
     "test:automation-schedulers": "tsx scripts/test-automation-schedulers.ts",
     "test:metadata-fairness": "tsx scripts/test-metadata-fairness.ts",
-    "test:public-servers-fallback": "tsx scripts/test-public-servers-fallback.ts && npm run test:public-server-presentation",
+    "test:public-servers-fallback": "tsx scripts/test-public-servers-fallback.ts && tsx scripts/test-public-cache-low-load.ts && npm run test:public-server-presentation",
     "test:public-server-presentation": "tsx scripts/test-public-server-presentation.ts",
     "test:live-server-rail": "tsx scripts/test-live-server-rail.ts && tsx scripts/test-lifetime-listing-views.ts",
     "qa:live-server-rail": "node scripts/qa-live-server-rail.mjs",
