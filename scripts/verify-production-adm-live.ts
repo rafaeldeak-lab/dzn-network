@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { assessRetiredAdmService, hasCurrentPublicHistoricalEvidence, type RetiredAdmService } from "./autodev/adm-retired-evidence";
+import { readCompleteAdmHealth } from "./autodev/adm-health-read-retry";
 
 type CheckStatus = "pass" | "warn" | "fail";
 
@@ -523,29 +524,33 @@ async function checkRetiredService(serviceId: string, records: unknown): Promise
 
 async function fetchAdmHealth() {
   if (!cronSecret) throw new Error("wrangler D1 query failed and no DZN_CRON_SECRET/SYNC_CRON_SECRET is available for ADM health fallback.");
-  const response = await fetchWithRetry(`${baseUrl}/api/autodev/adm-health`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "authorization": `Bearer ${cronSecret}`,
-      "x-dzn-cron-secret": cronSecret,
-      "x-sync-cron-secret": cronSecret,
-      "x-cron-secret": cronSecret,
-    },
-    body: "{}",
-  });
-  const body = await response.text();
-  if (response.status !== 200) throw new Error(`ADM health fallback returned HTTP ${response.status}: ${safeText(body)}`);
-  const json = JSON.parse(body) as AdmHealth;
-  if (!json.ok) throw new Error("ADM health fallback returned ok=false.");
-  return json;
+  return readCompleteAdmHealth(async () => {
+    const response = await fetchWithRetry(`${baseUrl}/api/autodev/adm-health`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "authorization": `Bearer ${cronSecret}`,
+        "x-dzn-cron-secret": cronSecret,
+        "x-sync-cron-secret": cronSecret,
+        "x-cron-secret": cronSecret,
+      },
+      body: "{}",
+    });
+    const body = await response.text();
+    if (response.status !== 200) throw new Error(`ADM health fallback returned HTTP ${response.status}: ${safeText(body)}`);
+    const json = JSON.parse(body) as AdmHealth;
+    if (!json.ok) throw new Error("ADM health fallback returned ok=false.");
+    return json;
+  }, serviceIds);
 }
 
 async function verifyFromAdmHealth() {
   const health = await fetchAdmHealth();
   let hasPermanentAdmData = false;
-  const heartbeatAge = Number(health.worker?.heartbeatAgeSeconds ?? Number.POSITIVE_INFINITY);
-  if (health.worker?.heartbeatState === "stale" || heartbeatAge > 15 * 60) {
+  const heartbeatAge = health.worker?.heartbeatAgeSeconds;
+  if (health.worker?.heartbeatState === "missing" || typeof heartbeatAge !== "number" || !Number.isFinite(heartbeatAge)) {
+    fail("ADM Worker heartbeat", "Heartbeat is missing in ADM health fallback.", health.worker);
+  } else if (health.worker?.heartbeatState === "stale" || heartbeatAge > 15 * 60) {
     fail("ADM Worker heartbeat", "Heartbeat is stale in ADM health fallback.", health.worker);
   } else {
     pass("ADM Worker heartbeat", "Heartbeat is fresh in ADM health fallback.", health.worker);

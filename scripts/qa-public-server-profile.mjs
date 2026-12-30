@@ -116,10 +116,12 @@ advanced.boards.push({
 });
 const logo = await readFile(path.resolve("public/media/dzn-logo.png"));
 
+let savedTheme = false;
 const httpServer = createServer(async (request, response) => {
   const url = new URL(request.url, origin);
   if (!["GET", "HEAD"].includes(request.method)) { response.writeHead(405).end(); return; }
   const json = data => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(data));
+  if (url.pathname === "/api/public/server-scenes") return json({ ok: true, scenes: [{ slug: "nuketown-deathmatch", mode: "deathmatch", ...(savedTheme ? { theme: "/themes/winter.svg" } : { choice: "action" }) }] });
   if (url.pathname === "/api/public/servers") return json({ ok: true, viewer_logged_in: true, server: serverData, servers: [serverData] });
   if (url.pathname === "/api/public/server-reviews") return json({
     ok: true, is_locked: false, viewer: { authenticated: true, can_review: true },
@@ -143,6 +145,7 @@ const results = [];
 try {
   for (const width of [1440, 390, 320, 360, 430, 768, 844, 900, 1024, 1280, 1920]) {
     const reduce = width === 320 || width === 900;
+    savedTheme = width === 900 || width === 1280;
     const context = await browser.newContext({
       viewport: { width, height: width === 844 ? 390 : width < 540 ? 844 : 950 },
       hasTouch: width < 900, reducedMotion: reduce ? "reduce" : "no-preference", serviceWorkers: "block",
@@ -165,8 +168,12 @@ try {
     await page.goto(origin + "/servers/profile?slug=nuketown-deathmatch", { waitUntil: "domcontentloaded" });
     await tab("Overview").waitFor();
     assert.equal(await page.locator("main video[controls]").count(), 0);
-    if (reduce) assert.equal(await page.locator("main video").evaluate(el => el.paused), true);
-    else await page.waitForFunction(() => document.querySelector("main video")?.currentTime > 0.05);
+    const backdrop = page.locator(`main [data-surface="profile"][data-playing][data-mode="deathmatch"][data-art="${savedTheme ? "theme" : "action"}"] img`);
+    await backdrop.waitFor({ timeout: 8000 });
+    await backdrop.evaluate(el => el.decode());
+    assert.equal(await backdrop.getAttribute("src"), savedTheme ? "/themes/winter.svg" : "/media/server-scenes/deathmatch.webp");
+    assert.ok(await backdrop.evaluate(el => el.naturalWidth) > (savedTheme ? 0 : 900));
+    assert.equal(await backdrop.evaluate(el => el.getAnimations().some(a => a.playState === "running")), !reduce);
     await check("overview");
     await button("Read more").click();
     await button("Show less").click();

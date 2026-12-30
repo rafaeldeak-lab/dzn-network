@@ -1,4 +1,5 @@
 import { getSessionUser, requireDb } from "./db";
+import { chatTags, tagProblem } from "../../lib/comms-mentions";
 import { json, methodNotAllowed, readBoundedJson } from "./http";
 import { privateNoStoreHeaders } from "./performance";
 import { requirePlatformOwner } from "./platform-owner";
@@ -232,7 +233,7 @@ export function safeDznCommsDisplayName(value: unknown) {
 }
 
 function containsExternalLink(value: string) {
-  const candidates = value.match(/(?:https?:\/\/|www\.)[^\s<>{}\[\]]+|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|gg|io|co\.uk|uk|dev|app|xyz|link|me|info|site|online|tv|co|cc|ru|de|eu|us|live|club|shop)\b(?:\/[^\s<>{}\[\]]*)?/gi) ?? [];
+  const candidates = value.match(/(?:https?:\/\/|www\.)[^\s<>{}\[\]]+|(?<![a-z0-9_.@-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})\b(?:\/[^\s<>{}\[\]]*)?/gi) ?? [];
   for (const raw of candidates) {
     const candidate = raw.replace(/[),.!?;:]+$/g, "");
     try {
@@ -267,7 +268,7 @@ function matchesCurrentOrSplitMessage(pattern: RegExp, current: string, previous
   }
   return false;
 }
-export async function handleDznCommsSend(request: Request, env: Env) {
+export async function handleDznCommsSend(request: Request, env: Env, onMention?: (id: string) => void) {
   if (request.method !== "POST") return methodNotAllowed();
   if (!readDznCommsLiveFlags(env, request).enabled) return unavailable();
   if (!sameOrigin(request)) return error(403, "CROSS_ORIGIN", "Cross-origin chat requests are not allowed.");
@@ -340,11 +341,34 @@ export async function handleDznCommsSend(request: Request, env: Env) {
   }
   const moderated = moderateDznCommsBody(parsed.value.body, { recentBodies });
   if (moderated.decision !== "allow") return storeRejected(db, user, actorReceiptKey, channel, requestId, bodyHash, moderated.decision, moderated.code);
+  const problem = tagProblem(moderated.body);
+  if (problem) return error(400, "INVALID_MENTION", problem);
+  // A forward quotes the original text without alerting anyone in another room.
+  const tags = link === "forwardFrom" ? [] : chatTags(moderated.body);
   const messageId = crypto.randomUUID();
   const receiptId = crypto.randomUUID();
   const expires = new Date(now.getTime() + 7 * 86_400_000).toISOString();
   const messageExpires = new Date(now.getTime() + MESSAGE_RETENTION_DAYS * 86_400_000).toISOString();
   try {
+    const mentions = [];
+    if (tags.length) {
+      const secret = env.DZN_COMMS_LEDGER_SECRET!;
+      const senderKey = await keyedDigest(JSON.stringify(["tag-sender", user.id]), secret);
+      for (const tag of tags) {
+        const candidate = mentionCandidate(channel);
+        const params = [channel.id, tag.name];
+        const person = await db.prepare(candidate).bind(...params).first<{ recipient: string | null }>();
+        if (!person?.recipient || person.recipient === user.id) return unavailableMention();
+        const pairKey = await keyedDigest(JSON.stringify(["tag-pair", user.id, person.recipient]), secret);
+        // Recheck eligibility inside the write transaction. A change between
+        // lookup and send must roll back the message, receipt and all quotas.
+        mentions.push(db.prepare(`INSERT INTO dzn_comms_mentions (message_id,recipient_user_id)
+          SELECT id, CASE WHEN (${candidate})=? THEN ? END FROM dzn_comms_messages WHERE id=?`)
+          .bind(...params, person.recipient, person.recipient, messageId),
+          mentionSlot(db, messageId, senderKey, 3),
+          mentionSlot(db, messageId, pairKey, 1));
+      }
+    }
     const results = await db.batch([
       deleteExpiredReceipt(db, actorReceiptKey, channel.id, requestId),
       allocateSendSlot(db, actorRateKey, minuteBucket, now.toISOString()),
@@ -373,6 +397,7 @@ export async function handleDznCommsSend(request: Request, env: Env) {
         WHERE slots.actor_rate_key = ? AND slots.minute_bucket = ? AND slots.accepted_at = ?
         LIMIT 1`).bind(receiptId, actorReceiptKey, channel.id, requestId, bodyHash, messageId, actorRateKey, minuteBucket, expires,
           messageId, channel.id, actorRateKey, minuteBucket, now.toISOString()),
+      ...mentions,
       ...(ownerArchiveEnabled ? [archiveSnapshotStatement(db, messageId), archiveEventStatement(db, messageId, "sent", user.id)] : []),
     ]);
     if (link && Number(results[2]?.meta?.changes ?? 0) !== 1) return error(404, "SOURCE_UNAVAILABLE", "Message access changed.");
@@ -383,10 +408,45 @@ export async function handleDznCommsSend(request: Request, env: Env) {
     const concurrentReplay = await readReceipt(db, actorReceiptKey, channel, user.id, requestId);
     if (concurrentReplay?.body_hash === bodyHash) return receiptResponse(concurrentReplay, true);
     if (concurrentReplay) return error(409, "REQUEST_ID_CONFLICT", "This retry ID was already used for different text.");
+    if (/constraint failed: dzn_comms_mentions\.recipient_user_id/i.test(String(cause))) return unavailableMention();
+    if (tags.length && isQuotaConstraintError(cause)) {
+      return error(429, "RATE_LIMITED", "Slow down. Wait 5 seconds between messages. Tag up to 3 people per minute, each person once.");
+    }
     if (isQuotaConstraintError(cause)) return error(429, "RATE_LIMITED", "Wait five seconds before sending another message.");
     return error(503, "CHAT_STORAGE_UNAVAILABLE", "Global Chat could not store that message. Retry shortly.");
   }
+  // Only an accepted, committed new message can schedule delivery. Receipt replays return above.
+  if (tags.length) onMention?.(messageId);
   return json({ ok: true, code: "MESSAGE_SENT", message_id: messageId, replayed: false }, { status: 201, headers: privateNoStoreHeaders() });
+}
+
+function unavailableMention() {
+  return error(400, "MENTION_UNAVAILABLE", "Choose another person from this chat’s @ list, or remove the tag.");
+}
+
+// Names are resolved only within the authorised room, never via a global
+// account search. Fail closed on ambiguous names, renamed users and leavers.
+function mentionCandidate(channel: SendChannel) {
+  return channel.kind === "private_group"
+    ? `SELECT CASE WHEN count(*)=1 THEN min(u.id) END AS recipient
+       FROM dzn_comms_private_group_members p JOIN users u ON u.id=p.user_id
+       WHERE p.channel_id=? AND u.username=? COLLATE NOCASE AND p.membership_state='active'`
+    : `SELECT CASE WHEN count(DISTINCT u.id)=1 THEN min(u.id) END AS recipient
+       FROM dzn_comms_messages speaker JOIN users u ON u.id=speaker.author_user_id
+       WHERE speaker.channel_id=? AND speaker.author_display_name=? COLLATE NOCASE
+         AND speaker.visibility_state='visible' AND speaker.author_display_name=u.username COLLATE NOCASE
+         AND (speaker.expires_at IS NULL OR julianday(speaker.expires_at)>julianday('now'))`;
+}
+
+// Pseudonymous, domain-separated keys share the existing short-lived ledger.
+// Check each tag in the same D1 batch, even across tabs, rooms and deletions.
+function mentionSlot(db: D1Database, messageId: string, key: string, limit: number) {
+  return db.prepare(`INSERT INTO dzn_comms_send_slots(actor_rate_key,minute_bucket,slot,accepted_at)
+    SELECT ?, strftime('%Y-%m-%dT%H:%M','now'),
+      (SELECT CASE WHEN count(*) < ? THEN count(*) FILTER (WHERE minute_bucket=strftime('%Y-%m-%dT%H:%M','now'))+1 END FROM dzn_comms_send_slots
+       WHERE actor_rate_key=? AND accepted_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-60 seconds')),
+      strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    WHERE EXISTS (SELECT 1 FROM dzn_comms_messages WHERE id=?)`).bind(key, limit, key, messageId);
 }
 
 export async function handleDznCommsReport(request: Request, env: Env) {
@@ -457,14 +517,14 @@ export async function handleDznCommsSelfDelete(request: Request, env: Env, messa
   const messageId = clean(messageIdInput, 80);
   if (!messageId) return error(404, "MESSAGE_NOT_FOUND", "That message is unavailable.");
   const db = requireDb(env);
-  const target = await db.prepare(`SELECT messages.id, channels.kind, channels.id AS channel_id
+  const target = await db.prepare(`SELECT messages.id, messages.body, channels.kind, channels.id AS channel_id
     FROM dzn_comms_messages AS messages
     JOIN dzn_comms_channels AS channels ON channels.id = messages.channel_id
     WHERE messages.id = ? AND messages.author_user_id = ? AND messages.visibility_state = 'visible'
       AND channels.is_readable = 1 AND (messages.expires_at IS NULL OR julianday(messages.expires_at)>julianday('now'))
       AND ((channels.slug = 'global-chat' AND channels.kind = 'public' AND channels.visibility = 'public')
         OR (channels.kind = 'private_group' AND channels.visibility = 'private_group'))
-    LIMIT 1`).bind(messageId, user.id).first<{ id: string; kind: "public" | "private_group"; channel_id: string }>();
+    LIMIT 1`).bind(messageId, user.id).first<{ id: string; body: string; kind: "public" | "private_group"; channel_id: string }>();
   if (!target || (target.kind === "private_group" && (!readDznCommsPrivateGroupFlags(env, request).enabled || !await hasActivePrivateGroupMembership(db, target.channel_id, user.id)))) {
     return error(404, "MESSAGE_NOT_FOUND", "That message is unavailable.");
   }
@@ -479,6 +539,10 @@ export async function handleDznCommsSelfDelete(request: Request, env: Env, messa
     }
     const edit = moderateDznCommsBody(parsed.value.body, { recentBodies: await readRecentVisibleBodies(db, target.channel_id, user.id) });
     if (edit.decision !== "allow") return error(400, edit.code, rejectedCommsMessage(edit.decision, edit.code));
+    const names = (body: string) => chatTags(body).map(tag => tag.name).join(",");
+    if (tagProblem(edit.body) || names(edit.body) !== names(target.body)) {
+      return error(400, "MENTION_EDIT", "Keep the original tags when editing. Send a new message to tag someone else.");
+    }
     const [, changed] = await db.batch([
       archiveSnapshotStatement(db, messageId),
       db.prepare(`UPDATE dzn_comms_messages SET body=?, edited_at=CURRENT_TIMESTAMP
@@ -710,7 +774,7 @@ export async function runDznCommsRetention(db: D1Database, now = new Date()) {
   const timestamp = now.toISOString();
   const slotCutoff = new Date(now.getTime() - RATE_SLOT_RETENTION_DAYS * 86_400_000).toISOString();
   const installedReactionTables = await db.prepare(`SELECT name FROM sqlite_master
-    WHERE type = 'table' AND name IN ('dzn_comms_reaction_mutations', 'dzn_comms_reaction_rate_slots', 'dzn_comms_invitations')`).all<{ name: string }>();
+    WHERE type = 'table' AND name IN ('dzn_comms_reaction_mutations', 'dzn_comms_reaction_rate_slots', 'dzn_comms_invitations', 'dzn_comms_push_devices')`).all<{ name: string }>();
   const reactionTables = new Set((installedReactionTables.results ?? []).map((row) => row.name));
   const ownerArchiveTable = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'dzn_comms_owner_message_archive'").first<{ name: string }>();
   const statements = [
@@ -738,6 +802,10 @@ export async function runDznCommsRetention(db: D1Database, now = new Date()) {
   }
   if (reactionTables.has("dzn_comms_invitations")) {
     statements.push(db.prepare("DELETE FROM dzn_comms_invitations WHERE created_at <= datetime(?, '-7 days')").bind(timestamp));
+  }
+  if (reactionTables.has("dzn_comms_push_devices")) {
+    statements.push(db.prepare(`DELETE FROM dzn_comms_push_devices WHERE NOT EXISTS (
+      SELECT 1 FROM sessions WHERE sessions.id=session_id AND julianday(expires_at)>julianday(?))`).bind(timestamp));
   }
   if (ownerArchiveTable) {
     statements.push(db.prepare(`UPDATE dzn_comms_reports

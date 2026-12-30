@@ -21,6 +21,7 @@ jobs:
   verify:
     if: github.ref_name == 'main'
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
       PRODUCTION_D1_DATABASE_NAME: dzn_network_db
       PRODUCTION_D1_DATABASE_ID: 37515c66-2787-49e4-8568-a461517e975e
@@ -102,11 +103,11 @@ jobs:
 
       - name: Verify previously applied Vault schema without writes
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
-            echo "::error::CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN is required for this read-only D1 verification."
+            echo "::error::Protected D1 read credential is required for this verification."
             exit 1
           fi
           D1_LIST="$(npx wrangler d1 list --json)"

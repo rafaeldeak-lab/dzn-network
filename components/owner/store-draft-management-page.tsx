@@ -386,7 +386,7 @@ export function StoreDraftManagementPage() {
               </div>
               <div className="mt-5 border-t border-white/10 pt-5">
                 <h3 className="font-black">Field series</h3>
-                <p className="mt-2 text-sm leading-6 text-zinc-400">18 designs across six product types. <PriceCopy>Supporter cards cost £3 each. All others cost £2 each.</PriceCopy></p>
+                <p className="mt-2 text-sm leading-6 text-zinc-400">{fieldSeries.length} designs across six product types. <PriceCopy>Supporter cards cost £3 each. All others cost £2 each.</PriceCopy></p>
                 {pending.length > 0 && <button className={secondary + " mt-3 w-full"} disabled={!canRelease} onClick={() => openReview(pending)}>Review all unpublished designs ({pending.length})</button>}
                 {!canRelease && !busy && <p className="mt-3 text-xs text-amber-200">{nextCursor ? "Load all catalogue pages before publishing." : "Publishing requires verified checkout, publication status and Player Vault delivery in the same mode."}</p>}
                 <p className="mt-4 text-xs leading-5 text-zinc-400"><ShieldCheck className="mr-1 inline text-emerald-300" size={15} />Account-bound cosmetics. No effect on XP, rank, or eligibility.</p>

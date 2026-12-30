@@ -1,0 +1,73 @@
+.guide {
+  container-type:inline-size;
+  margin:14px 0 18px;
+  min-width:0;
+  border:1px solid #75dfff40;
+  background:linear-gradient(110deg,#102939,#0d1929 65%,#131a2e);
+  border-radius:16px;
+  color:#edf9ff;
+  line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.guide button {font:inherit;text-align:left;cursor:pointer}
+.guide button:focus-visible {outline:2px solid #8df2ff;outline-offset:2px}
+.guide .toggle {
+  display:flex;align-items:center;justify-content:flex-start;width:100%;gap:14px;scroll-margin-top:155px;
+  padding:14px 18px;border:0;border-radius:15px;color:#f2fbff;font-size:16px;font-weight:750;
+}
+.guide .toggle:hover,.guide .options button:hover,.guide .step:hover {background:#6de6ff0c}
+.guide .toggle svg {width:20px;height:20px;color:#8defff;flex:none}
+.guide .toggle svg:first-child {width:32px;height:32px}
+.guide .toggle svg:last-child {margin-left:auto}
+.guide .toggle[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.guide .close {display:block;border-top:1px solid #aedaff30;width:100%;padding:13px;text-align:center;color:#8defff;font-weight:700}
+.sub {display:block;margin-top:2px;color:#bbd3e5;font-size:13px;font-weight:500}
+.options {display:flex;flex-wrap:wrap;gap:6px;margin:2px 16px 16px}
+.guide .options button {
+  display:block;flex:1 1 auto;min-height:44px;padding:8px 12px;border:1px solid #aedaff40;border-radius:10px;
+  text-align:center;color:#d8e4f4;font-size:14px;font-weight:650;
+}
+.guide .options button[aria-pressed=true] {background:#86eaff;color:#0b1c2d;border-color:#86eaff}
+.content {display:grid;align-items:start;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:20px;padding:0 16px 16px}
+.media {container-type:inline-size;display:grid;min-width:0;gap:12px;position:sticky;top:150px;align-self:start}
+.media video {display:block;aspect-ratio:1088/900;width:100%;height:auto;border:1px solid #95c4e338;border-radius:13px;background:#070f1d;scroll-margin-block:150px 80px}
+/* Reserve room for touchscreen playback controls below the captions. */
+@supports (width:1cqw) {
+  .media video:not(:fullscreen) {height:calc(82.72cqw + 50px);object-fit:contain;object-position:center top}
+}
+.safety {display:flex;align-items:flex-start;gap:8px;color:#c0d6e6;font-size:13px;padding-inline:3px}
+.guide .safety svg {flex:none;width:18px;height:18px;color:#7bdfbf}
+.hint {padding:11px 14px;color:#cdf9ff;border-left:3px solid #85ecff;background:#80eaff0b;font-size:14px}
+.tip {font-size:13px;color:#a9bfd4;margin:12px 0 4px}
+.chapters ol {padding:0;list-style:none;margin:0}
+.chapters li+li {border-top:1px solid #9eb4ce24}
+.guide .step {
+  width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:start;gap:10px;
+  border-radius:9px;padding:10px 6px;color:#c0d2e4;font-weight:450;font-size:14px;line-height:1.45;
+}
+.guide .step strong {color:#f6fcff;display:block;font-size:15px;margin-bottom:3px}
+.guide .step[aria-current=step] {background:#71d8ef16}
+.number {display:grid;place-content:center;font-size:14px;color:#9eedff;background:#66dbff17;border-radius:50%;width:26px;height:26px;font-weight:750}
+.step[aria-current=step] .number {color:#091829;background:#87eaff}
+.time {font:600 12px/24px var(--font-geist-mono),monospace;color:#99e4f8}
+@container (max-width:800px) {
+  .content {grid-template-columns:minmax(0,1fr);gap:14px}
+  .media {position:static;width:100%;max-width:500px;justify-self:center}
+}
+@container (max-width:440px) {
+  .guide .toggle {gap:10px;padding:12px;font-size:15px}
+  .guide .toggle svg:first-child {width:26px;height:26px}
+  .content {padding:0 10px 12px}
+  .options {margin:0 10px 12px;gap:5px}
+  .guide .options button {padding:6px;font-size:13px}
+  .guide .step {gap:7px;padding:11px 1px}
+}
+@media (max-height:650px) {
+  .media {position:static}
+  .media video:not(:fullscreen) {
+    margin-inline:auto;
+    max-width:max(190px, calc((100svh - 206px - env(safe-area-inset-bottom)) * 1.208));
+    max-height:calc(100svh - 156px - env(safe-area-inset-bottom));
+    scroll-margin-block:78px calc(78px + env(safe-area-inset-bottom));
+  }
+}

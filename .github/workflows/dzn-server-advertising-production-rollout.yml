@@ -28,7 +28,6 @@ env:
   PRODUCTION_PAGES_PROJECT_NAME: dzn-network
   PRODUCTION_D1_DATABASE_NAME: dzn_network_db
   PRODUCTION_D1_DATABASE_ID: 37515c66-2787-49e4-8568-a461517e975e
-  FEATURE_BRANCH: feature/server-advertising-system
   EXPECTED_SERVER_ADVERTISING_SHA: 547e4626fb12fcf88b9d49f1d9d6e026b787f26e
   FEATURE_MIGRATION_PATH: migrations/0053_server_advertising_packages.sql
   DZN_DISCORD_NOTIFICATIONS_ENABLED: "false"
@@ -36,13 +35,10 @@ env:
 
 jobs:
   migrate:
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'migrate') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-migration]')) }}
+    if: ${{ false && ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'migrate') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-migration]'))) }}
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
-      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
@@ -50,6 +46,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Verify protected main checkout
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "::error::Expected the exact triggering main commit."; exit 1; }
 
       - name: Node setup
         uses: actions/setup-node@v7
@@ -61,11 +62,15 @@ jobs:
         run: npm ci
 
       - name: Select Cloudflare token
+        env:
+          DZN_PROTECTED_D1_READ_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
+          DZN_PROTECTED_D1_WRITE_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          ROLLOUT_CONFIRMATION: ${{ inputs.confirm_production_rollout || '' }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ "${{ github.event.inputs.confirm_production_rollout || '' }}" != "DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT" ]; then
+            if [ "$ROLLOUT_CONFIRMATION" != "DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT" ]; then
               echo "::error::Manual dispatch must confirm DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT."
               exit 1
             fi
@@ -76,38 +81,24 @@ jobs:
             exit 1
           fi
 
-          ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-${CLOUDFLARE_API_TOKEN:-}}}}"
-          if [ -z "${ROLLOUT_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare token. Provide CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PREVIEW_TOKEN, or CLOUDFLARE_API_TOKEN."
+          if [ -z "${DZN_PROTECTED_D1_READ_CF_TOKEN:-}" ] || [ -z "${DZN_PROTECTED_D1_WRITE_CF_TOKEN:-}" ]; then
+            echo "::error::Missing protected D1 read or write credential."
             exit 1
           fi
-          echo "::add-mask::${ROLLOUT_CF_TOKEN}"
-          printf "CLOUDFLARE_API_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}" >> "$GITHUB_ENV"
-
-          if [ -n "${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-}" ]; then
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN" >> "$GITHUB_ENV"
-          elif [ -n "${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-}" ]; then
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_PULSE_PRODUCTION_TOKEN" >> "$GITHUB_ENV"
-          elif [ -n "${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-}" ]; then
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_PULSE_PREVIEW_TOKEN" >> "$GITHUB_ENV"
-          else
-            echo "ROLLOUT_CF_TOKEN_SOURCE=CLOUDFLARE_API_TOKEN" >> "$GITHUB_ENV"
-          fi
+          echo "ROLLOUT_CF_TOKEN_SOURCE=protected_D1_credentials" >> "$GITHUB_ENV"
 
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID GitHub secret or repository variable."
             exit 1
           fi
 
-      - name: Fetch and validate approved feature migration
+      - name: Validate approved main migration
         run: |
           set -euo pipefail
 
-          git fetch origin "${FEATURE_BRANCH}:${FEATURE_BRANCH}"
-          git merge-base --is-ancestor "${EXPECTED_SERVER_ADVERTISING_SHA}" "${FEATURE_BRANCH}"
-
-          mkdir -p migrations
-          git show "${FEATURE_BRANCH}:${FEATURE_MIGRATION_PATH}" > "${FEATURE_MIGRATION_PATH}"
+          git merge-base --is-ancestor "${EXPECTED_SERVER_ADVERTISING_SHA}" HEAD
+          APPROVED_BLOB="$(git rev-parse "${EXPECTED_SERVER_ADVERTISING_SHA}:${FEATURE_MIGRATION_PATH}")"
+          [ "$(git rev-parse "HEAD:${FEATURE_MIGRATION_PATH}")" = "${APPROVED_BLOB}" ] && [ "$(git hash-object "${FEATURE_MIGRATION_PATH}")" = "${APPROVED_BLOB}" ] || { echo "::error::Migration does not match the approved main source."; exit 1; }
 
           if grep -Eiq "\b(DROP|TRUNCATE|DELETE\s+FROM)\b" "${FEATURE_MIGRATION_PATH}"; then
             echo "::error::Migration 0053 contains destructive SQL."
@@ -129,14 +120,15 @@ jobs:
           {
             echo "## DZN Server Advertising Migration"
             echo "- Source commit: ${GITHUB_SHA}"
-            echo "- Approved feature branch: ${FEATURE_BRANCH}"
-            echo "- Approved feature commit ancestor: ${EXPECTED_SERVER_ADVERTISING_SHA}"
+            echo "- Approved migration commit ancestor: ${EXPECTED_SERVER_ADVERTISING_SHA}"
             echo "- Production D1 database: ${PRODUCTION_D1_DATABASE_NAME}"
             echo "- Cloudflare token source: ${ROLLOUT_CF_TOKEN_SOURCE}"
             echo "- DZN_DISCORD_NOTIFICATIONS_ENABLED: false"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Confirm production D1 identity
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -158,6 +150,8 @@ jobs:
           NODE
 
       - name: Create production D1 Time Travel bookmark
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -180,6 +174,8 @@ jobs:
           NODE
 
       - name: Inspect production schema before migration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -192,6 +188,8 @@ jobs:
             > d1-schema-before.json
 
       - name: Apply only migration 0053 if needed
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -224,6 +222,8 @@ jobs:
           fi
 
       - name: Verify production schema after migration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -313,13 +313,10 @@ jobs:
           NODE
 
   deploy:
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'deploy') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-deploy]')) }}
+    if: ${{ false && ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'deploy') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-deploy]'))) }}
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
-      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
@@ -327,6 +324,11 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Verify protected main checkout
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "::error::Expected the exact triggering main commit."; exit 1; }
 
       - name: Node setup
         uses: actions/setup-node@v7
@@ -338,11 +340,15 @@ jobs:
         run: npm ci
 
       - name: Validate deploy guard
+        env:
+          DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+          DZN_PROTECTED_D1_READ_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
+          ROLLOUT_CONFIRMATION: ${{ inputs.confirm_production_rollout || '' }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            if [ "${{ github.event.inputs.confirm_production_rollout || '' }}" != "DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT" ]; then
+            if [ "$ROLLOUT_CONFIRMATION" != "DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT" ]; then
               echo "::error::Manual dispatch must confirm DZN_SERVER_ADVERTISING_PRODUCTION_ROLLOUT."
               exit 1
             fi
@@ -355,13 +361,15 @@ jobs:
 
           git merge-base --is-ancestor "${EXPECTED_SERVER_ADVERTISING_SHA}" HEAD
 
-          ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-${CLOUDFLARE_API_TOKEN:-}}}}"
+          ROLLOUT_CF_TOKEN="${DZN_PROTECTED_PRODUCTION_CF_TOKEN:-}"
           if [ -z "${ROLLOUT_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare token. Provide CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PREVIEW_TOKEN, or CLOUDFLARE_API_TOKEN."
+            echo "::error::Missing production Cloudflare token."
             exit 1
           fi
-          echo "::add-mask::${ROLLOUT_CF_TOKEN}"
-          printf "CLOUDFLARE_API_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}" >> "$GITHUB_ENV"
+          if [ -z "${DZN_PROTECTED_D1_READ_CF_TOKEN:-}" ]; then
+            echo "::error::Missing protected D1 read credential."
+            exit 1
+          fi
 
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID GitHub secret or repository variable."
@@ -369,6 +377,8 @@ jobs:
           fi
 
       - name: Verify migration 0053 is already present
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -431,8 +441,11 @@ jobs:
           git diff --check
 
       - name: Deploy production Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
+          node scripts/verify-pages-production-target.mjs
 
           npx wrangler pages secret list --project-name "${PRODUCTION_PAGES_PROJECT_NAME}" > server-advertising-production-pages-secrets.txt
           grep -q "DZN_PLATFORM_CREATOR_DISCORD_ID" server-advertising-production-pages-secrets.txt

@@ -15,16 +15,23 @@ async function run() {
   mkdirSync(fakeWranglerDir, { recursive: true });
   copyFileSync(join(process.cwd(), "scripts", "fixtures", "adm-retired-wrangler.cjs"), join(fakeWranglerDir, "wrangler.js"));
   let scenario = "healthy";
+  let healthReads = 0;
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     const send = (status: number, body: unknown) => { response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(body)); };
     if (url.pathname === "/api/autodev/adm-health" && request.headers.authorization === "Bearer fixture-secret") {
+      healthReads += 1;
+      if (scenario === "fallback-transient-read" && healthReads === 1) {
+        return send(200, { ok: true, worker: { heartbeatState: "missing", heartbeatAgeSeconds: null }, services: [], retiredServices: [] });
+      }
       const now = new Date().toISOString();
       const active = { serviceId: "18765761", serverName: "Active fixture", metadataLastCheckedAt: now, lastWorkerSelectedAt: now,
         sourceMatrix: [{ sourceName: "gameserver_details_log_files_noftp_download", works: true, preferred: true }],
         latestFileState: { fileName: "fixture.ADM", cursorLine: 1 }, recentEventCount: 1 };
       const retired = { serviceId: "17428528", linkedStatus: scenario.includes("legacy-live") ? "live" : "inactive", lifecycleStatus: "legacy_offline", publicSlug: "pandora-dayz", listingVisibility: "public" };
-      return send(200, { ok: true, worker: { heartbeatState: "fresh", heartbeatAgeSeconds: 1 },
+      const worker = scenario === "fallback-missing-heartbeat" ? { heartbeatState: "missing", heartbeatAgeSeconds: null }
+        : scenario === "fallback-stale-heartbeat" ? { heartbeatState: "stale", heartbeatAgeSeconds: 1000 } : { heartbeatState: "fresh", heartbeatAgeSeconds: 1 };
+      return send(200, { ok: true, worker,
         services: scenario.endsWith("missing-active") ? [] : [active], retiredServices: scenario.endsWith("missing-retirement") ? [] : [retired] });
     }
     if (url.pathname === "/api/public/server-archive") {
@@ -44,8 +51,9 @@ async function run() {
     if (!address || typeof address === "string") throw new Error("Synthetic server did not bind to loopback.");
     const baseEnv: NodeJS.ProcessEnv = { NODE_ENV: "test", GITHUB_ACTIONS: "true", DZN_APP_URL: `http://127.0.0.1:${address.port}`, DZN_CRON_SECRET: "fixture-secret" };
     for (const key of ["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"]) if (process.env[key]) baseEnv[key] = process.env[key];
-    for (scenario of ["fallback-healthy", "fallback-legacy-live", "fallback-legacy-live-missing-history", "fallback-missing-active", "fallback-missing-retirement", "fallback-missing-archive", "fallback-archive-unavailable", "fallback-stale-profile", "fallback-missing-history",
+    for (scenario of ["fallback-healthy", "fallback-transient-read", "fallback-stale-heartbeat", "fallback-missing-heartbeat", "fallback-legacy-live", "fallback-legacy-live-missing-history", "fallback-missing-active", "fallback-missing-retirement", "fallback-missing-archive", "fallback-archive-unavailable", "fallback-stale-profile", "fallback-missing-history",
       "direct-healthy", "direct-legacy-live", "direct-legacy-live-missing-history", "direct-missing-active", "direct-missing-retirement", "direct-missing-archive", "direct-archive-unavailable", "direct-stale-profile", "direct-missing-history", "direct-ambiguous", "direct-suspended"]) {
+      healthReads = 0;
       const env = { ...baseEnv, DZN_SYNTHETIC_SCENARIO: scenario,
         ...(scenario.startsWith("direct-") ? { CLOUDFLARE_API_TOKEN: "fixture-token", CLOUDFLARE_ACCOUNT_ID: "fixture-account" } : {}) };
       const result = await new Promise<{ code: number | null; output: string }>((resolve, reject) => {
@@ -57,8 +65,14 @@ async function run() {
         child.once("error", (error) => { clearTimeout(timer); reject(error); });
         child.once("close", (code) => { clearTimeout(timer); resolve({ code, output }); });
       });
-      const success = scenario.endsWith("healthy") || scenario.endsWith("legacy-live");
+      const success = scenario.endsWith("healthy") || scenario.endsWith("legacy-live") || scenario === "fallback-transient-read";
       assert.equal(result.code, success ? 0 : 1, `${scenario} returned unexpected exit code.\n${result.output}`);
+      if (scenario === "fallback-transient-read") assert.equal(healthReads, 2, "The verifier must fetch a fresh snapshot after an incomplete read.");
+      if (scenario === "fallback-stale-heartbeat") assert.equal(healthReads, 1, "A stale heartbeat must remain a failure.");
+      if (scenario === "fallback-missing-heartbeat") {
+        assert.equal(healthReads, 3, "A missing heartbeat must remain a failure after bounded retries.");
+        assert.match(result.output, /FAIL ADM Worker heartbeat: Heartbeat is missing/);
+      }
       if (success) assert.match(result.output, /Retired lifecycle, public archive and nonzero historical kill evidence are verified/);
       else assert.match(result.output, /FAIL /, `${scenario} must fail with an explicit check.`);
     }

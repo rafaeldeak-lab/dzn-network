@@ -304,6 +304,17 @@ async function main() {
       geo_source: null,
     },
   ];
+  const [labelled, unknown] = buildPublicMapNodesFromRows([
+    { ...publicRows[0], platform: null, last_processed_file: "DayZServer_PS4_x64_2026-12-28_10-20-30.adm", map_name: "dayzOffline.chernarusplus" },
+    { ...publicRows[1], map_name: "untrusted-mission-path" },
+  ]);
+  assert.equal(labelled.platform, "PlayStation");
+  assert.equal(labelled.map_label, "Chernarus");
+  assert.equal(unknown.map_label, undefined);
+  const cachedNodes = sanitizePublicHomeStatsSnapshot({ map_nodes: [labelled, { ...unknown, map_label: "untrusted-mission-path" }] });
+  assert.equal(cachedNodes.map_nodes[0].map_label, "Chernarus");
+  assert.doesNotMatch(JSON.stringify([labelled, unknown, cachedNodes]), /untrusted-mission-path|processed_file|DayZServer_PS4/);
+
   const publicNodes = buildPublicMapNodesFromRows(publicRows);
   assert.equal(publicNodes.length, 3);
   assert.deepEqual(publicNodes.map((item) => item.name), ["PANDORA DayZ", "NukeTown DEATHMATCH", "Warlords PvP"]);

@@ -37,6 +37,7 @@ permissions:
 jobs:
   diagnostics:
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
       INPUT_CONFIRM_READ_ONLY: ${{ inputs.confirm_read_only }}
       PRODUCTION_PAGES_PROJECT_NAME: ${{ inputs.production_pages_project_name }}
@@ -44,17 +45,13 @@ jobs:
       PRODUCTION_BASE_URL: ${{ inputs.production_base_url }}
       APPROVED_RUNTIME_COMMIT: ${{ inputs.approved_runtime_commit }}
       FEATURE_BRANCH: ${{ inputs.feature_branch }}
-      CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN }}
-      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_API_TOKEN_FALLBACK: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Node setup
@@ -67,6 +64,14 @@ jobs:
         run: |
           set -euo pipefail
 
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Production diagnostics may only run from main."
+            exit 1
+          fi
+          if [ "$(git rev-parse HEAD)" != "${GITHUB_SHA}" ]; then
+            echo "::error::Production diagnostics checkout does not match the triggering main commit."
+            exit 1
+          fi
           if [ "${INPUT_CONFIRM_READ_ONLY}" != "RUN_READ_ONLY_PRODUCTION_DIAGNOSTICS" ]; then
             echo "::error::confirm_read_only must equal RUN_READ_ONLY_PRODUCTION_DIAGNOSTICS."
             exit 1
@@ -100,37 +105,11 @@ jobs:
               ;;
           esac
 
-          DIAGNOSTIC_CF_TOKEN=""
-          DIAGNOSTIC_CF_TOKEN_SOURCE=""
-          if [ -n "${CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN:-}" ]; then
-            DIAGNOSTIC_CF_TOKEN="${CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN}"
-            DIAGNOSTIC_CF_TOKEN_SOURCE="CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-}" ]; then
-            DIAGNOSTIC_CF_TOKEN="${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN}"
-            DIAGNOSTIC_CF_TOKEN_SOURCE="CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-}" ]; then
-            DIAGNOSTIC_CF_TOKEN="${CLOUDFLARE_PULSE_PRODUCTION_TOKEN}"
-            DIAGNOSTIC_CF_TOKEN_SOURCE="CLOUDFLARE_PULSE_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN:-}" ]; then
-            DIAGNOSTIC_CF_TOKEN="${CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN}"
-            DIAGNOSTIC_CF_TOKEN_SOURCE="CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_API_TOKEN_FALLBACK:-}" ]; then
-            DIAGNOSTIC_CF_TOKEN="${CLOUDFLARE_API_TOKEN_FALLBACK}"
-            DIAGNOSTIC_CF_TOKEN_SOURCE="CLOUDFLARE_API_TOKEN"
-          fi
-
-          if [ -z "${DIAGNOSTIC_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare read credential."
-            exit 1
-          fi
           if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
             echo "::error::Missing CLOUDFLARE_ACCOUNT_ID."
             exit 1
           fi
 
-          echo "::add-mask::${DIAGNOSTIC_CF_TOKEN}"
-          printf "CLOUDFLARE_API_TOKEN=%s\n" "${DIAGNOSTIC_CF_TOKEN}" >> "$GITHUB_ENV"
-          printf "DIAGNOSTIC_CF_TOKEN_SOURCE=%s\n" "${DIAGNOSTIC_CF_TOKEN_SOURCE}" >> "$GITHUB_ENV"
           mkdir -p diagnostics-artifact
           {
             echo "{"
@@ -138,7 +117,7 @@ jobs:
             echo "  \"pagesProject\": \"${PRODUCTION_PAGES_PROJECT_NAME}\","
             echo "  \"d1Database\": \"${PRODUCTION_D1_DATABASE_NAME}\","
             echo "  \"stableUrl\": \"${PRODUCTION_BASE_URL%/}\","
-            echo "  \"cloudflareTokenSource\": \"${DIAGNOSTIC_CF_TOKEN_SOURCE}\""
+            echo "  \"cloudflareTokenSource\": \"protected step-scoped credentials\""
             echo "}"
           } > diagnostics-artifact/guard.json
 
@@ -183,8 +162,14 @@ jobs:
           NODE
 
       - name: Cloudflare Pages read-only inspection
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PAGES_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Missing protected Pages read credential."
+            exit 1
+          fi
           node <<'NODE'
           const { writeFileSync } = require("node:fs");
 
@@ -479,8 +464,14 @@ jobs:
           NODE
 
       - name: D1 read-only verification
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Missing protected D1 read credential."
+            exit 1
+          fi
           npx wrangler d1 list --json > diagnostics-artifact/d1-list.json
           npx wrangler d1 execute "${PRODUCTION_D1_DATABASE_NAME}" --remote --json \
             --command "SELECT name FROM d1_migrations ORDER BY id;" > diagnostics-artifact/d1-migrations.json

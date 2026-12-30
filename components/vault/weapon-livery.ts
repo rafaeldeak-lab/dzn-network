@@ -79,9 +79,10 @@ vec3 paintWeapon(vec3 source, out float wire, out vec3 luminous) {
     vec2 plane=p.xy-panel.xy;
     // Animated pigment follows the artwork, intensifying on inspection.
     float swirl=sin(plane.x*34.+seconds*2.6+sin(plane.y*45.+seconds)*2.);
-    float wave=cos(length(plane)*61.-seconds*3.9);
+    // Let the existing enamel highlights catch the light without a travelling pattern.
+    float sheen=smoothstep(.28,.95,glint)*(.78+.16*sin(seconds*1.1));
     float flicker=cos(dot(floor(q*115.),vec2(3.15,5.76))+seconds*2.5);
-    float phase=mod(design,3.)<.5?swirl:(mod(design,3.)<1.5?wave:flicker);
+    float phase=mod(design,3.)<.5?swirl:(mod(design,3.)<1.5?2.*sheen-1.:flicker);
     float energy=pow(.5+.5*phase,4.)*(.21+.82*surge);
     luminous=bloom*(enamel*(.18+energy)+foil*(wire*.28+glint*.085)*surge);
     enamel=mix(enamel,foil,(1.-portrait)*border*.87);

@@ -333,24 +333,16 @@ export function TideStage({ outfit, bench, slot }: { outfit: Outfit; bench: bool
     setZoom(1);
     setTurn(0);
   }
-  const focus: number | "optic" | "light" =
-    zoom === 1
-      ? 0.5
-      : bench
-        ? slot === "attachment"
-          ? "optic"
-          : slot === "light"
-            ? "light"
-            : 0.5
-        : slot === "helmet" || slot === "eyes"
-          ? zoom >= 3
-            ? 0.897
-            : 0.853
-          : slot === "relic"
-            ? 0.48
-            : slot === "character"
-              ? Math.min(0.88, 0.64 + (zoom - 1.5) * 0.12)
-              : 0.686;
+  function cameraFocus(): import("./tide-viewer").View["focus"] {
+    if (!bench && slot === "armband" && outfit.armband) return "armband";
+    if (zoom === 1) return 0.5;
+    if (bench) return slot === "attachment" ? "optic" : slot === "light" ? "light" : 0.5;
+    if (slot === "helmet" || slot === "eyes") return zoom >= 3 ? 0.897 : 0.853;
+    if (slot === "relic") return 0.48;
+    if (slot === "character") return Math.min(0.88, 0.64 + (zoom - 1.5) * 0.12);
+    return 0.686;
+  }
+  const focus = cameraFocus();
   const pending = useRef<import("./tide-viewer").View>({ outfit, bench, zoom, turn, reset, focus });
   useEffect(() => {
     let live = true;

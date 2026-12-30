@@ -1,5 +1,7 @@
 "use client";
 
+import { ServerScene } from "@/components/servers/server-scene";
+
 import { formatAliveTime, listingMode, serverModeLabel, type ListingCategory } from "@/lib/server-modes";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, CircleHelp, ChevronRight, ArrowRight, ChevronDown, Compass, Crosshair, Gamepad2, Hammer, LayoutGrid, Lock, Map, RadioTower, Route, Search, Shield, Skull, Swords, Trees, Trophy, UserRound, Users, X } from "lucide-react";
@@ -382,6 +384,7 @@ export default function LeaderboardsPage() {
   }, [directoryPayload, directorySearch]);
   const serverPodium = useMemo(() => filteredServers.slice(0, 3).map((server) => ({
     id: server.server_id,
+    scene: { slug: server.slug, mode: server.mode },
     rank: server.rank,
     label: server.server_name,
     detail: `${serverModeLabel(server.mode)} · ${formatNumber(server.unique_players ?? 0)} player${server.unique_players === 1 ? "" : "s"}`,
@@ -740,6 +743,7 @@ function LeaderboardBoardSwitcher({
 }
 
 type LeaderboardPodiumItem = {
+  scene?: { slug?: string | null; mode?: string | null };
   id: string;
   rank: number;
   label: string;
@@ -772,6 +776,7 @@ function LeaderboardPodium({ title, items }: { title: string; items: Leaderboard
         );
         return (
           <li key={item.id} data-metal={rankTone(item.rank - 1)}>
+            {item.scene && <ServerScene {...item.scene} surface="compact" />}
             {item.href ? <Link href={item.href} prefetch={false}>{content}</Link> : <div>{content}</div>}
           </li>
         );

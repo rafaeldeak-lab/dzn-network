@@ -149,7 +149,7 @@ const filters: Array<{ key: FeatureFilter; label: string }> = [
   { key: "preview", label: "Previews" },
 ];
 
-export function DznFeatureShowcase({ signedIn, checking, connected }: { signedIn: boolean; checking: boolean; connected: boolean }) {
+export function DznFeatureShowcase({ signedIn, connected }: { signedIn: boolean; checking: boolean; connected: boolean }) {
   const [filter, setFilter] = useState<FeatureFilter>("all");
   const [selected, setSelected] = useState("leaderboards");
   const visibleFeatures = featureCards.filter((feature) => filter === "all" || feature.status === filter);
@@ -179,7 +179,7 @@ export function DznFeatureShowcase({ signedIn, checking, connected }: { signedIn
           })}
         </div>
       </div>
-      <FeatureStage feature={feature} signedIn={signedIn} checking={checking} connected={connected} />
+      <FeatureStage feature={feature} signedIn={signedIn} connected={connected} />
     </section>
   );
 }
@@ -194,24 +194,24 @@ export function NetworkPreview({ id }: { id: "events" | "discovery" }) {
   );
 }
 
-function FeatureStage({ feature, signedIn, checking = false, connected, preview = false }: {
+function FeatureStage({ feature, signedIn, connected, preview = false }: {
   feature: FeatureCard;
   signedIn: boolean;
   connected: boolean;
   preview?: boolean;
-  checking?: boolean;
 }) {
-  const guestRankings = feature.id === "leaderboards" && !checking && !signedIn;
+  const rankings = feature.id === "leaderboards";
   const sizes = "(max-width: 800px) 100vw, 55vw";
   const setup = feature.id === "owner-tools" && !connected;
   const signIn = feature.requiresLogin && !signedIn;
   const destination = setup ? "/setup" : feature.id === "network-stats" && signIn ? "/#stats" : feature.href;
   const action = setup ? "Set up a server" : feature.actionLabel;
+  const exampleTour = ["player-hub", "owner-tools", "network-stats", "community", "games-hub"].includes(feature.id);
 
   return (
     <article id="guide-preview" className="dzn-guide-stage">
-      <div className={guestRankings ? "dzn-guide-scene dzn-guide-film" : "dzn-guide-scene"} key={feature.id}>
-        {guestRankings ? (
+      <div className={rankings ? "dzn-guide-scene dzn-guide-film" : "dzn-guide-scene"} key={feature.id}>
+        {rankings ? (
           <FeatureFilm
             src="/media/feature-artwork/rankings-guest.mp4"
             hdSrc="/media/feature-artwork/rankings-guest-hd.mp4"
@@ -221,6 +221,7 @@ function FeatureStage({ feature, signedIn, checking = false, connected, preview 
         ) : (
           <DznFeatureArtwork variant={feature.artwork} src={feature.artworkSrc} sizes={sizes} />
         )}
+        {exampleTour && <span className="dzn-guide-demo-label">Screen tour · example data</span>}
       </div>
       <div className="dzn-guide-details">
         <div aria-live="polite" aria-atomic="true">

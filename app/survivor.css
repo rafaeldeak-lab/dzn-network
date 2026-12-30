@@ -8,6 +8,23 @@ canvas.dzn-art-motion { display:block; position:absolute; inset:0; width:100%; h
 .dzn-profile-frame.dzn-profile-frame > canvas.dzn-art-motion { position:absolute; inset:-4%; width:108%; height:108%; z-index:3; border-radius:0 }
 .dzn-forged > canvas.dzn-art-motion { inset:-13%; width:126%; height:126% }
 .dzn-theme-banner > canvas.dzn-art-motion { z-index:1; opacity:.63 }
+.dzn-theme-banner--space > canvas.dzn-art-motion { opacity:1; mask-image:linear-gradient(90deg,transparent 22%,#000 65%) }
+.dzn-theme-banner--space.dzn-theme-banner--overlay > canvas.dzn-art-motion { opacity:.68 }
+.dzn-theme-banner--space > .dzn-theme-banner__content { text-shadow:0 1px 4px #040214,0 0 9px #040214 }
+.dzn-theme-banner--block.dzn-theme-banner--space { container:space-preview / inline-size }
+.dzn-theme-banner--space .dzn-preview-identity { width:57%; min-width:0 }
+.dzn-theme-banner--space .dzn-preview-identity .truncate {
+  white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+}
+@container space-preview (max-width:470px) {
+  .dzn-theme-banner--space .dzn-preview-identity { width:64%; gap:9px }
+  .dzn-theme-banner--space .dzn-preview-identity .truncate { font-size:13px; line-height:1.2 }
+}
+@container space-preview (max-width:305px) {
+  .dzn-theme-banner--space .dzn-preview-identity { gap:6px; width:65% }
+  .dzn-theme-banner--space .dzn-preview-identity .truncate { font-size:11px }
+  .dzn-theme-banner--space .dzn-preview-identity p + p { font-size:9px; line-height:1.2 }
+}
 .dzn-supply-art[data-kind=frame]::after,.dzn-supply-art.tide-scenery::after { display:none }
 .dzn-portrait > canvas.dzn-art-motion { z-index:1 }
 
@@ -59,24 +76,34 @@ canvas.dzn-art-motion { display:block; position:absolute; inset:0; width:100%; h
 .dzn-kit-helmet { aspect-ratio:313.5/206; background-position:var(--col) 70.05% }
 .dzn-kit-vest { aspect-ratio:313.5/310; background-position:var(--col) bottom }
 .dzn-kit-character { aspect-ratio:313.5/731 }
-.dzn-kit-armband { aspect-ratio:1.9; border-radius:13%; background:linear-gradient(90deg,#050506ad,#fff2 22%,transparent 59%,#030407c9),repeating-linear-gradient(0deg,#0001 0 1px, transparent 1px 3px),var(--case); border-block:2px solid #0009; box-shadow:inset 0 0 0 1px #fff4; display:grid; place-items:center }
-.dzn-kit-armband::before { content:""; width:27%; height:60%; background:#0b101e; clip-path:polygon(0 0,100% 0,50% 100%,42% 83%,76% 15%,25% 15%,50% 55%,57% 42%,47% 42%,40% 30%,71% 30%,43% 77%) }
-.dzn-kit-armband[data-unit] { position:relative; overflow:hidden }
-.dzn-kit-armband[data-unit]::after { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#050819 6%,transparent 6% 94%,#050819 94%) }
-.dzn-kit-armband[data-unit=whiteout]::after { border-block:solid #e7f5ffba .1em }
-.dzn-kit-armband[data-unit=quarantine]::after { background:repeating-linear-gradient(-55deg,#040816 0 4%,transparent 4% 8%); clip-path:polygon(0 0,30% 0,30% 100%,70% 100%,70% 0,100% 0,100% 100%,0 100%) }
-.dzn-kit-armband[data-unit=rescue]::before { clip-path:polygon(32% 0,68% 0,68% 32%,100% 32%,100% 68%,68% 68%,68% 100%,32% 100%,32% 68%,0 68%,0 32%,32% 32%); background:#fff6eb }
-.dzn-kit-armband[data-unit=ashfall]::before { clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%,50% 0,50% 28%,28% 50%,50% 72%,72% 50%,50% 28%) }
+.dzn-kit-armband {
+  background-image:url("/vault/armbands-item.webp");
+  background-position:var(--band-cell);
+  background-size:800% 1500%;
+  aspect-ratio:10/7;
+  filter:drop-shadow(0 3px 3px #02050a88);
+}
 .dzn-supply-art>.dzn-kit { width:min(96cqw,96cqh) }
 .dzn-supply-art>.dzn-kit-character { width:min(42cqh,95cqw) }
-.dzn-supply-art>.dzn-kit-armband { width:73%; transform:rotate(-12deg) }
+.dzn-supply-art>.dzn-kit-armband { width:min(89cqw, 129cqh) }
 .survivor-body>.dzn-kit,.survivor-pin,.survivor-tool { position:absolute; pointer-events:none }
 .survivor-body>.dzn-kit-helmet { width:64%; left:18%; top:-1.4% }
 .survivor-body>.dzn-kit-vest { width:70%; left:15%; top:17% }
-.survivor-body>.dzn-kit-armband { width:18%; right:8%; top:27%; transform:rotate(-10deg) }
+/* Match the four painted outer sleeves in operatives.webp, independent of viewport size. */
+.survivor-body>.dzn-kit-armband {
+  background-image:url("/vault/armbands-fitted.webp");
+  aspect-ratio:7/4;
+  width:19.6%;
+  left:82.9%;
+  top:33.25%;
+  transform:translate(-50%, -50%) rotate(-13deg);
+  filter:drop-shadow(0 1px 1px #000a);
+}
+[data-body="1"] .survivor-body>.dzn-kit-armband { width:14.7%; left:77.9%; top:32.7%; transform:translate(-50%, -50%) rotate(-11deg) }
+[data-body="2"] .survivor-body>.dzn-kit-armband { width:20%; left:81.1%; top:32.2%; transform:translate(-50%, -50%) rotate(-10deg) }
+[data-body="3"] .survivor-body>.dzn-kit-armband { width:17.4%; left:78.3%; top:32.25%; transform:translate(-50%, -50%) rotate(-16deg) }
 [data-body="1"] .survivor-body>.dzn-kit-helmet { top:.2%; width:68%; left:16% }
 [data-body="1"] .survivor-body>.dzn-kit-vest { width:62%; left:19%; top:20% }
-[data-body="1"] .survivor-body>.dzn-kit-armband { right:12% }
 .survivor-pin { left:54%; top:24%; width:12%; aspect-ratio:1 }
 .survivor-tool { background:url("/vault/supply-renders.webp") var(--col) var(--row)/400% 400%; filter:var(--cutout) var(--finish); aspect-ratio:1 }
 .survivor-weapon { width:92%; left:-34%; top:43%; transform:rotate(-32deg) }

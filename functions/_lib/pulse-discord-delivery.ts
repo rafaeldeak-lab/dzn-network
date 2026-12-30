@@ -2,7 +2,7 @@ import { requireDb } from "./db";
 import { isDiscordNotificationsEnabled, isDznPulseEnabled } from "./feature-flags";
 import type { Env } from "./types";
 
-function botToken(env: Env) {
+export function botToken(env: Env) {
   const value = typeof env.DISCORD_BOT_TOKEN === "string" ? env.DISCORD_BOT_TOKEN.trim().replace(/^Bot\s+/i, "") : "";
   return value.length >= 20 && !/\s/.test(value) ? value : null;
 }

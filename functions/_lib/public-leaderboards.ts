@@ -201,13 +201,19 @@ export async function getPublicLeaderboardsPayload(env: Env, viewerLoggedIn = tr
   const offset = requestOptions.full ? (requestOptions.page - 1) * requestOptions.pageSize : 0;
   const selectedMetric = normalizeLeaderboardMetric(requestOptions.metric);
 
-  const [topServers, topPlayers, killSummary, buildLeaderboard, playerLeaderboards, selectedMetricLeaderboard] = await Promise.all([
+  // Guest responses expose only the first three server rows. Do not query the
+  // player, kill and build boards that applyLeaderboardsAccess would discard.
+  if (!viewerLoggedIn) {
+    const topServers = await getRankedPublicServers(env, limit, requestOptions.mode);
+    return applyLeaderboardsAccess({ ...emptyPublicLeaderboards(requestOptions), top_servers: topServers }, false);
+  }
+
+  const [topServers, topPlayers, killSummary, buildLeaderboard, playerLeaderboards] = await Promise.all([
     getRankedPublicServers(env, limit, requestOptions.mode),
     getTopPlayers(env, limit, undefined, offset, requestOptions.mode),
     getLongestKillSummary(env, limit, requestOptions.mode),
     getRankedBuildServers(env, limit, requestOptions.mode),
     getAllTelemetryLeaderboards(env, limit, offset, requestOptions.mode),
-    getTelemetryLeaderboard(env, selectedMetric, limit, offset, requestOptions.mode),
   ]);
 
   return applyLeaderboardsAccess({
@@ -225,7 +231,7 @@ export async function getPublicLeaderboardsPayload(env: Env, viewerLoggedIn = tr
     longest_kills: killSummary.personalBestKills,
     build_leaderboard: buildLeaderboard,
     player_leaderboards: playerLeaderboards,
-    selected_metric_leaderboard: selectedMetricLeaderboard,
+    selected_metric_leaderboard: playerLeaderboards[selectedMetric],
     updated_at: new Date().toISOString(),
   }, viewerLoggedIn);
 }
@@ -522,8 +528,11 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
   try {
     const distanceResult = await db
       .prepare(
-        `SELECT
+        `WITH selected_kills AS MATERIALIZED (
+         SELECT
           COALESCE(kill_events.killer_id, lower(kill_events.killer_name)) AS player_key,
+          kill_events.linked_server_id,
+          kill_events.killer_id,
           kill_events.killer_name AS player_name,
           kill_events.victim_name,
           COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
@@ -531,8 +540,7 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
           kill_events.weapon,
           kill_events.distance,
           COALESCE(kill_events.occurred_at, kill_events.created_at) AS occurred_at,
-          kill_events.created_at,
-          ${playerProfileDiscordLookupSql("kill_events", "killer_id", includeVerifiedLinks)} AS discord_id
+          kill_events.created_at
          FROM kill_events
          INNER JOIN linked_servers ON linked_servers.id = kill_events.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
@@ -545,15 +553,25 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
            AND ${mockNameFilterSql("kill_events.killer_name")}
            AND ${mockNameFilterSql("kill_events.victim_name")}
          ORDER BY kill_events.distance DESC, occurred_at DESC
-         LIMIT ?`,
+         LIMIT ?
+        )
+        SELECT kill_events.player_key, kill_events.player_name, kill_events.victim_name,
+          kill_events.server_name, kill_events.server_slug, kill_events.weapon, kill_events.distance,
+          kill_events.occurred_at, kill_events.created_at,
+          ${playerProfileDiscordLookupSql("kill_events", "killer_id", includeVerifiedLinks)} AS discord_id
+        FROM selected_kills AS kill_events
+        ORDER BY kill_events.distance DESC, kill_events.occurred_at DESC`,
       )
       .bind(Math.max(limit * 8, 100))
       .all<PublicLongestKillRow>();
 
     const latestKill = await db
       .prepare(
-        `SELECT
+        `WITH selected_kills AS MATERIALIZED (
+         SELECT
           COALESCE(kill_events.killer_id, lower(kill_events.killer_name)) AS player_key,
+          kill_events.linked_server_id,
+          kill_events.killer_id,
           kill_events.killer_name AS player_name,
           kill_events.victim_name,
           COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
@@ -561,8 +579,7 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
           kill_events.weapon,
           kill_events.distance,
           COALESCE(kill_events.occurred_at, kill_events.created_at) AS occurred_at,
-          kill_events.created_at,
-          ${playerProfileDiscordLookupSql("kill_events", "killer_id", includeVerifiedLinks)} AS discord_id
+          kill_events.created_at
          FROM kill_events
          INNER JOIN linked_servers ON linked_servers.id = kill_events.linked_server_id
          WHERE lower(linked_servers.status) = 'live'
@@ -574,7 +591,13 @@ async function getLongestKillSummary(env: Env, limit: number, mode: PublicLeader
            AND ${mockNameFilterSql("kill_events.killer_name")}
            AND ${mockNameFilterSql("kill_events.victim_name")}
          ORDER BY datetime(COALESCE(kill_events.occurred_at, kill_events.created_at)) DESC, kill_events.created_at DESC
-         LIMIT 1`,
+         LIMIT 1
+        )
+        SELECT kill_events.player_key, kill_events.player_name, kill_events.victim_name,
+          kill_events.server_name, kill_events.server_slug, kill_events.weapon, kill_events.distance,
+          kill_events.occurred_at, kill_events.created_at,
+          ${playerProfileDiscordLookupSql("kill_events", "killer_id", includeVerifiedLinks)} AS discord_id
+        FROM selected_kills AS kill_events`,
       )
       .first<PublicLongestKillRow>();
 
@@ -836,10 +859,23 @@ function matchesPublicLeaderboardMode(mode: string, filter: PublicLeaderboardMod
 }
 
 async function getAllTelemetryLeaderboards(env: Env, limit: number, offset: number, mode: PublicLeaderboardMode) {
-  const entries = await Promise.all(
-    (Object.keys(PUBLIC_LEADERBOARD_METRICS) as PublicLeaderboardMetric[])
-      .map(async (metric) => [metric, await getTelemetryLeaderboard(env, metric, limit, offset, mode)] as const),
-  );
+  const metrics = Object.keys(PUBLIC_LEADERBOARD_METRICS) as PublicLeaderboardMetric[];
+  const entries: Array<readonly [PublicLeaderboardMetric, PublicTelemetryLeaderboardRow[]]> = new Array(metrics.length);
+  let next = 0;
+  let failed = false;
+  // Bound concurrent D1 work while preserving metric and player ordering.
+  await Promise.all(Array.from({ length: Math.min(2, metrics.length) }, async () => {
+    while (!failed && next < metrics.length) {
+      const index = next++;
+      const metric = metrics[index];
+      try {
+        entries[index] = [metric, await getTelemetryLeaderboard(env, metric, limit, offset, mode)];
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  }));
   return Object.fromEntries(entries) as Record<PublicLeaderboardMetric, PublicTelemetryLeaderboardRow[]>;
 }
 

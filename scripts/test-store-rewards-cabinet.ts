@@ -19,9 +19,28 @@ assert.equal(existsSync(path.join(root, "public", "rewards", "player-compass-2d.
 const cabinet = readFileSync(path.join(root, "components", "store", "rewards-cabinet.tsx"), "utf8");
 const collectionStyles = readFileSync(path.join(root, "app", "collections.css"), "utf8");
 const globalStyles = readFileSync(path.join(root, "app", "globals.css"), "utf8");
+const films = new Set<string>();
+function checkAwardFilms(code: string) {
+  for (const suffix of ["", "-preview"]) {
+    const name = `${code}${suffix}.mp4`;
+    const data = readFileSync(path.join(root, "public", "rewards", "motion", name));
+    assert.ok(data.length < (suffix ? 700_000 : 2_800_000), `${name} exceeds the award playback budget`);
+    const moov = data.indexOf("moov");
+    const mdat = data.indexOf("mdat");
+    assert.ok(moov > 0 && moov < mdat, `${name} must support fast start`);
+    const headers = data.subarray(moov, mdat);
+    assert.ok(headers.includes("avc1") && !headers.includes("soun"), `${name} must be silent H.264`);
+    const track = headers.indexOf("tkhd");
+    assert.ok(track > 0 && headers[track + 4] === 0, name);
+    assert.equal(headers.readUInt16BE(track + 80), suffix ? 432 : 1152, name);
+    assert.equal(headers.readUInt16BE(track + 84), suffix ? 288 : 768, name);
+    films.add(data.subarray(mdat, mdat + 4096).toString("base64"));
+  }
+}
 const liveCabinetAssets = new Set<string>();
 for (const code of ["bronze", "silver", "gold", "platinum", "diamond", "legendary", "verified_server", "active_server", "death_dealer", "long_shot_legend", "warlord", "trusted_server", "veteran", "legacy_server", "king_of_dzn", "winter_champion"]) {
   assert.match(cabinet, new RegExp(`\\b${code}\\b`), `Expected live reward code: ${code}`);
+  checkAwardFilms(code);
   const visual = getBadgeVisualConfig(code);
   assert.equal(visual.staticIconUrl?.startsWith("/rewards/icons/compact/"), true, `${code} should use the shared reward artwork library.`);
   assert.equal(existsSync(path.join(root, "public", visual.staticIconUrl!.replace(/^\//, ""))), true, `${code} artwork should exist.`);
@@ -41,10 +60,15 @@ for (const futureOnlyCode of ["community_favourite", "headhunter", "hot_streak",
 }
 const allArtwork = new Set(liveCabinetAssets);
 for (const code of ["community_favourite", "headhunter", "hot_streak", "team_player", "loot_master", "event_champion"]) {
+  checkAwardFilms(code);
   const url = getBadgeCabinetArtworkUrl(code);
   assert.ok(url && existsSync(path.join(root, "public", url)), code);
   allArtwork.add(url);
 }
+assert.equal(films.size, 44, "All awards need distinct grid and expanded films.");
+assert.match(cabinet, /useArtPlayback\(frame, true\)/);
+assert.match(cabinet, /expanded \|\| !inspecting/);
+assert.match(cabinet, /autoPlay muted loop playsInline/);
 assert.equal(allArtwork.size, 22, "Every award should have distinct artwork.");
 assert.match(cabinet, /Future award blueprints/);
 assert.match(cabinet, /cannot be earned, bought, or assigned today/);
@@ -112,6 +136,7 @@ for (const [category, count] of Object.entries({ badges: 4, frames: 6, wildcards
   const selected = lockerCategory(`#locker-${category}`);
   assert.ok(selected);
   const html = renderToStaticMarkup(createElement(LockerPreview, { selected }));
+  assert.doesNotMatch(html, /dzn-art-orbit/, "Locker previews must not add a rotating ring over the artwork.");
   assert.equal((html.match(/aria-selected="true"/g) ?? []).length, 1);
   assert.equal((html.match(/aria-haspopup="dialog"/g) ?? []).length, count);
   assert.doesNotMatch(html, /Buy with Stripe|Add to showcase|Claim free/);
@@ -125,6 +150,7 @@ for (const current of ["player", "server", "store", "rewards", "locker"] as cons
 }
 assert.match(collectionStyles, /@media \(prefers-reduced-motion: reduce\)/);
 assert.match(collectionStyles, /mask: var\(--cutout\)/);
+assert.doesNotMatch(collectionStyles, /repeating-radial-gradient|dznPing/);
 assert.match(storefront, /hidden=\{section !== "store"\}/);
 const page = readFileSync(path.join(root, "app", "store", "page.tsx"), "utf8");
 assert.match(page, /Reward collections, cosmetics, and fair competition/);

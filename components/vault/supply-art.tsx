@@ -1,7 +1,7 @@
 import { weaponSkin } from "@/lib/armoury";
 import { ArtMotion } from "./art-motion";
 import { editionArt } from "@/lib/crate-editions";
-import { fieldSeries } from "@/lib/store-field-series";
+import { originalFieldSeries } from "@/lib/store-field-series";
 import type { CSSProperties } from "react";
 import type { VaultCatalogItem } from "@/lib/vault";
 import { supplyCaseFor, supplyCases, type SupplyCase } from "@/lib/vault-supplies";
@@ -45,7 +45,24 @@ export function gearStyle(item: VaultCatalogItem) {
       item.id.startsWith("login-") && item.kind !== "character" ? "hue-rotate(225deg) contrast(1.2)" : "brightness(1)" } as CSSProperties;
 }
 
+// Paired renders of the same cloth, one turned for the shelf and one face-on for the jacket.
+// The row depends on the permanent finish index, never the order of the inventory.
+export function armbandCell(item: VaultCatalogItem) {
+  if (item.id.startsWith("login-")) return 112;
+  const edition = editionArt(item.id);
+  return ((edition?.finish ?? -1) + 1) * 4 + (item.artIndex ?? 0);
+}
+
 export function Wearable({ item }: { item: VaultCatalogItem }) {
+  if (item.kind === "armband") {
+    const cell = armbandCell(item);
+    const style = {
+      "--band-cell": `${(cell % 8) * 100 / 7}% ${Math.floor(cell / 8) * 100 / 14}%`,
+      "--case": item.id.startsWith("login-") ? "#00c9ea" : (gearStyle(item) as Record<string, string>)["--case"],
+    } as CSSProperties;
+    return <span className="dzn-kit dzn-kit-armband" style={style}
+      data-current={reactiveFinish(item)?.power} aria-hidden="true" />;
+  }
   return <span className={`dzn-kit dzn-kit-${item.kind}`} style={gearStyle(item)}
     data-unit={editionArt(item.id)?.box.id} data-current={reactiveFinish(item)?.power} aria-hidden="true"/>;
 }
@@ -89,7 +106,7 @@ export function backdropArt(item: VaultCatalogItem) {
   const signature = edition?.signature;
   const path = item.kind === "scene" ? item.artUrl : !box ? undefined : signature
     ? "/store/cards/field/"+signature.portrait+".webp" : edition
-    ? fieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % fieldSeries.length].image
+    ? originalFieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % originalFieldSeries.length].image
     : "/store/cards/field/" + box.card + ".webp";
   return path;
 }
@@ -116,7 +133,7 @@ export function SupplyArt({ item, motion }: { item: VaultCatalogItem; motion: bo
   if (edition) {
     Object.assign(style, { "--case": finishes[edition.finish][0], "--finish": finishes[edition.finish][1],
       "--portrait": edition.signature ? `url("/store/cards/field/${edition.signature.portrait}.webp")`
-        : `url("${fieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % fieldSeries.length].image}")` });
+        : `url("${originalFieldSeries[(edition.finish * 4 + supplyCases.indexOf(box)) % originalFieldSeries.length].image}")` });
   }
   return <span aria-hidden="true" data-grade={edition?.tier.id} className="dzn-supply-art" style={style} data-kind={item.kind} data-motion={motion}>
     {edition?.signature ? <span className="dzn-signature">

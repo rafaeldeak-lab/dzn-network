@@ -1,3 +1,5 @@
+import { verificationSummary } from "../../_lib/fair-play";
+import { playerLinkWaits } from "../../_lib/player-link-waits";
 import { getSessionUser } from "../../_lib/db";
 import { json, methodNotAllowed, readBoundedJson } from "../../_lib/http";
 import { declareMain, mainDestination, mainName, readMainAccount } from "../../_lib/player-main-account";
@@ -15,6 +17,14 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   if (request.method === "GET") {
     const account = await readMainAccount(env, user);
     if (account.state === "unavailable") return fail("Could not check your account. Please try again.", 503);
+    if (url.searchParams.get("summary") === "1") {
+      try {
+        const summary = await verificationSummary(env.DB, user.id, account.state === "declared" ? account.name : null);
+        const waiting = summary.verification === "confirmed" && !summary.mismatch
+          && (await playerLinkWaits(env.DB,user).catch(() => [])).length > 0;
+        return reply({ ok: true, ...account, ...summary, ...(waiting ? {waiting:true} : {}) });
+      } catch { return fail("Could not check your game verification. Try again.", 503); }
+    }
     return reply({ ok: true, ...account, next });
   }
   if (request.headers.get("Origin") !== url.origin) return fail("Please use your DZN account page.", 403);

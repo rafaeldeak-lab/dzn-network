@@ -973,36 +973,37 @@
     mask-position:var(--cell);
     mask-size:700% 400%;
     mask-repeat:no-repeat;
-    mix-blend-mode:screen;
-    background:
-      repeating-radial-gradient(ellipse at 38% 60%,transparent 0 5%,var(--case) 5.5%,transparent 6.4% 9%),
-      radial-gradient(ellipse,var(--case),transparent 48%);
-    background-size:170% 210%,250% 180%;
-    animation:tide-current 3.8s ease-in-out infinite alternate;
+    /* Keep the light fixed to each cutout. Soft light preserves dark fabric and engraved detail. */
+    pointer-events:none;
+    mix-blend-mode:soft-light;
+    background:linear-gradient(145deg, #fff 6%, #fff9 28%, transparent 53%, transparent 68%, var(--case));
+    animation:tide-reflection 4.8s ease-in-out infinite alternate;
   }
   .tide-print > .tide-mounted[data-current]::after {
     mask-image:url(/vault/weapon-mounts.webp);
     mask-size:700% 1200%;
-    animation-delay:-1s;
   }
   .dzn-supply-art[data-motion=true] > .dzn-kit { position:relative }
   :is(.survivor-body,.dzn-supply-art[data-motion=true]) > .dzn-kit[data-current]:is(.dzn-kit-helmet,.dzn-kit-vest)::after {
     mask-image:url(/vault/operatives.webp);
     mask-size:400% auto;
     mask-position:var(--col) 70.05%;
-    animation-duration:2.7s;
   }
   :is(.survivor-body,.dzn-supply-art[data-motion=true]) > .dzn-kit-vest.dzn-kit[data-current]::after { mask-position:var(--col) bottom }
-  .survivor-body > :is(.survivor-tool,.dzn-kit-armband)[data-current] { animation:tide-pilot 2s ease-in-out infinite alternate }
+  .survivor-body > .dzn-kit-armband[data-current] { animation:tide-stitch 2.6s ease-in-out infinite alternate }
+  .survivor-body > .survivor-tool[data-current] { animation:tide-pilot 2s ease-in-out infinite alternate }
+}
+@keyframes tide-stitch {
+  from { filter:drop-shadow(0 1px 1px #000a) brightness(1) }
+  to { filter:drop-shadow(0 1px 1px #000a) brightness(1.17) }
 }
 @keyframes tide-pilot {
   from { opacity:.87 }
   to { opacity:1; filter:var(--cutout, brightness(1)) var(--finish) drop-shadow(0 0 3px var(--case)) }
 }
-@keyframes tide-current {
-  0% { background-position:0 25%,100% 70%;opacity:.28 }
-  48% { opacity:.75 }
-  100% { background-position:95% 85%,0 25%;opacity:.4 }
+@keyframes tide-reflection {
+  from { opacity:.15 }
+  to { opacity:.42 }
 }
 .tide-blueprint > .tide-print { position:absolute; width:min(100%, 145cqh); transform:rotate(-12deg) }
 .tide-blueprint { container-type:size }

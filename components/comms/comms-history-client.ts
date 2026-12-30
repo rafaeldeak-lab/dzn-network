@@ -27,6 +27,8 @@ export type CommsHistoryMessage = {
   can_delete: boolean;
   reply_to?: string;
   forwarded?: boolean;
+  tagged?: boolean;
+  mentioned_me?: boolean;
   reactions?: CommsReactionSummary;
 };
 
@@ -247,6 +249,8 @@ export function parseCommsHistory(value: unknown): CommsHistoryPayload {
       id, visibility_state: state, public_safe: true as const, read_only: true as const,
       ...(state === "visible" && typeof row.reply_to === "string" && /^[\w-]{1,120}$/.test(row.reply_to) ? { reply_to: row.reply_to } : {}),
       ...(state === "visible" && row.forwarded === true ? { forwarded: true } : {}),
+      ...(state === "visible" && row.tagged === true && !row.forwarded
+        ? { tagged: true, mentioned_me: row.mentioned_me === true } : {}),
       can_delete: state === "visible" && row.can_delete === true,
       author_display_name: state === "visible" ? name : "DZN Safety",
       author_role_label: state === "visible" ? role : "System",
@@ -323,7 +327,7 @@ async function readResponse(response: Response, signal: AbortSignal): Promise<Co
   }
 }
 
-export async function loadCommsHistory(signal: AbortSignal, options: { fetcher?: typeof fetch; timeoutMs?: number; channelSlug?: string; cursor?: string } = {}): Promise<CommsHistoryPayload> {
+export async function loadCommsHistory(signal: AbortSignal, options: { fetcher?: typeof fetch; timeoutMs?: number; channelSlug?: string; cursor?: string; mention?: string } = {}): Promise<CommsHistoryPayload> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal.addEventListener("abort", abort, { once: true });
@@ -339,6 +343,10 @@ export async function loadCommsHistory(signal: AbortSignal, options: { fetcher?:
       const cursor = options.cursor === undefined ? null : historyCursor(options.cursor);
       const query = new URLSearchParams({ channel: selectedChannel, limit: "30" });
       if (cursor) query.set("cursor", cursor);
+      if (options.mention !== undefined) {
+        if (cursor || !/^[\w-]{1,120}$/.test(options.mention)) throw unavailable();
+        query.set("mention", options.mention);
+      }
       const response = await (options.fetcher ?? fetch)(`/api/comms/message-history?${query.toString()}`, {
         method: "GET", cache: "no-store", credentials: "include", redirect: "error", headers: { accept: "application/json" }, signal: controller.signal,
       });
@@ -392,7 +400,7 @@ export async function editCommsMessage(id: string, body: string) {
   return text(result.body, 2000);
 }
 
-export function updateConversation(body: { action:"create"; name:string; recipients:string[] } | { action:"accept"|"decline"|"leave"; slug:string } | { action:"rename"; slug:string; name:string } | {action:"invite"; slug:string; recipients:string[]} | {action:"remove"|"promote"|"demote"|"transfer"|"cancel"; slug:string; target:string}) {
+export function updateConversation(body: {action:"read-mentions";messageIds:string[]} | { action:"create"; name:string; recipients:string[] } | { action:"accept"|"decline"|"leave"; slug:string } | { action:"rename"; slug:string; name:string } | {action:"invite"; slug:string; recipients:string[]} | {action:"remove"|"promote"|"demote"|"transfer"|"cancel"; slug:string; target:string}) {
   return postCommsMutation("/api/comms/conversations", body, "Conversation unavailable. Please retry.");
 }
 

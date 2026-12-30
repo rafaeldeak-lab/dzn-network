@@ -10,10 +10,10 @@ import { byRarity, displayOutfit, projectSurvivor, starter } from "../lib/surviv
 import { supplies, supplyResetAt } from "../lib/vault-supplies";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { frameTile, SupplyArt } from "../components/vault/supply-art";
+import { armbandCell, frameTile, SupplyArt } from "../components/vault/supply-art";
 import { frameTiles } from "../components/vault/motion/frames";
 import { FlatKit } from "../components/vault/survivor";
-import { looseReward, requiredModels, rewardAsset } from "../components/vault/tide-rig";
+import { looseReward, requiredModels, rewardAsset, rig } from "../components/vault/tide-rig";
 import { bindReactions } from "../components/vault/tide-effects";
 import { reactiveFinish } from "../components/vault/reactive-finish";
 import * as T from "three";
@@ -318,6 +318,21 @@ const rooms = ["supply-room", "tier-room", "collectible-art", "../store/field-ar
   .map(name => readFileSync("components/vault/" + name + ".tsx", "utf8")).join("\n");
 assert.doesNotMatch(rooms, /dzn-case-orbit|Play reveal|Skip reveal|Skip animation|Pause animation|Play animation|setMotion/);
 assert.doesNotMatch(readFileSync("app/vault-supplies.css", "utf8"), /dzn-case-orbit/);
+// Gear can catch the light, but a travelling radial overlay obscures its detail.
+const gearStyles = readFileSync("app/tide-station.css", "utf8");
+assert.doesNotMatch(gearStyles, /repeating-radial-gradient|tide-current/);
+assert.doesNotMatch(readFileSync("app/vault-supplies.css", "utf8"), /repeating-radial-gradient|supply-glint/);
+for (const name of ["Red Dawn", "Black Foundry", "Double Fault", "Night Medic"]) {
+  const item = [...streakGear, ...supplies].find(entry => entry.name === name);
+  assert.ok(item);
+  const preview = renderToStaticMarkup(createElement(SupplyArt, { item, motion: true }));
+  assert.match(preview, /data-current=/, name + " should retain its reactive finish");
+}
+for (const shader of ["tide-effects", "weapon-livery"]) {
+  const source = readFileSync("components/vault/" + shader + ".ts", "utf8");
+  assert.doesNotMatch(source, /(?:sin|cos)\(\s*length\([^;]*(?:time|seconds)/,
+    "3D inspection must not add expanding waves to equipment");
+}
 assert.match(rooms, /role="timer" aria-live="off"/);
 assert.match(rooms, /<CollectibleHero item=\{item\} motion=\{motion\} revealing \/>/);
 const tiers = readFileSync("components/vault/tier-room.tsx", "utf8");
@@ -365,6 +380,27 @@ for (const file of ["truebearing","deadair"]) {
 // Catch missing material maps, low-resolution substitutions and accidental
 // placeholder geometry across the entire wardrobe, including future assets.
 async function checkStationArt() {
+  const bands = [...supplies, ...editions, ...streakGear].filter(item => item.kind === "armband");
+  const cells = new Set(bands.map(armbandCell));
+  assert.equal(cells.size, bands.length);
+  assert.equal(armbandCell(streakGear[0]), 112);
+  for (const band of bands) {
+    const item = renderToStaticMarkup(createElement(SupplyArt, { item: band, motion: true }));
+    const outfit = { ...starter<typeof band>(), armband: band };
+    const preview = renderToStaticMarkup(createElement(FlatKit, { outfit, bench: false }));
+    const slot = item.match(/--band-cell:([^;"]+)/)?.[1];
+    assert.ok(slot && preview.includes("--band-cell:" + slot), band.id);
+    assert.equal(rewardAsset(band), "armband");
+  }
+  for (const [name, w, h] of [["item", 300, 210], ["fitted", 168, 96]] as const) {
+    const { data, info } = await sharp("public/vault/armbands-" + name + ".webp")
+      .extractChannel("alpha").raw().toBuffer({ resolveWithObject: true });
+    assert.deepEqual([info.width, info.height], [8 * w, 15 * h]);
+    for (const cell of cells) {
+      const centre = (Math.floor(cell / 8) * h + h / 2) * info.width + (cell % 8) * w + w / 2;
+      assert.ok(data[centre] > 240, name + " missing cell " + cell);
+    }
+  }
   const weapons = editions.filter(item => item.kind === "weapon");
   const tiles = new Set<string>();
   for (const item of weapons) {
@@ -406,6 +442,44 @@ async function checkStationArt() {
     const end = 20 + bytes.readUInt32LE(12);
     const gltf = JSON.parse(bytes.toString("utf8", 20, end));
     const prim = gltf.meshes[0].primitives[0];
+    const body = ["coastranger", "forestscout", "pathfinder", "warden"].indexOf(file.slice(0, -4));
+    if (body >= 0) {
+      // Measure the fitted jacket against the actual mesh along the exposed half of the cuff.
+      const pos = gltf.accessors[prim.attributes.POSITION];
+      const xyz = end + 8 + (gltf.bufferViews[pos.bufferView].byteOffset ?? 0) + (pos.byteOffset ?? 0);
+      const tri = gltf.accessors[prim.indices];
+      const faces = end + 8 + (gltf.bufferViews[tri.bufferView].byteOffset ?? 0) + (tri.byteOffset ?? 0);
+      const geo = new T.BufferGeometry();
+      geo.setAttribute("position", new T.BufferAttribute(new Float32Array(bytes.buffer, bytes.byteOffset + xyz, pos.count * 3), 3));
+      const Indices = tri.componentType === 5123 ? Uint16Array : Uint32Array;
+      geo.setIndex(new T.BufferAttribute(new Indices(bytes.buffer, bytes.byteOffset + faces, tri.count), 1));
+      const original = geo.getAttribute("position").array.slice();
+      const jacket = new T.Group();
+      jacket.add(new T.Mesh(geo, new T.MeshStandardMaterial({ side: T.DoubleSide })));
+      const kit = projectSurvivor(fittingKit(supplyCases[body].id), previewById);
+      const scene = rig(new Map([[file.slice(0, -4), jacket]]), {
+        ...starter(), base: kit.base, character: kit.character, armband: kit.armband,
+      }, false);
+      scene.updateMatrixWorld(true);
+      const band = scene.getObjectByName("armband")!;
+      const worn = scene.getObjectByName(file.slice(0, -4))!;
+      assert.deepEqual(geo.getAttribute("position").array, original, "Equipping a band changed the shared body");
+      assert.equal(band.userData.finishItem.id, kit.armband?.id);
+      for (const height of [-0.011, 0, 0.011]) {
+        for (let j = 0; j <= 8; j++) {
+          const angle = Math.PI * j / 8;
+          const outward = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
+          const origin = band.position.clone().addScaledVector(outward, 0.09);
+          origin.y += height;
+          const probe = new T.Raycaster(origin, outward.negate());
+          const cloth = probe.intersectObject(band, true)[0];
+          const fabric = probe.intersectObject(worn, true)[0];
+          assert.ok(cloth && fabric, file + " missing outer sleeve");
+          const gap = fabric.distance - cloth.distance;
+          assert.ok(gap > 0 && gap < 0.009, `${file} at ${height}, ${j} has clearance ${gap}`);
+        }
+      }
+    }
     const material = gltf.materials[prim.material ?? 0];
     const pbr = material.pbrMetallicRoughness;
     assert.ok(gltf.accessors[prim.attributes.POSITION].count >= 20000, file);

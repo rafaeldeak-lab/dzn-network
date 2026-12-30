@@ -1,6 +1,7 @@
 "use client";
 
 import { FollowUpdates, useFollowedRelease, markReleaseRead } from "../comms/release-alerts";
+import { MentionList, useMentionAlerts } from "../comms/mention-alerts";
 import { DZN_OFFICIAL_UPDATES } from "@/lib/dzn-updates";
 import { PriceCopy } from "../billing/local-price";
 
@@ -426,8 +427,9 @@ export function DznPulseProvider({
 export function DznPulseBell({ className = "" }: { className?: string }) {
   const pulse = usePulseContextOptional();
   const newRelease=useFollowedRelease();
+  const {mentions}=useMentionAlerts();
   if (!pulse?.enabled) return null;
-  const count=pulse.unreadCount+Number(newRelease);
+  const count=pulse.unreadCount+Number(newRelease)+mentions.length;
   const visibleCount=count>99?"99+":String(count);
   return (
     <button
@@ -474,6 +476,8 @@ function PulseBellFocusBridge({ buttonRef }: { buttonRef: React.MutableRefObject
 
 function DznPulseDrawer() {
   const pulse = useDznPulse();
+  const {mentions,markRead}=useMentionAlerts();
+  const showMentions=pulse.filter==="all" && mentions.length>0;
   const { closeDrawer, drawerOpen } = pulse;
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -521,6 +525,7 @@ function DznPulseDrawer() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          {showMentions && <MentionList close={closeDrawer}/>}
           <div className="mb-4 rounded-xl border border-violet-300/20 bg-violet-500/[.07] p-3">
             <a className="block text-xs font-bold text-violet-200" href="/community#dzn-updates" onClick={closeDrawer}>
               DZN Updates <ChevronRight className="inline size-4"/>
@@ -530,7 +535,7 @@ function DznPulseDrawer() {
           </div>
           {pulse.notificationsLoading && !pulse.notifications.length ? <NotificationSkeleton /> : null}
           {pulse.notificationsError ? <NotificationErrorState message={pulse.notificationsError} onRetry={pulse.refreshNotifications} /> : null}
-          {!pulse.notificationsLoading && !pulse.notificationsError && !pulse.notifications.length ? <NotificationEmptyState /> : null}
+          {!showMentions && !pulse.notificationsLoading && !pulse.notificationsError && !pulse.notifications.length ? <NotificationEmptyState /> : null}
           <div className="grid gap-3">
             {pulse.notifications.map((notification) => (
               <NotificationCard key={notification.id} notification={notification} onClick={() => void pulse.markRead(notification)} />
@@ -539,7 +544,7 @@ function DznPulseDrawer() {
         </div>
 
         <div className="sticky bottom-0 grid gap-2 border-t border-white/10 bg-[#050812]/98 p-4 backdrop-blur-xl sm:grid-cols-[1fr_auto]">
-          <button type="button" onClick={() => {markReleaseRead();void pulse.markAllRead();}} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-4 text-xs font-black uppercase text-zinc-100 transition hover:border-violet-300/35 hover:bg-violet-500/14">
+          <button type="button" onClick={() => {markReleaseRead();void markRead(mentions.map(t=>t.id));void pulse.markAllRead();}} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-4 text-xs font-black uppercase text-zinc-100 transition hover:border-violet-300/35 hover:bg-violet-500/14">
             <Check className="h-4 w-4" />
             Mark all as read
           </button>
@@ -979,7 +984,8 @@ function AccountDecisionPopupManager() {
       retries: 0,
       timeoutMs: 8000,
     }).catch(() => undefined);
-    navigateToInternal(isPlayerLinkDecision(current.type) ? "/player/profile#game-account" : current.action_url || "/player/profile#game-account");
+    const serverLink = current.action_url && /^\/player\/profile\?gameServer=[a-z0-9_-]{1,96}#game-account$/i.test(current.action_url);
+    navigateToInternal(serverLink && current.action_url ? current.action_url : "/player/profile#game-account");
   }
 
   return (

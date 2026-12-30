@@ -4,7 +4,7 @@ import { crateMarket, crateReview, crateTerms, crateTiers, editionArt, editionFo
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { Miniflare } from "miniflare";
-import { fieldSeries, fieldTypes } from "../../lib/store-field-series";
+import { fieldDesign, fieldSeries, fieldTypes, firstEditionArt, originalFieldSeries } from "../../lib/store-field-series";
 import { createOrResumeStoreCheckout, listPublishedStore, listStorePurchases, reconcileStoreWebhook, storeRuntime } from "../../functions/_lib/store-commerce";
 import { releaseFieldDesign } from "../../functions/_lib/store-field-release";
 import { handlePrivateVault } from "../../functions/_lib/vault";
@@ -12,7 +12,7 @@ import { onRequestGet as catalogue, onRequestPost as saveDraft } from "../../fun
 import { onRequest as publish } from "../../functions/api/owner/store/publish";
 import { onRequest as publicCatalogue } from "../../functions/api/store/catalog";
 import type { Env, SessionUser } from "../../functions/_lib/types";
-import { emptyVaultSlots, type VaultCabinetResponse } from "../../lib/vault";
+import { emptyVaultSlots, supporterCardArtworkUrl, type VaultCabinetResponse } from "../../lib/vault";
 import { createVaultLocalFixture, VAULT_LOCAL, vaultLocalEnv } from "./vault-local";
 
 export async function testFieldSeries(apply: (db: D1Database, name: string) => Promise<void>) {
@@ -81,27 +81,50 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.equal((await releaseFieldDesign(env, request, actor, { ...first, ...invalid })).ok, false);
     }
     assert.equal(prices.size, 0);
-    assert.equal(fieldSeries.length, 18);
-    assert.equal(new Set(fieldSeries.map(item => item.image)).size, 18);
-    for (const type of Object.keys(fieldTypes)) assert.equal(fieldSeries.filter(item => item.type === type).length, 3);
-    for (const [i, design] of fieldSeries.entries()) {
+    assert.equal(originalFieldSeries.length, 18);
+    assert.equal(fieldSeries.length, 30);
+    assert.equal(new Set(fieldSeries.map(item => item.key)).size, 30);
+    const counts = { supporter_pack: 6, profile_theme: 4, calling_card_pack: 6, chat_cosmetic_pack: 4,
+      group_branding_pack: 5, event_presentation_theme: 5 };
+    for (const series of ["Ranked", "Glory", "Aftermath"]) {
+      const cards = fieldSeries.filter(item => item.edition.startsWith(series + " · "));
+      assert.equal(cards.length, 4);
+      assert.equal(cards.filter(item => item.price === 300).length, 1);
+    }
+    assert.equal(new Set(fieldSeries.map(item => item.image)).size, 30);
+    for (const type of Object.keys(fieldTypes) as (keyof typeof fieldTypes)[]) {
+      assert.equal(fieldSeries.filter(item => item.type === type).length, counts[type]);
+    }
+    const artwork = [...fieldSeries, firstEditionArt];
+    assert.equal(fieldDesign(firstEditionArt.key), undefined);
+    assert.equal(supporterCardArtworkUrl(firstEditionArt.key), firstEditionArt.image);
+    assert.equal(new Set(artwork.flatMap(card => [card.video, card.previewVideo])).size, 62);
+    for (const design of artwork) {
       assert.ok(existsSync("public" + design.image));
-      if (design.video) assert.ok(existsSync("public" + design.video));
-      if (design.type === "event_presentation_theme" || design.type === "group_branding_pack") {
-        assert.equal(design.video, design.image.replace(/\.webp$/, ".mp4"));
-        assert.equal(design.previewVideo, design.image.replace(/\.webp$/, "-preview.mp4"));
-        for (const [file, height, budget] of [[design.video, 1200, 6_500_000], [design.previewVideo, 600, 2_000_000]] as const) {
-          const mp4 = readFileSync("public" + file);
-          const table = mp4.indexOf("stsd");
-          const moov = mp4.indexOf("moov"), mdat = mp4.indexOf("mdat");
-          assert.ok(moov > 0 && table > moov && table < mdat);
-          const avc = table + 16;
-          assert.equal(mp4.toString("ascii", avc, avc + 4), "avc1");
-          assert.equal(mp4.subarray(moov, mdat).includes("soun"), false);
-          assert.deepEqual([mp4.readUInt16BE(avc + 28), mp4.readUInt16BE(avc + 30)], [design.aspect * height, height]);
-          assert.ok(mp4.length < budget);
-        }
+      const stem = design === firstEditionArt ? "/store/cards/field/first-edition" : design.image.replace(/\.webp$/, "");
+      assert.equal(design.video, stem + ".mp4");
+      assert.equal(design.previewVideo, stem + "-preview.mp4");
+      const durations: number[] = [];
+      for (const [file, height, budget] of [[design.video, 1200, 6_500_000], [design.previewVideo, 600, 2_000_000]] as const) {
+        const mp4 = readFileSync("public" + file);
+        const table = mp4.indexOf("stsd");
+        const moov = mp4.indexOf("moov"), mdat = mp4.indexOf("mdat");
+        assert.ok(moov > 0 && table > moov && table < mdat);
+        const avc = table + 16;
+        assert.equal(mp4.toString("ascii", avc, avc + 4), "avc1");
+        assert.equal(mp4.subarray(moov, mdat).includes("soun"), false);
+        assert.deepEqual([mp4.readUInt16BE(avc + 28), mp4.readUInt16BE(avc + 30)], [design.aspect * height, height]);
+        assert.ok(mp4.length < budget);
+        const header = mp4.indexOf("mvhd", moov);
+        assert.ok(header > moov && header < mdat);
+        assert.equal(mp4[header + 4], 0);
+        durations.push(mp4.readUInt32BE(header + 20) / mp4.readUInt32BE(header + 16));
       }
+      assert.equal(durations[0], durations[1], design.name);
+      const mythic = fieldDesign(design.key)?.type === "supporter_pack";
+      assert.ok(durations[0] >= (mythic ? 7 : 2) && durations[0] <= 9, design.name);
+    }
+    for (const [i, design] of fieldSeries.entries()) {
       assert.equal(design.price, design.type === "supporter_pack" ? 300 : 200);
       const input = { ...first, fieldKey: design.key, expectedAmount: design.price };
       const released = await publish(ownerContext("publish", input));
@@ -155,11 +178,11 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       assert.deepEqual((await listStorePurchases(env, actor)).ownedProductKeys, []);
       assert.equal((await cabinet()).items.length, 0);
     }
-    assert.equal(prices.size, 18);
+    assert.equal(prices.size, 30);
     const admin = await catalogue(ownerContext("catalog?limit=100"));
     assert.equal(admin.status, 200);
     const payload = await admin.json() as {runtime: typeof runtime};
-    assert.equal(payload.runtime.publications?.filter(p => p.available === 1).length, 18);
+    assert.equal(payload.runtime.publications?.filter(p => p.available === 1).length, 30);
     assert.doesNotMatch(JSON.stringify(payload), /price_test_|whsec_|sk_test_|stripe_price_id/i);
     const disabled = await listPublishedStore({ ...env, DZN_VAULT_ENABLED: "false" } as Env);
     assert.ok(disabled.ok && disabled.products.length === 0);
@@ -230,7 +253,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
       if (!list.ok) throw new Error("Missing crate offers");
       const offer = list.crateOffers.find(item => item.product_key === tier.key)!;
       assert.ok(offer);
-      assert.equal(list.products.length, 18);
+      assert.equal(list.products.length, 30);
       const input = { publicationId: offer.publication_id, requestKey: "sealed-order-" + tier.id };
       assert.equal((await createOrResumeStoreCheckout(testEnv, request, actor, input)).ok, false);
       const session = "cs_test_pack" + tier.id, intent = "pi_pack" + tier.id;
@@ -615,7 +638,7 @@ export async function testFieldSeries(apply: (db: D1Database, name: string) => P
     assert.equal(await heldCount(), 1);
     console.log("Live-mode fixtures passed for international checkout, fixed contents, market changes, reversals and final-slot replacement.");
     console.log("972 editions, all three checkout prices, 128 of 256 bonus values and verified deliveries passed.");
-    console.log("18 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");
+    console.log("30 Field series purchases verified with simulated Stripe, private delivery, retries and reversals.");
   } finally {
     globalThis.fetch = original;
     await mf.dispose();

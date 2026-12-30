@@ -102,8 +102,13 @@
 .dzn-supply-call { position:relative; display:flex; flex-direction:column; justify-content:center; width:96%; height:49%; padding-left:5%; overflow:hidden; background:linear-gradient(90deg,#02050b 15%,transparent 82%),var(--portrait) 52% 18% / cover; border:1px solid var(--case); border-radius:6px; text-align:left; font:800 8cqw/1.2 Arial; color:white; text-shadow:0 2px 5px black }
 .dzn-supply-call b { font:700 5cqw/1.7 monospace; color:var(--case); text-transform:uppercase }
 .dzn-supply-call strong { max-width:64%;font-size:8cqw!important }
-.dzn-supply-art[data-motion=true]::after { content:""; position:absolute; inset:0; background:linear-gradient(110deg,transparent 33%,var(--case) 50%,transparent 67%); opacity:.24; mix-blend-mode:screen; animation:supply-glint 5s infinite }
-@keyframes supply-glint { 0%,40% {transform:translateX(-110%)} 88%,100% { transform:translateX(110%) } }
+/* Light the backdrop only. The item has its own masked material finish. */
+.dzn-supply-art[data-motion=true]::after {
+  content:""; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:linear-gradient(140deg,var(--case),transparent 42%); opacity:.1;
+  animation:supply-light 4.8s ease-in-out infinite alternate;
+}
+@keyframes supply-light { from { opacity:.05 } to { opacity:.14 } }
 @media(max-width:900px) {
   .dzn-crates { scroll-margin-top:80px }
   .case-bay { grid-template-columns:minmax(0,1fr) }
@@ -161,8 +166,7 @@
 .dzn-supply-art[data-grade] { border:1px solid color-mix(in srgb,var(--case) 32%,transparent) }
 .dzn-supply-art[data-grade] :is(.dzn-supply-crest,.dzn-supply-render,.dzn-supply-call) { filter:var(--finish) }
 .dzn-supply-art[data-grade=elite] { background:repeating-linear-gradient(-50deg,transparent 0 7px,#ffffff09 8px 9px),radial-gradient(circle,color-mix(in srgb,var(--case) 23%,transparent),transparent 70%) }
-.dzn-supply-art[data-grade=mythic] { border:1px solid var(--case); background:radial-gradient(circle at 50% 50%,#0000 0 44%,var(--case) 44.6%,#0000 45.4%),repeating-conic-gradient(from 20deg,#0000 0deg 11deg,#ffdf9621 12deg 13deg); box-shadow:inset 0 0 24px color-mix(in srgb,var(--case) 25%,transparent) }
-.dzn-supply-art[data-grade=mythic][data-motion=true]::after { background:linear-gradient(110deg,transparent 23%,#7dfaff 35%,#ff7dfc 50%,#ffe496 65%,transparent 77%); opacity:.38; animation-duration:3.8s }
+.dzn-supply-art[data-grade=mythic] { border:1px solid var(--case); background:linear-gradient(140deg,#7dfaff12,transparent 46%,#ff7dfc0d 75%,#ffe49619); box-shadow:inset 0 0 24px color-mix(in srgb,var(--case) 25%,transparent) }
 .dzn-signature {
   position:relative; isolation:isolate; display:flex; flex-direction:column; justify-content:center; gap:2cqw;
   width:97%; height:56%; padding-inline:6%; text-align:left; overflow:hidden; color:white;

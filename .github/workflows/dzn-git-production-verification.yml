@@ -1,0 +1,28 @@
+name: DZN Git production deployment verification
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  verify:
+    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'rafaeldeak-lab/dzn-network' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Wait for the exact Git-backed production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/wait-for-cloudflare-pages.mjs
+      - name: Check public production readiness
+        run: node scripts/verify-owner-repair-readiness.mjs

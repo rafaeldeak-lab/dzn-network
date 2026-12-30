@@ -1,8 +1,11 @@
 "use client";
 
+import { ServerScene } from "@/components/servers/server-scene";
+
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { explorationPreviewCells, formatPublicVisibilitySummary, publicListingPlanLabel, publicMapLabel, publicMapPresentation, publicVisibilityTierLabel, showcasePlanLabel } from "@/lib/showcase-labels";
 import { publicServerPlatform } from "@/lib/public-server-platform";
+import { assertPublicServersAvailable } from "@/lib/public-server-response";
 import pf from "./server-profile.module.css";
 import {
   Activity,
@@ -50,7 +53,7 @@ import { formatAliveTime, listingMode, serverModeLabel } from "@/lib/server-mode
 import { PUBLIC_SERVER_DIRECTORY_MODES, countPublicServerDirectoryModes, matchesPublicServerDirectoryMode, type PublicServerDirectoryFilter } from "@/lib/public-server-directory-modes";
 import { PublicVaultShowcase } from "@/components/vault/public-vault-showcase";
 
-import { BadgeShowcase, ServerCardBadges, ServerProfileFrame, ServerThemeBanner } from "@/components/badges/server-visuals";
+import { BadgeShowcase, ServerCardBadges, ServerProfileFrame } from "@/components/badges/server-visuals";
 import { useVisibleFilm } from "@/components/events/CompetitionFilm";
 import dir from "./server-directory.module.css";
 import { fetchJsonWithRetry } from "@/lib/client-fetch";
@@ -566,6 +569,7 @@ function PublicNetworkView({ slug }: { slug: string | null }) {
           signal: controller.signal,
         });
         if (controller.signal.aborted || requestedSlug !== slug) return;
+        assertPublicServersAvailable(data);
         const payload = data.data && !data.servers && !data.server ? data.data : data;
 
         if (requestedSlug) {
@@ -1165,8 +1169,8 @@ function ServerCard({ server, placement }: { server: PublicServer; placement?: D
     <article ref={impression} data-placement={placement} data-pro={pro || undefined}
       className={`${dir.card} dzn-server-listing-card ${isAdvertised ? "dzn-server-card--boosted" : ""} ${visualCardStyle !== "standard" ? `dzn-server-card--visual-${visualCardStyle}` : ""}`}
       style={cardAccentStyle}>
-      <div className={dir.cover} style={{ backgroundImage: `url("/media/server-directory/${mode.art}.webp")` }}>
-        {placement === "spotlight" && <ServerThemeBanner theme={server.themeBanner} overlay className={dir.theme} />}
+      <div className={dir.cover}>
+        <ServerScene slug={server.public_slug} mode={server.server_type} />
         <div className={dir.labels}>
           {pro && placement !== "spotlight" && (
             <span className={dir.proLabel} title={publicListingPlanLabel(server.server_access?.source)}>
@@ -1524,7 +1528,6 @@ export function ServerProfile({ server }: { server: PublicServer }) {
   }, [isLocked, server.linked_server_id]);
 
 
-  const film = useVisibleFilm();
   const view = useSyncExternalStore(subscribeToPath, profileView, () => "overview" as const);
   const lastSync = formatRelativeTime(server.last_sync_at ?? server.metadata_last_checked_at);
   const group = server.guild_name?.trim();
@@ -1541,9 +1544,7 @@ export function ServerProfile({ server }: { server: PublicServer }) {
 
       <header className={`${pf.hero} ${visualCardStyle !== "standard" ? `dzn-profile-header--visual-${visualCardStyle}` : ""}`}>
         <div className={pf.cover}>
-          <video ref={film} src="/media/server-profile/watch.mp4" aria-hidden="true" disablePictureInPicture
-            muted loop playsInline preload="none" poster="/media/server-profile/watch.webp" />
-          <ServerThemeBanner theme={server.themeBanner} overlay className={pf.theme} />
+          <ServerScene slug={server.public_slug} mode={server.server_type} surface="profile" />
           <div className={pf.identity}>
             <div className={pf.crest}>
               <ServerProfileFrame frame={server.profileFrame}>
@@ -1630,7 +1631,7 @@ export function ServerProfile({ server }: { server: PublicServer }) {
           </details>
         ) : <ServerTagsPanel tags={tags} />}
         <ProProfileAdvertPanel server={server} />
-        <PublicVaultShowcase scope="server" subjectId={server.linked_server_id} displayName={server.server_name || server.nitrado_service_name || "DZN server"} />
+        <PublicVaultShowcase scope="server" serverSlug={server.public_slug} serverMode={server.server_type} subjectId={server.linked_server_id} displayName={server.server_name || server.nitrado_service_name || "DZN server"} />
       </section>
 
       <section className={pf.panel} id="section-rankings" aria-labelledby="tab-rankings" role="tabpanel" hidden={view !== "rankings"} tabIndex={0}>
@@ -3156,6 +3157,7 @@ async function fetchPublicServerFallback(slug: string, signal?: AbortSignal) {
     headers: { accept: "application/json" },
     signal,
   });
+  assertPublicServersAvailable(data);
   const payload = data.data && !data.servers ? data.data : data;
   if (!Array.isArray(payload.servers)) return null;
   return payload.servers.find((server) => publicServerMatchesSlug(server, slug)) ?? null;

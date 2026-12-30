@@ -31,6 +31,7 @@ type DznCommsAvailableChannelRow = {
 
 type DznCommsMessageRow = {
   id: string;
+  tag_state: number | null;
   source_label: string;
   author_user_id: string | null;
   author_display_name: string | null;
@@ -116,7 +117,7 @@ export async function handleDznCommsMessageHistoryRequest(request: Request, env:
       { status: 400, headers: noStoreForErrorHeaders() },
     );
   }
-  const cursor = decodeHistoryCursor(url.searchParams.get("cursor"));
+  let cursor = decodeHistoryCursor(url.searchParams.get("cursor"));
   if (url.searchParams.has("cursor") && !cursor) {
     return json(
       { ok: false, code: "INVALID_CURSOR", message: "The message-history cursor is invalid." },
@@ -147,6 +148,27 @@ export async function handleDznCommsMessageHistoryRequest(request: Request, env:
   }
   if (!channel || channel.visibility === "support_private") return unavailableChannel();
 
+  const mention = url.searchParams.get("mention");
+  if (mention !== null) {
+    if (!user) return authenticationRequired();
+    if (cursor || before || !/^[\w-]{1,120}$/.test(mention)) return unavailableChannel();
+    // Find the exclusive upper bound for a normal history page centred on
+    // the recipient's message. Use the same timestamp/id ordering as pagination.
+    const anchor = await db.prepare(`SELECT m.created_at FROM dzn_comms_messages m
+      JOIN dzn_comms_mentions t ON t.message_id=m.id
+      WHERE m.channel_id=? AND m.id=? AND t.recipient_user_id=? AND m.visibility_state='visible'
+        AND julianday(m.expires_at)>julianday('now')`)
+      .bind(channel.id,mention,user.id).first<{created_at:string}>();
+    if (!anchor) return unavailableChannel();
+    const after = await db.prepare(`SELECT id, created_at FROM dzn_comms_messages
+      WHERE channel_id=? AND visibility_state NOT IN ('deleted','expired')
+        AND (expires_at IS NULL OR expires_at='' OR julianday(expires_at)>julianday('now'))
+        AND length(id) BETWEEN 1 AND 120
+        AND (julianday(created_at), id) > (julianday(?), ?)
+      ORDER BY julianday(created_at), id LIMIT 1 OFFSET ?`)
+      .bind(channel.id,anchor.created_at,mention,Math.floor(limit/2)).first<{id:string;created_at:string}>();
+    if (after) cursor = { createdAt:after.created_at, messageId:after.id };
+  }
 
   const rows = await readMessages(
     db,
@@ -155,6 +177,7 @@ export async function handleDznCommsMessageHistoryRequest(request: Request, env:
     cursor,
     before,
     channel.visibility === "private_group" ? user!.id : null,
+    user?.id ?? null,
   );
   const availableChannels = await readAvailableChannels(db, user, privateGroupFlags.enabled);
   const pageRows = rows.slice(0, limit);
@@ -174,6 +197,7 @@ export async function handleDznCommsMessageHistoryRequest(request: Request, env:
     ? await readMembership(db, channel.id, user!.id)
     : membership;
   if (channel.visibility === "private_group" && !finalMembership) return accessDenied();
+  if (mention && !messages.some(m=>m.id===mention && m.mentioned_me)) return unavailableChannel();
 
   return json(
     {
@@ -418,10 +442,13 @@ async function readMessages(
   cursor: DznCommsHistoryCursor | null,
   before: string | null,
   privateUserId: string | null,
+  viewerId: string | null,
 ): Promise<DznCommsMessageRow[]> {
   const result = await db
     .prepare(
        `SELECT messages.id, messages.author_user_id, messages.author_display_name, messages.author_role_label,
+         (SELECT max(CASE WHEN t.recipient_user_id=? THEN 2 ELSE 1 END)
+          FROM dzn_comms_mentions t WHERE t.message_id=messages.id) AS tag_state,
          public_profile.handle AS author_public_handle,
          profile_privacy.public_profile_enabled AS author_public_profile_enabled,
          discord_identity.enabled AS author_discord_identity_enabled,
@@ -454,7 +481,7 @@ async function readMessages(
        LIMIT ?`,
     )
     .bind(
-      channelId,
+      viewerId, channelId,
       cursor?.createdAt ?? null,
       cursor?.createdAt ?? null,
       cursor?.createdAt ?? null,
@@ -496,6 +523,7 @@ function publicSafeMessage(row: DznCommsMessageRow, reactions: DznCommsReactionS
     read_only: true,
     ...(visible && /^reply:[\w-]{1,120}$/.test(row.source_label) ? { reply_to: row.source_label.slice(6) } : {}),
     ...(visible && row.source_label === "forwarded" ? { forwarded: true } : {}),
+    ...(visible && row.tag_state ? { tagged: true, mentioned_me: row.tag_state === 2 } : {}),
     can_delete: visible && selfDeleteEnabled && currentUserId !== null && row.author_user_id === currentUserId,
     ...(visible && reactions ? { reactions } : {}),
   };

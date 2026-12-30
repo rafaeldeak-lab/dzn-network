@@ -4,11 +4,95 @@ import { join } from "node:path";
 import { runOwnerConsolePreviewWorkflowBoundaryAssertions } from "./test-github-workflow-boundary/owner-console-preview";
 
 function read(path: string) {
-  return readFileSync(path, "utf8");
+  // Git may check workflow files out with CRLF on Windows. Evaluate their
+  // content consistently without changing the files or their protections.
+  return readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 }
 
 const githubWorkflowDirectory = ".github/workflows";
 const githubWorkflowMaximumBytes = 500 * 1024;
+
+// GitHub substitutes expressions before passing a run block to the shell.
+// Pass event values through env instead so quotes and command substitutions are data.
+function hasExpressionInRun(source: string) {
+  let blockIndent = -1;
+  for (const line of source.split(/\r?\n/)) {
+    const indent = line.length - line.trimStart().length;
+    if (blockIndent >= 0 && line.trim() && indent <= blockIndent) blockIndent = -1;
+    const run = line.match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
+    if (run) {
+      if (run[2].includes("${{")) return true;
+      blockIndent = /^[|>]/.test(run[2]) ? run[1].length : -1;
+      continue;
+    }
+    if (blockIndent >= 0 && line.includes("${{")) return true;
+  }
+  return false;
+}
+
+function protectedSecretsUseOnlyProtectedJobs(source: string) {
+  const secret = /secrets\.DZN_PROTECTED_[A-Z0-9_]*TOKEN/i;
+  if (!secret.test(source)) return true;
+  const start = source.match(/^jobs:[ \t]*\r?$/m);
+  if (!start || start.index === undefined) return false;
+  const beforeJobs = source.slice(0, start.index);
+  const afterHeader = source.slice(start.index + start[0].length);
+  const nextTopLevel = afterHeader.search(/^\S/m);
+  const jobs = nextTopLevel < 0 ? afterHeader : afterHeader.slice(0, nextTopLevel);
+  const afterJobs = nextTopLevel < 0 ? "" : afterHeader.slice(nextTopLevel);
+  if (secret.test(beforeJobs) || secret.test(afterJobs)) return false;
+  const headers = [...jobs.matchAll(/^  [A-Za-z0-9_-]+:[ \t]*\r?$/gm)];
+  if (!headers.length || secret.test(jobs.slice(0, headers[0].index))) return false;
+  return headers.every((header, index) => {
+    const block = jobs.slice(header.index, headers[index + 1]?.index ?? jobs.length);
+    return !secret.test(block) || /^    environment:[ \t]+dzn-production[ \t]*\r?$/m.test(block);
+  });
+}
+
+assert.equal(hasExpressionInRun("steps:\n  - run: echo '${{ inputs.value }}'\n"), true);
+assert.equal(hasExpressionInRun("steps:\n  - run: |\n      echo '${{ github.event.head_commit.message }}'\n"), true);
+assert.equal(hasExpressionInRun("steps:\n  - env:\n      VALUE: ${{ inputs.value }}\n    run: |\n      printf '%s' \"$VALUE\"\n"), false);
+assert.equal(protectedSecretsUseOnlyProtectedJobs("jobs:\n  good:\n    environment: dzn-production\n    env:\n      TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\n"), true);
+assert.equal(protectedSecretsUseOnlyProtectedJobs("jobs:\n  good:\n    environment: dzn-production\n  bad:\n    env:\n      TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\n"), false);
+assert.equal(protectedSecretsUseOnlyProtectedJobs("env:\n  TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}\njobs:\n  good:\n    environment: dzn-production\n"), false);
+
+const credentialPreflight = read(join(githubWorkflowDirectory, "dzn-protected-credential-preflight.yml"));
+assert.match(credentialPreflight, /github\.ref == 'refs\/heads\/main'/);
+assert.match(credentialPreflight, /^    environment: dzn-production$/m);
+assert.doesNotMatch(credentialPreflight, /wrangler|\bcurl\b|fetch\(/i);
+assert.equal((credentialPreflight.match(/run: node scripts\/verify-protected-credential\.mjs (?:pages|d1|worker)/g) ?? []).length, 4);
+assert.doesNotMatch(credentialPreflight, /DZN_PROTECTED_PRODUCTION_CF_TOKEN/);
+
+const bindingCheck = read(join(githubWorkflowDirectory, "dzn-preview-binding-check.yml"));
+assert.match(bindingCheck, /^  pull_request:$/m);
+assert.doesNotMatch(bindingCheck, /pull_request_target|secrets\./);
+assert.match(bindingCheck, /ref: \$\{\{ github\.event\.pull_request\.base\.sha \}\}/);
+assert.match(bindingCheck, /persist-credentials: false/);
+assert.match(bindingCheck, /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+assert.match(bindingCheck, /python3 scripts\/verify-preview-bindings\.py/);
+
+const guardedPagesSteps: Record<string, string[]> = {
+  "dzn-pages-runtime-production-deploy.yml": ["Deploy production Pages runtime only"],
+  "dzn-production-discord-auth-repair.yml": ["Provision production Discord authorize bindings", "Redeploy production Pages with Discord auth bindings"],
+  "dzn-protected-route-auth-repair.yml": ["Provision production Pages cron secret", "Redeploy production Pages with existing flags"],
+  "dzn-pulse-production-rollout.yml": ["Enable Pulse and deploy production Pages"],
+  "dzn-server-advertising-production-rollout.yml": ["Deploy production Pages"],
+};
+for (const [file, steps] of Object.entries(guardedPagesSteps)) {
+  const source = read(join(githubWorkflowDirectory, file));
+  for (const name of steps) {
+    const start = source.indexOf(`      - name: ${name}\n`);
+    assert.notEqual(start, -1, `${file}: missing ${name}`);
+    const end = source.indexOf("\n      - name:", start + 1);
+    const block = source.slice(start, end === -1 ? undefined : end);
+    const guard = block.indexOf("node scripts/verify-pages-production-target.mjs");
+    assert.notEqual(guard, -1, `${file}: missing Pages target verification`);
+    for (const operation of ["wrangler pages deploy", "wrangler pages secret put"]) {
+      const position = block.indexOf(operation);
+      assert.ok(position === -1 || guard < position, `${file}: verify target before ${operation}`);
+    }
+  }
+}
 
 for (const workflowName of readdirSync(githubWorkflowDirectory)) {
   if (!/\.ya?ml$/i.test(workflowName)) continue;
@@ -18,6 +102,15 @@ for (const workflowName of readdirSync(githubWorkflowDirectory)) {
     workflowBytes <= githubWorkflowMaximumBytes,
     `${workflowPath} is ${workflowBytes} bytes; GitHub rejects workflow files larger than 500 KB.`,
   );
+  const source = read(workflowPath);
+  assert.doesNotMatch(source, /secrets\.CLOUDFLARE_[A-Z0-9_]*TOKEN/i, `${workflowPath} must not use legacy repository-wide Cloudflare tokens`);
+  for (const expression of source.match(/\$\{\{[\s\S]*?\}\}/g) ?? []) {
+    assert.equal(/\bsecrets\s*(?:\[|\}\}|\))/i.test(expression), false, `${workflowPath} must not use dynamic or whole-context secret access`);
+  }
+  if (/secrets\.DZN_PROTECTED_[A-Z0-9_]*TOKEN/i.test(source)) {
+    assert.equal(protectedSecretsUseOnlyProtectedJobs(source), true, `${workflowPath} must keep every protected token inside a protected production job`);
+    assert.equal(hasExpressionInRun(source), false, `${workflowPath} must pass GitHub expressions to shell scripts through environment variables`);
+  }
 }
 
 function countOccurrences(source: string, needle: string) {
@@ -107,6 +200,49 @@ function workflowJobBlock(source: string, job: string) {
   const rest = source.slice(match!.index! + match![0].length);
   const nextJob = rest.search(/^  \S/m);
   return nextJob === -1 ? rest : rest.slice(0, nextJob);
+}
+
+// Preview jobs must not inherit production-scoped credentials even if someone
+// later tries to re-enable one of these retired workflows.
+const previewCredential = /(?:secrets|vars)\.(?:CLOUDFLARE_(?!ACCOUNT_ID\b)[A-Z0-9_]+|DZN_PROTECTED_[A-Z0-9_]+|DZN_CRON_SECRET|SYNC_CRON_SECRET)\b/i;
+assert.equal(previewCredential.test("secrets.CLOUDFLARE_ACCOUNT_ID"), false);
+assert.equal(previewCredential.test("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.CLOUDFLARE_NEW_UPLOAD_TOKEN"), true);
+assert.equal(previewCredential.test("vars.DZN_PROTECTED_D1_WRITE_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.DZN_CRON_SECRET"), true);
+assert.equal(previewCredential.test("secrets.SYNC_CRON_SECRET"), true);
+
+const pausedPreviewJobs = [
+  ["dzn-discord-control-phase-2a-preview.yml", "discord-control-phase-2a-preview"],
+  ["dzn-discord-control-preview.yml", "discord-control-preview"],
+  ["dzn-discord-server-announcements-preview.yml", "discord-server-announcements-preview"],
+  ["dzn-owner-console-preview.yml", "owner-console-preview"],
+  ["dzn-pulse-preview.yml", "dzn-pulse-preview"],
+  ["dzn-server-advertising-preview.yml", "server-advertising-preview"],
+  ["dzn-server-lifecycle-preview.yml", "server-lifecycle-preview"],
+] as const;
+assert.deepEqual(
+  readdirSync(githubWorkflowDirectory).filter((name) => /-preview\.ya?ml$/i.test(name)).sort(),
+  pausedPreviewJobs.map(([file]) => file).sort(),
+  "New preview workflows require an explicit security review before they can be added",
+);
+for (const [file, job] of pausedPreviewJobs) {
+  const source = read(`${githubWorkflowDirectory}/${file}`);
+  assert.match(workflowJobBlock(source, job), /^    if: \$\{\{ false \}\}\r?$/m, `${file} must remain disabled`);
+  assert.doesNotMatch(source, previewCredential, `${file} must not receive Cloudflare or protected production credentials`);
+}
+
+for (const file of [
+  "dzn-discord-control-phase-2a-production-rollout.yml",
+  "dzn-discord-server-announcements-production-rollout.yml",
+  "dzn-server-lifecycle-production-rollout.yml",
+] as const) {
+  const source = read(`${githubWorkflowDirectory}/${file}`);
+  assert.match(workflowJobBlock(source, "rollout"), /^    if: \$\{\{ false \}\}\r?$/m, `${file} must remain closed until replaced`);
+  assert.match(workflowJobBlock(source, "rollout"), /^    environment: dzn-production\r?$/m, `${file} must remain protected`);
+  assert.doesNotMatch(source, /secrets\.CLOUDFLARE_[A-Z0-9_]*TOKEN/, `${file} must not receive legacy Cloudflare tokens`);
 }
 
 type AutoUpdateEventContext = {
@@ -329,7 +465,7 @@ assert.equal(admWorkerDeployWorkflow.includes("name: DZN ADM Worker Deploy"), tr
 assert.equal(admWorkerDeployWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(admWorkerDeployWorkflow.includes("\n  push:"), false);
 assert.equal(admWorkerDeployWorkflow.includes("\n  schedule:"), false);
-assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}"), true);
+assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}"), true);
 assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(admWorkerDeployWorkflow.includes("wrangler.adm-sync.toml"), true);
 assert.equal(admWorkerDeployWorkflow.includes("dzn-adm-sync-worker"), true);
@@ -359,7 +495,7 @@ assert.equal(dznPulsePreviewWorkflow.includes("name: DZN Pulse Preview"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("\n  push:"), false);
 assert.equal(dznPulsePreviewWorkflow.includes("\n  schedule:"), false);
-assert.equal(dznPulsePreviewWorkflow.includes("CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}"), true);
+assert.equal(dznPulsePreviewWorkflow.includes('CLOUDFLARE_PULSE_PREVIEW_TOKEN: ""'), true);
 assert.equal(dznPulsePreviewWorkflow.includes('PULSE_CF_TOKEN="${CLOUDFLARE_PULSE_PREVIEW_TOKEN:-${CLOUDFLARE_API_TOKEN:-}}"'), true);
 assert.equal(dznPulsePreviewWorkflow.includes("Missing CLOUDFLARE_PULSE_PREVIEW_TOKEN or CLOUDFLARE_API_TOKEN GitHub secret"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("Cloudflare preview token is present but too short to be valid"), true);
@@ -443,7 +579,7 @@ assert.equal(dznPulsePreviewWorkflow.includes("db:migrate:remote"), false);
 assert.equal(dznPulsePreviewWorkflow.includes("dzn_network_db --remote"), false);
 assert.equal(dznPulsePreviewWorkflow.includes("echo \"$CLOUDFLARE_API_TOKEN\""), false);
 assert.equal(dznPulsePreviewWorkflow.includes("echo \"${CLOUDFLARE_API_TOKEN}\""), false);
-assert.equal(dznPulsePreviewWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}"), true);
+assert.equal(dznPulsePreviewWorkflow.includes('CLOUDFLARE_API_TOKEN: ""'), true);
 assert.equal(dznPulsePreviewWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("DZN_PULSE_SEED_LOCAL=1 npm run seed:dzn-pulse-demo"), true);
 assert.equal(dznPulsePreviewWorkflow.includes("git check-ignore --quiet tmp/dzn-pulse-demo-seed.sql"), true);
@@ -706,11 +842,39 @@ assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("workflow_dispatch
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("\n  push:"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("[run-dzn-pages-runtime-production-deploy]"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("APPROVE_PAGES_RUNTIME_DEPLOY"), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("release/dzn-runtime-20261222"), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("be250c5e4732565e24e1ef3dad68c121b6f11b5a"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("release/dzn-runtime-20261222"), false);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("be250c5e4732565e24e1ef3dad68c121b6f11b5a"), false);
+assert.match(dznPagesRuntimeProductionDeployWorkflow, /^  APPROVED_BRANCH: main\r?$/m);
+assert.match(dznPagesRuntimeProductionDeployWorkflow, /^  APPROVED_COMMIT: \$\{\{ github\.sha \}\}\r?$/m);
+assert.match(dznPagesRuntimeProductionDeployWorkflow, /ref: \$\{\{ github\.sha \}\}\s+fetch-depth: 0\s+persist-credentials: false/);
+assert.ok(dznPagesRuntimeProductionDeployWorkflow.includes('"${GITHUB_REF}" != "refs/heads/main"'));
+assert.ok(dznPagesRuntimeProductionDeployWorkflow.includes('"${GITHUB_REPOSITORY}" != "rafaeldeak-lab/dzn-network"'));
+assert.ok(dznPagesRuntimeProductionDeployWorkflow.includes('"$REMOTE_MAIN" != "$APPROVED_COMMIT"'));
+assert.ok(dznPagesRuntimeProductionDeployWorkflow.includes("npm test"));
+assert.doesNotMatch(dznPagesRuntimeProductionDeployWorkflow, /method: ["']PATCH["']/);
+assert.doesNotMatch(dznPagesRuntimeProductionDeployWorkflow, /if \[ "\$\{\{ inputs\./);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED: \"false\""), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED must remain false."), true);
-assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("environment: dzn-production"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true);
+assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("secrets.CLOUDFLARE_API_TOKEN"), false);
+assert.equal(countOccurrences(dznPagesRuntimeProductionDeployWorkflow, "secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), 4);
+assert.doesNotMatch(dznPagesRuntimeProductionDeployWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+assert.match(dznPagesRuntimeProductionDeployWorkflow, /- name: Install\s+run: npm ci/);
+for (const step of ["Verify production creator env readiness", "Ensure Pages production branch is main", "Deploy production Pages runtime only"]) {
+  assert.ok(dznPagesRuntimeProductionDeployWorkflow.replace(/\r\n/g, "\n").includes(`- name: ${step}\n        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}`), `${step} must receive its credential only in that step`);
+}
+for (const workerWorkflow of [".github/workflows/dzn-adm-worker-deploy.yml", ".github/workflows/dzn-auto-update-worker-deploy.yml"]) {
+  const source = read(workerWorkflow);
+  assert.equal(source.includes("environment: dzn-production"), true, `${workerWorkflow} must require the protected environment`);
+  assert.equal(source.includes("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), true, `${workerWorkflow} must use the dedicated worker credential`);
+  assert.equal(source.includes("secrets.CLOUDFLARE_API_TOKEN"), false, `${workerWorkflow} must not use the repository-wide credential`);
+  const stepsStart = source.indexOf("    steps:");
+  for (const credential of ["secrets.DZN_PROTECTED_WORKER_CF_TOKEN", "secrets.DZN_CRON_SECRET", "secrets.SYNC_CRON_SECRET"]) {
+    assert.ok(source.indexOf(credential) > stepsStart, `${workerWorkflow} must keep ${credential} out of the job-wide environment`);
+  }
+  assert.ok(source.includes('"$GITHUB_REF" = "refs/heads/main"') && source.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'), `${workerWorkflow} must use the exact triggering main commit`);
+}
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("echo \"${ROLLOUT_CF_TOKEN}\""), false);
 assert.equal(dznPagesRuntimeProductionDeployWorkflow.includes("echo \"$ROLLOUT_CF_TOKEN\""), false);
@@ -834,7 +998,7 @@ assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("Preview Pages pro
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("Preview D1 database must not equal production D1 database."), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("dzn-network-discord-phase-2a-preview"), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("dzn_network_db_discord_phase_2a_preview"), true);
-assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("CLOUDFLARE_PULSE_PREVIEW_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PREVIEW_TOKEN }}"), true);
+assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes('CLOUDFLARE_PULSE_PREVIEW_TOKEN: ""'), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes("DZN_DISCORD_PHASE_2A_PREVIEW_DISCORD_CLIENT_SECRET: ${{ secrets.DZN_DISCORD_PHASE_2A_PREVIEW_DISCORD_CLIENT_SECRET || secrets.DZN_DISCORD_CONTROL_PREVIEW_DISCORD_CLIENT_SECRET || secrets.DZN_OWNER_CONSOLE_PREVIEW_DISCORD_CLIENT_SECRET || secrets.DZN_PULSE_PREVIEW_DISCORD_CLIENT_SECRET }}"), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes('DISCORD_PHASE_2A_PREVIEW_CLIENT_ID="${DZN_DISCORD_PHASE_2A_PREVIEW_DISCORD_CLIENT_ID:-1504270029795885178}"'), true);
 assert.equal(dznDiscordControlPhase2aPreviewWorkflow.includes('DISCORD_PHASE_2A_PREVIEW_REDIRECT_URI="${PREVIEW_BASE_URL}/api/auth/discord/callback"'), true);
@@ -1065,7 +1229,18 @@ assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("\n  push:"), f
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("\n  schedule:"), false);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("confirm_production_rollout"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("APPROVE_DISCORD_CONTROL_ROLLOUT"), true);
-assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("feature/discord-control-centre"), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("APPROVED_BRANCH: main"), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("environment: dzn-production"), true);
+assert.match(workflowJobBlock(dznDiscordControlProductionRolloutWorkflow, "rollout"), /^    if: \$\{\{ false \}\}\r?$/m);
+assert.equal(countOccurrences(dznDiscordControlProductionRolloutWorkflow, "${{ inputs."), 6, "Dispatch inputs must be passed through environment variables, not interpolated into shell scripts");
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("ref: ${{ github.sha }}"), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("persist-credentials: false"), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes('run.head_sha !== process.env.APPROVED_COMMIT || run.head_branch !== "main"'), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes('"$(git rev-parse origin/main)" = "${ROLLOUT_COMMIT_SHA}"'), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("git diff --exit-code"), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("git diff --cached --exit-code"), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true);
+assert.doesNotMatch(dznDiscordControlProductionRolloutWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("production_pages_project_name must equal dzn-network"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("production_db_name must equal dzn_network_db"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("Refusing preview Pages project for Discord Control production rollout."), true);
@@ -1074,8 +1249,8 @@ assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("DZN_DISCORD_NO
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("Approved preview run is not green"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("DZN Discord Control Preview"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("Selected branch HEAD ${ROLLOUT_COMMIT_SHA} does not match preview-approved commit ${APPROVED_COMMIT}; rerun preview for the current branch head."), true);
-assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("CLOUDFLARE_DISCORD_CONTROL_PRODUCTION_TOKEN"), true);
-assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN"), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("CLOUDFLARE_DISCORD_CONTROL_PRODUCTION_TOKEN"), false);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN"), false);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("functions/api/owner/discord/overview.ts"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("functions/api/owner/discord/post-types.ts"), true);
@@ -1094,10 +1269,10 @@ assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("npm run test:p
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("npm run test:server-lifecycle-resource-control"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("npm run test:server-advertising-packages"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("git diff --check"), true);
-assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("npx wrangler pages secret list --project-name \"${{ inputs.production_pages_project_name }}\""), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("npx wrangler pages secret list --project-name \"${INPUT_PAGES_PROJECT}\""), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("DZN_PLATFORM_OWNER_DISCORD_IDS listed in production Pages secrets: true"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("npx wrangler pages deploy out"), true);
-assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("--project-name \"${{ inputs.production_pages_project_name }}\""), true);
+assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("--project-name \"${INPUT_PAGES_PROJECT}\""), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("--commit-hash \"${ROLLOUT_COMMIT_SHA}\""), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("/api/owner/discord/overview"), true);
 assert.equal(dznDiscordControlProductionRolloutWorkflow.includes("/api/owner/discord/post-types"), true);
@@ -1134,15 +1309,20 @@ assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("name: DZN Owner 
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("confirm_production_rollout"), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("APPROVE_OWNER_CONSOLE_ROLLOUT"), true);
-assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("feature/owner-console"), true);
+assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("APPROVED_BRANCH: main"), true);
+assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("environment: dzn-production"), true);
+assert.match(workflowJobBlock(dznOwnerConsoleProductionRolloutWorkflow, "rollout"), /^    if: \$\{\{ false \}\}\r?$/m);
+assert.equal(countOccurrences(dznOwnerConsoleProductionRolloutWorkflow, "${{ inputs."), 5);
+assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("git checkout --detach"), false);
+assert.doesNotMatch(dznOwnerConsoleProductionRolloutWorkflow, /printf "(?:CLOUDFLARE_API_TOKEN|OWNER_CONSOLE_CF_TOKEN)=%s/);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("160c460648f9807b459f1c4a4a54d67b0b273f20"), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("production_pages_project_name must equal dzn-network"), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("Refusing preview Pages project for owner console production rollout."), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("DZN_DISCORD_NOTIFICATIONS_ENABLED must remain false."), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("Missing DZN_PLATFORM_OWNER_DISCORD_IDS for owner console production rollout."), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("DZN_PLATFORM_OWNER_DISCORD_IDS: ${{ secrets.DZN_PLATFORM_OWNER_DISCORD_IDS || vars.DZN_PLATFORM_OWNER_DISCORD_IDS }}"), true);
-assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN"), true);
-assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), true);
+assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN"), false);
+assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), false);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("npm run test:github-workflows"), true);
 assert.equal(dznOwnerConsoleProductionRolloutWorkflow.includes("npm run lint"), true);
@@ -1338,6 +1518,16 @@ assert.equal(dznDiscordServerAnnouncementsProductionRolloutWorkflow.includes("co
 assert.equal(dznDiscordServerAnnouncementsProductionRolloutWorkflow.includes("https://discord.com/api/v10/channels"), false);
 
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("name: DZN Production Read-Only Diagnostics"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("environment: dzn-production"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("${GITHUB_REF}"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes('"$(git rev-parse HEAD)" != "${GITHUB_SHA}"'), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("secrets.DZN_PROTECTED_PAGES_READ_CF_TOKEN"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("secrets.DZN_PROTECTED_D1_READ_CF_TOKEN"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("secrets.CLOUDFLARE_API_TOKEN"), false);
+assert.doesNotMatch(dznProductionReadonlyDiagnosticsWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+for (const [step, credential] of [["Cloudflare Pages read-only inspection", "DZN_PROTECTED_PAGES_READ_CF_TOKEN"], ["D1 read-only verification", "DZN_PROTECTED_D1_READ_CF_TOKEN"]]) {
+  assert.ok(dznProductionReadonlyDiagnosticsWorkflow.replace(/\r\n/g, "\n").includes(`- name: ${step}\n        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.${credential} }}`), `${step} must receive only its dedicated credential`);
+}
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("\n  push:"), false);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("\n  schedule:"), false);
@@ -1358,13 +1548,14 @@ assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("production_pages
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("production_db_name must equal dzn_network_db"), true);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Refusing preview Pages project."), true);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Refusing preview D1 database."), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Missing Cloudflare read credential."), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Missing protected Pages read credential."), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Missing protected D1 read credential."), true);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("Missing CLOUDFLARE_ACCOUNT_ID."), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN"), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN"), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_PULSE_PRODUCTION_TOKEN"), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), true);
-assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_API_TOKEN_FALLBACK"), true);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_DISCORD_SERVER_ANNOUNCEMENTS_PRODUCTION_TOKEN"), false);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN"), false);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_PULSE_PRODUCTION_TOKEN"), false);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"), false);
+assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("CLOUDFLARE_API_TOKEN_FALLBACK"), false);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("echo \"${DIAGNOSTIC_CF_TOKEN}\""), false);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("echo \"$DIAGNOSTIC_CF_TOKEN\""), false);
 assert.equal(dznProductionReadonlyDiagnosticsWorkflow.includes("\"test:github-workflows\""), true);
@@ -1433,6 +1624,49 @@ for (const match of dznProductionReadonlyDiagnosticsWorkflow.matchAll(/npx wrang
 assert.equal(/npx wrangler d1 execute[\s\S]*--file\b/i.test(dznProductionReadonlyDiagnosticsWorkflow), false);
 
 assert.equal(dznPulseProductionRolloutWorkflow.includes("name: DZN Pulse Production Rollout"), true);
+assert.equal(dznPulseProductionRolloutWorkflow.indexOf("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN") > dznPulseProductionRolloutWorkflow.indexOf("    steps:"), true);
+assert.equal(dznPulseProductionRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_READ_CF_TOKEN"), true);
+assert.doesNotMatch(dznPulseProductionRolloutWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+assert.ok(dznPulseProductionRolloutWorkflow.includes('"$GITHUB_REF" = "refs/heads/main"') && dznPulseProductionRolloutWorkflow.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
+for (const productionWorkflow of [
+  ".github/workflows/dzn-archive-test-server.yml",
+  ".github/workflows/dzn-production-discord-auth-repair.yml",
+  ".github/workflows/dzn-protected-route-auth-repair.yml",
+  ".github/workflows/dzn-pulse-production-rollout.yml",
+  ".github/workflows/dzn-server-advertising-production-rollout.yml",
+]) {
+  const source = read(productionWorkflow);
+  assert.equal(
+    source.includes("CLOUDFLARE_PULSE_PREVIEW_TOKEN"),
+    false,
+    `${productionWorkflow} must not use the preview credential for production`,
+  );
+  assert.equal(source.includes("environment: dzn-production"), true, `${productionWorkflow} must use the protected production environment`);
+  const productionCredential = productionWorkflow.endsWith("dzn-archive-test-server.yml") ? "secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN" : "secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN";
+  assert.equal(source.includes(productionCredential), true, `${productionWorkflow} must use its protected production credential`);
+  assert.equal(source.includes("secrets.CLOUDFLARE_API_TOKEN"), false, `${productionWorkflow} must not fall back to the repository-wide Cloudflare credential`);
+}
+const archiveWorkflow = read(".github/workflows/dzn-archive-test-server.yml");
+assert.equal(archiveWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), false);
+assert.ok(archiveWorkflow.indexOf("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN") > archiveWorkflow.indexOf("    steps:"));
+assert.ok(archiveWorkflow.includes('"$GITHUB_REF" = "refs/heads/main"') && archiveWorkflow.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
+assert.doesNotMatch(archiveWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+const advertisingRolloutWorkflow = read(".github/workflows/dzn-server-advertising-production-rollout.yml");
+assert.equal(countOccurrences(advertisingRolloutWorkflow, '"$(git rev-parse HEAD)" = "$GITHUB_SHA"'), 2);
+assert.ok(advertisingRolloutWorkflow.includes('git merge-base --is-ancestor "${EXPECTED_SERVER_ADVERTISING_SHA}" HEAD'));
+assert.ok(advertisingRolloutWorkflow.includes('$(git rev-parse "HEAD:${FEATURE_MIGRATION_PATH}")'));
+assert.ok(advertisingRolloutWorkflow.includes('$(git hash-object "${FEATURE_MIGRATION_PATH}")'));
+assert.doesNotMatch(advertisingRolloutWorkflow, /git (?:show|fetch).*FEATURE_BRANCH/);
+assert.doesNotMatch(advertisingRolloutWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
+assert.ok(advertisingRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_READ_CF_TOKEN") && advertisingRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN"));
+for (const source of [protectedRouteAuthRepairWorkflow, productionDiscordAuthRepairWorkflow]) {
+  const stepsStart = source.indexOf("    steps:");
+  for (const credential of ["secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN", "secrets.DZN_CRON_SECRET", "secrets.SYNC_CRON_SECRET"]) {
+    assert.ok(source.indexOf(credential) > stepsStart, `${credential} must be scoped to the steps that require it`);
+  }
+  assert.doesNotMatch(source, /printf "(?:CLOUDFLARE_API_TOKEN|PROTECTED_CRON_SECRET|PROTECTED_CALLBACK_DIAGNOSTIC_SECRET)=%s/);
+  assert.ok(source.includes('"$GITHUB_REF" = "refs/heads/main"') && source.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
+}
 assert.equal(dznPulseProductionRolloutWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("confirm_production_rollout"), true);
 assert.equal(dznPulseProductionRolloutWorkflow.includes("DZN_PULSE_ENABLED = \"true\""), false);
@@ -1468,7 +1702,7 @@ assert.equal(protectedRouteAuthRepairWorkflow.includes("should_repair=false"), t
 assert.equal(protectedRouteAuthRepairWorkflow.includes("Repair action: skipped"), true);
 assert.equal(protectedRouteAuthRepairWorkflow.includes("Skipping protected route auth repair because this push did not include the explicit repair marker."), true);
 assert.equal(protectedRouteAuthRepairWorkflow.includes('echo "should_repair=true" >> "$GITHUB_OUTPUT"'), true);
-assert.equal(countOccurrences(protectedRouteAuthRepairWorkflow, "if: steps.repair-guard.outputs.should_repair == 'true'"), 4);
+assert.equal(countOccurrences(protectedRouteAuthRepairWorkflow, "if: steps.repair-guard.outputs.should_repair == 'true'"), 5);
 assert.equal(protectedRouteAuthRepairWorkflow.includes("CRON_SECRET=\"${DZN_CRON_SECRET:-${SYNC_CRON_SECRET:-}}\""), true);
 assert.equal(protectedRouteAuthRepairWorkflow.includes("DZN_CRON_SECRET present:"), true);
 assert.equal(protectedRouteAuthRepairWorkflow.includes("SYNC_CRON_SECRET present:"), true);
@@ -1501,7 +1735,7 @@ assert.equal(productionDiscordAuthRepairWorkflow.includes("should_repair=false")
 assert.equal(productionDiscordAuthRepairWorkflow.includes("Repair action: skipped"), true);
 assert.equal(productionDiscordAuthRepairWorkflow.includes("Skipping production Discord auth repair because this push did not include the explicit repair marker."), true);
 assert.equal(productionDiscordAuthRepairWorkflow.includes('echo "should_repair=true" >> "$GITHUB_OUTPUT"'), true);
-assert.equal(countOccurrences(productionDiscordAuthRepairWorkflow, "if: steps.repair-guard.outputs.should_repair == 'true'"), 5);
+assert.equal(countOccurrences(productionDiscordAuthRepairWorkflow, "if: steps.repair-guard.outputs.should_repair == 'true'"), 6);
 assert.equal(productionDiscordAuthRepairWorkflow.includes("Production Discord auth repair may only run on main."), true);
 assert.equal(productionDiscordAuthRepairWorkflow.includes("DZN_PRODUCTION_DISCORD_CLIENT_ID: ${{ vars.DZN_PRODUCTION_DISCORD_CLIENT_ID }}"), true);
 assert.equal(productionDiscordAuthRepairWorkflow.includes("DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}"), true);

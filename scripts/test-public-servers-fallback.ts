@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { assertPublicServersAvailable } from "../lib/public-server-response";
+
+assert.throws(() => assertPublicServersAvailable({ source: "empty_no_cache" }), /temporarily unavailable/);
+assert.throws(() => assertPublicServersAvailable({ data: { source: "empty_no_cache" } }), /temporarily unavailable/);
+assert.doesNotThrow(() => assertPublicServersAvailable({ source: "snapshot" }), "A valid last-good snapshot remains usable.");
+assert.doesNotThrow(() => assertPublicServersAvailable({ source: "live" }), "A live empty list remains a real empty list.");
 
 const source = readFileSync("functions/api/public/servers.ts", "utf8");
 const publicLeaderboards = readFileSync("functions/_lib/public-leaderboards.ts", "utf8");

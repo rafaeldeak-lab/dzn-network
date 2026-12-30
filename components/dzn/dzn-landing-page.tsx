@@ -1,5 +1,7 @@
 "use client";
 
+import { ServerScene } from "@/components/servers/server-scene";
+
 import { CurrencyNote, PriceCopy } from "../billing/local-price";
 
 import {
@@ -8,6 +10,11 @@ import {
   Crosshair,
   Flag,
   Globe2,
+  Gamepad2,
+  LogIn,
+  LogOut,
+  Skull,
+  X,
   LayoutGrid,
   Hammer,
   Lock,
@@ -23,7 +30,10 @@ import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { PAYMENT_COPY } from "@/lib/billing/payment-copy";
 import {
+  AnimatePresence,
   MotionConfig,
+  useInView,
+  useReducedMotion,
   motion,
 } from "framer-motion";
 import type { Variants } from "framer-motion";
@@ -31,6 +41,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { LiveServerRail } from "@/components/servers/live-server-rail";
+import { PlayerLinkStatus } from "@/components/player/player-link-status";
 import { SiteHeaderAuthState } from "@/components/site-header";
 import type { AuthResponse } from "@/components/onboarding/types";
 import { fetchJsonWithRetry } from "@/lib/client-fetch";
@@ -128,7 +139,7 @@ type HomeStats = {
     weapon?: string | null;
     distance?: number | null;
   }>;
-  map_nodes: Array<DznOperationalGlobeNode>;
+  map_nodes: Array<DznOperationalGlobeNode & { map_label?: string }>;
   syncHealth: {
     active: number;
     pending: number;
@@ -232,6 +243,10 @@ type HomepageAuthState = {
 };
 
 type TopServerPanelRow = {
+  mode?: string | null;
+  slug: string | null;
+  platform?: string | null;
+  map?: string;
   rank: number;
   server: string;
   kd: string;
@@ -239,7 +254,6 @@ type TopServerPanelRow = {
   score: string;
   scoreTitle: string;
   href: string;
-  active: boolean;
 };
 
 type ScoreBreakdown = {
@@ -253,6 +267,9 @@ type ScoreBreakdown = {
 };
 
 type ActivityPanelRow = {
+  id: string;
+  slug: string | null;
+  action?: string;
   title: string;
   detail: string;
   time: string;
@@ -399,25 +416,23 @@ function useHomeStats() {
         const shouldKeepVisibleLastKnown = normalized.source === "fallback_empty"
           && !hasMeaningfulHomeStats(normalized)
           && visibleHomeStatsRef.current;
-        if (!shouldKeepVisibleLastKnown) {
+        if (shouldKeepVisibleLastKnown) {
+          setData((current) => ({ ...current, stale: true }));
+        } else {
           setData(normalized);
           setLastUpdated(normalized.generated_at ? new Date(normalized.generated_at) : new Date());
         }
         if (hasMeaningfulHomeStats(normalized)) saveLastGoodHomeStats(normalized);
-        setLoadState("loaded");
+        setLoadState(shouldKeepVisibleLastKnown ? "refresh_failed" : "loaded");
         setError("");
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
         if (active) {
-          const cached = loadLastGoodHomeStats();
-          if (cached) {
-            setData(cached);
-            setLastUpdated((current) => (cached.generated_at ? new Date(cached.generated_at) : current));
+          if (visibleHomeStatsRef.current) {
+            // Keep the current session's rows and stay stale through retries until a usable response arrives.
+            setData((current) => ({ ...current, stale: true }));
             setError("");
-            setLoadState("loaded");
-          } else if (visibleHomeStatsRef.current) {
-            setError("");
-            setLoadState("loaded");
+            setLoadState("refresh_failed");
           } else {
             setError("Waiting for first ADM sync.");
             setLoadState("error_initial");
@@ -630,6 +645,10 @@ export function DznLandingPage() {
   const { selected, tabs, choose } = useNetworkView(isLoggedIn, isAuthLoading);
   const serverRows = useMemo(() => homeStatsPending ? [] : buildTopServerRows(displayHomeStats), [homeStatsPending, displayHomeStats]);
   const activityRows = useMemo(() => homeStatsPending ? [] : buildActivityRows(displayHomeStats), [homeStatsPending, displayHomeStats]);
+  const [filterSlug, setFilterSlug] = useState<string | null>(null);
+  const filter = !isPreviewMode && filterSlug ? serverRows.find((server) => server.slug === filterSlug) : undefined;
+  const feedCurrent = !displayHomeStats.stale && !liveStats.error && displayHomeStats.source !== "last_known"
+    && liveStats.data.access_level === "full" && !homeStatsPending;
   const loggedInContext = isLoggedIn
     ? authState.manageableServersCount > 0
       ? "connected_server"
@@ -693,6 +712,7 @@ export function DznLandingPage() {
             authStatus={authState.status}
             loggedInContext={loggedInContext}
           />
+          {isLoggedIn && <PlayerLinkStatus />}
           {isLoggedIn && <NetworkOverview homeStats={displayHomeStats} dataPending={homeStatsPending} />}
           <div className="dzn-hub-views">
             <div role="tablist" aria-label="Explore DZN" className="dzn-hub-tabs" ref={tabs}>
@@ -729,14 +749,16 @@ export function DznLandingPage() {
                   <DznFeatureShowcase signedIn={isLoggedIn} checking={isAuthLoading} connected={loggedInContext === "connected_server"} />
                 ) : id === "feed" ? (
                   <>
-                    <div className="dzn-hub-feed">
-                      <TopServersPanel rows={serverRows} locked={isPreviewMode} dataPending={homeStatsPending} />
+                    <FrontlineBoard>
+                      <TopServersPanel rows={serverRows} locked={isPreviewMode} dataPending={homeStatsPending}
+                        filter={filter} onFilter={setFilterSlug} />
                       {isPreviewMode ? (
                         <LockedPreviewPanel title="Recent Activity" text="Sign in with Discord to see recent kills, builds and server activity." />
                       ) : (
-                        <RecentActivityPanel rows={activityRows} dataPending={homeStatsPending} />
+                        <RecentActivityPanel rows={activityRows} dataPending={homeStatsPending} current={feedCurrent}
+                          filter={filter} onClear={() => setFilterSlug(null)} />
                       )}
-                    </div>
+                    </FrontlineBoard>
                     <LiveServerRail />
                   </>
                 ) : id === "map" ? (
@@ -954,108 +976,114 @@ function LockedPreviewPanel({
   );
 }
 
-function TopServersPanel({ rows, locked = false, dataPending = false }: { rows: TopServerPanelRow[]; locked?: boolean; dataPending?: boolean }) {
-  return (
-    <section className={`dzn-home-panel dzn-top-servers-panel ${locked ? "dzn-top-servers-panel--locked" : ""}`}>
-      <div className="dzn-top-servers-header">
-        <div className="dzn-top-servers-title-group">
-          <span className="dzn-top-servers-icon" aria-hidden="true">
-            <Trophy className="h-4 w-4" />
-          </span>
-          <h2>Top Servers</h2>
-        </div>
-        {locked ? (
-          <span className="dzn-top-servers-view dzn-top-servers-view--static">
-            Preview
-          </span>
-        ) : null}
-      </div>
+function FrontlineBoard({ children }: { children: ReactNode }) {
+  const board = useRef<HTMLDivElement>(null);
+  const inView = useInView(board);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const update = () => setVisible(!document.hidden);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
 
-      <div className="dzn-top-servers-table">
-        <div className="dzn-top-servers-columns" aria-hidden="true">
-          <span>#</span>
-          <span>Server</span>
-          <span>K/D</span>
-          <span>Kills</span>
-          <span>Score</span>
-        </div>
-        <div className="dzn-top-servers-rows">
-          {rows.length === 0 ? (
-            <div className="rounded-lg border border-amber-300/18 bg-amber-300/[0.06] p-3 text-sm font-bold text-amber-100">
-              {dataPending ? "Syncing latest ADM rankings" : "No ranked servers yet."}
-            </div>
-          ) : rows.slice(0, 3).map((row) => {
-            const rowContent = (
-              <>
-                <span className="dzn-top-server-rank">{row.rank}</span>
-                <span className="dzn-top-server-name">{row.server}</span>
-                <span title={locked ? "Login required" : row.kd} className="dzn-top-server-stat dzn-top-server-kd">{locked ? "Locked" : row.kd}</span>
-                <span className="dzn-top-server-stat dzn-top-server-kills">{locked ? "Locked" : row.kills}</span>
-                <span
-                  title={locked ? "Login required" : row.scoreTitle}
-                  className={row.active ? "dzn-top-server-score" : "dzn-top-server-score dzn-top-server-score--pending"}
-                >
-                  {locked ? "Locked" : row.score}
-                </span>
-              </>
-            );
-            return locked ? (
-              <div
-                key={`${row.rank}-${row.server}`}
-                title="Login required"
-                className="dzn-top-server-row dzn-top-server-row--locked"
-              >
-                {rowContent}
-              </div>
-            ) : (
-              <a
-                key={`${row.rank}-${row.server}`}
-                href={row.href}
-                title={row.server}
-                className="dzn-top-server-row"
-              >
-                {rowContent}
-              </a>
-            );
-          })}
-        </div>
+  return (
+    <div className="dzn-hub-feed" ref={board} data-playing={inView && visible}>
+      <div className="frontline-board">{children}</div>
+    </div>
+  );
+}
+
+function TopServersPanel({ rows, locked, dataPending, filter, onFilter }: {
+  rows: TopServerPanelRow[];
+  locked: boolean;
+  dataPending: boolean;
+  filter?: TopServerPanelRow;
+  onFilter: (slug: string | null) => void;
+}) {
+  return (
+    <section className="frontline-panel frontline-ranks">
+      <div className="frontline-heading">
+        <Trophy aria-hidden="true" /><h2>Top servers</h2>
+        {locked ? <span className="dzn-top-servers-view--static">Preview</span> : <span className="frontline-bars" aria-hidden="true" />}
       </div>
-      {locked ? (
-        <div className="dzn-top-servers-locked-note">
-          <Lock className="h-3.5 w-3.5" />
-          Login to view full rankings, score details, and server profiles.
-        </div>
-      ) : null}
+      <div className="frontline-list">
+        {rows.length === 0 && <p className="frontline-empty">{dataPending ? "Syncing latest ADM rankings" : "No ranked servers yet."}</p>}
+        {rows.map((row) => {
+          const selected = row === filter;
+          return (
+            <article className="frontline-card" data-rank={row.rank} key={row.slug ?? row.rank}>
+              <ServerScene className="frontline-scene" slug={row.slug} mode={row.mode} />
+              <div className="frontline-name">
+                <span className="frontline-medal" role="img" aria-label={`Rank ${row.rank}`}>
+                  {row.rank > 3 ? `#${row.rank}` : null}
+                </span>
+                <div>
+                  {(row.platform || row.map) && (
+                    <p><Gamepad2 aria-hidden="true" />{[row.platform, row.map].filter(Boolean).join("  •  ")}</p>
+                  )}
+                  <h3>{locked ? row.server : <a href={row.href}>{row.server}</a>}</h3>
+                </div>
+              </div>
+              <dl>
+                <div><dt>Score</dt><dd title={locked ? "Login required" : row.scoreTitle}>{locked ? "Locked" : row.score}</dd></div>
+                <div><dt>Kills</dt><dd>{locked ? "Locked" : row.kills}</dd></div>
+                <div><dt>K/D</dt><dd className={!locked && row.kd === "Awaiting data" ? "frontline-wait" : undefined}>{locked ? "Locked" : row.kd}</dd></div>
+              </dl>
+              {!locked && row.slug && (
+                <button type="button" aria-pressed={selected} className="frontline-filter"
+                  aria-label={`Filter recent activity by ${row.server}`} aria-controls="frontline-activity"
+                  title={selected ? "Show all recent activity" : `Show activity for ${row.server}`}
+                  onClick={() => onFilter(selected ? null : row.slug)} />
+              )}
+            </article>
+          );
+        })}
+      </div>
+      {locked && <div className="dzn-top-servers-locked-note"><Lock size={14} />Sign in to see scores, stats and server profiles.</div>}
     </section>
   );
 }
 
-function RecentActivityPanel({ rows, dataPending = false }: { rows: ActivityPanelRow[]; dataPending?: boolean }) {
+function RecentActivityPanel({ rows, dataPending, current, filter, onClear }: {
+  rows: ActivityPanelRow[];
+  dataPending: boolean;
+  current: boolean;
+  filter?: TopServerPanelRow;
+  onClear: () => void;
+}) {
+  const reduced = useReducedMotion();
+  const visible = (filter ? rows.filter((row) => row.slug === filter.slug) : rows).slice(0, 4);
   return (
-    <PanelShell title="Recent Activity" href="/servers" icon={Activity}>
-      <div className="dzn-recent-activity-list">
-        {rows.length === 0 ? (
-          <div className="rounded-lg border border-amber-300/18 bg-amber-300/[0.06] p-3 text-sm font-bold text-amber-100">
-            {dataPending ? "Syncing latest ADM activity" : "No recent activity yet."}
-          </div>
-        ) : rows.slice(0, 4).map((row, index) => {
-          const Icon = row.icon;
-          return (
-            <div
-              key={`${row.title}-${index}`}
-              className="dzn-recent-activity-row"
-            >
-              <span className={`dzn-recent-activity-icon ${row.tone}`}>
-                <Icon className="h-3.5 w-3.5" />
-              </span>
-              <div className="dzn-recent-activity-body">
-                <p className="dzn-recent-activity-title">{row.title}</p>
-                <p className="dzn-recent-activity-meta">{row.detail}</p>
-              </div>
-              <span className="dzn-recent-activity-time">{row.time}</span>
-            </div>
-          );
-        })}
+    <PanelShell current={current && rows.length > 0} pending={dataPending}>
+      {filter && <button type="button" className="frontline-clear" onClick={onClear} aria-label="Show all recent activity">
+        {filter.server} <X size={15} aria-hidden="true" />
+      </button>}
+      <div className="frontline-stream" id="frontline-activity" aria-live="polite" aria-relevant="additions">
+        {visible.length === 0 ? (
+          <p className="frontline-empty">{dataPending ? "Syncing latest ADM activity" : filter ? "No recent activity for this server." : "No recent activity yet."}</p>
+        ) : (
+          <ol className="dzn-recent-activity-list" key={filter?.slug ?? ""}>
+            <AnimatePresence initial={false}>
+              {visible.map((row) => {
+                const Icon = row.icon;
+                return (
+                  <motion.li key={row.id} className="dzn-recent-activity-row" data-kind={row.tone}
+                    layout={reduced ? false : "position"}
+                    initial={reduced ? false : { opacity: 0, y: -10 }}
+                    animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.32, ease: "easeOut" }}>
+                    <span className="frontline-token"><Icon aria-hidden="true" /></span>
+                    <div className="dzn-recent-activity-body">
+                      <p className="dzn-recent-activity-title">{row.title}{row.action && <span> {row.action}</span>}</p>
+                      <p className="dzn-recent-activity-meta">{row.detail}</p>
+                    </div>
+                    <span className="dzn-recent-activity-time">{row.time}</span>
+                  </motion.li>
+                );
+              })}
+            </AnimatePresence>
+          </ol>
+        )}
       </div>
     </PanelShell>
   );
@@ -1430,32 +1458,16 @@ function getBuildRankTone(rank: number) {
   return "standard";
 }
 
-function PanelShell({
-  title,
-  href,
-  icon: Icon,
-  children,
-}: {
-  title: string;
-  href: string;
-  icon: LucideIcon;
-  children: ReactNode;
-}) {
+function PanelShell({ current, pending, children }: { current: boolean; pending: boolean; children: ReactNode }) {
   return (
-    <div className="dzn-home-panel rounded-xl border border-white/10 bg-[#060a15]/72 p-4 shadow-[0_18px_58px_rgba(0,0,0,0.32)] backdrop-blur-xl">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="grid h-8 w-8 place-items-center rounded-lg border border-violet-300/18 bg-violet-400/10 text-violet-100">
-            <Icon className="h-4 w-4" />
-          </span>
-          <h2 className="text-sm font-black uppercase tracking-[0.1em] text-white">{title}</h2>
-        </div>
-        <a href={href} className="text-[0.66rem] font-black uppercase tracking-[0.14em] text-violet-200 hover:text-white">
-          Servers
-        </a>
+    <section className="frontline-panel frontline-activity">
+      <div className="frontline-heading">
+        <Activity aria-hidden="true" />
+        <h2><Link href="/servers" prefetch={false}>Recent activity</Link></h2>
+        <span className="frontline-status" data-live={current}>{current ? "Live" : pending ? "Syncing" : "Latest"}</span>
       </div>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -1570,6 +1582,7 @@ function normalizeHomeStats(payload: HomeStatsResponse): HomeStats {
           const rawNode = node as DznOperationalGlobeNode & {
             display_name?: unknown;
             server_type?: unknown;
+            map_label?: unknown;
           };
           const displayName =
             typeof rawNode.display_name === "string" && rawNode.display_name.trim()
@@ -1584,6 +1597,7 @@ function normalizeHomeStats(payload: HomeStatsResponse): HomeStats {
             display_name: displayName,
             slug: typeof rawNode.slug === "string" && rawNode.slug.trim() ? rawNode.slug : null,
             platform: rawNode.platform ?? null,
+            map_label: typeof rawNode.map_label === "string" ? rawNode.map_label : undefined,
             mode: typeof rawNode.mode === "string" ? rawNode.mode : typeof rawNode.server_type === "string" ? rawNode.server_type : null,
             server_type: typeof rawNode.server_type === "string" ? rawNode.server_type : null,
             status: typeof rawNode.status === "string" ? rawNode.status : "pending",
@@ -1798,7 +1812,8 @@ function normalizeBuildServerRow(value: unknown): PublicBuildServer {
 }
 
 function buildTopServerRows(homeStats: HomeStats): TopServerPanelRow[] {
-  const rows = homeStats.topServers.slice(0, 5).map((server, index) => {
+  const rows = homeStats.topServers.slice(0, 3).map((server, index) => {
+    const node = server.public_slug ? homeStats.map_nodes.find((item) => item.slug === server.public_slug) : undefined;
     const kills = numberOrZero(server.total_kills);
     const deaths = numberOrZero(server.ranked_deaths);
     const kd = kills === 0 ? "Awaiting data" : deaths > 0 ? (kills / deaths).toFixed(2) : kills.toFixed(2);
@@ -1806,13 +1821,16 @@ function buildTopServerRows(homeStats: HomeStats): TopServerPanelRow[] {
 
     return {
       rank: numberOrZero(server.rank) || index + 1,
+      slug: server.public_slug,
+      mode: node?.mode ?? server.server_type,
+      platform: node?.platform,
+      map: node?.map_label,
       server: formatServerDisplayName(server.server_name || server.guild_name || "Unnamed DZN Server"),
       kd,
       kills: formatNumber(kills),
       score: scoreLabel === "Pending" ? "Pending" : formatNumber(numberOrZero(server.score)),
       scoreTitle: scoreBreakdownTitle(server.score_breakdown),
       href: server.public_slug ? `/servers/profile?slug=${encodeURIComponent(server.public_slug)}` : "/servers",
-      active: server.stats_active,
     };
   });
 
@@ -1840,30 +1858,32 @@ function scoreBreakdownTitle(breakdown: ScoreBreakdown | null | undefined) {
 }
 
 function buildActivityRows(homeStats: HomeStats): ActivityPanelRow[] {
-  const liveRows = homeStats.recentActivity
+  // Relative times and list positions change on every poll. Neither identifies an event.
+  const occurrences = new Map<string, number>();
+  return homeStats.recentActivity
     .filter((activity) => activity.source !== "sync")
-    .slice(0, 5)
-    .map<ActivityPanelRow>((activity) => {
-    const display = formatActivityDisplay(activity);
-    return {
-      title: display.title,
-      detail: display.detail,
-      time: formatAgo(activity.occurredAt),
-      icon: activity.source === "kill" ? Crosshair : activity.source === "build" ? Hammer : activity.source === "sync" ? Radio : activity.source === "server" ? Server : Activity,
-      tone:
-        activity.source === "kill"
-          ? "border-red-300/18 bg-red-400/10 text-red-100"
-          : activity.source === "build"
-            ? "border-orange-300/18 bg-orange-300/10 text-orange-100"
-          : activity.source === "sync"
-            ? "border-cyan-300/18 bg-cyan-300/10 text-cyan-100"
-            : activity.source === "server"
-              ? "border-emerald-300/18 bg-emerald-300/10 text-emerald-100"
-              : "border-violet-300/18 bg-violet-300/10 text-violet-100",
-    };
-  });
-
-  return liveRows;
+    .map((activity) => {
+      const { source, eventType, publicSlug, occurredAt } = activity;
+      const display = formatActivityDisplay(activity);
+      const key = JSON.stringify([publicSlug, occurredAt, source, eventType, display.title, display.detail]);
+      const occurrence = occurrences.get(key) ?? 0;
+      occurrences.set(key, occurrence + 1);
+      const row = { ...display, id: key + occurrence, slug: publicSlug, time: formatAgo(occurredAt) };
+      if (source === "kill") return { ...row, icon: Crosshair, tone: "kill" };
+      if (source === "build" || eventType === "player_placed_object") return { ...row, icon: Hammer, tone: "build" };
+      if (source === "server") return { ...row, icon: Server, tone: "server" };
+      if (eventType === "player_disconnected" || eventType === "player_connected") {
+        const leaving = eventType === "player_disconnected";
+        const action = leaving ? "disconnected" : "connected";
+        const title = row.title.replace(/\s+(?:dis)?connected$/i, "");
+        return { ...row, title, action, icon: leaving ? LogOut : LogIn, tone: leaving ? "out" : "in" };
+      }
+      if (/\sactivity synced$/i.test(row.title)) return { ...row, title: "Activity synced", icon: RefreshCw, tone: "sync" };
+      if (["player_suicide", "player_killed_environment", "player_died_stats"].includes(eventType)) {
+        return { ...row, icon: Skull, tone: "death" };
+      }
+      return { ...row, icon: Activity, tone: "other" };
+    });
 }
 
 function formatActivityDisplay(activity: HomeStats["recentActivity"][number]) {

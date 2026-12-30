@@ -1,0 +1,28 @@
+.backdrop { position:absolute; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
+.backdrop::after { content:""; position:absolute; inset:0; background:linear-gradient(100deg,#03091444,#080a18c4 43%,#07071399); }
+.picker { margin:0 0 20px; min-width:0; }
+.picker legend { font-size:15px; font-weight:750; color:#f2f2ff; }
+.picker p { margin:5px 0 10px; font-size:13px; color:#babed3; line-height:1.55; }
+.picker p:last-child { margin:10px 0 0; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr)); gap:10px; }
+.grid button { min-width:0; position:relative; isolation:isolate; overflow:hidden; display:flex; align-items:flex-end; text-align:left;
+  min-height:134px; border:1px solid #555373; background:#0b1322; border-radius:10px; padding:12px; }
+.grid button::before { content:""; position:absolute; z-index:-1; inset:0; background:linear-gradient(0deg,#050718 3%,#060913af 29%,transparent 73%); }
+.grid button[aria-pressed=true] { border-color:#84f4eb; box-shadow:0 0 0 1px #84f4eb; }
+.grid button:focus-visible { outline:2px solid #fff; outline-offset:3px; }
+.grid button:enabled:hover { border-color:#c1b1ff; }
+.auto {
+  position:absolute; inset:0; display:grid; justify-items:center; padding-top:22px;
+  z-index:-2; color:#93f8f6;
+  background:radial-gradient(ellipse at 50% 32%,#12627770,transparent 67%),
+    repeating-linear-gradient(120deg,#8de7ee0a 0 1px,transparent 1px 15px),linear-gradient(135deg,#121933,#193048);
+}
+.auto svg { filter:drop-shadow(0 0 9px #26d8ff90); }
+.grid button > svg { position:absolute; top:9px; right:9px; background:#7ef3dd; border-radius:50%; padding:3px; color:#101725; width:22px; height:22px; }
+.grid button > span:last-child { display:grid; gap:2px; color:white; font-size:15px; font-weight:730; text-shadow:0 1px 4px #000; }
+.grid small { font-size:11px; color:#d4dcf2; font-weight:560; }
+@media(max-width:580px) {
+  .grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .grid button { padding:8px; min-height:120px; }
+  .grid button > span:last-child { font-size:13px; }
+}

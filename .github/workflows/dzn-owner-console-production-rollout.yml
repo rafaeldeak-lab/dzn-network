@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Approved owner console branch to deploy
+        description: Protected production branch
         required: true
-        default: feature/owner-console
+        default: main
       approved_commit:
         description: Exact owner console feature commit SHA approved in preview
         required: true
@@ -36,30 +36,36 @@ permissions:
 
 jobs:
   rollout:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.head_commit.message, '[run-dzn-owner-console-production-rollout]')
+    # Historical preview evidence does not prove the deployed source; keep closed.
+    if: ${{ false }}
     runs-on: ubuntu-latest
+    environment: dzn-production
     env:
-      APPROVED_BRANCH: feature/owner-console
+      APPROVED_BRANCH: main
       EXPECTED_OWNER_CONSOLE_COMMIT: 160c460648f9807b459f1c4a4a54d67b0b273f20
       PRODUCTION_PAGES_PROJECT_NAME: dzn-network
       PRODUCTION_BASE_URL: https://dzn-network.pages.dev
-      CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN }}
-      CLOUDFLARE_PULSE_PRODUCTION_TOKEN: ${{ secrets.CLOUDFLARE_PULSE_PRODUCTION_TOKEN }}
-      CLOUDFLARE_API_TOKEN_FALLBACK: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      INPUT_BRANCH: ${{ inputs.branch }}
+      INPUT_APPROVED_COMMIT: ${{ inputs.approved_commit }}
+      INPUT_PREVIEW_RUN_URL: ${{ inputs.approved_preview_run_url }}
+      INPUT_PAGES_PROJECT: ${{ inputs.production_pages_project_name }}
+      INPUT_CONFIRM_ROLLOUT: ${{ inputs.confirm_production_rollout }}
+      HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-      DZN_PLATFORM_OWNER_DISCORD_IDS: ${{ secrets.DZN_PLATFORM_OWNER_DISCORD_IDS || vars.DZN_PLATFORM_OWNER_DISCORD_IDS }}
       DZN_DISCORD_NOTIFICATIONS_ENABLED: "false"
 
     steps:
       - name: Checkout main workflow source
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify protected main checkout
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] || { echo "::error::Expected the exact triggering main commit."; exit 1; }
 
       - name: Node setup
         uses: actions/setup-node@v7
@@ -74,15 +80,18 @@ jobs:
         run: npm run test:github-workflows
 
       - name: Validate owner console production rollout guards
+        env:
+          DZN_PROTECTED_PRODUCTION_CF_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+          DZN_PLATFORM_OWNER_DISCORD_IDS: ${{ secrets.DZN_PLATFORM_OWNER_DISCORD_IDS || vars.DZN_PLATFORM_OWNER_DISCORD_IDS }}
         run: |
           set -euo pipefail
 
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            ROLLOUT_BRANCH="${{ inputs.branch }}"
-            APPROVED_COMMIT="${{ inputs.approved_commit }}"
-            APPROVED_PREVIEW_RUN_URL="${{ inputs.approved_preview_run_url }}"
-            PRODUCTION_PROJECT="${{ inputs.production_pages_project_name }}"
-            if [ "${{ inputs.confirm_production_rollout }}" != "APPROVE_OWNER_CONSOLE_ROLLOUT" ]; then
+            ROLLOUT_BRANCH="${INPUT_BRANCH}"
+            APPROVED_COMMIT="${INPUT_APPROVED_COMMIT}"
+            APPROVED_PREVIEW_RUN_URL="${INPUT_PREVIEW_RUN_URL}"
+            PRODUCTION_PROJECT="${INPUT_PAGES_PROJECT}"
+            if [ "${INPUT_CONFIRM_ROLLOUT}" != "APPROVE_OWNER_CONSOLE_ROLLOUT" ]; then
               echo "::error::confirm_production_rollout must equal APPROVE_OWNER_CONSOLE_ROLLOUT."
               exit 1
             fi
@@ -91,7 +100,7 @@ jobs:
             APPROVED_COMMIT="${EXPECTED_OWNER_CONSOLE_COMMIT}"
             APPROVED_PREVIEW_RUN_URL="Owner Console Preview #4 manually confirmed before rollout registration"
             PRODUCTION_PROJECT="${PRODUCTION_PAGES_PROJECT_NAME}"
-            if ! echo "${{ github.event.head_commit.message }}" | grep -q "\[run-dzn-owner-console-production-rollout\]"; then
+            if ! echo "${HEAD_COMMIT_MESSAGE}" | grep -q "\[run-dzn-owner-console-production-rollout\]"; then
               echo "::error::Push-triggered rollout requires [run-dzn-owner-console-production-rollout]."
               exit 1
             fi
@@ -127,8 +136,6 @@ jobs:
             echo "::error::Missing DZN_PLATFORM_OWNER_DISCORD_IDS for owner console production rollout."
             exit 1
           fi
-          echo "::add-mask::${DZN_PLATFORM_OWNER_DISCORD_IDS}"
-
           node <<'NODE'
           const ids = String(process.env.DZN_PLATFORM_OWNER_DISCORD_IDS ?? "")
             .split(",")
@@ -140,32 +147,12 @@ jobs:
           console.log(`Owner allowlist configured: true (${ids.length} id(s))`);
           NODE
 
-          ROLLOUT_CF_TOKEN=""
-          ROLLOUT_CF_TOKEN_SOURCE=""
-          if [ -n "${CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_PULSE_PRODUCTION_TOKEN:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_PULSE_PRODUCTION_TOKEN}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_PULSE_PRODUCTION_TOKEN"
-          elif [ -n "${CLOUDFLARE_API_TOKEN_FALLBACK:-}" ]; then
-            ROLLOUT_CF_TOKEN="${CLOUDFLARE_API_TOKEN_FALLBACK}"
-            ROLLOUT_CF_TOKEN_SOURCE="CLOUDFLARE_API_TOKEN"
-          fi
-          if [ -z "${ROLLOUT_CF_TOKEN:-}" ]; then
-            echo "::error::Missing Cloudflare token. Provide CLOUDFLARE_OWNER_CONSOLE_PRODUCTION_TOKEN, CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN, CLOUDFLARE_SERVER_ADVERTISING_PRODUCTION_TOKEN, CLOUDFLARE_PULSE_PRODUCTION_TOKEN, or CLOUDFLARE_API_TOKEN."
+          if [ -z "${DZN_PROTECTED_PRODUCTION_CF_TOKEN:-}" ]; then
+            echo "::error::Missing protected production Cloudflare token."
             exit 1
           fi
-          echo "::add-mask::${ROLLOUT_CF_TOKEN}"
+          ROLLOUT_CF_TOKEN_SOURCE="DZN_PROTECTED_PRODUCTION_CF_TOKEN"
           {
-            printf "CLOUDFLARE_API_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}"
-            printf "OWNER_CONSOLE_CF_TOKEN=%s\n" "${ROLLOUT_CF_TOKEN}"
             printf "ROLLOUT_CF_TOKEN_SOURCE=%s\n" "${ROLLOUT_CF_TOKEN_SOURCE}"
             printf "ROLLOUT_BRANCH=%s\n" "${ROLLOUT_BRANCH}"
             printf "APPROVED_COMMIT=%s\n" "${APPROVED_COMMIT}"
@@ -182,10 +169,9 @@ jobs:
             exit 1
           fi
 
-          git fetch origin "${ROLLOUT_BRANCH}" main
-          git checkout --detach "origin/${ROLLOUT_BRANCH}"
+          git fetch origin main
           ROLLOUT_COMMIT_SHA="$(git rev-parse HEAD)"
-          if [ "${ROLLOUT_COMMIT_SHA}" != "${APPROVED_COMMIT}" ]; then
+          if [ "${ROLLOUT_COMMIT_SHA}" != "${APPROVED_COMMIT}" ] || [ "${ROLLOUT_COMMIT_SHA}" != "${GITHUB_SHA}" ] || [ "${ROLLOUT_COMMIT_SHA}" != "$(git rev-parse origin/main)" ]; then
             echo "::error::Selected branch HEAD ${ROLLOUT_COMMIT_SHA} does not match preview-approved commit ${APPROVED_COMMIT}; rerun preview for the current branch head."
             exit 1
           fi
@@ -231,6 +217,8 @@ jobs:
           git diff --check
 
       - name: Verify production creator env readiness
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -239,6 +227,9 @@ jobs:
           echo "DZN_PLATFORM_CREATOR_DISCORD_ID listed in production Pages secrets: true"
 
       - name: Provision owner console production env
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
+          DZN_PLATFORM_OWNER_DISCORD_IDS: ${{ secrets.DZN_PLATFORM_OWNER_DISCORD_IDS || vars.DZN_PLATFORM_OWNER_DISCORD_IDS }}
         run: |
           set -euo pipefail
 
@@ -259,10 +250,15 @@ jobs:
           echo "DZN_DISCORD_NOTIFICATIONS_ENABLED listed after rollout: true"
 
       - name: Deploy production Pages from approved owner console commit
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN }}
         run: |
           set -euo pipefail
 
-          DZN_PULSE_ENABLED=true DZN_DISCORD_NOTIFICATIONS_ENABLED=false npm run build
+          git fetch origin main
+          [ "$(git rev-parse origin/main)" = "${ROLLOUT_COMMIT_SHA}" ] || { echo "::error::The protected main branch advanced; restart the rollout."; exit 1; }
+          git diff --exit-code
+          git diff --cached --exit-code
           npx wrangler pages deploy out \
             --project-name "${PRODUCTION_PROJECT}" \
             --branch main \

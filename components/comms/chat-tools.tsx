@@ -4,10 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Bell, Check, Star, LockKeyhole, Search, X, Plus } from "lucide-react";
+import { ArrowRight, AtSign, Bell, Check, Star, LockKeyhole, Search, X, Plus } from "lucide-react";
+import { mentionHash, MentionButton, parseMentionHash, useMentionAlerts, type MentionAlert } from "./mention-alerts";
 import { sendCommsMessage, updateConversation, type CommsChannel, type CommsHistoryMessage } from "./comms-history-client";
 import { ReleasePing } from "./release-alerts";
+import { syncPushPreferences } from "./push-settings";
 import ui from "./chat.module.css";
+import { chatTags } from "@/lib/comms-mentions";
 
 export function ChatPrivacy(){
   return <Link className={ui.privacy} href="/terms#chat" target="_blank" rel="noopener noreferrer">
@@ -55,8 +58,18 @@ function Gif({id}:{id:string}) {
   const label=gifs[id as keyof typeof gifs];
   return <span className={ui.gif}><Image unoptimized src={"/comms/"+id+".gif"} width={240} height={136} alt={label}/><span>{label}</span></span>;
 }
-export function MessageBody({body}:{body:string}) {
-  return <div className={ui.body}>{body.split(/(\[(?:GIF|Sticker):[a-z]+\])/g).map((part,i)=>{
+function highlightTags(text: string) {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const tag of chatTags(text)) {
+    parts.push(text.slice(cursor, tag.start), <mark key={tag.start} className={ui.tag}>{text.slice(tag.start, tag.end)}</mark>);
+    cursor = tag.end;
+  }
+  return [...parts, text.slice(cursor)];
+}
+export function MessageBody({body, tagged, personal}:{body:string;tagged?:boolean;personal?:boolean}) {
+  return <div className={ui.body} data-personal={personal || undefined}>{body.split(/(\[(?:GIF|Sticker):[a-z]+\])/g).map((part,i)=>{
+    if (tagged && !(i%2)) return highlightTags(part);
     const id=part.slice(part.indexOf(":")+1,-1);
     if(i%2 && part.startsWith("[Sticker:"))return Object.hasOwn(stickers,id) && i<8?<Sticker id={id} key={i}/>:part;
     return i%2 && Object.hasOwn(gifs,id) && i<8 ? <Gif key={i} id={id}/> : part;
@@ -113,20 +126,23 @@ export function Picker({mode:initialMode,close,pick,allowed,chosen=[]}:{mode:"em
 }
 
 type Invite={slug:string;sender:string;name:string};
-type Room={slug:string;name:string;activity:string|null;latest:string|null;created_at:string|null;mention:number;members:string;pending:number};
-type Inbox={release?:string;platformOwner?:boolean;rooms:Room[];requests:Invite[]};
+type Room={slug:string;name:string;activity:string|null;latest:string|null;created_at:string|null;mention:number;latest_tag?:string;tag_at?:string;members:string;pending:number};
+type Inbox={me?:string;release?:string;platformOwner?:boolean;rooms:Room[];requests:Invite[];mentions?:MentionAlert[]};
 const empty:Inbox={rooms:[],requests:[]};
 const prefKey="dzn.chat.alerts";
 export function useInbox(enabled:boolean,current:string) {
   const [data,setData]=useState<Inbox>(empty);
-  const [notice,setNotice]=useState("");
+  const [notice,setNotice]=useState<string|MentionAlert>("");
+  const {mentions,publish}=useMentionAlerts();
   const [unread,setUnread]=useState<string[]>([]);
   const [mode,setMode]=useState("priority");
   const [quiet,setQuiet]=useState<string[]>([]);
+  const [pushError,setPushError]=useState("");
   const [revision,refresh]=useState(0);
   const before=useRef<Inbox|null>(null);
   const active=useRef(current);
   useEffect(()=>{active.current=current;},[current]);
+  useEffect(()=>()=>publish([]),[enabled,publish]);
   useEffect(()=>{
     if (!enabled) return;
     const controller=new AbortController();
@@ -138,8 +154,9 @@ export function useInbox(enabled:boolean,current:string) {
       let retry=true;
       try {
         const res=await fetch("/api/comms/conversations",{cache:"no-store",credentials:"same-origin",redirect:"error",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])});
+        if (controller.signal.aborted) return;
         if ([401,403,404].includes(res.status)) {
-          retry=false; before.current=null; setData(empty); setNotice(""); setUnread([]); return;
+          retry=false; before.current=null; setData(empty); setNotice(""); setUnread([]); publish([]); return;
         }
         if (!res.ok) return;
         const next=await res.json() as Inbox;
@@ -151,12 +168,34 @@ export function useInbox(enabled:boolean,current:string) {
         try{const items=JSON.parse(localStorage.getItem("dzn.chat.quiet")||"[]");if(Array.isArray(items))muted=items;}catch{}
         setQuiet(muted);
         const prev=before.current;
+        const tags=(next.mentions??[]).flatMap(tag=>{
+          const room=next.rooms.find(r=>r.slug===tag.slug);
+          return room && parseMentionHash(mentionHash(tag)) && typeof tag.created_at==="string"
+            ? [{...tag,room:room.name}] : [];
+        });
+        publish(tags);
+        // Group a burst into one pop-up. All unread items remain in both bells.
+        // Remember only opaque IDs, so a page change can't replay the same pop-up.
+        const shown=new Set(prev?.mentions?.map(t=>t.id));
+        try {
+          const saved=JSON.parse(sessionStorage.getItem("dzn.chat.shownTags")||"[]");
+          if(Array.isArray(saved)) saved.forEach(id=>shown.add(id));
+          sessionStorage.setItem("dzn.chat.shownTags",JSON.stringify(tags.map(t=>t.id)));
+        } catch {}
+        const tag=tags.find(t=>!shown.has(t.id) && !muted.includes(t.slug) && window.location.hash!==mentionHash(t));
         const fresh=next.rooms.filter(r=>{
           const old=prev?.rooms.find(x=>x.slug===r.slug);
           return old && r.slug!==active.current && r.latest && r.latest!==old.latest && (!old.created_at || (r.created_at||"")>=old.created_at);
         });
-        const alert=fresh.find(r=>!muted.includes(r.slug) && (pref==="all" || r.mention || r.slug!=="global-chat"));
-        if (pref!=="mute" && prev) {
+        const alert=fresh.find(r=>{
+          if (muted.includes(r.slug) || tags.some(t=>t.id===r.latest)) return false;
+          const old=prev?.rooms.find(x=>x.slug===r.slug);
+          // Another message may arrive between the tag and the next inbox poll.
+          const tagged=r.latest_tag && r.latest_tag!==old?.latest_tag && (r.tag_at||"")>=(old?.created_at||"");
+          return pref==="all" || r.mention || tagged || r.slug!=="global-chat";
+        });
+        if (pref!=="mute" && tag) setNotice(tag);
+        else if (pref!=="mute" && prev) {
           if(next.requests.some(r=>!prev.requests.some(i=>i.slug===r.slug))) setNotice("requests");
           else if(alert) setNotice(alert.slug);
         }
@@ -169,9 +208,14 @@ export function useInbox(enabled:boolean,current:string) {
     void read();
     document.addEventListener("visibilitychange",wake);
     return ()=>{controller.abort();window.clearTimeout(timer);document.removeEventListener("visibilitychange",wake);};
-  },[enabled,revision]);
+  },[enabled,revision,publish]);
   useEffect(()=>{if(!notice)return;const timer=window.setTimeout(()=>setNotice(""),6500);return ()=>window.clearTimeout(timer);},[notice]);
+  function syncDevice(value:string,rooms:string[]) {
+    void syncPushPreferences(value==="mute",rooms).then(()=>setPushError(""))
+      .catch(()=>setPushError("Push settings couldn’t sync. Check your connection and try again."));
+  }
   function preference(value:string) {
+    syncDevice(value,quiet);
     try {localStorage.setItem(prefKey,value);} catch {}
     setMode(value); setNotice("");
   }
@@ -179,14 +223,21 @@ export function useInbox(enabled:boolean,current:string) {
   function toggleQuiet(slug:string){
     const next=quiet.includes(slug)?quiet.filter(s=>s!==slug):[slug,...quiet].slice(0,50);
     setQuiet(next); setNotice("");
+    syncDevice(mode,next);
     try{localStorage.setItem("dzn.chat.quiet",JSON.stringify(next));}catch{}
   }
-  return {quiet,toggleQuiet,data:enabled?data:empty,notice,unread,seen,mode,preference,refresh:()=>refresh(v=>v+1)};
+  const visibleNotice=typeof notice==="string" || mentions.some(t=>t.id===notice.id) ? notice : "";
+  return {quiet,toggleQuiet,pushError,data:enabled?data:empty,notice:enabled?visibleNotice:"",unread,seen,mode,preference,refresh:()=>refresh(v=>v+1)};
 }
-export function Notice({slug,close,open}:{slug:string;close:()=>void;open:(slug:string)=>void}) {
+export function Notice({slug,close,open}:{slug:string|MentionAlert;close:()=>void;open:(slug:string)=>void}) {
   if(!slug)return null;
   return <div role="status" className={ui.notice}>
-    <button type="button" onClick={()=>open(slug)}><Bell size={17}/>{slug==="requests"?"New chat invitation":slug==="global-chat"?"New message in Global Chat":"New private message"}<ArrowRight size={16}/></button>
+    {typeof slug==="string" ?
+      <button type="button" onClick={()=>open(slug)}><Bell size={17}/>{slug==="requests"?"New chat invitation":slug==="global-chat"?"New message in Global Chat":"New private message"}<ArrowRight size={16}/></button> :
+      <MentionButton tag={slug} close={close} className={ui.tagAlert}>
+        <AtSign size={21} aria-hidden="true"/>
+        <span>You were mentioned in {slug.slug==="global-chat"?"Global Chat":"a private chat"}<strong>Jump to message <ArrowRight size={15}/></strong></span>
+      </MentionButton>}
     <button type="button" aria-label="Dismiss notification" onClick={close}><X size={17}/></button>
   </div>;
 }

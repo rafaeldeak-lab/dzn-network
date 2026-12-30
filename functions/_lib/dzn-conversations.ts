@@ -44,6 +44,21 @@ export async function handleConversations(request: Request, env: Env) {
   const parsed = await readBoundedJson<Record<string, unknown>>(request,4096);
   if (!parsed.ok || !parsed.value || typeof parsed.value !== "object") return reply({message:"Invalid request."},400);
   const {action, slug, recipients, name} = parsed.value;
+  if (action === "read-mentions") {
+    const ids = parsed.value.messageIds;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 30 ||
+        ids.some(id => typeof id !== "string" || !/^[\w-]{1,120}$/.test(id))) {
+      return reply({message:"Choose valid mentions."},400);
+    }
+    // Never accept a recipient from the client. A stale or foreign ID has the
+    // same response as an already read ID. No read receipts go to the sender.
+    await db.prepare(`UPDATE dzn_comms_mentions SET is_read=1
+      WHERE recipient_user_id=? AND is_read=0 AND message_id IN (SELECT value FROM json_each(?))
+        AND EXISTS (SELECT 1 FROM dzn_comms_messages m JOIN dzn_comms_channels c ON c.id=m.channel_id
+          WHERE m.id=dzn_comms_mentions.message_id AND ${readableMention})`)
+      .bind(user.id,JSON.stringify(ids),user.id).run();
+    return reply({});
+  }
   if (action === "create") return create(db,user,recipients,name);
   if (typeof slug !== "string" || !/^(dm|group)-[a-f0-9-]{36}$/.test(slug)) return unavailable();
   const room = await db.prepare(`SELECT id FROM dzn_comms_channels WHERE slug=? AND is_readable=1
@@ -220,9 +235,16 @@ async function manage(db:D1Database,user:SessionUser,slug:string,id:string,input
   return result.meta?.changes?reply({}):unavailable();
 }
 
+const readableMention = `m.visibility_state='visible' AND julianday(m.expires_at)>julianday('now')
+  AND c.is_readable=1 AND (
+    (c.slug='global-chat' AND c.visibility='public' AND c.kind='public') OR
+    (c.visibility='private_group' AND c.kind='private_group' AND EXISTS (
+      SELECT 1 FROM dzn_comms_private_group_members g
+      WHERE g.channel_id=c.id AND g.user_id=? AND g.membership_state='active')))`;
+
 async function inbox(db:D1Database,user:SessionUser,platformOwner:boolean) {
   // Only routing metadata is returned. Message text and internal identity keys never enter a notification.
-  const [requests, rooms] = await db.batch([
+  const [requests, rooms, mentions] = await db.batch([
     db.prepare(`SELECT c.slug,c.name,substr(u.username,1,60) AS sender FROM dzn_comms_invitations i
       JOIN dzn_comms_channels c ON c.id=i.channel_id JOIN users u ON u.id=i.inviter_id
       WHERE i.user_id=? AND i.state='pending' AND i.created_at>datetime('now','-7 days')
@@ -230,18 +252,30 @@ async function inbox(db:D1Database,user:SessionUser,platformOwner:boolean) {
     db.prepare(`SELECT c.slug, c.name,
         (SELECT max(created_at) FROM dzn_comms_messages WHERE channel_id=c.id AND visibility_state='visible'
           AND julianday(expires_at)>julianday('now')) AS activity, m.id AS latest,m.created_at,
-        CASE WHEN instr(lower(m.body),lower(?))>0 OR parent.author_user_id=? THEN 1 ELSE 0 END AS mention,
-        (SELECT group_concat(substr(u.username,1,40),', ') FROM dzn_comms_private_group_members a
+        CASE WHEN parent.author_user_id=? OR EXISTS (SELECT 1 FROM dzn_comms_mentions t
+          WHERE t.message_id=m.id AND t.recipient_user_id=?) THEN 1 ELSE 0 END AS mention,
+        tag.id AS latest_tag, tag.created_at AS tag_at,
+        (SELECT group_concat(substr(u.username,1,60),', ') FROM dzn_comms_private_group_members a
           JOIN users u ON u.id=a.user_id WHERE a.channel_id=c.id AND a.membership_state='active') AS members,
         (SELECT count(*) FROM dzn_comms_invitations WHERE channel_id=c.id AND state='pending' AND created_at>datetime('now','-7 days')) AS pending
       FROM dzn_comms_channels c LEFT JOIN dzn_comms_messages m ON m.id=(
         SELECT id FROM dzn_comms_messages WHERE channel_id=c.id AND visibility_state='visible' AND author_user_id<>?
         AND julianday(expires_at)>julianday('now') ORDER BY created_at DESC,id DESC LIMIT 1)
       LEFT JOIN dzn_comms_messages parent ON parent.id=substr(m.source_label,7) AND m.source_label LIKE 'reply:%' AND parent.channel_id=c.id AND parent.visibility_state='visible'
+      LEFT JOIN dzn_comms_messages tag ON tag.id=(
+        SELECT tagged.id FROM dzn_comms_mentions t JOIN dzn_comms_messages tagged ON tagged.id=t.message_id
+        WHERE c.slug='global-chat' AND t.recipient_user_id=? AND tagged.channel_id=c.id
+          AND tagged.visibility_state='visible' AND julianday(tagged.expires_at)>julianday('now')
+        ORDER BY tagged.created_at DESC,tagged.id DESC LIMIT 1)
       WHERE c.is_readable=1 AND (c.slug='global-chat' OR c.id IN
         (SELECT channel_id FROM dzn_comms_private_group_members WHERE user_id=? AND membership_state='active'))
       AND ((c.slug='global-chat' AND c.visibility='public' AND c.kind='public') OR (c.kind='private_group' AND c.visibility='private_group')) LIMIT 21`)
-      .bind("@"+user.username,user.id,user.id,user.id),
+      .bind(user.id,user.id,user.id,user.id,user.id),
+    db.prepare(`SELECT m.id, c.slug, m.created_at FROM dzn_comms_mentions t
+      JOIN dzn_comms_messages m ON m.id=t.message_id
+      JOIN dzn_comms_channels c ON c.id=m.channel_id
+      WHERE t.recipient_user_id=? AND t.is_read=0 AND ${readableMention}
+      ORDER BY julianday(m.created_at) DESC, m.id DESC LIMIT 30`).bind(user.id,user.id),
   ]);
-  return reply({requests:requests.results, rooms:rooms.results,platformOwner,release:DZN_OFFICIAL_UPDATES[0].id});
+  return reply({requests:requests.results, rooms:rooms.results, mentions:mentions.results,me:user.username,platformOwner,release:DZN_OFFICIAL_UPDATES[0].id});
 }

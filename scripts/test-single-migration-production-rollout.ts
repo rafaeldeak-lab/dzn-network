@@ -36,6 +36,7 @@ assert.doesNotMatch(workflow, /\n  push:/);
 assert.doesNotMatch(workflow, /\n  pull_request:/);
 assert.doesNotMatch(workflow, /\n  schedule:/);
 assert.match(workflow, /if: github\.ref_name == 'main'/);
+assert.match(workflow, /environment: dzn-production/);
 assert.match(workflow, /APPLY_EXACTLY_ONE_DZN_MIGRATION/);
 assert.match(workflow, /approved_commit must be the exact 40-character main SHA/);
 assert.match(workflow, /main HEAD \$\{ROLLOUT_COMMIT\} does not match approved_commit/);
@@ -51,7 +52,7 @@ assert.doesNotMatch(
   /^      (?:CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN|CLOUDFLARE_API_TOKEN):/m,
   "The production D1 token must never be available to the whole job.",
 );
-const scopedToken = "CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN }}";
+const scopedToken = "CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}";
 assert.equal(
   workflow.split(scopedToken).length - 1,
   6,
@@ -142,6 +143,7 @@ assert.doesNotMatch(vaultPostApplyVerificationWorkflow, /\n  push:/);
 assert.doesNotMatch(vaultPostApplyVerificationWorkflow, /\n  pull_request:/);
 assert.doesNotMatch(vaultPostApplyVerificationWorkflow, /\n  schedule:/);
 assert.match(vaultPostApplyVerificationWorkflow, /if: github\.ref_name == 'main'/);
+assert.match(vaultPostApplyVerificationWorkflow, /environment: dzn-production/);
 assert.match(vaultPostApplyVerificationWorkflow, /VERIFY_VAULT_MIGRATION_0115_ONLY/);
 assert.match(vaultPostApplyVerificationWorkflow, /approved_commit must be the exact 40-character main SHA/);
 assert.match(vaultPostApplyVerificationWorkflow, /main HEAD \$\{VERIFY_COMMIT\} does not match approved_commit/);
@@ -152,13 +154,14 @@ assert.match(vaultPostApplyVerificationWorkflow, /contents: read/);
 assert.doesNotMatch(vaultPostApplyVerificationWorkflow, /contents: write/);
 assert.doesNotMatch(vaultPostApplyVerificationWorkflow, /actions: write/);
 assert.doesNotMatch(vaultPostApplyVerificationWorkflow, /id-token: write/);
+const readOnlyToken = "CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}";
 assert.equal(
-  vaultPostApplyVerificationWorkflow.split(scopedToken).length - 1,
+  vaultPostApplyVerificationWorkflow.split(readOnlyToken).length - 1,
   1,
   "The production D1 token must only be scoped to the read-only verifier step.",
 );
 assert.ok(
-  vaultPostApplyVerificationWorkflow.indexOf(scopedToken) > vaultPostApplyVerificationWorkflow.indexOf("- name: Install source dependencies"),
+  vaultPostApplyVerificationWorkflow.indexOf(readOnlyToken) > vaultPostApplyVerificationWorkflow.indexOf("- name: Install source dependencies"),
   "Dependency installation must run before the read-only verifier receives the production D1 token.",
 );
 assert.match(vaultPostApplyVerificationWorkflow, /verify-ledger/);

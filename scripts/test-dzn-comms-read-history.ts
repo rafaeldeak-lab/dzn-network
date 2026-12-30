@@ -64,7 +64,7 @@ assert.deepEqual(helperWriteTargets, [], "DZN Comms read-history helper must con
 const helperSqlTargets = [...helper.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)/gi)].map((match) => match[1]).sort();
 assert.deepEqual(
   [...new Set(helperSqlTargets)],
-  ["dzn_comms_channels", "dzn_comms_messages", "dzn_comms_private_group_members", "player_profile_privacy_preferences", "player_public_discord_identity_preferences", "player_public_profiles"],
+  ["dzn_comms_channels", "dzn_comms_mentions", "dzn_comms_messages", "dzn_comms_private_group_members", "player_profile_privacy_preferences", "player_public_discord_identity_preferences", "player_public_profiles"],
   "DZN Comms read-history helper may only read Comms data and the explicitly consented public-avatar projection.",
 );
 assert.match(helper, /request\.method !== "GET"/, "DZN Comms message history route must be GET-only.");
@@ -118,8 +118,10 @@ assert.match(shell, /const targetChannel = payload\.channel\.slug;[\s\S]*selecte
 assert.match(shell, /selectedChannelRef\.current === targetChannel[\s\S]*refreshed\.channel\.slug === targetChannel/, "Mutation refreshes must not overwrite a newer channel selection.");
 assert.doesNotMatch(shell, /available_reactions\.map|\bheart\b|\bboost\b|\blaugh\b|\bsalute\b|\bskull\b/, "Global Chat must not render a fixed reaction catalog.");
 assert.match(shell, /Add an emoji reaction/, "Global Chat may expose a compact on-demand custom emoji control.");
-assert.match(shell, /<textarea[\s\S]*event\.nativeEvent\.isComposing[\s\S]*event\.currentTarget\.form\?\.requestSubmit\(\)/, "The compact composer must allow native keyboard emoji and preserve IME composition while Enter sends a message.");
-assert.match(shell, /event\.key !== "Enter" \|\| event\.shiftKey/, "Shift+Enter must remain available for a composer line break.");
+const composer = readFileSync("components/comms/mention-input.tsx", "utf8");
+assert.match(shell, /<MentionInput key=\{payload.channel.slug\}/, "Room changes reset the tag picker.");
+assert.match(composer, /<textarea[\s\S]*event\.nativeEvent\.isComposing[\s\S]*event\.currentTarget\.form\?\.requestSubmit\(\)/, "The compact composer must allow native keyboard emoji and preserve IME composition while Enter sends a message.");
+assert.match(composer, /if \(event\.shiftKey [^\n]+\) return;[\s\S]*event\.key==="Enter"/, "Shift+Enter must remain available for a composer line break.");
 assert.match(historyClient, /new URLSearchParams\(\{ channel: selectedChannel, limit: "30" \}\)/, "The client should fetch only the selected read-only history route with a bounded page size.");
 assert.match(historyClient, /if \(cursor\) query\.set\("cursor", cursor\)/, "The client may request an earlier page only through its validated opaque cursor.");
 assert.match(shell, /payload:\s*{\s*\.\.\.earlier,\s*messages:\s*\[\.\.\.unseenEarlier, \.\.\.current\.payload\.messages\]/, "Earlier history must adopt the refreshed channel permissions and flags while retaining accumulated messages.");
@@ -732,6 +734,7 @@ class FakeD1PreparedStatement {
       const sqlite = new DatabaseSync(":memory:");
       try {
         sqlite.exec(`CREATE TABLE dzn_comms_messages (id TEXT, channel_id TEXT, author_user_id TEXT, author_display_name TEXT, author_role_label TEXT, body TEXT, visibility_state TEXT, created_at TEXT, edited_at TEXT, expires_at TEXT, source_label TEXT);
+          CREATE TABLE dzn_comms_mentions (message_id TEXT, recipient_user_id TEXT);
           CREATE TABLE player_public_profiles (user_id TEXT, handle TEXT, status TEXT);
           CREATE TABLE player_profile_privacy_preferences (user_id TEXT, public_profile_enabled INTEGER);
           CREATE TABLE player_public_discord_identity_preferences (user_id TEXT, enabled INTEGER);

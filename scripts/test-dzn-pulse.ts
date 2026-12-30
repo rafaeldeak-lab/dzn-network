@@ -124,6 +124,8 @@ assert.equal(/searchParams\.set\(\s*["']cookie["']/i.test(discordCallback), fals
 assert.equal(/searchParams\.set\(\s*["'](?:client_|session_)?secret["']/i.test(discordCallback), false, "Callback diagnostics must not include secret values.");
 assert.equal(sanitizePulseActionUrl("/events/weekend-kill-race"), "/events/weekend-kill-race");
 assert.equal(sanitizePulseActionUrl("/dashboard/events"), "/dashboard/events");
+assert.equal(sanitizePulseActionUrl("/player/profile?gameServer=coast-1#game-account"), "/player/profile?gameServer=coast-1#game-account");
+assert.equal(sanitizePulseActionUrl("/player/profile?gameServer=coast&next=x#game-account"), null);
 assert.equal(sanitizePulseActionUrl("/events-evil"), null, "Sibling paths must not pass an internal route prefix check.");
 assert.equal(sanitizePulseActionUrl("//evil.example/events"), null, "Protocol-relative URLs must be rejected.");
 assert.equal(sanitizePulseActionUrl("javascript:alert(1)"), null, "javascript: URLs must be rejected.");

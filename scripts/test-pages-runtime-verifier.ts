@@ -1,9 +1,31 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isProtectedAppPagePath } from "../functions/_middleware";
 
 const workflow = readFileSync(".github/workflows/dzn-pages-runtime-production-deploy.yml", "utf8");
+const branchStep = workflow.split("      - name: Ensure Pages production branch is main")[1]?.split("      - name: Deploy production Pages runtime only")[0];
+const branchScript = branchStep?.match(/node <<'NODE'\s*\r?\n([\s\S]*?)^\s*NODE\s*$/m)?.[1];
+assert.ok(branchScript, "The Pages production-branch check must exist.");
+for (const scenario of ["main", "wrong-branch", "api-failure", "wrong-project", "missing-success"]) {
+  const fixture = `
+    globalThis.fetch = async (_url, options) => {
+      if (options?.method && options.method !== 'GET') throw new Error('Branch verification must not mutate Cloudflare');
+      const result = ${JSON.stringify(scenario)} === 'wrong-branch' ? 'preview' : 'main';
+      const scenario = ${JSON.stringify(scenario)};
+      const body = {success: scenario !== 'api-failure', result:{production_branch:result, name:scenario === 'wrong-project' ? 'other-project' : 'dzn-network'}};
+      if (scenario === 'missing-success') delete body.success;
+      return Response.json(body);
+    };
+  `;
+  const result: SpawnSyncReturns<string> = spawnSync(process.execPath, ["--input-type=module", "-"], {
+    input: fixture + branchScript,
+    encoding: "utf8",
+    timeout: 10_000,
+    env: { NODE_ENV: "test", CLOUDFLARE_ACCOUNT_ID: "fixture", CLOUDFLARE_API_TOKEN: "fixture", PRODUCTION_PAGES_PROJECT_NAME: "dzn-network", PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR },
+  });
+  assert.equal(result.status === 0, scenario === "main", `Production branch check failed for ${scenario}: ${result.stderr}`);
+}
 const verification = workflow.split("      - name: Verify production public routes")[1];
 assert.ok(verification, "The production route verifier must exist.");
 const script = verification.match(/node <<'NODE'\s*\r?\n([\s\S]*?)^\s*NODE\s*$/m)?.[1];

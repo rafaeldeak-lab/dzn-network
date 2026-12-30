@@ -24,9 +24,13 @@ export function canRefreshXboxLink(existing: { guild_id: string | null; status: 
   return existing.guild_id === guildId && (existing.status === "pending" || existing.status === "live");
 }
 
+export async function matchesXboxRentalScope(userId: string, guildId: string, serviceId: string) {
+  return Boolean(userId && guildId && serviceId)
+    && await sha256(JSON.stringify([userId, guildId, serviceId])) === ownerGuildRental;
+}
+
 export async function privateXboxOwner(env: Env, userId: string, guildId: string, serviceId: string) {
-  if (!userId || !guildId || !serviceId ||
-      await sha256(JSON.stringify([userId, guildId, serviceId])) !== ownerGuildRental) return false;
+  if (!await matchesXboxRentalScope(userId, guildId, serviceId)) return false;
   return Boolean(await requireDb(env).prepare(
     "SELECT 1 FROM discord_guilds WHERE owner_user_id = ? AND guild_id = ? AND is_owner = 1 LIMIT 1",
   ).bind(userId, guildId).first());

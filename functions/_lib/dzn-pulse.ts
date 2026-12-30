@@ -794,6 +794,7 @@ async function readPulseSummaryRankings(env: Env) {
 export function sanitizePulseActionUrl(value: string | null | undefined) {
   if (!value) return null;
   const text = String(value).trim();
+  if (/^\/player\/profile(?:\?gameServer=[a-z0-9_-]{1,96})?#game-account$/i.test(text)) return text;
   if (!text || text.startsWith("//") || /^[a-z][a-z0-9+.-]*:/i.test(text)) return null;
   if (!text.startsWith("/")) return null;
   try {

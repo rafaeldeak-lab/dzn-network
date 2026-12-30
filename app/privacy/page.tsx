@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="27 December 2026">
+    <PolicyPage eyebrow="DZN Network policies" title="Privacy Policy" updated="29 December 2026">
       <PolicySection title="Who is responsible for your data">
         <p>The data controller is the sole trader who operates DZN Network. The controller&apos;s published name and business correspondence address are listed under <Link className="font-bold text-cyan-200 underline underline-offset-4" href="/terms#seller">seller details in the Terms of Service</Link>. Privacy questions and rights requests can be sent to <a className="font-bold text-cyan-200 underline underline-offset-4" href={DZN_SUPPORT_EMAIL_HREF}>{DZN_SUPPORT_EMAIL}</a>.</p>
       </PolicySection>
@@ -32,6 +32,7 @@ export default function PrivacyPage() {
       </PolicySection>
 
       <PolicySection id="chat" title="Chat messages and reports">
+        <p>If you turn on push alerts in the DZN Comms bell, we store an encrypted browser subscription, its endpoint fingerprint and mute settings for that sign-in. Your browser’s push service delivers an encrypted link when someone tags you. Lock screen alerts omit names and message text. Turn off push in the bell or sign out on that device to remove the subscription from DZN. Delivery stops when your session expires and expired records are removed during routine cleanup.</p>
         <p>Global Chat is public. Direct messages and private groups require an accepted invitation. Invitations expire after seven days. Members can forward copies elsewhere. New group members can see earlier messages still visible in the group.</p>
         <p>Before a message appears, rule-based checks normalize its case, Unicode and common character substitutions. They look for abuse, threats, spam, external links, email addresses, UK-format phone numbers and obvious passwords or tokens. The filter also checks up to two recent visible messages from the same sender within ten minutes for phrase-splitting attempts. It is not a generative-AI service. A short built-in list of greetings is translated locally into English. Please use English for other messages. The filter can make mistakes, so you can contact DZN if a harmless message or name is blocked. Certain severe threats can trigger a ten-minute posting timeout. Displayed chat names are checked too.</p>
         <p>Only the DZN platform owner can search the retained archive, including private messages and groups. We do not routinely read conversations. The search tool can technically run without a report. DZN limits human review to investigating a report and the messages needed to understand it. DZN keeps original messages, deleted messages and versions captured when reported for up to 30 days from the time the message was sent. Deleting a message removes it from the conversation, but the retained archive can remain available to the platform owner during that period. Copies already forwarded may still be visible elsewhere.</p>

@@ -30,7 +30,10 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
   const selected = returnPath.startsWith(consoleReturn + "&serverId=")
     ? returnPath.slice(consoleReturn.length + "&serverId=".length) : "";
   const serverId = /^[A-Za-z0-9_-]{1,96}$/.test(selected) ? selected : null;
-  const returnTo = serverId ? consoleReturn : returnPath;
+  const gameRef = returnPath.startsWith(consoleReturn + "&gameServer=")
+    ? returnPath.slice(consoleReturn.length + "&gameServer=".length) : "";
+  const gameServer = /^[A-Za-z0-9_-]{1,96}$/.test(gameRef) ? gameRef : null;
+  const returnTo = serverId || gameServer ? consoleReturn : returnPath;
 
   if (!code || !isValidOAuthState(state) || !isValidOAuthState(expectedState) || state !== expectedState) {
     const headers = new Headers();
@@ -70,7 +73,11 @@ export const onRequest: PagesFunction = async ({ request, env, waitUntil }) => {
           }
         }
       }
-      const headers = secureHeaders({ location: "/player/fair-play?result=" + result + target, "cache-control": "no-store" });
+      // This is a picker hint only. Never take a redirect or an identity from a cookie.
+      const location = gameServer && returnTo === consoleReturn
+        ? "/player/profile?gameServer=" + encodeURIComponent(gameServer) + "&psnResult=" + encodeURIComponent(result) + "#game-account"
+        : "/player/fair-play?result=" + result + target;
+      const headers = secureHeaders({ location, "cache-control": "no-store" });
       if (pilotCookie) headers.append("set-cookie",pilotCookie);
       for (const key of [OAUTH_STATE_COOKIE, OAUTH_RETURN_COOKIE]) {
         headers.append("set-cookie", setCookie(key, "", { maxAge: 0, path: "/api/auth/discord/callback" }));
