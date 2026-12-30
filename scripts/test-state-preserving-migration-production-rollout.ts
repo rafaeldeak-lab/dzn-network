@@ -60,7 +60,10 @@ assert.doesNotMatch(controller, /CLOUDFLARE_API_TOKEN/);
 
 const migrations = readdirSync("migrations").filter((name) => /^\d{4}_.+\.sql$/.test(name)).sort();
 assert.equal(migrations[migrations.indexOf("0106_games_hub_cipher_grid_specialist.sql") - 1], "0105_games_hub_night_run_recon.sql");
-assert.equal(createHash("sha256").update(migration).digest("hex"), "80554d1d221ce9eeb560c202b978e8376f4f1bd0315681a44e78627f347afb47");
+// Git may check text files out with CRLF on Windows. Compare the canonical Git
+// content here; the production rollout retains its exact-byte hash check.
+const canonicalMigration = migration.toString("utf8").replace(/\r\n/g, "\n");
+assert.equal(createHash("sha256").update(canonicalMigration).digest("hex"), "80554d1d221ce9eeb560c202b978e8376f4f1bd0315681a44e78627f347afb47");
 
 const directory = mkdtempSync(join(process.cwd(), ".dzn-state-migration-test-"));
 const wrappedRows = (rows: unknown[]) => JSON.stringify([{ results: rows }]);
