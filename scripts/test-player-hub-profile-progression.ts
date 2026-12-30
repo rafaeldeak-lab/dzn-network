@@ -52,6 +52,8 @@ assert.match(playerHome, /onSaved=\{refreshProfileSummary\}/, "Saving privacy se
 assert.match(playerHome, /profileRefreshKey/, "Updated settings must trigger a cancellable hub refresh.");
 assert.match(playerHome, /id="game-account"/, "The game account action must have a real destination.");
 assert.match(playerHome, /ProfileWorkspaceNavigation/, "The profile route must use compact section navigation.");
+assert.match(playerHome, /authState\.status === "loading" \? \(\s*<div role="status"[^>]*>\s*Checking your Discord session/, "Checking an existing session must show a loading state before signed-out controls.");
+assert.match(playerHome, /authState\.status === "loading" \? null : \(\s*<LoggedOutHubPreview \/>/, "Signed-out preview must wait until the session check finishes.");
 assert.match(playerHome, /Overview/, "The profile workspace must expose an overview section.");
 assert.match(playerHome, /Game Stats/, "The profile workspace must expose game-stat linking without a long-page hunt.");
 assert.match(playerHome, /Privacy & Sharing/, "The profile workspace must expose privacy and sharing controls.");
