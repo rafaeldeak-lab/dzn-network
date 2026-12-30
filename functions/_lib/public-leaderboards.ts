@@ -201,13 +201,19 @@ export async function getPublicLeaderboardsPayload(env: Env, viewerLoggedIn = tr
   const offset = requestOptions.full ? (requestOptions.page - 1) * requestOptions.pageSize : 0;
   const selectedMetric = normalizeLeaderboardMetric(requestOptions.metric);
 
-  const [topServers, topPlayers, killSummary, buildLeaderboard, playerLeaderboards, selectedMetricLeaderboard] = await Promise.all([
+  // Guest responses expose only the first three server rows. Do not query the
+  // player, kill and build boards that applyLeaderboardsAccess would discard.
+  if (!viewerLoggedIn) {
+    const topServers = await getRankedPublicServers(env, limit, requestOptions.mode);
+    return applyLeaderboardsAccess({ ...emptyPublicLeaderboards(requestOptions), top_servers: topServers }, false);
+  }
+
+  const [topServers, topPlayers, killSummary, buildLeaderboard, playerLeaderboards] = await Promise.all([
     getRankedPublicServers(env, limit, requestOptions.mode),
     getTopPlayers(env, limit, undefined, offset, requestOptions.mode),
     getLongestKillSummary(env, limit, requestOptions.mode),
     getRankedBuildServers(env, limit, requestOptions.mode),
     getAllTelemetryLeaderboards(env, limit, offset, requestOptions.mode),
-    getTelemetryLeaderboard(env, selectedMetric, limit, offset, requestOptions.mode),
   ]);
 
   return applyLeaderboardsAccess({
@@ -225,7 +231,7 @@ export async function getPublicLeaderboardsPayload(env: Env, viewerLoggedIn = tr
     longest_kills: killSummary.personalBestKills,
     build_leaderboard: buildLeaderboard,
     player_leaderboards: playerLeaderboards,
-    selected_metric_leaderboard: selectedMetricLeaderboard,
+    selected_metric_leaderboard: playerLeaderboards[selectedMetric],
     updated_at: new Date().toISOString(),
   }, viewerLoggedIn);
 }
@@ -836,10 +842,23 @@ function matchesPublicLeaderboardMode(mode: string, filter: PublicLeaderboardMod
 }
 
 async function getAllTelemetryLeaderboards(env: Env, limit: number, offset: number, mode: PublicLeaderboardMode) {
-  const entries = await Promise.all(
-    (Object.keys(PUBLIC_LEADERBOARD_METRICS) as PublicLeaderboardMetric[])
-      .map(async (metric) => [metric, await getTelemetryLeaderboard(env, metric, limit, offset, mode)] as const),
-  );
+  const metrics = Object.keys(PUBLIC_LEADERBOARD_METRICS) as PublicLeaderboardMetric[];
+  const entries: Array<readonly [PublicLeaderboardMetric, PublicTelemetryLeaderboardRow[]]> = new Array(metrics.length);
+  let next = 0;
+  let failed = false;
+  // Bound concurrent D1 work while preserving metric and player ordering.
+  await Promise.all(Array.from({ length: Math.min(2, metrics.length) }, async () => {
+    while (!failed && next < metrics.length) {
+      const index = next++;
+      const metric = metrics[index];
+      try {
+        entries[index] = [metric, await getTelemetryLeaderboard(env, metric, limit, offset, mode)];
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  }));
   return Object.fromEntries(entries) as Record<PublicLeaderboardMetric, PublicTelemetryLeaderboardRow[]>;
 }
 

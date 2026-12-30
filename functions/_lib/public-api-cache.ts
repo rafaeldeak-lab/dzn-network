@@ -23,10 +23,11 @@ export type PublicApiCacheMetadata = {
 };
 
 let publicApiCacheSchemaReady = false;
+type PublicApiCacheOptions = { schemaProvisioned?: boolean };
 
-export async function writePublicApiCache(env: Env, cacheKey: string, payload: unknown, generatedAt = new Date().toISOString(), accessLevel = accessLevelFromCacheKey(cacheKey)) {
+export async function writePublicApiCache(env: Env, cacheKey: string, payload: unknown, generatedAt = new Date().toISOString(), accessLevel = accessLevelFromCacheKey(cacheKey), options: PublicApiCacheOptions = {}) {
   if (!env.DB) return;
-  await ensurePublicApiCacheSchema(env);
+  if (!options.schemaProvisioned) await ensurePublicApiCacheSchema(env);
   await requireDb(env)
     .prepare(
       `INSERT INTO public_api_snapshots (snapshot_key, access_level, payload_json, generated_at, expires_at, created_at, updated_at)
@@ -54,9 +55,9 @@ export function stripVolatilePublicProfileLinks(value: unknown): unknown {
   return next;
 }
 
-export async function readPublicApiCache<T>(env: Env, cacheKey: string): Promise<{ payload: T; generated_at: string } | null> {
+export async function readPublicApiCache<T>(env: Env, cacheKey: string, options: PublicApiCacheOptions = {}): Promise<{ payload: T; generated_at: string } | null> {
   if (!env.DB) return null;
-  await ensurePublicApiCacheSchema(env);
+  if (!options.schemaProvisioned) await ensurePublicApiCacheSchema(env);
   const db = requireDb(env);
   const row = await db
     .prepare("SELECT snapshot_key, access_level, payload_json, generated_at, expires_at, updated_at, NULL AS source, NULL AS stale_allowed_until FROM public_api_snapshots WHERE snapshot_key = ? LIMIT 1")

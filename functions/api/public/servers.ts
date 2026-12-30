@@ -309,7 +309,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
   try {
     const generatedAt = new Date().toISOString();
     const payload = await getPublicServersPayload(env, slug, viewerLoggedIn);
-    await writePublicApiCache(env, cacheKey, payload, generatedAt, accessLevel).catch((error) => {
+    await writePublicApiCache(env, cacheKey, payload, generatedAt, accessLevel, { schemaProvisioned: true }).catch((error) => {
       console.warn("DZN PUBLIC SERVERS CACHE WRITE FAILED", safePublicCacheError(error));
     });
     return json(withPublicApiMetadata(payload, {
@@ -319,7 +319,7 @@ export const onRequest: PagesFunction = async ({ request, env }) => {
     }), { headers });
   } catch (error) {
     logPublicApiLoadFailed(endpoint, 503, error, requestId);
-    const cached = await readPublicApiCache<Record<string, unknown>>(env, cacheKey).catch(() => null);
+    const cached = await readPublicApiCache<Record<string, unknown>>(env, cacheKey, { schemaProvisioned: true }).catch(() => null);
     if (cached) {
       const payload = await refreshPublicShowcaseSnapshot(env, cached.payload, viewerLoggedIn);
       logPublicApiSnapshotFallbackServed(endpoint, cacheKey, requestId);
