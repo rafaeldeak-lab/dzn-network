@@ -35,7 +35,7 @@ env:
 
 jobs:
   migrate:
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'migrate') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-migration]')) }}
+    if: ${{ false && ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'migrate') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-migration]'))) }}
     runs-on: ubuntu-latest
     environment: dzn-production
     env:
@@ -313,7 +313,7 @@ jobs:
           NODE
 
   deploy:
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'deploy') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-deploy]')) }}
+    if: ${{ false && ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'deploy') || (github.event_name == 'push' && contains(join(github.event.commits.*.message, '\n'), '[run-dzn-server-advertising-production-deploy]'))) }}
     runs-on: ubuntu-latest
     environment: dzn-production
     env:

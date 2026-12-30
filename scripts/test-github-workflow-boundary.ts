@@ -58,7 +58,8 @@ const credentialPreflight = read(join(githubWorkflowDirectory, "dzn-protected-cr
 assert.match(credentialPreflight, /github\.ref == 'refs\/heads\/main'/);
 assert.match(credentialPreflight, /^    environment: dzn-production$/m);
 assert.doesNotMatch(credentialPreflight, /wrangler|\bcurl\b|fetch\(/i);
-assert.equal((credentialPreflight.match(/run: node scripts\/verify-protected-credential\.mjs (?:pages|d1|worker)/g) ?? []).length, 5);
+assert.equal((credentialPreflight.match(/run: node scripts\/verify-protected-credential\.mjs (?:pages|d1|worker)/g) ?? []).length, 4);
+assert.doesNotMatch(credentialPreflight, /DZN_PROTECTED_PRODUCTION_CF_TOKEN/);
 
 const bindingCheck = read(join(githubWorkflowDirectory, "dzn-preview-binding-check.yml"));
 assert.match(bindingCheck, /^  pull_request:$/m);
