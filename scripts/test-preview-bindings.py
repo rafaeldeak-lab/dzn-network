@@ -45,6 +45,9 @@ class PreviewGuardTest(unittest.TestCase):
         self.main["d1_databases"][0]["preview_database_id"] = guard.PRODUCTION
         with self.assertRaises(ValueError):
             guard.verify(self.main, self.sandbox)
+        self.main["d1_databases"][0]["preview_database_id"] = guard.SANDBOX_PREVIEW
+        with self.assertRaises(ValueError):
+            guard.verify(self.main, self.sandbox)
 
     def test_unapproved_environment_and_unsafe_bindings_rejected(self):
         self.main["env"]["unreviewed"] = {"d1_databases": [{"binding": "DB", "database_id": guard.PRODUCTION}]}

@@ -17,7 +17,8 @@ def check_bindings(config, expected):
         raise ValueError("database binding is not the approved database")
     if set(db) - {"binding", "database_name", "database_id", "preview_database_id"}:
         raise ValueError("unapproved database binding configuration")
-    if db.get("preview_database_id") not in (None, "DB", PREVIEW, SANDBOX_PREVIEW):
+    approved_preview = SANDBOX_PREVIEW if expected in (SANDBOX, SANDBOX_PREVIEW) else PREVIEW
+    if db.get("preview_database_id") not in (None, "DB", approved_preview):
         raise ValueError("remote development preview database is not isolated")
 
 

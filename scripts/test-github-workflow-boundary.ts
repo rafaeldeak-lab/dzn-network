@@ -63,6 +63,8 @@ assert.doesNotMatch(credentialPreflight, /DZN_PROTECTED_PRODUCTION_CF_TOKEN/);
 
 const bindingCheck = read(join(githubWorkflowDirectory, "dzn-preview-binding-check.yml"));
 assert.match(bindingCheck, /^  pull_request_target:$/m);
+assert.match(bindingCheck, /^    branches: \[main\]$/m);
+assert.match(bindingCheck, /^    types: \[opened, synchronize, reopened, edited\]$/m);
 assert.doesNotMatch(bindingCheck, /secrets\./);
 assert.match(bindingCheck, /^  contents: read$/m);
 assert.match(bindingCheck, /^    name: Trusted preview binding check$/m);

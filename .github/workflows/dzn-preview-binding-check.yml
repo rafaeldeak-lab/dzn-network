@@ -2,7 +2,8 @@ name: DZN preview binding check
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
