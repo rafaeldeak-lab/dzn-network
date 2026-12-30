@@ -71,3 +71,14 @@ test("Worker probe refuses existing resources and cleans up uncertain uploads", 
   }), error => !error.message.includes("sensitive-example"));
   assert.deepEqual(calls, ["GET", "PUT", "DELETE", "GET"]);
 });
+
+test("Worker probe reports unsuccessful cleanup without exposing credentials", async () => {
+  const fetcher = async (url, options = {}) => {
+    const method = options.method || "GET";
+    if (method === "GET" && url.endsWith("/secrets")) return ok([{ name: "DZN_PROBE_VALUE" }]);
+    if (method === "GET") return missing;
+    if (method === "PUT") return ok({});
+    return { ok: false, status: 403 };
+  };
+  await assert.rejects(verifyWorker("sensitive-example", "1234", fetcher), error => /cleanup failed/.test(error.message) && !error.message.includes("sensitive-example"));
+});

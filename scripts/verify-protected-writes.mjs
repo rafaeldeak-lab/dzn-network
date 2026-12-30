@@ -45,7 +45,7 @@ export async function verifyD1(pagesToken, d1Token, fetcher = fetch, suffix = ra
     try {
       const cleanup = await query(`DROP TABLE IF EXISTS ${table}`);
       const check = await query(lookup);
-      if (!Array.isArray(cleanup) || cleanup.some(x => x.success !== true) || !Array.isArray(check) || check[0]?.success !== true || !Array.isArray(check[0].results) || check[0].results.length !== 0) throw new Error();
+      if (!Array.isArray(cleanup) || cleanup.length !== 1 || cleanup[0].success !== true || !Array.isArray(check) || check.length !== 1 || check[0]?.success !== true || !Array.isArray(check[0].results) || check[0].results.length !== 0) throw new Error();
     } catch { throw new Error(`Sandbox probe cleanup could not be confirmed: ${table}`); }
     throw error;
   }
@@ -59,7 +59,7 @@ export async function verifyWorker(token, runId, fetcher = fetch) {
   const url = `${base}/workers/scripts/${name}`;
   const exists = await request(fetcher, url, token);
   if (exists.status !== 404) throw new Error("Worker probe target was not available; no upload attempted.");
-  console.log(`Temporary unrouted worker: ${name}`);
+  console.log(`Temporary test worker with no configured routes or bindings: ${name}`);
   let uploadError;
   try {
     const response = await request(fetcher, url, token, { method: "PUT", headers: { "Content-Type": "application/javascript" }, body: "addEventListener('fetch', event => event.respondWith(new Response('', { status: 404 })))" });
