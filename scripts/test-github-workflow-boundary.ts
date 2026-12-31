@@ -473,7 +473,7 @@ assert.equal(admWorkerDeployWorkflow.includes("name: DZN ADM Worker Deploy"), tr
 assert.equal(admWorkerDeployWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(admWorkerDeployWorkflow.includes("\n  push:"), false);
 assert.equal(admWorkerDeployWorkflow.includes("\n  schedule:"), false);
-assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}"), true);
+assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}"), true);
 assert.equal(admWorkerDeployWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(admWorkerDeployWorkflow.includes("wrangler.adm-sync.toml"), true);
 assert.equal(admWorkerDeployWorkflow.includes("dzn-adm-sync-worker"), true);
@@ -875,10 +875,11 @@ for (const step of ["Verify production creator env readiness", "Ensure Pages pro
 for (const workerWorkflow of [".github/workflows/dzn-adm-worker-deploy.yml", ".github/workflows/dzn-auto-update-worker-deploy.yml"]) {
   const source = read(workerWorkflow);
   assert.equal(source.includes("environment: dzn-production"), true, `${workerWorkflow} must require the protected environment`);
-  assert.equal(source.includes("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), true, `${workerWorkflow} must use the dedicated worker credential`);
+  assert.equal(source.includes("secrets.DZN_RESTRICTED_WORKER_CF_TOKEN"), true, `${workerWorkflow} must use the restricted worker credential`);
+  assert.equal(source.includes("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), false, `${workerWorkflow} must not use the former account-wide worker credential`);
   assert.equal(source.includes("secrets.CLOUDFLARE_API_TOKEN"), false, `${workerWorkflow} must not use the repository-wide credential`);
   const stepsStart = source.indexOf("    steps:");
-  for (const credential of ["secrets.DZN_PROTECTED_WORKER_CF_TOKEN", "secrets.DZN_CRON_SECRET", "secrets.SYNC_CRON_SECRET"]) {
+  for (const credential of ["secrets.DZN_RESTRICTED_WORKER_CF_TOKEN", "secrets.DZN_CRON_SECRET", "secrets.SYNC_CRON_SECRET"]) {
     assert.ok(source.indexOf(credential) > stepsStart, `${workerWorkflow} must keep ${credential} out of the job-wide environment`);
   }
   assert.ok(source.includes('"$GITHUB_REF" = "refs/heads/main"') && source.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'), `${workerWorkflow} must use the exact triggering main commit`);

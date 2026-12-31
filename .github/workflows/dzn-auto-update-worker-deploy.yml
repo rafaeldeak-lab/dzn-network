@@ -28,7 +28,7 @@ jobs:
       - run: npm ci
       - name: Validate deployment secrets
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
           DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}
           SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
         run: |
@@ -62,13 +62,13 @@ jobs:
           npm run worker:auto-update:dry-run
       - name: Deploy auto-update Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler deploy --config wrangler.auto-update.toml | tee auto-update-deploy.txt
       - name: Provision cron secret into auto-update Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
           DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}
           SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
         run: |
@@ -78,7 +78,7 @@ jobs:
           printf "%s" "$CRON_SECRET" | npx wrangler secret put DZN_CRON_SECRET --config wrangler.auto-update.toml
       - name: Verify Worker secret and schedule
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
         run: |
           set -euo pipefail
 

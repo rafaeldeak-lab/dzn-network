@@ -47,3 +47,15 @@ test('runs the credential probe only by dispatch from main in the protected envi
   assert.match(workflow, /secrets\.DZN_RESTRICTED_WORKER_CF_TOKEN/);
   assert.doesNotMatch(workflow, /pull_request|DZN_PROTECTED_WORKER_CF_TOKEN/);
 });
+
+test('production Worker workflows use the restricted token and never create a probe Worker', () => {
+  for (const name of ['dzn-adm-worker-deploy.yml', 'dzn-auto-update-worker-deploy.yml', 'dzn-protected-credential-preflight.yml', 'dzn-protected-write-probe.yml']) {
+    const workflow = readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
+    assert.match(workflow, /environment: dzn-production/, name);
+    assert.match(workflow, /secrets\.DZN_RESTRICTED_WORKER_CF_TOKEN/, name);
+    assert.doesNotMatch(workflow, /secrets\.DZN_PROTECTED_WORKER_CF_TOKEN/, name);
+  }
+  const probe = readFileSync(new URL('../.github/workflows/dzn-protected-write-probe.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(probe, /verify-protected-writes\.mjs worker/);
+  assert.match(probe, /verify-restricted-worker-credential\.mjs/);
+});
