@@ -1,6 +1,7 @@
 name = "dzn-adm-sync-worker"
 main = "workers/adm-sync-worker.ts"
 compatibility_date = "2026-05-13"
+preview_urls = false
 
 [triggers]
 crons = ["* * * * *"]
