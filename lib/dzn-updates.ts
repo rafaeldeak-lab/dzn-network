@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-player-profile-shortcut",
+    publishedAt: "2026-12-31",
+    audience: "Players",
+    category: "Community",
+    title: "Player profiles in Discord",
+    summary: "Your player profile and privacy settings are available in Player Hub.",
+    href: "/player",
+  },
+  {
     id: "discord-network-stats-command",
     publishedAt: "2026-12-31",
     audience: "Everyone",

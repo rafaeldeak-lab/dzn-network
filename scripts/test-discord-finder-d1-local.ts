@@ -50,6 +50,26 @@ async function main() {
     const statsBody = await statsResponse.json() as { data: { flags: number; content: string } };
     assert.equal(statsBody.data.flags, 68); assert.match(statsBody.data.content, /1,250/);
     assert.deepEqual(await db.prepare("SELECT day_used, hour_used FROM discord_find_budget WHERE id = 1").first(), { day_used: 3, hour_used: 3 });
+    await db.prepare("CREATE TABLE users (id TEXT PRIMARY KEY, discord_id TEXT UNIQUE NOT NULL)").run();
+    await db.prepare("CREATE TABLE player_public_profiles (user_id TEXT UNIQUE, handle TEXT, status TEXT)").run();
+    await db.prepare("CREATE TABLE player_profile_privacy_preferences (user_id TEXT UNIQUE, public_profile_enabled INTEGER)").run();
+    await db.prepare("INSERT INTO users VALUES ('fixture-user','123456789012345679')").run();
+    await db.prepare("INSERT INTO player_public_profiles VALUES ('fixture-user','fixture-player','active')").run();
+    await db.prepare("INSERT INTO player_profile_privacy_preferences VALUES ('fixture-user',1)").run();
+    const profileRaw = JSON.stringify({ application_id: appId, type: 2, member: { user: { id: "123456789012345679" } }, data: { type: 1, name: "dzn-profile" } });
+    const profileTimestamp = String(Math.floor(Date.now() / 1000));
+    const profileResponse = await mf.dispatchFetch("https://example.test/api/discord/interactions", { method: "POST", body: profileRaw, headers: {
+      "x-signature-timestamp": profileTimestamp, "x-signature-ed25519": sign(null, Buffer.from(profileTimestamp + profileRaw), key.privateKey).toString("hex"),
+    } });
+    assert.equal(profileResponse.status, 200);
+    const profileBody = await profileResponse.json() as { data: { flags: number; content: string } };
+    assert.equal(profileBody.data.flags, 68); assert.match(profileBody.data.content, /players\/fixture-player/);
+    await db.prepare("UPDATE player_profile_privacy_preferences SET public_profile_enabled=0 WHERE user_id='fixture-user'").run();
+    const privateResponse = await mf.dispatchFetch("https://example.test/api/discord/interactions", { method: "POST", body: profileRaw, headers: {
+      "x-signature-timestamp": profileTimestamp, "x-signature-ed25519": sign(null, Buffer.from(profileTimestamp + profileRaw), key.privateKey).toString("hex"),
+    } });
+    assert.doesNotMatch((await privateResponse.json() as { data: { content: string } }).data.content, /fixture-player/);
+    assert.deepEqual(await db.prepare("SELECT day_used, hour_used FROM discord_find_budget WHERE id = 1").first(), { day_used: 5, hour_used: 5 });
     await db.prepare("UPDATE discord_find_budget SET hour_used = 60 WHERE id = 1").run();
     const limited = await invoke();
     assert.equal(limited.status, 200);
