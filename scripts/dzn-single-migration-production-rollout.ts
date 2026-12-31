@@ -6,6 +6,8 @@ const DATABASE_NAME = "dzn_network_db";
 const DATABASE_ID = "37515c66-2787-49e4-8568-a461517e975e";
 const LISTING_VIEWS_MIGRATION = "0117_listing_view_totals.sql";
 const LISTING_VIEWS_SOURCE_HASH = "fa1718515ff9685a8f59f3577c45b48353ca76bd6775ac513881715573963daf";
+const FIND_BUDGET_MIGRATION = "0128_discord_find_budget.sql";
+const FIND_BUDGET_SOURCE_HASH = "0a781a752996932cf9ed86ff8f7366c2390364b12210e9a264a3550c5ec3ddd0";
 
 type ForeignKey = {
   from: string;
@@ -373,6 +375,13 @@ const MIGRATION_PLANS: Record<string, MigrationPlan> = {
     indexes: [],
     triggers: [],
   },
+  [FIND_BUDGET_MIGRATION]: {
+    migration: FIND_BUDGET_MIGRATION,
+    predecessor: "0127_player_link_waits.sql",
+    tables: [{ name: "discord_find_budget", columns: ["id", "day_key", "day_used", "hour_key", "hour_used", "registration_locked"], foreignKeys: [] }],
+    indexes: [],
+    triggers: [],
+  },
 };
 
 const [command, ...rest] = process.argv.slice(2);
@@ -583,6 +592,14 @@ function sourceStatements(plan: MigrationPlan) {
     }
     // Omit seeds only from schema matching. The unchanged source is copied into the stage.
     withoutComments = withoutComments.replace(seeds, "");
+  }
+  if (plan.migration === FIND_BUDGET_MIGRATION) {
+    if (createHash("sha256").update(source).digest("hex") !== FIND_BUDGET_SOURCE_HASH) {
+      throw new Error("Finder budget migration source hash does not match the approved seed.");
+    }
+    const seed = /INSERT INTO discord_find_budget\s*\(id, day_key, day_used, hour_key, hour_used\)\s*VALUES\s*\(1, '', 0, '', 0\);/g;
+    if (Array.from(withoutComments.matchAll(seed)).length !== 1) throw new Error("Expected the exact finder budget seed.");
+    withoutComments = withoutComments.replace(seed, "");
   }
   const statementPattern = /CREATE\s+TRIGGER\s+(?:IF\s+NOT\s+EXISTS\s+)?[A-Za-z_][A-Za-z0-9_]*\s+[\s\S]*?\bEND\s*;|(?:CREATE\s+TABLE|CREATE\s+(?:UNIQUE\s+)?INDEX|ALTER\s+TABLE)\b[\s\S]*?;/gi;
   const statements: string[] = [];
@@ -842,6 +859,12 @@ function verifySchema(stageInput: string, objectsPath: string, foreignKeyCheckPa
       if (coverage.length !== 1 || coverage[0].uncovered_impression_sources !== 0 || coverage[0].uncovered_listings !== 0) {
         throw new Error("Listing view backfill does not cover every source and listing.");
       }
+    } else if (plan.migration === FIND_BUDGET_MIGRATION && table.name === "discord_find_budget") {
+      const budget = readRows(join(relative(resolve(process.cwd()), stageDirectory), "find-budget-seed.json"));
+      if (rowCount !== 1 || budget.length !== 1 || budget[0].id !== 1 || budget[0].day_key !== "" ||
+          budget[0].day_used !== 0 || budget[0].hour_key !== "" || budget[0].hour_used !== 0 || budget[0].registration_locked !== 0) {
+        throw new Error("Finder budget seed was missing or did not match the expected initial state.");
+      }
     } else if (rowCount !== 0) {
       throw new Error(`Migration ${plan.migration} should retain a zero-row baseline for ${table.name}; found ${rowCount}.`);
     }
@@ -851,6 +874,8 @@ function verifySchema(stageInput: string, objectsPath: string, foreignKeyCheckPa
   if (foreignKeyViolations.length > 0) throw new Error("Production foreign_key_check returned violations after migration.");
   if (plan.migration === LISTING_VIEWS_MIGRATION) {
     console.log("Production listing view schema, foreign keys, and backfill coverage passed.");
+  } else if (plan.migration === FIND_BUDGET_MIGRATION) {
+    console.log("Production finder budget schema and initial singleton verified.");
   } else {
     console.log(`Production schema, index, constraint, foreign-key, and zero-row verification passed for ${plan.migration}.`);
   }

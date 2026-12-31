@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { DZN_HELP_APP, releaseDznHelp, removeDznHelpPilot, type HelpReleaseMode } from "../functions/_lib/dzn-help-release";
 import { onRequest } from "../functions/api/owner/discord/release-help";
 import type { Env, PagesContext } from "../functions/_lib/types";
+import finderCommand from "../docs/discord/dzn-find-command.json";
 
 const GUILD = "1504922257481531402";
 const CMD = "123456789012345678";
@@ -34,6 +35,16 @@ const grant: Reply = [200, { scope: SCOPE, token_type: "Bearer", access_token: "
 
 async function main() {
   const expectedGuild = scoped("guild");
+  const finder = { ...finderCommand, id: "123456789012345679", application_id: DZN_HELP_APP };
+  const both = fixture("global", [grant, [200, [finder, scoped("global")]], [200, []]], { inspectOnly: true });
+  assert.deepEqual(await both.execute(), { ok: true, changed: false, commandIds: { guild: null, global: CMD } });
+  const altered = { ...finder, options: finder.options.map((option, index) => index === 0 ? { ...option, name: "wrong" } : option) };
+  for (const global of [[finder, finder, scoped("global")], [altered, scoped("global")], [{ ...finder, default_member_permissions: "0" }]]) {
+    const rejected = fixture("global", [grant, [200, global], [200, []]], { inspectOnly: true });
+    assert.deepEqual(await rejected.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
+  }
+  const finderInPilot = fixture("global", [grant, [200, [scoped("global")]], [200, [finder]]], { inspectOnly: true });
+  assert.deepEqual(await finderInPilot.execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   for (const status of [301, 302, 307, 308]) {
     const redirect: Reply = [status, expectedGuild];
     for (const [prefix, inspectOnly, reason] of [

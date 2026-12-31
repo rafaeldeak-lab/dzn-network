@@ -7,9 +7,9 @@ const encoder = new TextEncoder();
 const headers = { "cache-control": "no-store" };
 
 export const onRequest: PagesFunction = ({ request, env }) =>
-  handleDiscordHelp(request, env.DZN_DISCORD_INTERACTIONS_APP_ID, env.DZN_DISCORD_INTERACTIONS_PUBLIC_KEY);
+  handleDiscordHelp(request, env.DZN_DISCORD_INTERACTIONS_APP_ID, env.DZN_DISCORD_INTERACTIONS_PUBLIC_KEY, env.DB);
 
-export async function handleDiscordHelp(request: Request, appId?: string, publicKey?: string, fetchDirectory: typeof fetch = fetch) {
+export async function handleDiscordHelp(request: Request, appId?: string, publicKey?: string, db?: D1Database) {
   if (request.method !== "POST") {
     return new Response(null, { status: 405, headers: { ...headers, allow: "POST" } });
   }
@@ -61,7 +61,7 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
   if (interaction.data.name === "dzn-find") {
     const filters = parseServerFinderOptions(interaction.data.options);
     if (!filters) return new Response(null, { status: 400, headers });
-    content = await findPublicDiscordServers(filters, fetchDirectory);
+    content = await findPublicDiscordServers(filters, db);
   } else {
     content = [
       "**DZN Network help**",

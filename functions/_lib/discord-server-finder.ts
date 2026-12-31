@@ -1,6 +1,9 @@
-const DIRECTORY_URL = "https://dayz-network.com/api/public/servers";
 const MAX_DIRECTORY_BYTES = 512 * 1024;
 const UNAVAILABLE = "The server directory is temporarily unavailable. Try again or visit <https://dayz-network.com/servers>.";
+const BUSY = "The server finder is busy right now. Please try again later or visit <https://dayz-network.com/servers>.";
+const HOURLY_LIMIT = 60;
+const DAILY_LIMIT = 600;
+const MAX_SNAPSHOT_AGE_MS = 24 * 60 * 60 * 1000;
 
 type Option = { name?: unknown; type?: unknown; value?: unknown };
 type Filters = { platform?: string; mode?: string; region?: string };
@@ -25,41 +28,53 @@ export function parseServerFinderOptions(value: unknown): Filters | null {
 
 function safeText(value: unknown, fallback: string) {
   if (typeof value !== "string") return fallback;
-  const clean = value.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ").replace(/[@`*_~<>\[\]()|\\]/g, "").trim().slice(0, 80);
+  const clean = value.replace(/[\u0000-\u001f\u007f\u0085\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ").replace(/[@`*_~<>\[\]()|\\]/g, "").trim().slice(0, 80);
   return clean || fallback;
 }
 
-async function readDirectory(response: Response) {
-  if (!response.ok || !response.body || Number(response.headers.get("content-length")) > MAX_DIRECTORY_BYTES) throw new Error("directory unavailable");
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const part = await reader.read();
-      if (part.done) break;
-      size += part.value.length;
-      if (size > MAX_DIRECTORY_BYTES) { await reader.cancel(); throw new Error("directory too large"); }
-      chunks.push(part.value);
-    }
-  } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+/** An atomic D1 update reserves one of the fixed, global hourly and daily slots. */
+export async function reserveDiscordFinderRead(db: D1Database, now: number): Promise<boolean> {
+  if (!Number.isFinite(now)) return false;
+  const iso = new Date(now).toISOString();
+  const day = iso.slice(0, 10);
+  const hour = iso.slice(0, 13);
+  const row = await db.prepare(`UPDATE discord_find_budget SET
+    day_used = CASE WHEN day_key = ? THEN day_used + 1 ELSE 1 END,
+    day_key = ?,
+    hour_used = CASE WHEN hour_key = ? THEN hour_used + 1 ELSE 1 END,
+    hour_key = ?
+    WHERE id = 1 AND day_key <= ? AND hour_key <= ?
+      AND (day_key <> ? OR day_used < ?)
+      AND (hour_key <> ? OR hour_used < ?)
+    RETURNING id`).bind(day, day, hour, hour, day, hour, day, DAILY_LIMIT, hour, HOURLY_LIMIT).first<{ id: number }>();
+  return row?.id === 1;
 }
 
-/** Uses only the signed-out directory response; never requests a user's session. */
-export async function findPublicDiscordServers(filters: Filters, request: typeof fetch = fetch): Promise<string> {
+type Snapshot = { servers: unknown[]; generatedAt: number };
+
+export async function readPublicDiscordSnapshot(db: D1Database, now: number): Promise<Snapshot | null> {
+  const row = await db.prepare("SELECT payload_json, generated_at FROM public_api_snapshots WHERE snapshot_key = ? AND access_level = ? LIMIT 1")
+    .bind("servers:preview", "preview").first<{ payload_json: string; generated_at: string }>();
+  if (!row || typeof row.payload_json !== "string" || typeof row.generated_at !== "string" || row.payload_json.length > MAX_DIRECTORY_BYTES ||
+      new TextEncoder().encode(row.payload_json).length > MAX_DIRECTORY_BYTES) return null;
+  const generatedAt = Date.parse(row.generated_at);
+  if (!Number.isFinite(generatedAt) || generatedAt > now + 5 * 60 * 1000 || now - generatedAt > MAX_SNAPSHOT_AGE_MS) return null;
+  const payload: unknown = JSON.parse(row.payload_json);
+  if (!payload || typeof payload !== "object") return null;
+  const data = payload as { ok?: unknown; access_level?: unknown; servers?: unknown; error?: unknown };
+  if (data.ok !== true || data.access_level !== "preview" || data.error || !Array.isArray(data.servers)) return null;
+  return { servers: data.servers, generatedAt };
+}
+
+/** Reads only the existing signed-out snapshot, after reserving a global budget slot. */
+export async function findPublicDiscordServers(filters: Filters, db?: D1Database, now = Date.now()): Promise<string> {
   try {
-    // Pages supports manual redirects; rejecting non-2xx below prevents following one.
-    const response = await request(DIRECTORY_URL, { method: "GET", headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(2000) });
-    const payload = await readDirectory(response);
-    if (!payload || typeof payload !== "object") return UNAVAILABLE;
-    const data = payload as { ok?: unknown; access_level?: unknown; servers?: unknown; error?: unknown; stale?: unknown };
-    if (data.ok !== true || data.access_level !== "preview" || data.error || !Array.isArray(data.servers)) return UNAVAILABLE;
+    if (!db || !Number.isFinite(now)) return UNAVAILABLE;
+    if (!await reserveDiscordFinderRead(db, now)) return BUSY;
+    const snapshot = await readPublicDiscordSnapshot(db, now);
+    if (!snapshot) return UNAVAILABLE;
     const normalize = (s: unknown) => typeof s === "string" ? s.trim().toLowerCase() : "";
-    const rows = data.servers.filter((item: unknown) => {
+    const rows = snapshot.servers.filter((item: unknown) => {
       if (!item || typeof item !== "object") return false;
       const server = item as Record<string, unknown>;
       return (!filters.platform || normalize(server.platform) === normalize(filters.platform)) &&
@@ -74,7 +89,7 @@ export async function findPublicDiscordServers(filters: Filters, request: typeof
       // Inline code prevents untrusted listing text from becoming clickable links or formatting.
       return `• \`${name}\` — \`${platform}\` · \`${mode}\` · \`${region}\``;
     });
-    return ["**DZN server finder**", data.stale !== false ? "The directory may be showing saved information that is out of date." : "From the public DZN directory.",
+    return ["**DZN server finder**", `Public directory snapshot from ${new Date(snapshot.generatedAt).toISOString().replace("T", " ").slice(0, 16)} UTC; it may be out of date.`,
       ...(lines.length ? lines : ["No public listings match those filters."]), "Browse and sign in for full details: <https://dayz-network.com/servers>"].join("\n");
   } catch { return UNAVAILABLE; }
 }

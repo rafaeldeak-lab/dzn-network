@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { findPublicDiscordServers, parseServerFinderOptions } from "../functions/_lib/discord-server-finder";
+import { createRequire } from "node:module";
+import { findPublicDiscordServers, parseServerFinderOptions, reserveDiscordFinderRead } from "../functions/_lib/discord-server-finder";
 import { handleDiscordHelp } from "../functions/api/discord/interactions";
+
+type SqliteStatement = { get(...values: (string | number)[]): Record<string, unknown> | undefined; run(...values: (string | number)[]): unknown };
+type SqliteDatabase = { exec(sql: string): void; prepare(sql: string): SqliteStatement };
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (path: string) => SqliteDatabase };
 
 const command = JSON.parse(readFileSync("docs/discord/dzn-find-command.json", "utf8"));
 assert.equal(command.name, "dzn-find");
@@ -14,34 +19,77 @@ for (const invalid of [null, {}, [{ name: "url", type: 3, value: "x" }], [{ name
   assert.equal(parseServerFinderOptions(invalid), null);
 }
 
+const time = Date.parse("2026-12-31T12:34:56.000Z");
 const fixture = {
-  ok: true, access_level: "preview", stale: false,
+  ok: true, access_level: "preview",
   servers: [
     { server_name: "North @everyone **one**\u202e", platform: "Xbox", server_type: "survival", public_region_label: "UK" },
     { server_name: "South", platform: "PlayStation", server_type: "deathmatch", public_region_label: "US" },
   ],
 };
-const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  assert.equal(input, "https://dayz-network.com/api/public/servers");
-  assert.equal(init?.method, "GET");
-  assert.equal(init?.redirect, "manual");
-  assert.equal(new Headers(init?.headers).has("authorization"), false);
-  return Response.json(fixture);
-}) as typeof fetch;
+
+function database() {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(readFileSync("migrations/0128_discord_find_budget.sql", "utf8"));
+  sqlite.exec("CREATE TABLE public_api_snapshots (snapshot_key TEXT PRIMARY KEY, access_level TEXT NOT NULL, payload_json TEXT NOT NULL, generated_at TEXT NOT NULL)");
+  let reads = 0;
+  let writes = 0;
+  const db = {
+    prepare(sql: string) {
+      const statement = sqlite.prepare(sql);
+      return { bind(...values: (string | number)[]) { return { async first() {
+        if (sql.startsWith("SELECT")) reads++; else writes++;
+        return statement.get(...values) ?? null;
+      } }; } };
+    },
+  } as unknown as D1Database;
+  function snapshot(payload: unknown = fixture, generatedAt = new Date(time).toISOString(), access = "preview") {
+    sqlite.prepare("INSERT OR REPLACE INTO public_api_snapshots VALUES (?, ?, ?, ?)").run("servers:preview", access, JSON.stringify(payload), generatedAt);
+  }
+  return { sqlite, db, snapshot, counts: () => ({ reads, writes }) };
+}
 
 async function main() {
-  const found = await findPublicDiscordServers({ platform: "Xbox", mode: "survival", region: "uk" }, fakeFetch);
+  const test = database();
+  test.snapshot();
+  const found = await findPublicDiscordServers({ platform: "Xbox", mode: "survival", region: "uk" }, test.db, time);
   assert.match(found, /`North everyone one`/);
   assert.doesNotMatch(found, /@everyone|South|\*\*one\*\*|\u202e/);
-  assert.match(await findPublicDiscordServers({ region: "nowhere" }, fakeFetch), /No public listings match/);
-  assert.match(await findPublicDiscordServers({}, (async () => Response.json({ ...fixture, stale: true })) as typeof fetch), /out of date/);
-  assert.match(await findPublicDiscordServers({}, (async () => Response.json({ ...fixture, stale: undefined })) as typeof fetch), /out of date/);
-  for (const response of [Response.json({ ...fixture, access_level: "full" }), Response.json({ ...fixture, error: "failed" }),
-    new Response("x".repeat(512 * 1024 + 1)), new Response("not-json"), new Response("down", { status: 503 }),
-    new Response(null, { status: 302, headers: { location: "https://example.invalid/" } })]) {
-    assert.match(await findPublicDiscordServers({}, (async () => response) as typeof fetch), /temporarily unavailable/);
+  assert.match(found, /snapshot from 2026-12-31 12:34 UTC/);
+  assert.match(await findPublicDiscordServers({ region: "nowhere" }, test.db, time), /No public listings match/);
+  assert.match(await findPublicDiscordServers({}, undefined, time), /temporarily unavailable/);
+  for (const [payload, date, access] of [
+    [{ ...fixture, access_level: "full" }, new Date(time).toISOString(), "preview"],
+    [{ ...fixture, error: "failed" }, new Date(time).toISOString(), "preview"],
+    ["x".repeat(512 * 1024 + 1), new Date(time).toISOString(), "preview"],
+    [fixture, "invalid-date", "preview"],
+    [fixture, new Date(time - 25 * 60 * 60 * 1000).toISOString(), "preview"],
+    [fixture, new Date(time + 6 * 60 * 1000).toISOString(), "preview"],
+    [fixture, new Date(time).toISOString(), "full"],
+  ] as const) {
+    const item = database(); item.snapshot(payload, date, access);
+    assert.match(await findPublicDiscordServers({}, item.db, time), /temporarily unavailable/);
   }
-  assert.match(await findPublicDiscordServers({}, (async () => { throw new Error("timeout"); }) as typeof fetch), /temporarily unavailable/);
+  const missingBudget = database(); missingBudget.snapshot(); missingBudget.sqlite.exec("DELETE FROM discord_find_budget");
+  assert.match(await findPublicDiscordServers({}, missingBudget.db, time), /busy/);
+  assert.equal(missingBudget.counts().reads, 0);
+  assert.match(await findPublicDiscordServers({}, {} as D1Database, time), /temporarily unavailable/);
+
+  // Concurrent calls share a single durable SQLite budget: rejected calls never read the directory.
+  const concurrent = database(); concurrent.snapshot();
+  const replies = await Promise.all(Array.from({ length: 100 }, () => findPublicDiscordServers({}, concurrent.db, time)));
+  assert.equal(replies.filter((r) => r.includes("snapshot from")).length, 60);
+  assert.equal(concurrent.counts().reads, 60);
+  assert.equal(concurrent.counts().writes, 100);
+  assert.equal(await reserveDiscordFinderRead(concurrent.db, time + 60 * 60 * 1000), true);
+  assert.equal(await reserveDiscordFinderRead(concurrent.db, time), false, "clock rollback must fail closed");
+  const daily = database();
+  const midnight = Date.parse("2026-12-31T00:00:00Z");
+  for (let hour = 0; hour < 10; hour++) {
+    for (let n = 0; n < 60; n++) assert.equal(await reserveDiscordFinderRead(daily.db, midnight + hour * 3600000), true);
+  }
+  assert.equal(await reserveDiscordFinderRead(daily.db, midnight + 10 * 3600000), false);
+  assert.equal(await reserveDiscordFinderRead(daily.db, midnight + 24 * 3600000), true);
 
   const app = "123456789012345678";
   const key = generateKeyPairSync("ed25519");
@@ -51,19 +99,19 @@ async function main() {
   const signed = () => new Request("https://example.test/api/discord/interactions", { method: "POST", headers: {
     "x-signature-timestamp": ts, "x-signature-ed25519": sign(null, Buffer.from(ts + raw), key.privateKey).toString("hex"),
   }, body: raw });
-  const reply = await handleDiscordHelp(signed(), app, publicKey, fakeFetch);
+  const interaction = database(); interaction.snapshot(fixture, new Date().toISOString());
+  const reply = await handleDiscordHelp(signed(), app, publicKey, interaction.db);
   assert.equal(reply.status, 200);
   const body = await reply.json() as { data: { flags: number; content: string; allowed_mentions: unknown } };
   assert.equal(body.data.flags, 68);
   assert.deepEqual(body.data.allowed_mentions, { parse: [] });
   assert.match(body.data.content, /`North everyone one`/);
   assert.doesNotMatch(body.data.content, /South/);
-  let invoked = false;
-  const unsigned = await handleDiscordHelp(new Request("https://example.test", { method: "POST", body: raw }), app, publicKey,
-    (async () => { invoked = true; throw new Error("must not call"); }) as typeof fetch);
+  const before = interaction.counts();
+  const unsigned = await handleDiscordHelp(new Request("https://example.test", { method: "POST", body: raw }), app, publicKey, interaction.db);
   assert.equal(unsigned.status, 401);
-  assert.equal(invoked, false);
-  console.log("Discord server finder: public-data filtering, signed private response, failures and bounds passed.");
+  assert.deepEqual(interaction.counts(), before, "unsigned requests must not use the database");
+  console.log("Discord server finder: signed private reply, public snapshot, atomic budget, expiry and failures passed.");
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; });

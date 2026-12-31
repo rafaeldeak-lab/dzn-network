@@ -28,6 +28,7 @@ const migrations = [
   "0116_central_discord_stats_deliveries.sql",
   "0117_listing_view_totals.sql",
   "0118_autopilot_status.sql",
+  "0128_discord_find_budget.sql",
 ];
 
 assert.match(workflow, /name: DZN Single Migration Production Rollout/);
@@ -960,12 +961,47 @@ try {
   assert.notEqual(run(["verify-ledger", "--migration", statusMigration, "--ledger", statusLedger, "--phase", "before"]).status, 0,
     "The status migration cannot run before 0117 is recorded.");
 
+  const finderMigration = "0128_discord_find_budget.sql";
+  const finderStage = join(listingDirectory, "finder-stage");
+  const finderPrepared = run(["prepare", "--migration", finderMigration, "--stage-dir", finderStage]);
+  assert.equal(finderPrepared.status, 0, finderPrepared.stderr);
+  const finderPlan = JSON.parse(readFileSync(join(finderStage, "migration-plan.json"), "utf8")) as {
+    migration: { predecessor: string }; expectedObjectSql: Record<string, string>;
+  };
+  assert.equal(finderPlan.migration.predecessor, "0127_player_link_waits.sql");
+  const finderObjects = join(finderStage, "objects.json"), finderForeign = join(finderStage, "foreign-key-check.json");
+  rows(finderObjects, [{ name: "discord_find_budget", sql: finderPlan.expectedObjectSql.discord_find_budget }]);
+  rows(finderForeign, []);
+  rows(join(finderStage, "table-info-discord_find_budget.json"),
+    ["id", "day_key", "day_used", "hour_key", "hour_used", "registration_locked"].map((name) => ({ name })));
+  rows(join(finderStage, "foreign-keys-discord_find_budget.json"), []);
+  rows(join(finderStage, "row-count-discord_find_budget.json"), [{ row_count: 1 }]);
+  const seedPath = join(finderStage, "find-budget-seed.json");
+  const verifyFinder = () => run(["verify-schema", "--stage-dir", finderStage, "--objects", finderObjects, "--foreign-key-check", finderForeign]);
+  rows(seedPath, [{ id: 1, day_key: "", day_used: 0, hour_key: "", hour_used: 0, registration_locked: 0 }]);
+  assert.equal(verifyFinder().status, 0);
+  rows(seedPath, [{ id: 1, day_key: "", day_used: 1, hour_key: "", hour_used: 0, registration_locked: 0 }]);
+  assert.notEqual(verifyFinder().status, 0, "A changed seed must fail verification.");
+  rows(seedPath, []);
+  assert.notEqual(verifyFinder().status, 0, "A missing seed must fail verification.");
+  const finderIndex = migrationNames.indexOf(finderMigration);
+  const finderLedger = join(listingDirectory, "finder-ledger.json");
+  rows(finderLedger, migrationNames.slice(0, finderIndex).map((name) => ({ name })));
+  assert.equal(run(["verify-ledger", "--migration", finderMigration, "--ledger", finderLedger, "--phase", "before"]).status, 0);
+  rows(finderLedger, migrationNames.slice(0, finderIndex - 1).map((name) => ({ name })));
+  assert.notEqual(run(["verify-ledger", "--migration", finderMigration, "--ledger", finderLedger, "--phase", "before"]).status, 0);
+
   mkdirSync(join(listingDirectory, "migrations"));
   writeFileSync(join(listingDirectory, "migrations", "0116_central_discord_stats_deliveries.sql"), "-- fixture");
   writeFileSync(join(listingDirectory, "migrations", migration), seedSource + "\nDELETE FROM promotion_impressions;\n");
   const altered = run(["prepare", "--migration", migration, "--stage-dir", "untrusted-stage"], listingDirectory);
   assert.notEqual(altered.status, 0);
   assert.match(altered.stderr, /source hash does not match the approved 0117 seed/);
+  writeFileSync(join(listingDirectory, "migrations", "0127_player_link_waits.sql"), "-- fixture");
+  writeFileSync(join(listingDirectory, "migrations", finderMigration), readFileSync(join("migrations", finderMigration), "utf8") + "\nDELETE FROM users;\n");
+  const alteredFinder = run(["prepare", "--migration", finderMigration, "--stage-dir", "untrusted-finder-stage"], listingDirectory);
+  assert.notEqual(alteredFinder.status, 0);
+  assert.match(alteredFinder.stderr, /source hash does not match the approved seed/);
 } finally {
   rmSync(listingDirectory, { force: true, recursive: true });
 }
