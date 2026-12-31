@@ -37,6 +37,19 @@ async function main() {
     assert.doesNotMatch((await hidden.json() as { data: { content: string } }).data.content, /Fixture Server/);
     const row = await db.prepare("SELECT day_used, hour_used FROM discord_find_budget WHERE id = 1").first<{ day_used: number; hour_used: number }>();
     assert.deepEqual(row, { day_used: 2, hour_used: 2 });
+    const now = new Date().toISOString();
+    const stats = { access_level: "preview", loggedIn: false, previewMode: true, is_locked: true, source: "live", hasAdmData: true,
+      lastSuccessfulAdmImportAt: now, totals: { statsActiveServers: 2, killsTracked: 1250, totalEventsTracked: 2000 } };
+    await db.prepare("INSERT INTO public_api_snapshots VALUES (?, ?, ?, ?)").bind("home-stats:preview", "preview", JSON.stringify(stats), now).run();
+    const statsRaw = JSON.stringify({ application_id: appId, type: 2, data: { type: 1, name: "dzn-stats" } });
+    const statsTimestamp = String(Math.floor(Date.now() / 1000));
+    const statsResponse = await mf.dispatchFetch("https://example.test/api/discord/interactions", { method: "POST", body: statsRaw, headers: {
+      "x-signature-timestamp": statsTimestamp, "x-signature-ed25519": sign(null, Buffer.from(statsTimestamp + statsRaw), key.privateKey).toString("hex"),
+    } });
+    assert.equal(statsResponse.status, 200);
+    const statsBody = await statsResponse.json() as { data: { flags: number; content: string } };
+    assert.equal(statsBody.data.flags, 68); assert.match(statsBody.data.content, /1,250/);
+    assert.deepEqual(await db.prepare("SELECT day_used, hour_used FROM discord_find_budget WHERE id = 1").first(), { day_used: 3, hour_used: 3 });
     await db.prepare("UPDATE discord_find_budget SET hour_used = 60 WHERE id = 1").run();
     const limited = await invoke();
     assert.equal(limited.status, 200);

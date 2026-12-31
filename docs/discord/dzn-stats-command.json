@@ -1,0 +1,7 @@
+{
+  "name": "dzn-stats",
+  "type": 1,
+  "description": "Show public DZN network statistics privately.",
+  "integration_types": [0],
+  "contexts": [0]
+}

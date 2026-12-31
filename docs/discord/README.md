@@ -1,5 +1,21 @@
 # DZN help command rollout
 
+## Network stats: staged release
+
+`/dzn-stats` privately displays only the existing public network totals and their
+snapshot and latest ADM-import times. It does not provide personal statistics.
+Missing, malformed or over-24-hour-old snapshots return an unavailable message.
+It shares `/dzn-find`'s existing hourly and daily reservation ceiling; this is
+not a cap on rejected requests, D1 rows, shared traffic or Cloudflare charges.
+
+After the reviewed build is deployed, an owner-only `release-stats` endpoint is
+available only while `DZN_DISCORD_STATS_RELEASE_ENABLED=true`. Inspect first;
+the registration requires the exact existing help and finder commands and
+creates only the stats command. An uncertain create retains the shared durable
+registration lock. Disable the release flag after verified registration, then
+test a real signed Discord interaction. No command is registered merely by
+merging the code.
+
 ## Server finder: staged, not registered
 
 `dzn-find-command.json` defines a separate `/dzn-find` command with optional

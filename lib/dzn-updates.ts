@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-network-stats-command",
+    publishedAt: "2026-12-31",
+    audience: "Everyone",
+    category: "Community",
+    title: "Network stats in Discord",
+    summary: "A private Discord command for public network totals is being prepared. View the leaderboards for the latest statistics.",
+    href: "/leaderboards",
+  },
+  {
     id: "comms-context-safety",
     publishedAt: "2026-12-30",
     audience: "Everyone",
