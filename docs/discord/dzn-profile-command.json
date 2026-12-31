@@ -1,0 +1,7 @@
+{
+  "name": "dzn-profile",
+  "type": 1,
+  "description": "Open your public DZN player profile privately.",
+  "integration_types": [0],
+  "contexts": [0]
+}
