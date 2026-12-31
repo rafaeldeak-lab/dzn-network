@@ -317,8 +317,11 @@
     "wrangler": "4.113.0"
   },
   "overrides": {
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.25"
+    },
     "miniflare": {
-      "ws": "8.23.1"
+      "ws": "8.23.4"
     },
     "sharp": "0.35.5",
     "source-map-js": "1.2.2",
