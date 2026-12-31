@@ -21,9 +21,12 @@ async function main() {
   insert.run("3", "DRAFT NAME", "draft", "public", future, null);
   insert.run("4", "ENDED NAME", "live", "public", past, past);
   insert.run("5", "PAST NAME", "upcoming", "public", past, null);
+  insert.run("6", "FULL EVENT", "full", "public", future, null);
+  insert.run("7", "OLD FULL", "full", "public", past, null);
   const reply = await getDiscordPublicEvents(db, now);
   assert.match(reply, /Public Event everyone — Upcoming/);
-  assert.doesNotMatch(reply, /@everyone|PRIVATE NAME|DRAFT NAME|ENDED NAME|PAST NAME/);
+  assert.match(reply, /FULL EVENT — Full/);
+  assert.doesNotMatch(reply, /@everyone|PRIVATE NAME|DRAFT NAME|ENDED NAME|PAST NAME|OLD FULL/);
   assert.match(reply, / UTC/);
   const app = "123456789012345677", key = generateKeyPairSync("ed25519");
   const publicKey = key.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");

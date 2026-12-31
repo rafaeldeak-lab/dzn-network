@@ -1,7 +1,7 @@
 import { reserveDiscordFinderRead } from "./discord-server-finder";
 
 const unavailable = "DZN events are temporarily unavailable. Visit <https://dayz-network.com/events> to check again.";
-const labels: Record<string, string> = { live: "Live", registration_open: "Registration open", upcoming: "Upcoming", standby: "Standby" };
+const labels: Record<string, string> = { live: "Live", registration_open: "Registration open", upcoming: "Upcoming", standby: "Standby", full: "Full" };
 type EventRow = { name: unknown; status: unknown; starts_at: unknown };
 
 /** Read only explicitly public, current event information; never invent event data. */
@@ -11,10 +11,10 @@ export async function getDiscordPublicEvents(db?: D1Database, now = Date.now()):
     if (!await reserveDiscordFinderRead(db, now)) return "DZN events are busy right now. Please try again later.";
     const timestamp = new Date(now).toISOString();
     const result = await db.prepare(`SELECT name, status, starts_at FROM competitive_events
-      WHERE visibility = 'public' AND status IN ('live','registration_open','upcoming','standby')
+      WHERE visibility = 'public' AND status IN ('live','registration_open','upcoming','standby','full')
         AND (ends_at IS NULL OR datetime(ends_at) > datetime(?))
         AND (status IN ('live','standby') OR starts_at IS NULL OR datetime(starts_at) >= datetime(?))
-      ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'registration_open' THEN 1 WHEN 'upcoming' THEN 2 ELSE 3 END,
+      ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'registration_open' THEN 1 WHEN 'upcoming' THEN 2 WHEN 'standby' THEN 3 ELSE 4 END,
         datetime(starts_at) ASC, id ASC LIMIT 4`).bind(timestamp, timestamp).all<EventRow>();
     if (!result.success || !Array.isArray(result.results) || result.results.length > 4) return unavailable;
     const lines = result.results.map((row) => {
