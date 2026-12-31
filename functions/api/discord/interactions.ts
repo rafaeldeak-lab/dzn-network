@@ -1,4 +1,5 @@
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "../../../lib/public-discord";
+import { findPublicDiscordServers, parseServerFinderOptions } from "../../_lib/discord-server-finder";
 import type { PagesFunction } from "../../_lib/types";
 
 const MAX_BODY = 64 * 1024;
@@ -8,7 +9,7 @@ const headers = { "cache-control": "no-store" };
 export const onRequest: PagesFunction = ({ request, env }) =>
   handleDiscordHelp(request, env.DZN_DISCORD_INTERACTIONS_APP_ID, env.DZN_DISCORD_INTERACTIONS_PUBLIC_KEY);
 
-export async function handleDiscordHelp(request: Request, appId?: string, publicKey?: string) {
+export async function handleDiscordHelp(request: Request, appId?: string, publicKey?: string, fetchDirectory: typeof fetch = fetch) {
   if (request.method !== "POST") {
     return new Response(null, { status: 405, headers: { ...headers, allow: "POST" } });
   }
@@ -53,8 +54,22 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
     return Response.json({ type: 1 }, { headers });
   }
   if (interaction?.application_id !== appId) return new Response(null, { status: 401, headers });
-  if (interaction.type !== 2 || interaction.data?.type !== 1 || interaction.data?.name !== "dzn-help") {
+  if (interaction.type !== 2 || interaction.data?.type !== 1 || !["dzn-help", "dzn-find"].includes(interaction.data?.name)) {
     return new Response(null, { status: 400, headers });
+  }
+  let content: string;
+  if (interaction.data.name === "dzn-find") {
+    const filters = parseServerFinderOptions(interaction.data.options);
+    if (!filters) return new Response(null, { status: 400, headers });
+    content = await findPublicDiscordServers(filters, fetchDirectory);
+  } else {
+    content = [
+      "**DZN Network help**",
+      "Player Hub (free): <https://dayz-network.com/player>",
+      "Set up a DayZ server: <https://dayz-network.com/setup>",
+      "Browse servers: <https://dayz-network.com/servers>",
+      `Get help in the DZN community: <${DZN_PUBLIC_DISCORD_INVITE_URL}>`,
+    ].join("\n");
   }
   return Response.json({
     type: 4,
@@ -62,13 +77,7 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
       // EPHEMERAL (64) and SUPPRESS_EMBEDS (4). No mentions or user-supplied copy.
       flags: 64 | 4,
       allowed_mentions: { parse: [] },
-      content: [
-        "**DZN Network help**",
-        "Player Hub (free): <https://dayz-network.com/player>",
-        "Set up a DayZ server: <https://dayz-network.com/setup>",
-        "Browse servers: <https://dayz-network.com/servers>",
-        `Get help in the DZN community: <${DZN_PUBLIC_DISCORD_INVITE_URL}>`,
-      ].join("\n"),
+      content,
     },
   }, { headers });
 }

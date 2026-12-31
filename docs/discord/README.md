@@ -1,5 +1,26 @@
 # DZN help command rollout
 
+## Server finder: staged, not registered
+
+`dzn-find-command.json` defines a separate `/dzn-find` command with optional
+platform, mode and region filters. The interaction handler reads only the
+signed-out DZN server directory, sends the results privately, labels stale data
+and fails safely when the directory cannot be reached. No Discord server data,
+player profiles, session cookies or credentials are sent to that directory.
+
+This definition does not register the command or make it live. Before release,
+check the production preview and deployment protections, run the full required
+checks and review the exact change. Register only this one command through a
+verified owner-controlled release path that detects an existing conflicting
+command and verifies the result; never bulk-overwrite other commands. Verify a
+real invocation by a regular member in a separately controlled installation.
+Run `npm run test:discord-discovery-recovery` for the local interaction tests.
+The existing help-command inspection deliberately rejects extra commands; its
+checks must be updated and tested to recognise the finder before registration.
+The finder also needs an enforced abuse and usage limit before registration: a
+two-second timeout and response-size limit do not bound aggregate request volume
+or guarantee that the shared Cloudflare account will avoid extra charges.
+
 The command returns an ephemeral response with four links: free Player Hub, server setup, the public server browser and community help. The interaction handler makes no outbound Discord calls, writes no user data and does not affect billing, roles or scheduled posts.
 
 ## Isolated acceptance
