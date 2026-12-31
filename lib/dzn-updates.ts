@@ -21,7 +21,7 @@ export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
     audience: "Everyone",
     category: "Community",
     title: "Network stats in Discord",
-    summary: "A private Discord command for public network totals is being prepared. View the leaderboards for the latest statistics.",
+    summary: "Use /dzn-stats in Discord to see public network totals and when they were last updated.",
     href: "/leaderboards",
   },
   {
