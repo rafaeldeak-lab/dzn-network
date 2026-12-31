@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import profileCommand from "../docs/discord/dzn-profile-command.json";
 import findCommand from "../docs/discord/dzn-find-command.json";
 import statsCommand from "../docs/discord/dzn-stats-command.json";
+import eventsCommand from "../docs/discord/dzn-events-command.json";
 import { DZN_HELP_APP } from "../functions/_lib/dzn-help-release";
 import { releaseDznProfile } from "../functions/_lib/dzn-profile-release";
 import { onRequest } from "../functions/api/owner/discord/release-profile";
@@ -15,6 +16,7 @@ const help = { id: "1582393425624436867", application_id: DZN_HELP_APP, name: "d
 const finder = { ...findCommand, id: "123456789012345679", application_id: DZN_HELP_APP };
 const stats = { ...statsCommand, id: "123456789012345681", application_id: DZN_HELP_APP };
 const profile = { ...profileCommand, id: "123456789012345682", application_id: DZN_HELP_APP };
+const events = { ...eventsCommand, id: "123456789012345683", application_id: DZN_HELP_APP };
 const grant = { scope: "applications.commands.update", token_type: "Bearer", access_token: "test-bearer" };
 type Reply = [number, unknown];
 function flow(replies: Reply[], inspectOnly = false) {
@@ -39,6 +41,8 @@ async function main() {
   assert.deepEqual(JSON.parse(success.calls[2].body), profileCommand); assert.equal(success.locked(), 0);
   const existing = flow([[200, grant], [200, [help, finder, stats, profile]]]);
   assert.deepEqual(await existing.execute(), { ok: true, changed: false, commandId: profile.id });
+  assert.deepEqual(await flow([[200, grant], [200, [help, finder, stats, profile, events]]]).execute(), { ok: true, changed: false, commandId: profile.id });
+  assert.deepEqual(await flow([[200, grant], [200, [help, finder, stats, profile, { ...events, description: "wrong" }]]]).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   const inspect = flow([[200, grant], [200, [help, finder, stats]]], true);
   assert.deepEqual(await inspect.execute(), { ok: true, changed: false, commandId: null });
   for (const entries of [[help, finder], [help, finder, stats, { ...profile, description: "changed" }], [help, finder, stats, { name: "unexpected" }]]) {

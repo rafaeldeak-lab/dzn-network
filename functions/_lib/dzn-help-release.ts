@@ -2,6 +2,7 @@ import command from "../../docs/discord/dzn-help-command.json";
 import { isExpectedDznFind } from "./dzn-find-command";
 import { isExpectedDznStats } from "./dzn-stats-command";
 import { isExpectedDznProfile } from "./dzn-profile-command";
+import { isExpectedDznEvents } from "./dzn-events-command";
 
 const API = "https://discord.com/api/v10";
 export const DZN_HELP_APP = "1504270029795885178";
@@ -67,9 +68,10 @@ export async function releaseDznHelp({
         const finder = entries.filter((entry) => entry?.name === "dzn-find");
         const stats = entries.filter((entry) => entry?.name === "dzn-stats");
         const profile = entries.filter((entry) => entry?.name === "dzn-profile");
-        return help.length <= 1 && finder.length <= (listMode === "global" ? 1 : 0) && stats.length <= (listMode === "global" ? 1 : 0) && profile.length <= (listMode === "global" ? 1 : 0) &&
-          help.length + finder.length + stats.length + profile.length === entries.length && help.every((entry) => isExpected(entry, listMode)) &&
-          finder.every((entry) => isExpectedDznFind(entry, DZN_HELP_APP)) && stats.every((entry) => isExpectedDznStats(entry, DZN_HELP_APP)) && profile.every((entry) => isExpectedDznProfile(entry, DZN_HELP_APP));
+        const events = entries.filter((entry) => entry?.name === "dzn-events");
+        return help.length <= 1 && finder.length <= (listMode === "global" ? 1 : 0) && stats.length <= (listMode === "global" ? 1 : 0) && profile.length <= (listMode === "global" ? 1 : 0) && events.length <= (listMode === "global" ? 1 : 0) &&
+          help.length + finder.length + stats.length + profile.length + events.length === entries.length && help.every((entry) => isExpected(entry, listMode)) &&
+          finder.every((entry) => isExpectedDznFind(entry, DZN_HELP_APP)) && stats.every((entry) => isExpectedDznStats(entry, DZN_HELP_APP)) && profile.every((entry) => isExpectedDznProfile(entry, DZN_HELP_APP)) && events.every((entry) => isExpectedDznEvents(entry, DZN_HELP_APP));
       };
       if (!validList(list, mode) || !validList(otherList, otherMode)) {
         return { ok: false, reason: "COMMAND_CONFLICT" };

@@ -5,6 +5,7 @@ import type { Env, PagesContext } from "../functions/_lib/types";
 import finderCommand from "../docs/discord/dzn-find-command.json";
 import statsCommand from "../docs/discord/dzn-stats-command.json";
 import profileCommand from "../docs/discord/dzn-profile-command.json";
+import eventsCommand from "../docs/discord/dzn-events-command.json";
 
 const GUILD = "1504922257481531402";
 const CMD = "123456789012345678";
@@ -40,6 +41,9 @@ async function main() {
   const finder = { ...finderCommand, id: "123456789012345679", application_id: DZN_HELP_APP };
   const stats = { ...statsCommand, id: "123456789012345681", application_id: DZN_HELP_APP };
   const profile = { ...profileCommand, id: "123456789012345682", application_id: DZN_HELP_APP };
+  const events = { ...eventsCommand, id: "123456789012345683", application_id: DZN_HELP_APP };
+  assert.equal((await fixture("global", [grant, [200, [finder, scoped("global"), stats, profile, events]], [200, []]], { inspectOnly: true }).execute()).ok, true);
+  assert.deepEqual(await fixture("global", [grant, [200, [finder, scoped("global"), stats, profile, { ...events, description: "wrong" }]], [200, []]], { inspectOnly: true }).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   assert.equal((await fixture("global", [grant, [200, [finder, scoped("global"), stats, profile]], [200, []]], { inspectOnly: true }).execute()).ok, true);
   assert.deepEqual(await fixture("global", [grant, [200, [finder, scoped("global"), stats, { ...profile, description: "wrong" }]], [200, []]], { inspectOnly: true }).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   const all = fixture("global", [grant, [200, [finder, scoped("global"), stats]], [200, []]], { inspectOnly: true });

@@ -2,6 +2,7 @@ import command from "../../docs/discord/dzn-profile-command.json";
 import { isExpectedDznProfile } from "./dzn-profile-command";
 import { isExpectedDznStats } from "./dzn-stats-command";
 import { isExpectedDznFind } from "./dzn-find-command";
+import { isExpectedDznEvents } from "./dzn-events-command";
 import { DZN_HELP_APP } from "./dzn-help-release";
 
 const API = "https://discord.com/api/v10";
@@ -28,8 +29,9 @@ function inspectCommands(value: unknown): { ok: true; profile: Command | null } 
   const finder = list.filter((item) => item.name === "dzn-find");
   const stats = list.filter((item) => item.name === "dzn-stats");
   const profile = list.filter((item) => item.name === "dzn-profile");
+  const events = list.filter((item) => item.name === "dzn-events");
   if (help.length !== 1 || !isExpectedHelp(help[0]) || finder.length !== 1 || !isExpectedDznFind(finder[0], DZN_HELP_APP) ||
-      stats.length !== 1 || !isExpectedDznStats(stats[0], DZN_HELP_APP) || profile.length > 1 || help.length + finder.length + stats.length + profile.length !== list.length ||
+      stats.length !== 1 || !isExpectedDznStats(stats[0], DZN_HELP_APP) || profile.length > 1 || events.length > 1 || events.some((item) => !isExpectedDznEvents(item, DZN_HELP_APP)) || help.length + finder.length + stats.length + profile.length + events.length !== list.length ||
       (profile.length && !isExpectedDznProfile(profile[0], DZN_HELP_APP))) return { ok: false };
   return { ok: true, profile: profile[0] ?? null };
 }
