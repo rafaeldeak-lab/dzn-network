@@ -1,6 +1,7 @@
 name = "dzn-auto-update-worker"
 main = "workers/dzn-auto-update-worker.ts"
 compatibility_date = "2026-05-13"
+preview_urls = false
 # Preserve dashboard-managed rollout flags without enabling them on fresh Workers.
 keep_vars = true
 

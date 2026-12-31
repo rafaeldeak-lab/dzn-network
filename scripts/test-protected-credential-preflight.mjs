@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { verifyCredential } from "./verify-protected-credential.mjs";
+
+test("production Workers explicitly keep version preview URLs disabled", () => {
+  for (const config of ["wrangler.adm-sync.toml", "wrangler.auto-update.toml"]) {
+    const source = readFileSync(new URL(`../${config}`, import.meta.url), "utf8");
+    const topLevel = source.split(/^\s*\[/m, 1)[0];
+    assert.match(topLevel, /^preview_urls\s*=\s*false\s*$/m, config);
+    assert.doesNotMatch(source, /^\s*preview_urls\s*=\s*true\b/m, config);
+  }
+});
 
 test("uses fixed read-only endpoints and rejects unexpected targets", async () => {
   const payloads = {
