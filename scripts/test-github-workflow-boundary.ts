@@ -211,9 +211,10 @@ function workflowJobBlock(source: string, job: string) {
 
 // Preview jobs must not inherit production-scoped credentials even if someone
 // later tries to re-enable one of these retired workflows.
-const previewCredential = /(?:secrets|vars)\.(?:CLOUDFLARE_(?!ACCOUNT_ID\b)[A-Z0-9_]+|DZN_PROTECTED_[A-Z0-9_]+|DZN_CRON_SECRET|SYNC_CRON_SECRET)\b/i;
+const previewCredential = /(?:secrets|vars)\.(?:CLOUDFLARE_(?!ACCOUNT_ID\b)[A-Z0-9_]+|DZN_(?:PROTECTED|RESTRICTED)_[A-Z0-9_]+|DZN_CRON_SECRET|SYNC_CRON_SECRET)\b/i;
 assert.equal(previewCredential.test("secrets.CLOUDFLARE_ACCOUNT_ID"), false);
 assert.equal(previewCredential.test("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.DZN_RESTRICTED_WORKER_CF_TOKEN"), true);
 assert.equal(previewCredential.test("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN"), true);
 assert.equal(previewCredential.test("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true);
 assert.equal(previewCredential.test("secrets.CLOUDFLARE_NEW_UPLOAD_TOKEN"), true);
