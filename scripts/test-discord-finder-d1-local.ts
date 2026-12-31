@@ -70,6 +70,20 @@ async function main() {
     } });
     assert.doesNotMatch((await privateResponse.json() as { data: { content: string } }).data.content, /fixture-player/);
     assert.deepEqual(await db.prepare("SELECT day_used, hour_used FROM discord_find_budget WHERE id = 1").first(), { day_used: 5, hour_used: 5 });
+    await db.prepare("CREATE TABLE competitive_events (id TEXT PRIMARY KEY,name TEXT,status TEXT,visibility TEXT,starts_at TEXT,ends_at TEXT)").run();
+    await db.prepare("INSERT INTO competitive_events VALUES ('event-1','Fixture event','upcoming','public',?,NULL)")
+      .bind(new Date(Date.now() + 86400000).toISOString()).run();
+    await db.prepare("INSERT INTO competitive_events VALUES ('event-2','PRIVATE EVENT','upcoming','private',?,NULL)")
+      .bind(new Date(Date.now() + 86400000).toISOString()).run();
+    const eventRaw = JSON.stringify({ application_id: appId, type: 2, data: { type: 1, name: "dzn-events" } });
+    const eventTimestamp = String(Math.floor(Date.now() / 1000));
+    const eventResponse = await mf.dispatchFetch("https://example.test/api/discord/interactions", { method: "POST", body: eventRaw, headers: {
+      "x-signature-timestamp": eventTimestamp, "x-signature-ed25519": sign(null, Buffer.from(eventTimestamp + eventRaw), key.privateKey).toString("hex"),
+    } });
+    assert.equal(eventResponse.status, 200);
+    const eventBody = await eventResponse.json() as { data: { flags: number; content: string } };
+    assert.equal(eventBody.data.flags, 68); assert.match(eventBody.data.content, /Fixture event/); assert.doesNotMatch(eventBody.data.content, /PRIVATE EVENT/);
+    assert.deepEqual(await db.prepare("SELECT day_used, hour_used FROM discord_find_budget WHERE id = 1").first(), { day_used: 6, hour_used: 6 });
     await db.prepare("UPDATE discord_find_budget SET hour_used = 60 WHERE id = 1").run();
     const limited = await invoke();
     assert.equal(limited.status, 200);

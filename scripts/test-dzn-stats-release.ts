@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import command from "../docs/discord/dzn-stats-command.json";
 import finderCommand from "../docs/discord/dzn-find-command.json";
 import profileCommand from "../docs/discord/dzn-profile-command.json";
+import eventsCommand from "../docs/discord/dzn-events-command.json";
 import { DZN_HELP_APP } from "../functions/_lib/dzn-help-release";
 import { releaseDznStats } from "../functions/_lib/dzn-stats-release";
 import { onRequest } from "../functions/api/owner/discord/release-stats";
@@ -54,6 +55,9 @@ async function main() {
   const existing = flow([[200, grant], [200, [finder, help, stats]]]);
   assert.deepEqual(await existing.execute(), { ok: true, changed: false, commandId: stats.id });
   const profile = { ...profileCommand, id: "123456789012345682", application_id: DZN_HELP_APP };
+  const events = { ...eventsCommand, id: "123456789012345683", application_id: DZN_HELP_APP };
+  assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, profile, events]]]).execute(), { ok: true, changed: false, commandId: stats.id });
+  assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, profile, { ...events, description: "wrong" }]]]).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, profile]]]).execute(), { ok: true, changed: false, commandId: stats.id });
   assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, { ...profile, description: "wrong" }]]]).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   assert.equal(existing.calls.length, 2); assert.equal(existing.store.locked(), 0);

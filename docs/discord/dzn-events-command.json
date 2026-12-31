@@ -1,0 +1,7 @@
+{
+  "name": "dzn-events",
+  "type": 1,
+  "description": "See public DZN events privately.",
+  "integration_types": [0],
+  "contexts": [0]
+}
