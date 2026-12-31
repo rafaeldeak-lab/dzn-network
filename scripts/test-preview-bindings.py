@@ -17,6 +17,27 @@ class PreviewGuardTest(unittest.TestCase):
     def test_approved(self):
         guard.verify(self.main, self.sandbox)
 
+    def test_root_requires_regular_configs_and_rejects_alternate_wrangler_formats(self):
+        entries = {"truncated": False, "tree": [{"path": name, "type": "blob", "mode": "100644"}
+                   for name in ("wrangler.toml", "wrangler.checkout-sandbox.toml")]}
+        guard.check_root_entries(entries)
+        for alternate in ("wrangler.json", "wrangler.jsonc"):
+            with self.subTest(alternate=alternate), self.assertRaises(ValueError):
+                guard.check_root_entries({"truncated": False, "tree": entries["tree"] +
+                                          [{"path": alternate, "type": "blob", "mode": "100644"}]})
+        with self.assertRaises(ValueError):
+            guard.check_root_entries({"truncated": False, "tree":
+                                      [dict(entries["tree"][0], mode="120000"), entries["tree"][1]]})
+        with self.assertRaises(ValueError):
+            guard.check_root_entries({"truncated": False, "tree": entries["tree"][:1]})
+
+    def test_incomplete_or_malformed_root_listing_rejected(self):
+        for entries in ({}, {"truncated": True, "tree": []},
+                        {"truncated": False, "tree": [{"path": "nested/x", "type": "blob"}]},
+                        {"truncated": False, "tree": [{}] * 1000}):
+            with self.subTest(entries_type=type(entries)), self.assertRaises(ValueError):
+                guard.check_root_entries(entries)
+
     def test_production_in_preview_rejected(self):
         self.main["d1_databases"][0]["database_id"] = guard.PRODUCTION
         with self.assertRaises(ValueError):

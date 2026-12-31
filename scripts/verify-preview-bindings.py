@@ -1,4 +1,5 @@
 """Validate candidate configuration from a trusted base, without executing candidate code."""
+import json
 import sys
 import tomllib
 
@@ -6,6 +7,29 @@ PRODUCTION = "37515c66-2787-49e4-8568-a461517e975e"
 PREVIEW = "8fea27d9-cf90-4afc-bd23-bbf0b9d43ad2"
 SANDBOX = "e8563ccb-7f30-4950-8137-6a7eb3a8cc3c"
 SANDBOX_PREVIEW = "3159400b-a1fd-4ab1-b8f7-d727c3ffd044"
+
+
+def check_root_entries(entries):
+    # Wrangler selects JSON and JSONC before TOML when several are present.
+    # Check the candidate's root as data, without executing any of its code.
+    if not isinstance(entries, dict) or entries.get("truncated") is not False:
+        raise ValueError("repository root listing is missing or incomplete")
+    entries = entries.get("tree")
+    if not isinstance(entries, list) or len(entries) >= 1000:
+        raise ValueError("repository root listing is missing or incomplete")
+    names = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("invalid repository root entry")
+        name, kind, mode = entry.get("path"), entry.get("type"), entry.get("mode")
+        if not isinstance(name, str) or "/" in name or name in names:
+            raise ValueError("invalid repository root entry")
+        names[name] = (kind, mode)
+    if any(name in names for name in ("wrangler.json", "wrangler.jsonc")):
+        raise ValueError("alternate Wrangler configuration is not approved")
+    if any(names.get(name) not in (("blob", "100644"), ("blob", "100755"))
+           for name in ("wrangler.toml", "wrangler.checkout-sandbox.toml")):
+        raise ValueError("expected regular Wrangler configuration files")
 
 
 def check_bindings(config, expected):
@@ -65,8 +89,10 @@ def verify(main, sandbox):
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise ValueError("expected main and sandbox configuration paths")
+    if len(sys.argv) != 4:
+        raise ValueError("expected main and sandbox configuration paths and root listing")
+    with open(sys.argv[3], encoding="utf-8") as f:
+        check_root_entries(json.load(f))
     with open(sys.argv[1], "rb") as f:
         primary = tomllib.load(f)
     with open(sys.argv[2], "rb") as f:

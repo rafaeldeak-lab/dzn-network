@@ -30,9 +30,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/git/trees/$HEAD_SHA" > "$RUNNER_TEMP/root-entries.json"
+          [ "$(wc -c < "$RUNNER_TEMP/root-entries.json")" -le 1048576 ] || exit 1
           for file in wrangler.toml wrangler.checkout-sandbox.toml; do
             gh api -H 'Accept: application/vnd.github.raw+json' \
               "repos/$GITHUB_REPOSITORY/contents/$file?ref=$HEAD_SHA" > "$RUNNER_TEMP/$file"
             [ "$(wc -c < "$RUNNER_TEMP/$file")" -le 65536 ] || exit 1
           done
-          python3 scripts/verify-preview-bindings.py "$RUNNER_TEMP/wrangler.toml" "$RUNNER_TEMP/wrangler.checkout-sandbox.toml"
+          python3 scripts/verify-preview-bindings.py "$RUNNER_TEMP/wrangler.toml" "$RUNNER_TEMP/wrangler.checkout-sandbox.toml" "$RUNNER_TEMP/root-entries.json"
