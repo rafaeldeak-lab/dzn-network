@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { findPublicDiscordServers, parseServerFinderOptions, reserveDiscordFinderRead } from "../functions/_lib/discord-server-finder";
 import { handleDiscordHelp } from "../functions/api/discord/interactions";
 
-type SqliteStatement = { get(...values: (string | number)[]): Record<string, unknown> | undefined; run(...values: (string | number)[]): unknown };
+type SqliteStatement = { get(...values: (string | number)[]): Record<string, unknown> | undefined; all(...values: (string | number)[]): Record<string, unknown>[]; run(...values: (string | number)[]): unknown };
 type SqliteDatabase = { exec(sql: string): void; prepare(sql: string): SqliteStatement };
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as { DatabaseSync: new (path: string) => SqliteDatabase };
 
@@ -23,8 +23,8 @@ const time = Date.parse("2026-12-31T12:34:56.000Z");
 const fixture = {
   ok: true, access_level: "preview",
   servers: [
-    { server_name: "North @everyone **one**\u202e", platform: "Xbox", server_type: "survival", public_region_label: "UK" },
-    { server_name: "South", platform: "PlayStation", server_type: "deathmatch", public_region_label: "US" },
+    { linked_server_id: "north", server_name: "North @everyone **one**\u202e", platform: "Xbox", server_type: "survival", public_region_label: "UK" },
+    { linked_server_id: "south", server_name: "South", platform: "PlayStation", server_type: "deathmatch", public_region_label: "US" },
   ],
 };
 
@@ -32,6 +32,11 @@ function database() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("migrations/0128_discord_find_budget.sql", "utf8"));
   sqlite.exec("CREATE TABLE public_api_snapshots (snapshot_key TEXT PRIMARY KEY, access_level TEXT NOT NULL, payload_json TEXT NOT NULL, generated_at TEXT NOT NULL)");
+  sqlite.exec(`CREATE TABLE linked_servers (id TEXT PRIMARY KEY, display_name TEXT, hostname TEXT, server_name TEXT,
+    nitrado_service_name TEXT, server_category TEXT, server_mode TEXT, server_type TEXT, platform TEXT,
+    public_region_label TEXT, status TEXT, listing_visibility TEXT, lifecycle_status TEXT, merged_into_server_id TEXT)`);
+  for (const row of fixture.servers) sqlite.prepare("INSERT INTO linked_servers (id, server_name, server_type, platform, public_region_label, status) VALUES (?, ?, ?, ?, ?, 'live')")
+    .run(row.linked_server_id, row.server_name, row.server_type, row.platform, row.public_region_label);
   let reads = 0;
   let writes = 0;
   const db = {
@@ -40,7 +45,7 @@ function database() {
       return { bind(...values: (string | number)[]) { return { async first() {
         if (sql.startsWith("SELECT")) reads++; else writes++;
         return statement.get(...values) ?? null;
-      } }; } };
+      }, async all() { reads++; return { success: true, results: statement.all(...values) }; } }; } };
     },
   } as unknown as D1Database;
   function snapshot(payload: unknown = fixture, generatedAt = new Date(time).toISOString(), access = "preview") {
@@ -56,6 +61,13 @@ async function main() {
   assert.match(found, /`North everyone one`/);
   assert.doesNotMatch(found, /@everyone|South|\*\*one\*\*|\u202e/);
   assert.match(found, /snapshot from 2026-12-31 12:34 UTC/);
+  test.sqlite.prepare("UPDATE linked_servers SET listing_visibility = 'hidden' WHERE id = ?").run("north");
+  assert.doesNotMatch(await findPublicDiscordServers({}, test.db, time), /North/);
+  test.sqlite.prepare("UPDATE linked_servers SET listing_visibility = 'public', server_name = ? WHERE id = ?").run("Current name https://example.com", "north");
+  const renamed = await findPublicDiscordServers({}, test.db, time);
+  assert.match(renamed, /Current name/); assert.doesNotMatch(renamed, /North|example\.com/);
+  test.sqlite.prepare("UPDATE linked_servers SET merged_into_server_id = ? WHERE id = ?").run("other", "north");
+  assert.doesNotMatch(await findPublicDiscordServers({}, test.db, time), /Current name/);
   assert.match(await findPublicDiscordServers({ region: "nowhere" }, test.db, time), /No public listings match/);
   assert.match(await findPublicDiscordServers({}, undefined, time), /temporarily unavailable/);
   for (const [payload, date, access] of [
@@ -73,13 +85,15 @@ async function main() {
   const missingBudget = database(); missingBudget.snapshot(); missingBudget.sqlite.exec("DELETE FROM discord_find_budget");
   assert.match(await findPublicDiscordServers({}, missingBudget.db, time), /busy/);
   assert.equal(missingBudget.counts().reads, 0);
+  const visibilityUnavailable = database(); visibilityUnavailable.snapshot(); visibilityUnavailable.sqlite.exec("DROP TABLE linked_servers");
+  assert.match(await findPublicDiscordServers({}, visibilityUnavailable.db, time), /temporarily unavailable/);
   assert.match(await findPublicDiscordServers({}, {} as D1Database, time), /temporarily unavailable/);
 
   // Concurrent calls share a single durable SQLite budget: rejected calls never read the directory.
   const concurrent = database(); concurrent.snapshot();
   const replies = await Promise.all(Array.from({ length: 100 }, () => findPublicDiscordServers({}, concurrent.db, time)));
   assert.equal(replies.filter((r) => r.includes("snapshot from")).length, 60);
-  assert.equal(concurrent.counts().reads, 60);
+  assert.equal(concurrent.counts().reads, 120);
   assert.equal(concurrent.counts().writes, 100);
   assert.equal(await reserveDiscordFinderRead(concurrent.db, time + 60 * 60 * 1000), true);
   assert.equal(await reserveDiscordFinderRead(concurrent.db, time), false, "clock rollback must fail closed");

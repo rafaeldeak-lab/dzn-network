@@ -1,3 +1,8 @@
+import { SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES, serverLifecycleInSql, serverLifecycleSqlExpression } from "../../lib/server-lifecycle";
+import { publicServerPlatform } from "../../lib/public-server-platform";
+import { listingMode } from "../../lib/server-modes";
+import { formatPublicServerName } from "../../lib/public-display-text";
+
 const MAX_DIRECTORY_BYTES = 512 * 1024;
 const UNAVAILABLE = "The server directory is temporarily unavailable. Try again or visit <https://dayz-network.com/servers>.";
 const BUSY = "The server finder is busy right now. Please try again later or visit <https://dayz-network.com/servers>.";
@@ -74,15 +79,41 @@ export async function findPublicDiscordServers(filters: Filters, db?: D1Database
     const snapshot = await readPublicDiscordSnapshot(db, now);
     if (!snapshot) return UNAVAILABLE;
     const normalize = (s: unknown) => typeof s === "string" ? s.trim().toLowerCase() : "";
-    const rows = snapshot.servers.filter((item: unknown) => {
+    const candidates = snapshot.servers.filter((item: unknown) => {
       if (!item || typeof item !== "object") return false;
       const server = item as Record<string, unknown>;
       return (!filters.platform || normalize(server.platform) === normalize(filters.platform)) &&
         (!filters.mode || normalize(server.server_type) === normalize(filters.mode)) &&
         (!filters.region || normalize(server.public_region_label).includes(normalize(filters.region)));
-    }).slice(0, 5) as Record<string, unknown>[];
-    const lines = rows.map((server) => {
-      const name = safeText(server.server_name, "Unnamed server");
+    }).slice(0, 20) as Record<string, unknown>[];
+    // A snapshot can outlive a change to a server's visibility. Re-read a
+    // bounded set of current public rows and never display cached text for a
+    // server that is now hidden, merged, or otherwise no longer public.
+    const ids = [...new Set(candidates.map((row) => row.linked_server_id)
+      .filter((id): id is string => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id)))];
+    if (ids.length !== candidates.length) return UNAVAILABLE;
+    const checked = ids.length ? await db.prepare(`SELECT linked_servers.id,
+      COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
+      COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_mode, ''), linked_servers.server_type) AS server_type,
+      linked_servers.platform, linked_servers.public_region_label
+      FROM linked_servers WHERE linked_servers.id IN (${ids.map(() => "?").join(",")})
+      AND ${serverLifecycleSqlExpression("linked_servers")} IN (${serverLifecycleInSql(SERVER_LIFECYCLE_PUBLIC_HISTORICAL_STATUSES)})
+      AND lower(COALESCE(linked_servers.listing_visibility, 'public')) != 'hidden'
+      AND (linked_servers.merged_into_server_id IS NULL OR linked_servers.merged_into_server_id = '')`).bind(...ids).all<Record<string, unknown>>() : null;
+    if (checked && (checked.success !== true || !Array.isArray(checked.results))) return UNAVAILABLE;
+    const rows = checked?.results ?? [];
+    const current = new Map(rows.map((row) => [row.id, row]));
+    const matches = ids.flatMap<Record<string, unknown>>((id) => {
+      const row = current.get(id);
+      if (!row) return [];
+      const platform = publicServerPlatform(typeof row.platform === "string" ? row.platform : null);
+      const mode = listingMode(row.server_type)?.value ?? row.server_type;
+      return (!filters.platform || normalize(platform) === normalize(filters.platform)) &&
+        (!filters.mode || normalize(mode) === normalize(filters.mode)) &&
+        (!filters.region || normalize(row.public_region_label).includes(normalize(filters.region))) ? [{ ...row, platform, server_type: mode }] : [];
+    }).slice(0, 5);
+    const lines = matches.map((server) => {
+      const name = safeText(formatPublicServerName(typeof server.server_name === "string" ? server.server_name : null), "Unnamed server");
       const platform = safeText(server.platform, "Platform not listed");
       const mode = safeText(server.server_type, "Mode not listed");
       const region = safeText(server.public_region_label, "Region not listed");

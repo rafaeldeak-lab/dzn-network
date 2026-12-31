@@ -6,7 +6,10 @@
 platform, mode and region filters. After an atomic reservation, the interaction
 handler reads only the existing signed-out DZN directory snapshot, sends
 results privately, labels the snapshot time and refuses missing or over-24-hour
-data. No Discord server data, player profiles or credentials are sent to the
+data. Before showing a result it checks current server visibility and returns
+current public listing fields; missing or hidden records are not shown. This
+uses one additional bounded database read for up to 20 snapshot candidates.
+No Discord server data, player profiles or credentials are sent to the
 directory.
 
 This definition does not register the command or make it live. Before release,
