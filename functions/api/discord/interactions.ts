@@ -1,5 +1,6 @@
 import { DZN_PUBLIC_DISCORD_INVITE_URL } from "../../../lib/public-discord";
 import { findPublicDiscordServers, parseServerFinderOptions } from "../../_lib/discord-server-finder";
+import { getDiscordNetworkStats } from "../../_lib/discord-network-stats";
 import type { PagesFunction } from "../../_lib/types";
 
 const MAX_BODY = 64 * 1024;
@@ -54,7 +55,7 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
     return Response.json({ type: 1 }, { headers });
   }
   if (interaction?.application_id !== appId) return new Response(null, { status: 401, headers });
-  if (interaction.type !== 2 || interaction.data?.type !== 1 || !["dzn-help", "dzn-find"].includes(interaction.data?.name)) {
+  if (interaction.type !== 2 || interaction.data?.type !== 1 || !["dzn-help", "dzn-find", "dzn-stats"].includes(interaction.data?.name)) {
     return new Response(null, { status: 400, headers });
   }
   let content: string;
@@ -62,6 +63,9 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
     const filters = parseServerFinderOptions(interaction.data.options);
     if (!filters) return new Response(null, { status: 400, headers });
     content = await findPublicDiscordServers(filters, db);
+  } else if (interaction.data.name === "dzn-stats") {
+    if (interaction.data.options !== undefined && (!Array.isArray(interaction.data.options) || interaction.data.options.length !== 0)) return new Response(null, { status: 400, headers });
+    content = await getDiscordNetworkStats(db);
   } else {
     content = [
       "**DZN Network help**",

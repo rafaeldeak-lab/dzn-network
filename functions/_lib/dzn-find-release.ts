@@ -1,5 +1,6 @@
 import command from "../../docs/discord/dzn-find-command.json";
 import { isExpectedDznFind } from "./dzn-find-command";
+import { isExpectedDznStats } from "./dzn-stats-command";
 import { DZN_HELP_APP } from "./dzn-help-release";
 import { readPublicDiscordSnapshot } from "./discord-server-finder";
 
@@ -25,7 +26,9 @@ function inspectCommands(value: unknown): { ok: true; finder: Command | null } |
   if (list.some((item) => !item || typeof item !== "object")) return { ok: false };
   const help = list.filter((item) => item.name === "dzn-help");
   const finder = list.filter((item) => item.name === "dzn-find");
-  if (help.length !== 1 || !isExpectedHelp(help[0]) || finder.length > 1 || help.length + finder.length !== list.length ||
+  const stats = list.filter((item) => item.name === "dzn-stats");
+  if (help.length !== 1 || !isExpectedHelp(help[0]) || finder.length > 1 || stats.length > 1 ||
+      help.length + finder.length + stats.length !== list.length || stats.some((item) => !isExpectedDznStats(item, DZN_HELP_APP)) ||
       (finder.length && !isExpectedDznFind(finder[0], DZN_HELP_APP))) return { ok: false };
   return { ok: true, finder: finder[0] ?? null };
 }
