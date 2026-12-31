@@ -84,7 +84,7 @@ assert.equal(deployWorkflow.includes("name: DZN Auto Update Worker Deploy"), tru
 assert.equal(deployWorkflow.includes("workflow_dispatch:"), true);
 assert.equal(deployWorkflow.includes("push:"), false);
 assert.equal(deployWorkflow.includes("environment: dzn-production"), true);
-assert.equal(deployWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}"), true);
+assert.equal(deployWorkflow.includes("CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}"), true);
 assert.equal(deployWorkflow.includes("secrets.CLOUDFLARE_API_TOKEN"), false);
 assert.equal(deployWorkflow.includes("CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}"), true);
 assert.equal(deployWorkflow.includes("DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}"), true);
