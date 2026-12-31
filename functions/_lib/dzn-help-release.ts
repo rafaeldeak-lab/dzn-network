@@ -1,4 +1,5 @@
 import command from "../../docs/discord/dzn-help-command.json";
+import { isExpectedDznFind } from "./dzn-find-command";
 
 const API = "https://discord.com/api/v10";
 export const DZN_HELP_APP = "1504270029795885178";
@@ -59,12 +60,21 @@ export async function releaseDznHelp({
       if (!other.ok) return { ok: false, reason: "PROVIDER_UNAVAILABLE" };
       const otherList = await other.json() as CommandInfo[];
       if (!Array.isArray(otherList)) return { ok: false, reason: "NOT_CONFIRMED" };
-      if (list.length > 1 || otherList.length > 1 || list.some((entry) => !isExpected(entry, mode)) || otherList.some((entry) => !isExpected(entry, otherMode))) {
+      const validList = (entries: CommandInfo[], listMode: HelpReleaseMode) => {
+        const help = entries.filter((entry) => entry?.name === command.name);
+        const finder = entries.filter((entry) => entry?.name === "dzn-find");
+        return help.length <= 1 && finder.length <= (listMode === "global" ? 1 : 0) && help.length + finder.length === entries.length &&
+          help.every((entry) => isExpected(entry, listMode)) && finder.every((entry) => isExpectedDznFind(entry, DZN_HELP_APP));
+      };
+      if (!validList(list, mode) || !validList(otherList, otherMode)) {
         return { ok: false, reason: "COMMAND_CONFLICT" };
       }
       const guildList = mode === "guild" ? list : otherList;
       const globalList = mode === "global" ? list : otherList;
-      return { ok: true, changed: false, commandIds: { guild: guildList[0]?.id ?? null, global: globalList[0]?.id ?? null } };
+      return { ok: true, changed: false, commandIds: {
+        guild: guildList.find((entry) => entry.name === command.name)?.id ?? null,
+        global: globalList.find((entry) => entry.name === command.name)?.id ?? null,
+      } };
     }
     const matches = list.filter((item) => item?.type === 1 && item.name === command.name);
     if (matches.length === 1 && isExpected(matches[0], mode)) return { ok: true, changed: false };

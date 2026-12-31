@@ -396,9 +396,11 @@ async function run() {
     assert.equal(await eraseOrRetainAccountUser(db as unknown as D1Database, "no-store-user"), 1);
     assert.equal(await db.prepare("SELECT id FROM users WHERE id = 'no-store-user'").first(), null);
     assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
-    await testFieldSeries(apply);
-    console.log("Store commerce runtime checks passed.");
   } finally { await mf.dispose(); }
+  // Field-series tests create their own local D1 runtime. Close the first one
+  // before starting the second so each fixture owns its runtime independently.
+  await testFieldSeries(apply);
+  console.log("Store commerce runtime checks passed.");
 }
 
 async function testStoreCheckoutStripeRequest(db: D1Database, env: Env) {
