@@ -215,6 +215,7 @@ const previewCredential = /(?:secrets|vars)\.(?:CLOUDFLARE_(?!ACCOUNT_ID\b)[A-Z0
 assert.equal(previewCredential.test("secrets.CLOUDFLARE_ACCOUNT_ID"), false);
 assert.equal(previewCredential.test("secrets.DZN_PROTECTED_WORKER_CF_TOKEN"), true);
 assert.equal(previewCredential.test("secrets.DZN_RESTRICTED_WORKER_CF_TOKEN"), true);
+assert.equal(previewCredential.test("secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN"), true);
 assert.equal(previewCredential.test("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN"), true);
 assert.equal(previewCredential.test("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), true);
 assert.equal(previewCredential.test("secrets.CLOUDFLARE_NEW_UPLOAD_TOKEN"), true);
@@ -1651,13 +1652,13 @@ for (const productionWorkflow of [
     `${productionWorkflow} must not use the preview credential for production`,
   );
   assert.equal(source.includes("environment: dzn-production"), true, `${productionWorkflow} must use the protected production environment`);
-  const productionCredential = productionWorkflow.endsWith("dzn-archive-test-server.yml") ? "secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN" : "secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN";
+  const productionCredential = productionWorkflow.endsWith("dzn-archive-test-server.yml") ? "secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN" : "secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN";
   assert.equal(source.includes(productionCredential), true, `${productionWorkflow} must use its protected production credential`);
   assert.equal(source.includes("secrets.CLOUDFLARE_API_TOKEN"), false, `${productionWorkflow} must not fall back to the repository-wide Cloudflare credential`);
 }
 const archiveWorkflow = read(".github/workflows/dzn-archive-test-server.yml");
 assert.equal(archiveWorkflow.includes("secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN"), false);
-assert.ok(archiveWorkflow.indexOf("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN") > archiveWorkflow.indexOf("    steps:"));
+assert.ok(archiveWorkflow.indexOf("secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN") > archiveWorkflow.indexOf("    steps:"));
 assert.ok(archiveWorkflow.includes('"$GITHUB_REF" = "refs/heads/main"') && archiveWorkflow.includes('"$(git rev-parse HEAD)" = "$GITHUB_SHA"'));
 assert.doesNotMatch(archiveWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
 const advertisingRolloutWorkflow = read(".github/workflows/dzn-server-advertising-production-rollout.yml");
@@ -1667,7 +1668,7 @@ assert.ok(advertisingRolloutWorkflow.includes('$(git rev-parse "HEAD:${FEATURE_M
 assert.ok(advertisingRolloutWorkflow.includes('$(git hash-object "${FEATURE_MIGRATION_PATH}")'));
 assert.doesNotMatch(advertisingRolloutWorkflow, /git (?:show|fetch).*FEATURE_BRANCH/);
 assert.doesNotMatch(advertisingRolloutWorkflow, /printf "CLOUDFLARE_API_TOKEN=%s/);
-assert.ok(advertisingRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_READ_CF_TOKEN") && advertisingRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN"));
+assert.ok(advertisingRolloutWorkflow.includes("secrets.DZN_PROTECTED_D1_READ_CF_TOKEN") && advertisingRolloutWorkflow.includes("secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN"));
 for (const source of [protectedRouteAuthRepairWorkflow, productionDiscordAuthRepairWorkflow]) {
   const stepsStart = source.indexOf("    steps:");
   for (const credential of ["secrets.DZN_PROTECTED_PRODUCTION_CF_TOKEN", "secrets.DZN_CRON_SECRET", "secrets.SYNC_CRON_SECRET"]) {
