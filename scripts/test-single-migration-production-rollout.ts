@@ -53,7 +53,7 @@ assert.doesNotMatch(
   /^      (?:CLOUDFLARE_SERVER_LIFECYCLE_PRODUCTION_TOKEN|CLOUDFLARE_API_TOKEN):/m,
   "The production D1 token must never be available to the whole job.",
 );
-const scopedToken = "CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}";
+const scopedToken = "CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}";
 assert.equal(
   workflow.split(scopedToken).length - 1,
   6,

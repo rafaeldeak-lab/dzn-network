@@ -64,7 +64,7 @@ jobs:
       - name: Select Cloudflare token
         env:
           DZN_PROTECTED_D1_READ_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_READ_CF_TOKEN }}
-          DZN_PROTECTED_D1_WRITE_CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          DZN_PROTECTED_D1_WRITE_CF_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
           ROLLOUT_CONFIRMATION: ${{ inputs.confirm_production_rollout || '' }}
         run: |
           set -euo pipefail
@@ -189,7 +189,7 @@ jobs:
 
       - name: Apply only migration 0053 if needed
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
 

@@ -187,7 +187,7 @@ jobs:
 
       - name: Confirm production D1 identity
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
@@ -206,7 +206,7 @@ jobs:
 
       - name: Drain protected writes before the preservation baseline
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           if [ "${MIGRATION_NAME}" != "0109_dzn_survival_command_loadouts.sql" ] && [ "${MIGRATION_NAME}" != "0110_games_hub_night_run_route_control.sql" ] && [ "${MIGRATION_NAME}" != "0111_games_hub_circuit_forge_grid_control.sql" ] && [ "${MIGRATION_NAME}" != "0112_dzn_survival_command_field_orders.sql" ]; then
@@ -279,7 +279,7 @@ jobs:
 
       - name: Record D1 recovery bookmark
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler d1 time-travel info "${PRODUCTION_D1_DATABASE_NAME}" \
@@ -298,7 +298,7 @@ jobs:
 
       - name: Verify ledger and empty target baseline
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler d1 execute "${PRODUCTION_D1_DATABASE_NAME}" --remote --json \
@@ -348,7 +348,7 @@ jobs:
 
       - name: Apply exactly one staged migration
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler d1 migrations apply "${PRODUCTION_D1_DATABASE_NAME}" \
@@ -357,7 +357,7 @@ jobs:
 
       - name: Verify ledger, schema, constraints, foreign keys, and expected rows
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler d1 execute "${PRODUCTION_D1_DATABASE_NAME}" --remote --json \
