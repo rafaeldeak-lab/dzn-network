@@ -28,7 +28,7 @@ jobs:
       - run: npm ci
       - name: Validate deployment credentials
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
           DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}
           SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
         run: |
@@ -68,7 +68,7 @@ jobs:
           git diff --check
       - name: Verify existing ADM Worker runtime secrets before deployment
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -89,13 +89,13 @@ jobs:
           NODE
       - name: Deploy ADM Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler deploy --config wrangler.adm-sync.toml | tee adm-worker-deploy.txt
       - name: Provision cron secret into ADM Worker
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
           DZN_CRON_SECRET: ${{ secrets.DZN_CRON_SECRET }}
           SYNC_CRON_SECRET: ${{ secrets.SYNC_CRON_SECRET }}
         run: |
@@ -107,7 +107,7 @@ jobs:
               --config wrangler.adm-sync.toml
       - name: Verify runtime secret names after deployment
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
         run: |
           set -euo pipefail
 
@@ -130,7 +130,7 @@ jobs:
           NODE
       - name: Verify ADM Worker schedule
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
         run: |
           set -euo pipefail
 

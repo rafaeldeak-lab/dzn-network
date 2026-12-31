@@ -21,7 +21,7 @@ jobs:
           CF_PAGES_READ_TOKEN: ${{ secrets.DZN_PROTECTED_PAGES_READ_CF_TOKEN }}
           CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
         run: node scripts/verify-protected-writes.mjs d1
-      - name: Verify unrouted temporary Worker write and cleanup
+      - name: Verify restricted Worker access without a preview upload
         env:
-          CF_TOKEN: ${{ secrets.DZN_PROTECTED_WORKER_CF_TOKEN }}
-        run: node scripts/verify-protected-writes.mjs worker
+          CF_TOKEN: ${{ secrets.DZN_RESTRICTED_WORKER_CF_TOKEN }}
+        run: node scripts/verify-restricted-worker-credential.mjs
