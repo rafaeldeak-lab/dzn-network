@@ -19,7 +19,7 @@ jobs:
       - name: Verify isolated sandbox D1 write
         env:
           CF_PAGES_READ_TOKEN: ${{ secrets.DZN_PROTECTED_PAGES_READ_CF_TOKEN }}
-          CF_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CF_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: node scripts/verify-protected-writes.mjs d1
       - name: Verify restricted Worker access without a preview upload
         env:

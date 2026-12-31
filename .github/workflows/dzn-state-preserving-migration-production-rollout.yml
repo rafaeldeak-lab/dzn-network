@@ -134,7 +134,7 @@ jobs:
 
       - name: Confirm production D1 identity
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
@@ -153,7 +153,7 @@ jobs:
 
       - name: Drain in-flight account-deletion operations before the preservation baseline
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           # The deployed account-closure path writes a durable marker before any asynchronous
@@ -185,7 +185,7 @@ jobs:
 
       - name: Record D1 recovery bookmark
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler d1 time-travel info "${PRODUCTION_D1_DATABASE_NAME}" --json > "${MIGRATION_STAGE}/time-travel-before.json"
@@ -202,7 +202,7 @@ jobs:
 
       - name: Verify source state and capture private preservation baseline
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           cleanup_rows() { rm -f "${MIGRATION_STAGE}/rows-before.json" "${MIGRATION_STAGE}/rows-after.json"; }
@@ -225,14 +225,14 @@ jobs:
 
       - name: Apply exactly one staged migration
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           npx wrangler d1 migrations apply "${PRODUCTION_D1_DATABASE_NAME}" --remote --config "${MIGRATION_STAGE}/wrangler.toml"
 
       - name: Verify ledger, rebuilt schema, foreign keys, and preserved state
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_PROTECTED_D1_WRITE_CF_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DZN_RESTRICTED_D1_WRITE_CF_TOKEN }}
         run: |
           set -euo pipefail
           cleanup_rows() { rm -f "${MIGRATION_STAGE}/rows-before.json" "${MIGRATION_STAGE}/rows-after.json"; }
