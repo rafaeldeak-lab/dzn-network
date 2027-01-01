@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-event-local-times",
+    publishedAt: "2027-01-01",
+    audience: "Everyone",
+    category: "Community",
+    title: "See event times in Discord",
+    summary: "The /dzn-events command shows event start times in your local timezone and in UTC.",
+    href: "/events",
+  },
+  {
     id: "discord-interactive-help-guide",
     publishedAt: "2027-01-01",
     audience: "Everyone",

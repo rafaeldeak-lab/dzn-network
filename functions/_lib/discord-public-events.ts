@@ -24,7 +24,12 @@ export async function getDiscordPublicEvents(db?: D1Database, now = Date.now()):
       const rawTime = typeof row.starts_at === "string" ? row.starts_at.trim() : "";
       const utcTime = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(rawTime) ? rawTime.replace(" ", "T") + "Z" : rawTime;
       const parsed = Date.parse(utcTime);
-      const time = Number.isFinite(parsed) ? new Date(parsed).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "Start time not listed";
+      const seconds = Math.floor(parsed / 1000);
+      // Discord renders these timestamps in each member's local timezone. Keep
+      // the UTC value too, and never emit markup for an invalid or unknown time.
+      const time = Number.isFinite(parsed) && seconds >= 0 && seconds <= 253402300799
+        ? `<t:${seconds}:F> (<t:${seconds}:R>; ${new Date(parsed).toISOString().replace("T", " ").slice(0, 16)} UTC)`
+        : "Start time not listed";
       return `• ${title} — ${labels[row.status]} · ${time}`;
     });
     if (lines.some((line) => line === null)) return unavailable;
