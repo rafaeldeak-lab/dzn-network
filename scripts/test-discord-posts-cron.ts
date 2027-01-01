@@ -82,6 +82,27 @@ async function run() {
   });
   assert.equal(dispatchCalled, true);
 
+  // Only the current authenticated scheduled tick can start server news.
+  const clock = new Date("2027-01-01T12:05:00.000Z");
+  let newsCalls = 0;
+  const tasks: Promise<unknown>[] = [];
+  const scheduled = (timestamp: number) => makeContext(new Request("https://dzn.test/api/sync/discord-posts/run", {
+    method: "POST", headers: { "x-dzn-cron-secret": "unit-test-secret", "content-type": "application/json" },
+    body: JSON.stringify({ source: "cloudflare-scheduled", cron: "* * * * *", scheduled_time: timestamp }),
+  }), { ...env, DZN_SERVER_NEWS_ENABLED: "true" } as Env, promise => { tasks.push(promise); });
+  const testHandlers = {
+    now: () => clock,
+    dispatch: async () => ({ ok: true, processed: 0, edited: 0, sent: 0, posted: 0, skipped: 0, failed: 0, budgetExhausted: false, results: [] }),
+    announce: async () => ({ status: "no_op", reason: "no_ready_event" } as const),
+    publishServerNews: async () => { newsCalls++; return { status: "no_op", reason: "no_new_listing" } as const; },
+  };
+  await handleDiscordPostRun(scheduled(clock.getTime()), testHandlers);
+  await Promise.all(tasks);
+  assert.equal(newsCalls, 1);
+  await handleDiscordPostRun(scheduled(clock.getTime() - 180_000), testHandlers);
+  await Promise.all(tasks);
+  assert.equal(newsCalls, 1, "stale ticks must not publish news");
+
   const syncResponse = await handleDiscordPostRun(makeContext(new Request("https://dzn.test/api/sync/discord-posts/run", {
     method: "POST",
     headers: {
