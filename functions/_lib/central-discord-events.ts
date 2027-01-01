@@ -88,7 +88,9 @@ export async function publishReadyDiscordEvent(env: EventEnv, options: Options =
       method: "POST", redirect: "manual", signal: AbortSignal.timeout(3000),
       headers: { authorization: `Bot ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ nonce, enforce_nonce: true, allowed_mentions: { parse: [] }, embeds: [{
-        title: name, url: `https://dayz-network.com/events/${event.slug}`,
+        // The exported event-detail routes are generated for a fixed set of
+        // slugs. Link to the supported directory for newly created events.
+        title: name, url: "https://dayz-network.com/events",
         description: "A public DZN event is ready. Visit the event page for details and participation information.",
         fields: [{ name: "Starts", value: `<t:${Math.floor(Date.parse(event.starts_at) / 1000)}:F>` }],
         color: 0x22d3ee, footer: { text: "DZN Network • public event" },

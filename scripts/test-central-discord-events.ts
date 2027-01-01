@@ -59,7 +59,7 @@ async function run() {
     const body = JSON.parse(String(requests[0].body));
     assert.deepEqual(body.allowed_mentions, { parse: [] });
     assert.ok(!body.embeds[0].title.includes("@"));
-    assert.equal(body.embeds[0].url, "https://dayz-network.com/events/survivor-cup");
+    assert.equal(body.embeds[0].url, "https://dayz-network.com/events");
     assert.equal(sqlite.prepare("SELECT status FROM discord_announcement_posts").get()?.status, "sent");
     assert.equal((await publishReadyDiscordEvent(env, options)).status, "no_op");
     assert.equal(requests.length, 1);
