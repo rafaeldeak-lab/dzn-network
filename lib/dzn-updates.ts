@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-private-account-check",
+    publishedAt: "2027-01-01",
+    audience: "Everyone",
+    category: "Community",
+    title: "Check your DZN account in Discord",
+    summary: "Use My account in /dzn-help to privately check whether your Discord account is linked and see your owner plan status.",
+    href: "/community",
+  },
+  {
     id: "discord-event-local-times",
     publishedAt: "2027-01-01",
     audience: "Everyone",

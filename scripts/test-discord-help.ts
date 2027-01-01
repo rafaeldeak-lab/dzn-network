@@ -64,7 +64,8 @@ async function main() {
     "Browse servers: <https://dayz-network.com/servers>",
   ]);
   assert.match(body.data.content, /https:\/\/discord\.gg\//);
-  assert.equal(body.data.components.length, 1);
+  assert.equal(body.data.components.length, 2);
+  assert.equal(body.data.components[1].components[0].custom_id, "dzn-account:status");
   assert.equal(body.data.components[0].type, 1);
   assert.deepEqual(body.data.components[0].components.map((button) => button.custom_id), [
     "dzn-guide:home", "dzn-guide:players", "dzn-guide:owners", "dzn-guide:events", "dzn-guide:faq",
@@ -83,7 +84,7 @@ async function main() {
     assert.ok(update.data.content.length < 2000);
     assert.equal(update.data.flags, undefined, "message update must preserve existing private visibility");
     assert.deepEqual(update.data.allowed_mentions, { parse: [] });
-    assert.equal(update.data.components.length, 1);
+    assert.equal(update.data.components.length, 2);
     assert.doesNotMatch(JSON.stringify(update), /do-not-echo|@everyone|123456789012345678/);
     assert.equal((await call(signed(raw, 0, wrongKey))).status, 401);
   }
