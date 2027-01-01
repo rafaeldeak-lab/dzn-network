@@ -3,6 +3,7 @@ import { findPublicDiscordServers, parseServerFinderOptions } from "../../_lib/d
 import { getDiscordNetworkStats } from "../../_lib/discord-network-stats";
 import { getDiscordPlayerProfile } from "../../_lib/discord-player-profile";
 import { getDiscordPublicEvents } from "../../_lib/discord-public-events";
+import { getDiscordMemberAccess } from "../../_lib/discord-member-access";
 import type { PagesFunction } from "../../_lib/types";
 
 const MAX_BODY = 64 * 1024;
@@ -53,7 +54,7 @@ const guideButtons = { home: "Help", players: "Players", owners: "Server owners"
 function guideComponents(selected: GuidePage) {
   return [{ type: 1, components: (Object.keys(guideButtons) as GuidePage[]).map((page) => ({
     type: 2, style: page === selected ? 1 : 2, label: guideButtons[page], custom_id: `dzn-guide:${page}`,
-  })) }];
+  })) }, { type: 1, components: [{ type: 2, style: 2, label: "My account", custom_id: "dzn-account:status" }] }];
 }
 
 export const onRequest: PagesFunction = ({ request, env }) =>
@@ -106,6 +107,13 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
   if (interaction?.application_id !== appId) return new Response(null, { status: 401, headers });
   if (interaction.type === 3) {
     const id = interaction.data?.custom_id;
+    if (interaction.data?.component_type === 2 && id === "dzn-account:status") {
+      const discordId = interaction.member?.user?.id;
+      if (typeof discordId !== "string" || !/^\d{17,20}$/.test(discordId)) return new Response(null, { status: 400, headers });
+      const content = await getDiscordMemberAccess(discordId, db);
+      // Always create a new private response, even if the button was on a public message.
+      return Response.json({ type: 4, data: { flags: 64 | 4, allowed_mentions: { parse: [] }, content } }, { headers });
+    }
     if (interaction.data?.component_type !== 2 || typeof id !== "string" || !id.startsWith("dzn-guide:")) {
       return new Response(null, { status: 400, headers });
     }
