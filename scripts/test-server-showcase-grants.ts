@@ -1552,6 +1552,23 @@ async function run() {
       revokeSql(db, grantId);
     }
   });
+  await test("forced dispatch cannot publish an unimplemented admin event feed", async ({ db, env }) => {
+    db.sqlite.prepare("UPDATE server_subscriptions SET plan_key = 'pro', status = 'active' WHERE guild_id = ?").run(scope.guildId);
+    db.sqlite.prepare("UPDATE linked_servers SET status = 'archived', lifecycle_status = 'archived_hidden' WHERE id = 'same-guild-other-server'").run();
+    db.sqlite.prepare(`INSERT INTO server_posting_destinations
+      (id, guild_id, post_type, discord_channel_id, discord_webhook_url, enabled, created_by_discord_id, created_at, updated_at)
+      VALUES ('admin-feed', ?, 'admin_logs_embed', '99999999', 'https://discord.com/api/webhooks/12345678/local-test-token', 1, ?, '2026-09-01', '2026-09-01')`)
+      .run(scope.guildId, actor.discord_id);
+    const previousFetch = globalThis.fetch;
+    let sent = 0;
+    globalThis.fetch = async () => { sent += 1; return Response.json({ id: 'test' }); };
+    try {
+      const result = await dispatchDiscordPostsForGuild(env, scope.guildId, { maxJobs: 5, force: true });
+      assert.equal(result.posted, 0);
+      assert.equal(sent, 0);
+      assert.equal(result.results[0]?.status, "skipped_no_data");
+    } finally { globalThis.fetch = previousFetch; }
+  });
   await test("Starter edits one real-data status and never receives Pro recap", async ({ db, env }) => {
     db.sqlite.prepare("UPDATE server_subscriptions SET plan_key = 'starter', status = 'active' WHERE guild_id = ?").run(scope.guildId);
     for (const [id, type] of [["a-starter-status", "basic_status_embed"], ["b-pro-recap", "weekly_recap"]]) {

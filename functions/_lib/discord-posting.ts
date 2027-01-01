@@ -465,7 +465,10 @@ async function publishConfiguredPostingDestination(
     }
   }
 
-  if (!options.force && !hasMeaningfulAutoPostData(destination.post_type, cache)) {
+  // These renderers do not have ADM event records. A forced dispatch must not
+  // turn a placeholder into a claim that the admin feed is up to date.
+  if ((destination.post_type === "admin_logs_embed" || destination.post_type === "admin_alerts_embed")
+    || (!options.force && !hasMeaningfulAutoPostData(destination.post_type, cache))) {
     return {
       guild_id: destination.guild_id,
       post_type: destination.post_type,
@@ -1779,7 +1782,9 @@ function renderDiscordPostPayload(postType: AutoPostType, cache: PublicCache | n
   const current = numberOrUnknown(cache?.current_player_count);
   const max = numberOrUnknown(cache?.max_player_count);
   const status = cache?.server_status ?? (cache?.server_online ? "online" : "unknown");
-  const lastStatusChecked = cache?.last_status_update_at ?? "waiting for status check";
+  const checkedAtMs = typeof cache?.last_status_update_at === "string" ? Date.parse(cache.last_status_update_at) : NaN;
+  const validStatusTime = Number.isFinite(checkedAtMs) && checkedAtMs >= 0 && checkedAtMs <= Date.parse(now);
+  const lastStatusChecked = validStatusTime ? `<t:${Math.floor(checkedAtMs / 1000)}:R>` : "unavailable";
   const planInterval = getServerStatusInterval(planKey);
   const admInterval = getAdmPullInterval(planKey);
   const title = postTitle(postType);
@@ -1799,8 +1804,9 @@ function renderDiscordPostPayload(postType: AutoPostType, cache: PublicCache | n
     footerText = planKey === "pro" ? "DZN Network - Pro server advert" : "DZN Network - Free server listing";
     description = [
       `Server: ${serverName}`,
-      `Status: ${status}`,
-      `Players: ${current} / ${max}`,
+      `Last reported status: ${validStatusTime ? status : "unknown"}`,
+      `Last reported players: ${validStatusTime ? `${current} / ${max}` : "unknown"}`,
+      `Last checked: ${lastStatusChecked}`,
       `Network rank: ${cache?.network_rank ?? "pending"}`,
       postType === "bump_announcement" ? "This server listing was bumped on DZN Network." : "View this server listing on DZN Network.",
       "Ratings and reviews are earned by players. Paid plans do not boost review scores or competitive stats.",
@@ -1820,10 +1826,10 @@ function renderDiscordPostPayload(postType: AutoPostType, cache: PublicCache | n
   } else if (statusPost) {
     description = [
       `Server: ${serverName}`,
-      `Status: ${status}`,
-      `Players: ${current} / ${max}`,
+      `Last reported status: ${validStatusTime ? status : "unknown"}`,
+      `Last reported players: ${validStatusTime ? `${current} / ${max}` : "unknown"}`,
       `Last checked: ${lastStatusChecked}`,
-      `Data freshness: ${cache?.last_status_update_at ? "Fresh" : "Waiting for fresh server data"}`,
+      "Data freshness: See when the server was last checked above.",
       `Plan: ${planKey.toUpperCase()}`,
       `Refresh interval: Every ${planInterval} minute${planInterval === 1 ? "" : "s"}`,
       `Updated at: ${now}`,
@@ -1832,14 +1838,14 @@ function renderDiscordPostPayload(postType: AutoPostType, cache: PublicCache | n
     const isLogs = postType === "admin_logs_embed";
     embedTitle = isLogs ? "DZN Admin Logs" : "DZN Admin Alerts";
     description = [
-      isLogs ? "No new admin log events yet." : "No new admin alerts yet.",
+      isLogs ? "Admin log events are not available in this post." : "Admin alert events are not available in this post.",
       `Server: ${serverName}`,
-      `Last checked: ${cache?.last_adm_update_at ?? now}`,
+      `Last checked: ${cache?.last_adm_update_at ?? "unavailable"}`,
       `Plan: ${planKey.toUpperCase()}`,
       `ADM check interval: Every ${admInterval} minute${admInterval === 1 ? "" : "s"}`,
-      "Auto-updated by DZN",
+      "Automatic ADM event posting is not available yet.",
     ].join("\n");
-    footerText = "DZN Network - Auto-updated from ADM automation";
+    footerText = "DZN Network - ADM event feed unavailable";
   } else {
     description = [
       `Server: ${serverName}`,
@@ -1929,6 +1935,10 @@ export function discordPostingContentForTest(postType: AutoPostType, cache: Publ
   return hasMeaningfulAutoPostData(postType, cache)
     ? hashPostingContent(renderDiscordPostPayload(postType, cache, planKey))
     : null;
+}
+
+export function discordPostingPayloadForTest(postType: AutoPostType, cache: PublicCache | null, planKey: string) {
+  return renderDiscordPostPayload(postType, cache, planKey);
 }
 
 function postTitle(postType: AutoPostType) {
