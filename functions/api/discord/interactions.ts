@@ -8,6 +8,53 @@ import type { PagesFunction } from "../../_lib/types";
 const MAX_BODY = 64 * 1024;
 const encoder = new TextEncoder();
 const headers = { "cache-control": "no-store" };
+const guideText = {
+  home: [
+    "**DZN Network help**",
+    "Player Hub (free): <https://dayz-network.com/player>",
+    "Set up a DayZ server: <https://dayz-network.com/setup>",
+    "Browse servers: <https://dayz-network.com/servers>",
+    `Get help in the DZN community: <${DZN_PUBLIC_DISCORD_INVITE_URL}>`,
+    "Choose a guide below for commands and next steps.",
+  ].join("\n"),
+  players: [
+    "**Player guide**",
+    "1. Sign in to the free Player Hub: <https://dayz-network.com/player>",
+    "2. Use `/dzn-find` to explore public servers, or visit <https://dayz-network.com/servers>.",
+    "3. Use `/dzn-profile` for your published profile and privacy settings.",
+    "4. Use `/dzn-stats` for public network totals and `/dzn-events` for competitions.",
+    "These commands reply privately. Profile visibility is controlled on the website.",
+  ].join("\n"),
+  owners: [
+    "**Server owner guide**",
+    "1. Sign in with Discord and review owner plans: <https://dayz-network.com/pricing>",
+    "2. Start server setup: <https://dayz-network.com/setup>",
+    "3. Follow the website's connection and permission checks, then manage your server in <https://dayz-network.com/dashboard>.",
+    "4. Use `/dzn-find` to check public listings and `/dzn-events` to find public events.",
+    "Need a hand? Visit <https://dayz-network.com/community>.",
+  ].join("\n"),
+  events: [
+    "**Events and support**",
+    "Use `/dzn-events` to see public live and upcoming events, then visit <https://dayz-network.com/events> for details.",
+    "Owners can manage available events from <https://dayz-network.com/dashboard/events>.",
+    "For help with your account or server, visit <https://dayz-network.com/community> or the DZN Discord.",
+    "Never post passwords, payment details or access tokens in Discord.",
+  ].join("\n"),
+  faq: [
+    "**Common questions**",
+    "**Do players pay to use the Player Hub?** No. Player access is free: <https://dayz-network.com/player>.",
+    "**Why is a server or result missing?** It may be private, unavailable or not yet updated. Check <https://dayz-network.com/servers>.",
+    "**Why is an event missing?** Only public live and upcoming events appear in `/dzn-events`.",
+    "**Need account or payment help?** Ask the DZN support team via <https://dayz-network.com/community>. Keep payment details, passwords and tokens private.",
+  ].join("\n"),
+} as const;
+type GuidePage = keyof typeof guideText;
+const guideButtons = { home: "Help", players: "Players", owners: "Server owners", events: "Events", faq: "Common questions" } as const;
+function guideComponents(selected: GuidePage) {
+  return [{ type: 1, components: (Object.keys(guideButtons) as GuidePage[]).map((page) => ({
+    type: 2, style: page === selected ? 1 : 2, label: guideButtons[page], custom_id: `dzn-guide:${page}`,
+  })) }];
+}
 
 export const onRequest: PagesFunction = ({ request, env }) =>
   handleDiscordHelp(request, env.DZN_DISCORD_INTERACTIONS_APP_ID, env.DZN_DISCORD_INTERACTIONS_PUBLIC_KEY, env.DB);
@@ -57,6 +104,18 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
     return Response.json({ type: 1 }, { headers });
   }
   if (interaction?.application_id !== appId) return new Response(null, { status: 401, headers });
+  if (interaction.type === 3) {
+    const id = interaction.data?.custom_id;
+    if (interaction.data?.component_type !== 2 || typeof id !== "string" || !id.startsWith("dzn-guide:")) {
+      return new Response(null, { status: 400, headers });
+    }
+    const page = id.slice("dzn-guide:".length);
+    if (!Object.hasOwn(guideText, page)) return new Response(null, { status: 400, headers });
+    const selected = page as GuidePage;
+    // Discord retains the original ephemeral visibility for message updates.
+    return Response.json({ type: 7, data: { content: guideText[selected], components: guideComponents(selected),
+      allowed_mentions: { parse: [] } } }, { headers });
+  }
   if (interaction.type !== 2 || interaction.data?.type !== 1 || !["dzn-help", "dzn-find", "dzn-stats", "dzn-profile", "dzn-events"].includes(interaction.data?.name)) {
     return new Response(null, { status: 400, headers });
   }
@@ -77,13 +136,7 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
     if (interaction.data.options !== undefined && (!Array.isArray(interaction.data.options) || interaction.data.options.length !== 0)) return new Response(null, { status: 400, headers });
     content = await getDiscordPublicEvents(db);
   } else {
-    content = [
-      "**DZN Network help**",
-      "Player Hub (free): <https://dayz-network.com/player>",
-      "Set up a DayZ server: <https://dayz-network.com/setup>",
-      "Browse servers: <https://dayz-network.com/servers>",
-      `Get help in the DZN community: <${DZN_PUBLIC_DISCORD_INVITE_URL}>`,
-    ].join("\n");
+    content = guideText.home;
   }
   return Response.json({
     type: 4,
@@ -92,6 +145,7 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
       flags: 64 | 4,
       allowed_mentions: { parse: [] },
       content,
+      ...(interaction.data.name === "dzn-help" ? { components: guideComponents("home") } : {}),
     },
   }, { headers });
 }
