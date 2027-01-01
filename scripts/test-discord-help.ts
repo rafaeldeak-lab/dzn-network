@@ -54,7 +54,7 @@ async function main() {
   const response = await call(signed(commandBody + " \n"));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
-  const body = await response.json() as { type: number; data: { flags: number; allowed_mentions: unknown; content: string } };
+  const body = await response.json() as { type: number; data: { flags: number; allowed_mentions: unknown; content: string; components: { type: number; components: { type: number; custom_id: string; label: string }[] }[] } };
   assert.equal(body.type, 4);
   assert.equal(body.data.flags, 68);
   assert.deepEqual(body.data.allowed_mentions, { parse: [] });
@@ -64,7 +64,35 @@ async function main() {
     "Browse servers: <https://dayz-network.com/servers>",
   ]);
   assert.match(body.data.content, /https:\/\/discord\.gg\//);
+  assert.equal(body.data.components.length, 1);
+  assert.equal(body.data.components[0].type, 1);
+  assert.deepEqual(body.data.components[0].components.map((button) => button.custom_id), [
+    "dzn-guide:home", "dzn-guide:players", "dzn-guide:owners", "dzn-guide:events",
+  ]);
+  assert.ok(body.data.components[0].components.every((button) => button.type === 2));
   assert.doesNotMatch(JSON.stringify(body), /do-not-echo|@everyone|member|123456789012345678/);
+  for (const [page, expected] of [["home", /DZN Network help/], ["players", /\/dzn-find/],
+    ["owners", /dayz-network\.com\/setup/], ["events", /\/dzn-events/]] as const) {
+    const raw = JSON.stringify({ application_id: app, type: 3, data: { component_type: 2, custom_id: `dzn-guide:${page}` },
+      token: "do-not-echo", member: { nick: "@everyone" } });
+    const result = await call(signed(raw));
+    assert.equal(result.status, 200);
+    const update = await result.json() as { type: number; data: { content: string; allowed_mentions: unknown; flags?: number; components: unknown[] } };
+    assert.equal(update.type, 7);
+    assert.match(update.data.content, expected);
+    assert.ok(update.data.content.length < 2000);
+    assert.equal(update.data.flags, undefined, "message update must preserve existing private visibility");
+    assert.deepEqual(update.data.allowed_mentions, { parse: [] });
+    assert.equal(update.data.components.length, 1);
+    assert.doesNotMatch(JSON.stringify(update), /do-not-echo|@everyone|123456789012345678/);
+    assert.equal((await call(signed(raw, 0, wrongKey))).status, 401);
+  }
+  for (const data of [{ component_type: 2, custom_id: "dzn-guide:__proto__" }, { component_type: 2, custom_id: "dzn-guide:missing" },
+    { component_type: 3, custom_id: "dzn-guide:players" }, { component_type: 2, custom_id: "other:players" },
+    { component_type: 2, custom_id: null }]) {
+    const raw = JSON.stringify({ application_id: app, type: 3, data });
+    assert.equal((await call(signed(raw))).status, 400);
+  }
   console.log("Discord help: signed PING and private reply pass; invalid requests fail closed.");
 }
 
