@@ -1,4 +1,5 @@
 import { dispatchQueuedDiscordPostUpdates } from "../../../_lib/discord-posting";
+import { eventAnnouncementDue, publishReadyDiscordEvent } from "../../../_lib/central-discord-events";
 import { normalizeAutomationCronSource, recordAutomationCronRun } from "../../../_lib/automation";
 import { isCronSecretAuthorized, requireCronSecret } from "../../../_lib/cron-auth";
 import { json, readJson } from "../../../_lib/http";
@@ -16,6 +17,8 @@ type DiscordPostRunBody = {
 
 type DiscordPostRunHandlers = {
   dispatch: typeof dispatchQueuedDiscordPostUpdates;
+  announce?: typeof publishReadyDiscordEvent;
+  now?: () => Date;
 };
 
 const DEFAULT_HANDLERS: DiscordPostRunHandlers = {
@@ -35,7 +38,7 @@ export const onRequestGet: PagesFunction = () => json(
 );
 
 export async function handleDiscordPostRun(
-  { request, env }: PagesContext,
+  { request, env, waitUntil }: PagesContext,
   handlers: DiscordPostRunHandlers = DEFAULT_HANDLERS,
 ) {
   const unauthorized = requireCronSecret(request, env);
@@ -50,6 +53,14 @@ export async function handleDiscordPostRun(
   };
 
   const result = await runDiscordPostDispatch(env, source, startedAt, runOptions, handlers);
+  // Piggyback on the existing five-minute worker; no new schedule or paid service.
+  // The runtime clock controls cadence, and failures cannot affect existing posts.
+  if (body.source === "cloudflare-scheduled" && body.cron === "* * * * *"
+    && eventAnnouncementDue(handlers.now?.() ?? new Date()) && typeof waitUntil === "function") {
+    waitUntil((handlers.announce ?? publishReadyDiscordEvent)(env).then((outcome) => {
+      if (outcome.status === "failed") console.warn("DZN EVENT ANNOUNCEMENT SKIPPED", { reason: outcome.reason });
+    }).catch(() => { console.warn("DZN EVENT ANNOUNCEMENT SKIPPED", { reason: "unexpected_failure" }); }));
+  }
   return json({
     ...result,
     ok: result.task_status !== "failed" && result.task_status !== "timed_out",
