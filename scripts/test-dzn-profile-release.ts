@@ -1,3 +1,4 @@
+import proCommand from "../docs/discord/dzn-pro-command.json";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -17,6 +18,7 @@ const finder = { ...findCommand, id: "123456789012345679", application_id: DZN_H
 const stats = { ...statsCommand, id: "123456789012345681", application_id: DZN_HELP_APP };
 const profile = { ...profileCommand, id: "123456789012345682", application_id: DZN_HELP_APP };
 const events = { ...eventsCommand, id: "123456789012345683", application_id: DZN_HELP_APP };
+const pro = { ...proCommand, id: "123456789012345684", application_id: DZN_HELP_APP };
 const grant = { scope: "applications.commands.update", token_type: "Bearer", access_token: "test-bearer" };
 type Reply = [number, unknown];
 function flow(replies: Reply[], inspectOnly = false) {
@@ -35,6 +37,8 @@ function flow(replies: Reply[], inspectOnly = false) {
     locked: () => sqlite.prepare("SELECT registration_locked AS value FROM discord_find_budget WHERE id=1").get()?.value };
 }
 async function main() {
+  assert.deepEqual(await flow([[200, grant], [200, [help, finder, stats, profile, events, pro]]], true).execute(), { ok: true, changed: false, commandId: profile.id });
+  assert.deepEqual(await flow([[200, grant], [200, [help, finder, stats, profile, events, { ...pro, description: "wrong" }]]], true).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   const success = flow([[200, grant], [200, [help, finder, stats]], [201, profile], [200, profile], [200, [help, finder, stats, profile]]]);
   assert.deepEqual(await success.execute(), { ok: true, changed: true, commandId: profile.id });
   assert.deepEqual(success.calls.map((x) => x.method), ["POST", "GET", "POST", "GET", "GET"]);

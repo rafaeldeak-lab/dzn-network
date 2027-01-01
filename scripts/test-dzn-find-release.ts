@@ -1,3 +1,4 @@
+import proCommand from "../docs/discord/dzn-pro-command.json";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -59,6 +60,9 @@ async function main() {
   assert.deepEqual(await coexist.execute(), { ok: true, changed: false, commandId: finder.id });
   const profile = { ...profileCommand, id: "123456789012345682", application_id: DZN_HELP_APP };
   const events = { ...eventsCommand, id: "123456789012345683", application_id: DZN_HELP_APP };
+  const pro = { ...proCommand, id: "123456789012345684", application_id: DZN_HELP_APP };
+  assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, profile, events, pro]]], true).execute(), { ok: true, changed: false, commandId: finder.id });
+  assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, profile, events, { ...pro, description: "wrong" }]]], true).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, profile, events]]], true).execute(), { ok: true, changed: false, commandId: finder.id });
   assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, profile, { ...events, description: "wrong" }]]], true).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   assert.deepEqual(await flow([[200, grant], [200, [finder, help, stats, profile]]], true).execute(), { ok: true, changed: false, commandId: finder.id });

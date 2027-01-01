@@ -21,6 +21,8 @@ const db = { prepare(query: string) { const stmt = sql.prepare(query); return { 
   async first() { return stmt.get(...values) ?? null; }, async all() { return { success: true, results: stmt.all(...values) }; },
 }; } }; } } as unknown as D1Database;
 async function main() {
+  const command = JSON.parse(readFileSync("docs/discord/dzn-pro-command.json", "utf8"));
+  assert.deepEqual(command, { name: "dzn-pro", type: 1, description: "See your eligible Pro servers in this Discord privately.", integration_types: [0], contexts: [0] });
   const content = await getDiscordProServers(pro, guild, "32", db);
   assert.match(content, /Safe server/); assert.doesNotMatch(content, /Other guild secret|Other owner secret/);
   assert.match(await getDiscordProServers(free, guild, "32", db), /active DZN Pro plan/);
@@ -58,6 +60,24 @@ async function main() {
   assert.equal((await handleDiscordHelp(req({ user: { id: pro } }, guild, wrong), app, publicKey, db)).status, 401);
   assert.equal((await handleDiscordHelp(req({}, guild), app, publicKey, db)).status, 400);
   assert.equal((await handleDiscordHelp(req({ user: { id: pro } }, "bad"), app, publicKey, db)).status, 400);
+  const slash = (member: unknown, guildId: unknown, options?: unknown, signer = key) => {
+    const raw = JSON.stringify({ application_id: app, guild_id: guildId, type: 2, member,
+      data: { type: 1, name: "dzn-pro", options, user: { id: pro }, guild_id: otherGuild } });
+    const ts = String(Math.floor(Date.now() / 1000));
+    return new Request("https://example.test", { method: "POST", headers: { "x-signature-timestamp": ts,
+      "x-signature-ed25519": sign(null, Buffer.from(ts + raw), signer.privateKey).toString("hex") }, body: raw });
+  };
+  const allowedSlash = await handleDiscordHelp(slash({ user: { id: pro }, permissions: "32" }, otherGuild), app, publicKey, db);
+  const slashBody = await allowedSlash.json() as { data: { flags: number; content: string; allowed_mentions: unknown } };
+  assert.equal(slashBody.data.flags, 68); assert.deepEqual(slashBody.data.allowed_mentions, { parse: [] });
+  assert.match(slashBody.data.content, /Other guild secret/); assert.doesNotMatch(slashBody.data.content, /Other owner secret/);
+  const freeSlash = await handleDiscordHelp(slash({ user: { id: free }, permissions: "32" }, guild), app, publicKey, db);
+  assert.match(((await freeSlash.json()) as { data: { content: string } }).data.content, /active DZN Pro plan/);
+  const memberSlash = await handleDiscordHelp(slash({ user: { id: free }, permissions: "0" }, guild), app, publicKey, db);
+  assert.match(((await memberSlash.json()) as { data: { content: string } }).data.content, /permission to manage/);
+  assert.equal((await handleDiscordHelp(slash({ user: { id: pro }, permissions: "32" }, guild, [{ name: "guild_id", value: otherGuild }]), app, publicKey, db)).status, 400);
+  assert.equal((await handleDiscordHelp(slash({ user: { id: pro }, permissions: "32" }, guild, undefined, wrong), app, publicKey, db)).status, 401);
+  assert.equal((await handleDiscordHelp(slash({ user: { id: pro }, permissions: "32" }, null), app, publicKey, db)).status, 400);
   sql.exec("UPDATE discord_find_budget SET hour_used = 60");
   assert.match(await getDiscordProServers(pro, guild, "32", db), /busy/);
   assert.match(await getDiscordProServers(pro, guild, "32"), /temporarily unavailable/);

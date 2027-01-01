@@ -1,3 +1,4 @@
+import { isExpectedDznPro } from "./dzn-pro-command";
 import command from "../../docs/discord/dzn-help-command.json";
 import { isExpectedDznFind } from "./dzn-find-command";
 import { isExpectedDznStats } from "./dzn-stats-command";
@@ -69,8 +70,9 @@ export async function releaseDznHelp({
         const stats = entries.filter((entry) => entry?.name === "dzn-stats");
         const profile = entries.filter((entry) => entry?.name === "dzn-profile");
         const events = entries.filter((entry) => entry?.name === "dzn-events");
-        return help.length <= 1 && finder.length <= (listMode === "global" ? 1 : 0) && stats.length <= (listMode === "global" ? 1 : 0) && profile.length <= (listMode === "global" ? 1 : 0) && events.length <= (listMode === "global" ? 1 : 0) &&
-          help.length + finder.length + stats.length + profile.length + events.length === entries.length && help.every((entry) => isExpected(entry, listMode)) &&
+        const pro = entries.filter((entry) => entry?.name === "dzn-pro");
+        return pro.length <= (listMode === "global" ? 1 : 0) && pro.every((entry) => isExpectedDznPro(entry, DZN_HELP_APP)) && help.length <= 1 && finder.length <= (listMode === "global" ? 1 : 0) && stats.length <= (listMode === "global" ? 1 : 0) && profile.length <= (listMode === "global" ? 1 : 0) && events.length <= (listMode === "global" ? 1 : 0) &&
+          help.length + finder.length + stats.length + profile.length + events.length + pro.length === entries.length && help.every((entry) => isExpected(entry, listMode)) &&
           finder.every((entry) => isExpectedDznFind(entry, DZN_HELP_APP)) && stats.every((entry) => isExpectedDznStats(entry, DZN_HELP_APP)) && profile.every((entry) => isExpectedDznProfile(entry, DZN_HELP_APP)) && events.every((entry) => isExpectedDznEvents(entry, DZN_HELP_APP));
       };
       if (!validList(list, mode) || !validList(otherList, otherMode)) {

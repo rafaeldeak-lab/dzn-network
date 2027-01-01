@@ -1,0 +1,7 @@
+{
+  "name": "dzn-pro",
+  "type": 1,
+  "description": "See your eligible Pro servers in this Discord privately.",
+  "integration_types": [0],
+  "contexts": [0]
+}

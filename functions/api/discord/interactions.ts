@@ -134,7 +134,7 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
     return Response.json({ type: 7, data: { content: guideText[selected], components: guideComponents(selected),
       allowed_mentions: { parse: [] } } }, { headers });
   }
-  if (interaction.type !== 2 || interaction.data?.type !== 1 || !["dzn-help", "dzn-find", "dzn-stats", "dzn-profile", "dzn-events"].includes(interaction.data?.name)) {
+  if (interaction.type !== 2 || interaction.data?.type !== 1 || !["dzn-help", "dzn-find", "dzn-stats", "dzn-profile", "dzn-events", "dzn-pro"].includes(interaction.data?.name)) {
     return new Response(null, { status: 400, headers });
   }
   let content: string;
@@ -150,6 +150,11 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
     const discordId = interaction.member?.user?.id;
     if (!/^\d{17,20}$/.test(typeof discordId === "string" ? discordId : "")) return new Response(null, { status: 400, headers });
     content = await getDiscordPlayerProfile(discordId, db);
+  } else if (interaction.data.name === "dzn-pro") {
+    if (interaction.data.options !== undefined && (!Array.isArray(interaction.data.options) || interaction.data.options.length !== 0)) return new Response(null, { status: 400, headers });
+    const discordId = interaction.member?.user?.id, guildId = interaction.guild_id;
+    if (typeof discordId !== "string" || !/^\d{17,20}$/.test(discordId) || typeof guildId !== "string" || !/^\d{17,20}$/.test(guildId)) return new Response(null, { status: 400, headers });
+    content = await getDiscordProServers(discordId, guildId, interaction.member?.permissions, db);
   } else if (interaction.data.name === "dzn-events") {
     if (interaction.data.options !== undefined && (!Array.isArray(interaction.data.options) || interaction.data.options.length !== 0)) return new Response(null, { status: 400, headers });
     content = await getDiscordPublicEvents(db);

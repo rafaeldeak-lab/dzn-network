@@ -1,3 +1,4 @@
+import proCommand from "../docs/discord/dzn-pro-command.json";
 import assert from "node:assert/strict";
 import { DZN_HELP_APP, releaseDznHelp, removeDznHelpPilot, type HelpReleaseMode } from "../functions/_lib/dzn-help-release";
 import { onRequest } from "../functions/api/owner/discord/release-help";
@@ -42,6 +43,9 @@ async function main() {
   const stats = { ...statsCommand, id: "123456789012345681", application_id: DZN_HELP_APP };
   const profile = { ...profileCommand, id: "123456789012345682", application_id: DZN_HELP_APP };
   const events = { ...eventsCommand, id: "123456789012345683", application_id: DZN_HELP_APP };
+  const pro = { ...proCommand, id: "123456789012345684", application_id: DZN_HELP_APP };
+  assert.equal((await fixture("global", [grant, [200, [finder, scoped("global"), stats, profile, events, pro]], [200, []]], { inspectOnly: true }).execute()).ok, true);
+  assert.deepEqual(await fixture("global", [grant, [200, [finder, scoped("global"), stats, profile, events, { ...pro, description: "wrong" }]], [200, []]], { inspectOnly: true }).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   assert.equal((await fixture("global", [grant, [200, [finder, scoped("global"), stats, profile, events]], [200, []]], { inspectOnly: true }).execute()).ok, true);
   assert.deepEqual(await fixture("global", [grant, [200, [finder, scoped("global"), stats, profile, { ...events, description: "wrong" }]], [200, []]], { inspectOnly: true }).execute(), { ok: false, reason: "COMMAND_CONFLICT" });
   assert.equal((await fixture("global", [grant, [200, [finder, scoped("global"), stats, profile]], [200, []]], { inspectOnly: true }).execute()).ok, true);
