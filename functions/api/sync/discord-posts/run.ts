@@ -2,6 +2,7 @@ import { dispatchQueuedDiscordPostUpdates } from "../../../_lib/discord-posting"
 import { eventAnnouncementDue, publishReadyDiscordEvent } from "../../../_lib/central-discord-events";
 import { publishCentralReleaseUpdates, releaseUpdatesDue } from "../../../_lib/central-discord-release-updates";
 import { publishPrivatePaymentNotice } from "../../../_lib/central-discord-payment-notices";
+import { publishCentralServerNews } from "../../../_lib/central-discord-server-news";
 import { normalizeAutomationCronSource, recordAutomationCronRun } from "../../../_lib/automation";
 import { isCronSecretAuthorized, requireCronSecret } from "../../../_lib/cron-auth";
 import { json, readJson } from "../../../_lib/http";
@@ -23,6 +24,7 @@ type DiscordPostRunHandlers = {
   announce?: typeof publishReadyDiscordEvent;
   publishReleases?: typeof publishCentralReleaseUpdates;
   publishPayments?: typeof publishPrivatePaymentNotice;
+  publishServerNews?: typeof publishCentralServerNews;
   now?: () => Date;
 };
 
@@ -80,6 +82,13 @@ export async function handleDiscordPostRun(
     waitUntil((handlers.publishPayments ?? publishPrivatePaymentNotice)(env).then((outcome) => {
       if (outcome.status === "failed") console.warn("DZN PRIVATE PAYMENT NOTICE SKIPPED", { reason: outcome.reason });
     }).catch(() => { console.warn("DZN PRIVATE PAYMENT NOTICE SKIPPED", { reason: "unexpected_failure" }); }));
+  }
+  if ((env as Env & { DZN_SERVER_NEWS_ENABLED?: string }).DZN_SERVER_NEWS_ENABLED === "true"
+    && body.source === "cloudflare-scheduled" && body.cron === "* * * * *"
+    && releaseTime && releaseUpdatesDue(releaseTime) && typeof waitUntil === "function") {
+    waitUntil((handlers.publishServerNews ?? publishCentralServerNews)(env, { now: releaseTime }).then((outcome) => {
+      if (outcome.status === "failed") console.warn("DZN SERVER NEWS SKIPPED", { reason: outcome.reason });
+    }).catch(() => { console.warn("DZN SERVER NEWS SKIPPED", { reason: "unexpected_failure" }); }));
   }
   return json({
     ...result,

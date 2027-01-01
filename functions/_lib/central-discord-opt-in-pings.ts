@@ -6,6 +6,7 @@ const GUILD = "1504922257481531402";
 const OPTIONS = {
   updates: { id: "1588577384880406712", name: "DZN Updates", channel: "1588570036551950488" },
   events: { id: "1588577478874759258", name: "DZN Events", channel: "1505516532799897650" },
+  serverNews: { id: "1588577574999695411", name: "DZN Server News", channel: "1588570036551950488" },
 } as const;
 type Topic = keyof typeof OPTIONS;
 const MENTION_EVERYONE = BigInt(1) << BigInt(17);
