@@ -5,9 +5,11 @@ import { getDiscordPlayerProfile } from "../../_lib/discord-player-profile";
 import { getDiscordPublicEvents } from "../../_lib/discord-public-events";
 import { getDiscordMemberAccess } from "../../_lib/discord-member-access";
 import { getDiscordProServers } from "../../_lib/discord-pro-servers";
+import { syncCentralMemberRoles } from "../../_lib/central-member-role-sync";
 import type { PagesFunction } from "../../_lib/types";
 
 const MAX_BODY = 64 * 1024;
+const CENTRAL_GUILD = "1504922257481531402";
 const encoder = new TextEncoder();
 const headers = { "cache-control": "no-store" };
 const guideText = {
@@ -61,10 +63,13 @@ function guideComponents(selected: GuidePage) {
   ] }];
 }
 
-export const onRequest: PagesFunction = ({ request, env }) =>
-  handleDiscordHelp(request, env.DZN_DISCORD_INTERACTIONS_APP_ID, env.DZN_DISCORD_INTERACTIONS_PUBLIC_KEY, env.DB);
+export const onRequest: PagesFunction = ({ request, env, waitUntil }) =>
+  handleDiscordHelp(request, env.DZN_DISCORD_INTERACTIONS_APP_ID, env.DZN_DISCORD_INTERACTIONS_PUBLIC_KEY, env.DB,
+    (env as typeof env & { DZN_MEMBER_ROLE_SYNC_ENABLED?: string }).DZN_MEMBER_ROLE_SYNC_ENABLED === "true" && typeof waitUntil === "function"
+      ? (id) => { waitUntil(syncCentralMemberRoles(env, id)); } : undefined);
 
-export async function handleDiscordHelp(request: Request, appId?: string, publicKey?: string, db?: D1Database) {
+export async function handleDiscordHelp(request: Request, appId?: string, publicKey?: string, db?: D1Database,
+  onVerifiedHelpMember?: (discordId: string) => void) {
   if (request.method !== "POST") {
     return new Response(null, { status: 405, headers: { ...headers, allow: "POST" } });
   }
@@ -160,6 +165,13 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
     content = await getDiscordPublicEvents(db);
   } else {
     content = guideText.home;
+  }
+  // A signed /dzn-help interaction in the official guild gives linked users
+  // another opportunity to synchronize after joining. This does not accept
+  // an ID from command options, and the role service retains all its gates.
+  if (interaction.data.name === "dzn-help" && interaction.guild_id === CENTRAL_GUILD &&
+      typeof interaction.member?.user?.id === "string" && /^[1-9]\d{16,19}$/.test(interaction.member.user.id)) {
+    try { onVerifiedHelpMember?.(interaction.member.user.id); } catch { /* Never break the private help response. */ }
   }
   return Response.json({
     type: 4,

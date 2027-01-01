@@ -46,6 +46,16 @@ async function main() {
   assert.equal((await call(signed("not JSON"))).status, 400);
   assert.equal((await call(signed(commandBody.replace("dzn-help", "unknown")))).status, 400);
   assert.equal((await call(signed(commandBody.replace('"type":2', '"type":3')))).status, 400);
+  const syncIds: string[] = [];
+  const memberBody = JSON.stringify({ application_id: app, type: 2, guild_id: "1504922257481531402",
+    data: { name: "dzn-help", type: 1 }, member: { user: { id: "123456789012345679" } } });
+  const checked = (req: Request) => handleDiscordHelp(req, app, publicKey, undefined, (id) => { syncIds.push(id); });
+  assert.equal((await checked(signed(memberBody, 0, wrongKey))).status, 401);
+  assert.equal((await checked(signed(memberBody.replace("1504922257481531402", "123456789012345670")))).status, 200);
+  assert.equal((await checked(signed(memberBody.replace("dzn-help", "unknown")))).status, 400);
+  assert.deepEqual(syncIds, []);
+  assert.equal((await checked(signed(memberBody))).status, 200);
+  assert.deepEqual(syncIds, ["123456789012345679"]);
   for (const raw of ['{"type":1}', JSON.stringify({ application_id: app, type: 1 })]) {
     const ping = await call(signed(raw));
     assert.equal(ping.status, 200);
