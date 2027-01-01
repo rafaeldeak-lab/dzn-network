@@ -1,6 +1,7 @@
 import { dispatchQueuedDiscordPostUpdates } from "../../../_lib/discord-posting";
 import { eventAnnouncementDue, publishReadyDiscordEvent } from "../../../_lib/central-discord-events";
 import { publishCentralReleaseUpdates, releaseUpdatesDue } from "../../../_lib/central-discord-release-updates";
+import { publishPrivatePaymentNotice } from "../../../_lib/central-discord-payment-notices";
 import { normalizeAutomationCronSource, recordAutomationCronRun } from "../../../_lib/automation";
 import { isCronSecretAuthorized, requireCronSecret } from "../../../_lib/cron-auth";
 import { json, readJson } from "../../../_lib/http";
@@ -21,6 +22,7 @@ type DiscordPostRunHandlers = {
   dispatch: typeof dispatchQueuedDiscordPostUpdates;
   announce?: typeof publishReadyDiscordEvent;
   publishReleases?: typeof publishCentralReleaseUpdates;
+  publishPayments?: typeof publishPrivatePaymentNotice;
   now?: () => Date;
 };
 
@@ -71,6 +73,13 @@ export async function handleDiscordPostRun(
     waitUntil((handlers.publishReleases ?? publishCentralReleaseUpdates)(env, { now: releaseTime }).then((outcome) => {
       if (outcome.status === "failed") console.warn("DZN RELEASE ANNOUNCEMENT SKIPPED", { reason: outcome.reason });
     }).catch(() => { console.warn("DZN RELEASE ANNOUNCEMENT SKIPPED", { reason: "unexpected_failure" }); }));
+  }
+  if ((env as Env & { DZN_PRIVATE_PAYMENT_NOTICES_ENABLED?: string }).DZN_PRIVATE_PAYMENT_NOTICES_ENABLED === "true"
+    && body.source === "cloudflare-scheduled" && body.cron === "* * * * *"
+    && releaseTime && releaseUpdatesDue(releaseTime) && typeof waitUntil === "function") {
+    waitUntil((handlers.publishPayments ?? publishPrivatePaymentNotice)(env).then((outcome) => {
+      if (outcome.status === "failed") console.warn("DZN PRIVATE PAYMENT NOTICE SKIPPED", { reason: outcome.reason });
+    }).catch(() => { console.warn("DZN PRIVATE PAYMENT NOTICE SKIPPED", { reason: "unexpected_failure" }); }));
   }
   return json({
     ...result,
