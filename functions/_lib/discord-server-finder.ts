@@ -31,9 +31,9 @@ export function parseServerFinderOptions(value: unknown): Filters | null {
   return filters;
 }
 
-function safeText(value: unknown, fallback: string) {
+function safeText(value: unknown, fallback: string, maxLength = 80) {
   if (typeof value !== "string") return fallback;
-  const clean = value.replace(/[\u0000-\u001f\u007f\u0085\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ").replace(/[@`*_~<>\[\]()|\\]/g, "").trim().slice(0, 80);
+  const clean = value.replace(/[\u0000-\u001f\u007f\u0085\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ").replace(/[@`*_~<>\[\]()|\\]/g, "").trim().slice(0, maxLength);
   return clean || fallback;
 }
 
@@ -92,7 +92,7 @@ export async function findPublicDiscordServers(filters: Filters, db?: D1Database
     const ids = [...new Set(candidates.map((row) => row.linked_server_id)
       .filter((id): id is string => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id)))];
     if (ids.length !== candidates.length) return UNAVAILABLE;
-    const checked = ids.length ? await db.prepare(`SELECT linked_servers.id,
+    const checked = ids.length ? await db.prepare(`SELECT linked_servers.id, linked_servers.public_slug,
       COALESCE(NULLIF(linked_servers.display_name, ''), NULLIF(linked_servers.hostname, ''), linked_servers.server_name, linked_servers.nitrado_service_name) AS server_name,
       COALESCE(NULLIF(linked_servers.server_category, ''), NULLIF(linked_servers.server_mode, ''), linked_servers.server_type) AS server_type,
       linked_servers.platform, linked_servers.public_region_label
@@ -113,12 +113,16 @@ export async function findPublicDiscordServers(filters: Filters, db?: D1Database
         (!filters.region || normalize(row.public_region_label).includes(normalize(filters.region))) ? [{ ...row, platform, server_type: mode }] : [];
     }).slice(0, 5);
     const lines = matches.map((server) => {
-      const name = safeText(formatPublicServerName(typeof server.server_name === "string" ? server.server_name : null), "Unnamed server");
-      const platform = safeText(server.platform, "Platform not listed");
-      const mode = safeText(server.server_type, "Mode not listed");
-      const region = safeText(server.public_region_label, "Region not listed");
+      const name = safeText(formatPublicServerName(typeof server.server_name === "string" ? server.server_name : null), "Unnamed server", 64);
+      const platform = safeText(server.platform, "Not listed", 20);
+      const mode = safeText(server.server_type, "Not listed", 20);
+      const region = safeText(server.public_region_label, "Not listed", 32);
+      // Only use the current visibility-checked row, never a cached slug or an
+      // arbitrary URL. A missing or unsafe slug simply has no profile link.
+      const slug = typeof server.public_slug === "string" && /^[a-z0-9-]{1,90}$/i.test(server.public_slug) ? server.public_slug : null;
+      const profile = slug ? `\n  View profile: <https://dayz-network.com/servers/profile?slug=${encodeURIComponent(slug)}>` : "";
       // Inline code prevents untrusted listing text from becoming clickable links or formatting.
-      return `• \`${name}\` — \`${platform}\` · \`${mode}\` · \`${region}\``;
+      return `• \`${name}\` — \`${platform}\` · \`${mode}\` · \`${region}\`${profile}`;
     });
     return ["**DZN server finder**", `Public directory snapshot from ${new Date(snapshot.generatedAt).toISOString().replace("T", " ").slice(0, 16)} UTC; it may be out of date.`,
       ...(lines.length ? lines : ["No public listings match those filters."]), "Browse and sign in for full details: <https://dayz-network.com/servers>"].join("\n");

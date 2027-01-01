@@ -17,8 +17,8 @@ async function main() {
     await db.prepare("CREATE TABLE public_api_snapshots (snapshot_key TEXT PRIMARY KEY, access_level TEXT NOT NULL, payload_json TEXT NOT NULL, generated_at TEXT NOT NULL)").run();
     await db.prepare(`CREATE TABLE linked_servers (id TEXT PRIMARY KEY, display_name TEXT, hostname TEXT, server_name TEXT,
       nitrado_service_name TEXT, server_category TEXT, server_mode TEXT, server_type TEXT, platform TEXT,
-      public_region_label TEXT, status TEXT, listing_visibility TEXT, lifecycle_status TEXT, merged_into_server_id TEXT)`).run();
-    await db.prepare("INSERT INTO linked_servers (id, server_name, server_type, platform, public_region_label, status) VALUES ('fixture', 'Fixture Server', 'survival', 'Xbox', 'UK', 'live')").run();
+      public_region_label TEXT, status TEXT, listing_visibility TEXT, lifecycle_status TEXT, merged_into_server_id TEXT, public_slug TEXT)`).run();
+    await db.prepare("INSERT INTO linked_servers (id, server_name, server_type, platform, public_region_label, status, public_slug) VALUES ('fixture', 'Fixture Server', 'survival', 'Xbox', 'UK', 'live', 'fixture-server')").run();
     const payload = { ok: true, access_level: "preview", servers: [{ linked_server_id: "fixture", server_name: "Fixture Server", platform: "Xbox", server_type: "survival", public_region_label: "UK" }] };
     await db.prepare("INSERT INTO public_api_snapshots VALUES (?, ?, ?, ?)").bind("servers:preview", "preview", JSON.stringify(payload), new Date().toISOString()).run();
     const raw = JSON.stringify({ application_id: appId, type: 2, data: { type: 1, name: "dzn-find", options: [{ type: 3, name: "platform", value: "Xbox" }] } });
@@ -31,10 +31,10 @@ async function main() {
     const first = await invoke();
     assert.equal(first.status, 200);
     const reply = await first.json() as { data: { flags: number; content: string } };
-    assert.equal(reply.data.flags, 68); assert.match(reply.data.content, /Fixture Server/);
+    assert.equal(reply.data.flags, 68); assert.match(reply.data.content, /Fixture Server/); assert.match(reply.data.content, /slug=fixture-server/);
     await db.prepare("UPDATE linked_servers SET listing_visibility = 'hidden' WHERE id = 'fixture'").run();
     const hidden = await invoke();
-    assert.doesNotMatch((await hidden.json() as { data: { content: string } }).data.content, /Fixture Server/);
+    assert.doesNotMatch((await hidden.json() as { data: { content: string } }).data.content, /Fixture Server|slug=fixture-server/);
     const row = await db.prepare("SELECT day_used, hour_used FROM discord_find_budget WHERE id = 1").first<{ day_used: number; hour_used: number }>();
     assert.deepEqual(row, { day_used: 2, hour_used: 2 });
     const now = new Date().toISOString();
