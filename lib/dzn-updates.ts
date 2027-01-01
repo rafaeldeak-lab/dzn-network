@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-server-news-listing-activity",
+    publishedAt: "2027-01-01",
+    audience: "Everyone",
+    category: "Community",
+    title: "Choose server news alerts in Discord",
+    summary: "Opt into DZN Server News to hear about new public servers, listing updates and bumps in the DZN Discord.",
+    href: "/servers",
+  },
+  {
     id: "discord-pro-server-tools",
     publishedAt: "2027-01-01",
     audience: "Server owners",

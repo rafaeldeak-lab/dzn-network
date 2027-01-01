@@ -3,6 +3,7 @@ import { eventAnnouncementDue, publishReadyDiscordEvent } from "../../../_lib/ce
 import { publishCentralReleaseUpdates, releaseUpdatesDue } from "../../../_lib/central-discord-release-updates";
 import { publishPrivatePaymentNotice } from "../../../_lib/central-discord-payment-notices";
 import { publishCentralServerNews } from "../../../_lib/central-discord-server-news";
+import { publishCentralServerActivity } from "../../../_lib/central-discord-server-activity";
 import { normalizeAutomationCronSource, recordAutomationCronRun } from "../../../_lib/automation";
 import { isCronSecretAuthorized, requireCronSecret } from "../../../_lib/cron-auth";
 import { json, readJson } from "../../../_lib/http";
@@ -25,6 +26,7 @@ type DiscordPostRunHandlers = {
   publishReleases?: typeof publishCentralReleaseUpdates;
   publishPayments?: typeof publishPrivatePaymentNotice;
   publishServerNews?: typeof publishCentralServerNews;
+  publishServerActivity?: typeof publishCentralServerActivity;
   now?: () => Date;
 };
 
@@ -89,6 +91,11 @@ export async function handleDiscordPostRun(
     waitUntil((handlers.publishServerNews ?? publishCentralServerNews)(env, { now: releaseTime }).then((outcome) => {
       if (outcome.status === "failed") console.warn("DZN SERVER NEWS SKIPPED", { reason: outcome.reason });
     }).catch(() => { console.warn("DZN SERVER NEWS SKIPPED", { reason: "unexpected_failure" }); }));
+    if ((env as Env & { DZN_SERVER_ACTIVITY_FROM?: string }).DZN_SERVER_ACTIVITY_FROM) {
+      waitUntil((handlers.publishServerActivity ?? publishCentralServerActivity)(env, { now: releaseTime }).then((outcome) => {
+        if (outcome.status === "failed") console.warn("DZN SERVER ACTIVITY SKIPPED", { reason: outcome.reason });
+      }).catch(() => { console.warn("DZN SERVER ACTIVITY SKIPPED", { reason: "unexpected_failure" }); }));
+    }
   }
   return json({
     ...result,
