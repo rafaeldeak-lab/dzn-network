@@ -1,0 +1,110 @@
+import { verifyDiscordPostingChannel } from "./discord-posting";
+import type { Env } from "./types";
+
+// This destination is the official DZN community's season-events channel.
+export const EVENT_GUILD_ID = "1504922257481531402";
+export const EVENT_CHANNEL_ID = "1505516532799897650";
+const EVENT_TYPE = "central_competitive_event_ready";
+const PREFIX = "central-event-ready:";
+
+type EventEnv = Env & { DZN_EVENT_ANNOUNCEMENTS_DISABLED?: string };
+type ReadyEvent = { id: string; name: string; slug: string; starts_at: string; ends_at: string };
+type Options = { now?: Date; verifyChannel?: typeof verifyDiscordPostingChannel; request?: typeof fetch };
+
+// Require two distinct, approved, same-category competitors with a recent
+// online status. Old, private and merged listings do not qualify. This does
+// not change competition eligibility or automatically create events.
+const READY = `e.visibility = 'public' AND e.status IN ('registration_open','upcoming','full','live')
+  AND julianday(e.starts_at) IS NOT NULL AND julianday(e.ends_at) > julianday(e.starts_at)
+  AND julianday(e.ends_at) > julianday(?)
+  AND (SELECT COUNT(DISTINCT s.id) FROM competitive_event_servers es
+    JOIN linked_servers s ON s.id = es.server_id
+    JOIN server_public_cache c ON c.guild_id = s.guild_id
+    WHERE es.event_id = e.id AND es.approved = 1
+      AND es.category = e.category AND s.server_category = e.category
+      AND s.status = 'live' AND s.lifecycle_status = 'active_live'
+      AND s.listing_visibility = 'public' AND s.merged_into_server_id IS NULL
+      AND s.competitive_enabled = 1 AND c.server_online = 1
+      AND julianday(c.last_status_update_at) BETWEEN julianday(?) - (30.0 / 1440) AND julianday(?)
+  ) >= 2`;
+
+export function eventAnnouncementDue(now: Date) {
+  return Number.isFinite(now.getTime()) && now.getUTCMinutes() < 5;
+}
+
+export async function verifyEventAnnouncementDestination(env: Env, verify: typeof verifyDiscordPostingChannel = verifyDiscordPostingChannel) {
+  try {
+    const channel = await verify(env, EVENT_GUILD_ID, EVENT_CHANNEL_ID);
+    return Boolean(channel && channel.channel_id === EVENT_CHANNEL_ID && channel.channel_type === "text" && channel.permission_source !== "unknown"
+      && channel.can_view && channel.can_send && channel.can_embed && channel.can_read_history && channel.can_post);
+  } catch { return false; }
+}
+
+export async function publishReadyDiscordEvent(env: EventEnv, options: Options = {}) {
+  const now = options.now ?? new Date();
+  if (env.DZN_EVENT_ANNOUNCEMENTS_DISABLED === "true" || !eventAnnouncementDue(now)) return { status: "no_op", reason: "not_due_or_disabled" } as const;
+  const token = env.DISCORD_BOT_TOKEN?.trim().replace(/^Bot\s+/i, "").trim();
+  if (!env.DB || !token) return { status: "failed", reason: "not_configured" } as const;
+  const db = env.DB;
+  const timestamp = now.toISOString();
+  let event: ReadyEvent | null;
+  try {
+    event = await db.prepare(`SELECT e.id, e.name, e.slug, e.starts_at, e.ends_at
+      FROM competitive_events e WHERE ${READY}
+      AND NOT EXISTS (SELECT 1 FROM discord_announcement_posts p WHERE p.dedupe_key = ? || e.id)
+      ORDER BY julianday(e.starts_at), e.id LIMIT 1`).bind(timestamp, timestamp, timestamp, PREFIX).first<ReadyEvent>();
+  } catch {
+    return { status: "failed", reason: "storage_unavailable" } as const;
+  }
+  if (!event) return { status: "no_op", reason: "no_ready_event" } as const;
+  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(event.id) || !/^[a-z0-9-]{1,120}$/.test(event.slug)
+    || typeof event.name !== "string" || event.name.trim().length < 3 || event.name.length > 90) {
+    return { status: "failed", reason: "invalid_event" } as const;
+  }
+  const name = event.name.replace(/[@<>`*_~|\[\]\\]/g, "").replace(/\s+/g, " ").trim();
+  if (name.length < 3) return { status: "failed", reason: "invalid_event" } as const;
+  if (!await verifyEventAnnouncementDestination(env, options.verifyChannel)) return { status: "failed", reason: "destination_not_verified" } as const;
+
+  const key = PREFIX + event.id;
+  try {
+    // Atomic claim repeats readiness in the same database write. A crash or
+    // ambiguous Discord response leaves a durable claim, never an auto-retry.
+    const claim = await db.prepare(`INSERT OR IGNORE INTO discord_announcement_posts
+      (id, event_type, channel_id, dedupe_key, status, created_at, updated_at)
+      SELECT ?, ?, ?, ?, 'claimed', ?, ? FROM competitive_events e WHERE e.id = ?
+        AND e.name = ? AND e.slug = ? AND e.starts_at = ? AND e.ends_at = ? AND ${READY}`)
+      .bind(key, EVENT_TYPE, EVENT_CHANNEL_ID, key, timestamp, timestamp, event.id, event.name, event.slug,
+        event.starts_at, event.ends_at, timestamp, timestamp, timestamp).run();
+    if (!claim.success || (claim.meta.changes !== 0 && claim.meta.changes !== 1)) return { status: "failed", reason: "claim_failed" } as const;
+    if (claim.meta.changes === 0) return { status: "no_op", reason: "already_handled_or_not_ready" } as const;
+  } catch { return { status: "failed", reason: "claim_failed" } as const; }
+
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
+  const nonce = [...hash.slice(0, 12)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  let messageId: string | null = null;
+  let status: "sent" | "failed" | "uncertain" = "uncertain";
+  try {
+    const response = await (options.request ?? fetch)(`https://discord.com/api/v10/channels/${EVENT_CHANNEL_ID}/messages`, {
+      method: "POST", redirect: "manual", signal: AbortSignal.timeout(3000),
+      headers: { authorization: `Bot ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ nonce, enforce_nonce: true, allowed_mentions: { parse: [] }, embeds: [{
+        title: name, url: `https://dayz-network.com/events/${event.slug}`,
+        description: "A public DZN event is ready. Visit the event page for details and participation information.",
+        fields: [{ name: "Starts", value: `<t:${Math.floor(Date.parse(event.starts_at) / 1000)}:F>` }],
+        color: 0x22d3ee, footer: { text: "DZN Network • public event" },
+      }] }),
+    });
+    if (response.ok) {
+      const body = await response.json() as { id?: unknown; channel_id?: unknown };
+      if (typeof body?.id === "string" && /^[1-9][0-9]{16,19}$/.test(body.id) && body.channel_id === EVENT_CHANNEL_ID) {
+        messageId = body.id; status = "sent";
+      }
+    } else if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) status = "failed";
+  } catch { /* A timeout may mean Discord accepted the post. Never retry it. */ }
+  try {
+    const result = await db.prepare(`UPDATE discord_announcement_posts SET status = ?, message_id = ?, failure_reason = ?, updated_at = ?
+      WHERE dedupe_key = ? AND status = 'claimed'`).bind(status, messageId, status === "sent" ? null : "delivery_" + status, new Date().toISOString(), key).run();
+    if (!result.success || result.meta.changes !== 1) return { status: "failed", reason: "receipt_unconfirmed" } as const;
+  } catch { return { status: "failed", reason: "receipt_unconfirmed" } as const; }
+  return status === "sent" ? { status: "sent" } as const : { status: "failed", reason: "delivery_" + status } as const;
+}

@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-ready-event-announcements",
+    publishedAt: "2027-01-01",
+    audience: "Everyone",
+    category: "Community",
+    title: "Ready events in Discord",
+    summary: "Ready public competitions can be announced in the DZN Discord event channel.",
+    href: "/events",
+  },
+  {
     id: "discord-public-events",
     publishedAt: "2026-12-31",
     audience: "Everyone",
