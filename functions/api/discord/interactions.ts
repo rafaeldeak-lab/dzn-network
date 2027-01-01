@@ -4,6 +4,7 @@ import { getDiscordNetworkStats } from "../../_lib/discord-network-stats";
 import { getDiscordPlayerProfile } from "../../_lib/discord-player-profile";
 import { getDiscordPublicEvents } from "../../_lib/discord-public-events";
 import { getDiscordMemberAccess } from "../../_lib/discord-member-access";
+import { getDiscordProServers } from "../../_lib/discord-pro-servers";
 import type { PagesFunction } from "../../_lib/types";
 
 const MAX_BODY = 64 * 1024;
@@ -54,7 +55,10 @@ const guideButtons = { home: "Help", players: "Players", owners: "Server owners"
 function guideComponents(selected: GuidePage) {
   return [{ type: 1, components: (Object.keys(guideButtons) as GuidePage[]).map((page) => ({
     type: 2, style: page === selected ? 1 : 2, label: guideButtons[page], custom_id: `dzn-guide:${page}`,
-  })) }, { type: 1, components: [{ type: 2, style: 2, label: "My account", custom_id: "dzn-account:status" }] }];
+  })) }, { type: 1, components: [
+    { type: 2, style: 2, label: "My account", custom_id: "dzn-account:status" },
+    { type: 2, style: 2, label: "Pro server tools", custom_id: "dzn-pro:servers" },
+  ] }];
 }
 
 export const onRequest: PagesFunction = ({ request, env }) =>
@@ -107,6 +111,12 @@ export async function handleDiscordHelp(request: Request, appId?: string, public
   if (interaction?.application_id !== appId) return new Response(null, { status: 401, headers });
   if (interaction.type === 3) {
     const id = interaction.data?.custom_id;
+    if (interaction.data?.component_type === 2 && id === "dzn-pro:servers") {
+      const discordId = interaction.member?.user?.id, guildId = interaction.guild_id;
+      if (typeof discordId !== "string" || !/^\d{17,20}$/.test(discordId) || typeof guildId !== "string" || !/^\d{17,20}$/.test(guildId)) return new Response(null, { status: 400, headers });
+      const content = await getDiscordProServers(discordId, guildId, interaction.member?.permissions, db);
+      return Response.json({ type: 4, data: { flags: 64 | 4, allowed_mentions: { parse: [] }, content } }, { headers });
+    }
     if (interaction.data?.component_type === 2 && id === "dzn-account:status") {
       const discordId = interaction.member?.user?.id;
       if (typeof discordId !== "string" || !/^\d{17,20}$/.test(discordId)) return new Response(null, { status: 400, headers });
