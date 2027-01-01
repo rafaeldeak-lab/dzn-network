@@ -10,7 +10,8 @@ type NewsEnv = Env & { DZN_SERVER_NEWS_ENABLED?: string; DZN_SERVER_NEWS_FROM?: 
 type Options = { now?: Date; verify?: typeof verifyDiscordPostingChannel; request?: typeof fetch };
 type Listing = { id: string; server_name: string; created_at: string };
 const ELIGIBLE = `s.listing_visibility = 'public' AND s.status = 'live' AND s.lifecycle_status = 'active_live'
-  AND s.merged_into_server_id IS NULL AND julianday(s.created_at) >= julianday(?) AND julianday(s.created_at) <= julianday(?)`;
+  AND s.merged_into_server_id IS NULL AND length(s.id) BETWEEN 1 AND 100 AND s.id NOT GLOB '*[^a-zA-Z0-9_-]*'
+  AND typeof(s.server_name) = 'text' AND julianday(s.created_at) >= julianday(?) AND julianday(s.created_at) <= julianday(?)`;
 
 /** Notify only about newly created public live listings; never replay old listings. */
 export async function publishCentralServerNews(env: NewsEnv, options: Options = {}) {
@@ -27,8 +28,7 @@ export async function publishCentralServerNews(env: NewsEnv, options: Options = 
       AND NOT EXISTS (SELECT 1 FROM discord_announcement_posts p WHERE p.dedupe_key = ? || s.id)
       ORDER BY julianday(s.created_at), s.id LIMIT 1`).bind(start, time, PREFIX).first<Listing>();
     if (!listing) return { status: "no_op", reason: "no_new_listing" } as const;
-    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(listing.id) || typeof listing.server_name !== "string" ||
-        listing.server_name.length > 180 || !listing.server_name.replace(/[@<>`*_~|\[\]\\]/g, "").trim()) return { status: "failed", reason: "invalid_listing" } as const;
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(listing.id) || typeof listing.server_name !== "string") return { status: "failed", reason: "invalid_listing" } as const;
     const channel = await (options.verify ?? verifyDiscordPostingChannel)(env, GUILD, CHANNEL);
     if (!channel || channel.channel_id !== CHANNEL || channel.permission_source === "unknown" || !channel.can_view ||
         !channel.can_send || !channel.can_embed || !channel.can_read_history || !channel.can_post) return { status: "failed", reason: "destination_not_verified" } as const;
@@ -42,7 +42,7 @@ export async function publishCentralServerNews(env: NewsEnv, options: Options = 
       AND NOT EXISTS (SELECT 1 FROM discord_announcement_posts WHERE event_type = ? AND status != 'sent')`)
       .bind(key, TYPE, CHANNEL, key, time, time, listing.id, listing.server_name, listing.created_at, start, time, TYPE).run();
     if (!claim.success || claim.meta.changes !== 1) return { status: "no_op", reason: "claim_conflict_or_listing_changed" } as const;
-    const name = listing.server_name.replace(/[@<>`*_~|\[\]\\]/g, "").replace(/\s+/g, " ").trim();
+    const name = listing.server_name.replace(/[@<>`*_~|\[\]\\]/g, "").replace(/\s+/g, " ").trim().slice(0, 120) || "A DayZ server";
     let status: "sent" | "failed" | "uncertain" = "uncertain", messageId: string | null = null;
     try {
       const response = await request(`https://discord.com/api/v10/channels/${CHANNEL}/messages`, {

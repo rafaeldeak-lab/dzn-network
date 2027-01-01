@@ -46,12 +46,19 @@ async function run() {
   assert.deepEqual((sent as unknown as { allowed_mentions: unknown }).allowed_mentions, { parse: [], roles: [role] });
   assert.doesNotMatch(JSON.stringify((sent as unknown as { embeds: unknown }).embeds), /@everyone|<test>/);
   assert.equal((await publishCentralServerNews(env, options)).reason, "no_new_listing");
+  insert.run("bad/id", "Invalid id", "2027-01-01T03:10:00.000Z", "public", "live", "active_live");
+  insert.run("long", "A".repeat(300), "2027-01-01T03:20:00.000Z", "public", "live", "active_live");
+  assert.equal((await publishCentralServerNews(env, options)).status, "sent");
+  assert.doesNotMatch(JSON.stringify((sent as unknown as { embeds: unknown }).embeds), /A{121}/);
+  insert.run("empty", "@<>[]", "2027-01-01T03:30:00.000Z", "public", "live", "active_live");
+  assert.equal((await publishCentralServerNews(env, options)).status, "sent");
+  assert.match(JSON.stringify((sent as unknown as { embeds: unknown }).embeds), /A DayZ server/);
   insert.run("second", "Second server", "2027-01-01T04:00:00.000Z", "public", "live", "active_live");
   fail = true;
   assert.equal((await publishCentralServerNews(env, options)).reason, "delivery_uncertain");
   fail = false;
   assert.equal((await publishCentralServerNews(env, options)).reason, "previous_delivery_unconfirmed");
-  assert.equal(calls, 2);
+  assert.equal(calls, 4);
   assert.equal((await publishCentralServerNews({ ...env, DZN_SERVER_NEWS_FROM: undefined } as Env, options)).reason, "not_configured");
   console.log("Server news: local SQLite and simulated Discord tested; no live message sent.");
 }
