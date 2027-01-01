@@ -20,6 +20,8 @@ const channel = { channel_id: EVENT_CHANNEL_ID, channel_type: "text", permission
 function fixture() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync("migrations/0056_discord_server_announcements.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0016_automation_cron_runs.sql", "utf8"));
+  sqlite.exec(readFileSync("migrations/0024_cron_run_metrics.sql", "utf8"));
   sqlite.exec(`CREATE TABLE competitive_events (id TEXT, name TEXT, slug TEXT, starts_at TEXT, ends_at TEXT, status TEXT, visibility TEXT, category TEXT);
     CREATE TABLE competitive_event_servers (event_id TEXT, server_id TEXT, category TEXT, approved INTEGER);
     CREATE TABLE linked_servers (id TEXT, guild_id TEXT, server_category TEXT, status TEXT, lifecycle_status TEXT, listing_visibility TEXT, merged_into_server_id TEXT, competitive_enabled INTEGER, is_online INTEGER);
@@ -63,6 +65,31 @@ async function run() {
     assert.equal(sqlite.prepare("SELECT status FROM discord_announcement_posts").get()?.status, "sent");
     assert.equal((await publishReadyDiscordEvent(env, options)).status, "no_op");
     assert.equal(requests.length, 1);
+  });
+  await withFixture(async ({ env, options, requests }) => {
+    const role = "1588577478874759258";
+    const allowed = { ...channel, permission_diagnostics: { ...channel.permission_diagnostics,
+      bot_has_administrator: false, effective_channel_permissions: String(1 << 17) } };
+    const request: typeof fetch = async (input, init) => {
+      if (String(input).endsWith(`/guilds/${EVENT_GUILD_ID}/roles`))
+        return Response.json([{ id: role, name: "DZN Events", managed: false, permissions: "0", mentionable: false }]);
+      return options.request(input, init);
+    };
+    assert.deepEqual(await publishReadyDiscordEvent({ ...env, DZN_DISCORD_OPT_IN_PINGS_ENABLED: "true" },
+      { ...options, verifyChannel: async () => allowed, request }), { status: "sent" });
+    const body = JSON.parse(String(requests[0].body));
+    assert.equal(body.content, `<@&${role}>`);
+    assert.deepEqual(body.allowed_mentions, { parse: [], roles: [role] });
+    assert.ok(!body.embeds[0].title.includes("@"));
+  });
+  await withFixture(async ({ sqlite, env, options, requests }) => {
+    const allowed = { ...channel, permission_diagnostics: { ...channel.permission_diagnostics,
+      bot_has_administrator: false, effective_channel_permissions: String(1 << 17) } };
+    const request: typeof fetch = async () => Response.json([{ id: "1588577478874759258", name: "Wrong role", managed: false, permissions: "0" }]);
+    assert.deepEqual(await publishReadyDiscordEvent({ ...env, DZN_DISCORD_OPT_IN_PINGS_ENABLED: "true" },
+      { ...options, verifyChannel: async () => allowed, request }), { status: "failed", reason: "opt_in_ping_not_verified" });
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM discord_announcement_posts").get()?.n, 0);
+    assert.equal(requests.length, 0);
   });
   await withFixture(async ({ sqlite, env, options, requests }) => {
     sqlite.exec("UPDATE competitive_events SET name='[EU]'");

@@ -1,5 +1,6 @@
 import { dispatchQueuedDiscordPostUpdates } from "../../../_lib/discord-posting";
 import { eventAnnouncementDue, publishReadyDiscordEvent } from "../../../_lib/central-discord-events";
+import { publishCentralReleaseUpdates, releaseUpdatesDue } from "../../../_lib/central-discord-release-updates";
 import { normalizeAutomationCronSource, recordAutomationCronRun } from "../../../_lib/automation";
 import { isCronSecretAuthorized, requireCronSecret } from "../../../_lib/cron-auth";
 import { json, readJson } from "../../../_lib/http";
@@ -13,11 +14,13 @@ type DiscordPostRunBody = {
   mode?: string;
   cron?: string;
   source?: string;
+  scheduled_time?: number;
 };
 
 type DiscordPostRunHandlers = {
   dispatch: typeof dispatchQueuedDiscordPostUpdates;
   announce?: typeof publishReadyDiscordEvent;
+  publishReleases?: typeof publishCentralReleaseUpdates;
   now?: () => Date;
 };
 
@@ -54,12 +57,20 @@ export async function handleDiscordPostRun(
 
   const result = await runDiscordPostDispatch(env, source, startedAt, runOptions, handlers);
   // Piggyback on the existing five-minute worker; no new schedule or paid service.
-  // The runtime clock controls cadence, and failures cannot affect existing posts.
+  // Failures in announcements cannot affect existing post dispatch.
   if (body.source === "cloudflare-scheduled" && body.cron === "* * * * *"
     && eventAnnouncementDue(handlers.now?.() ?? new Date()) && typeof waitUntil === "function") {
     waitUntil((handlers.announce ?? publishReadyDiscordEvent)(env).then((outcome) => {
       if (outcome.status === "failed") console.warn("DZN EVENT ANNOUNCEMENT SKIPPED", { reason: outcome.reason });
     }).catch(() => { console.warn("DZN EVENT ANNOUNCEMENT SKIPPED", { reason: "unexpected_failure" }); }));
+  }
+  const releaseTime = scheduledReleaseTime(body.scheduled_time, handlers.now?.() ?? new Date());
+  if ((env as Env & { DZN_DISCORD_RELEASE_UPDATES_ENABLED?: string }).DZN_DISCORD_RELEASE_UPDATES_ENABLED === "true"
+    && body.source === "cloudflare-scheduled" && body.cron === "* * * * *"
+    && releaseTime && releaseUpdatesDue(releaseTime) && typeof waitUntil === "function") {
+    waitUntil((handlers.publishReleases ?? publishCentralReleaseUpdates)(env, { now: releaseTime }).then((outcome) => {
+      if (outcome.status === "failed") console.warn("DZN RELEASE ANNOUNCEMENT SKIPPED", { reason: outcome.reason });
+    }).catch(() => { console.warn("DZN RELEASE ANNOUNCEMENT SKIPPED", { reason: "unexpected_failure" }); }));
   }
   return json({
     ...result,
@@ -69,6 +80,16 @@ export async function handleDiscordPostRun(
     cron: typeof body.cron === "string" && body.cron.trim() ? body.cron.trim().slice(0, 80) : null,
     mode: typeof body.mode === "string" && body.mode.trim() ? body.mode.trim().slice(0, 80) : "single_bounded",
   });
+}
+
+// Use the Worker's scheduled tick, not the time the network request happens
+// to arrive. Refuse old or future requests so replay cannot initiate a digest.
+function scheduledReleaseTime(value: unknown, now: Date): Date | null {
+  const current = now.getTime();
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || !Number.isFinite(current) ||
+      value > current + 60_000 || current - value > 120_000) return null;
+  const scheduled = new Date(value);
+  return Number.isFinite(scheduled.getTime()) ? scheduled : null;
 }
 
 async function runDiscordPostDispatch(
