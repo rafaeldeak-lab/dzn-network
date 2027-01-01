@@ -57,7 +57,9 @@ export const onRequestPost: PagesFunction = async ({ env, request }) => {
   const component = request.headers.get("x-dzn-autopilot-component");
   if (!(component === "runner" || component === "watchdog")) return json({ error: "unauthorized" }, { status: 401 });
   if (!env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET || !env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET
-    || env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET === env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET) {
+    || env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET === env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET
+    || (env.DZN_AUTOPILOT_BROKER_STATUS_SECRET && (env.DZN_AUTOPILOT_BROKER_STATUS_SECRET === env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET
+      || env.DZN_AUTOPILOT_BROKER_STATUS_SECRET === env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET))) {
     return json({ error: "unauthorized" }, { status: 401 });
   }
   const expected = component === "runner" ? env.DZN_AUTOPILOT_RUNNER_STATUS_SECRET : env.DZN_AUTOPILOT_WATCHDOG_STATUS_SECRET;
