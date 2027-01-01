@@ -81,3 +81,12 @@ Run four actual invocations, covering desktop and mobile where possible. Record 
 Verify scope and exact ID before removing only the command created by that release. Re-read the affected command list after removal. Restore a prior endpoint only if changed for this release and safe to restore. Do not bulk-overwrite commands, reset the bot, change installs or touch scheduled alerts.
 
 References: [Discord interactions](https://docs.discord.com/developers/interactions/overview), [application commands and permissions](https://docs.discord.com/developers/interactions/application-commands), [App Directory](https://support-dev.discord.com/hc/en-us/articles/9506257727255-App-Directory-Intro).
+# Pro command candidate
+
+`dzn-pro-command.json` describes a guild-only `/dzn-pro` command. The handler
+uses the signed Discord caller and current guild, checks the caller's current
+server-management permission and active DZN Pro entitlement, and returns only
+that owner's servers connected to the current guild in a private reply. It does
+not assign roles. This definition does not register the command or make it live;
+registration must first preserve the existing commands and pass the guarded
+release and real-user checks.
