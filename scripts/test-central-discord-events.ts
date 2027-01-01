@@ -22,12 +22,12 @@ function fixture() {
   sqlite.exec(readFileSync("migrations/0056_discord_server_announcements.sql", "utf8"));
   sqlite.exec(`CREATE TABLE competitive_events (id TEXT, name TEXT, slug TEXT, starts_at TEXT, ends_at TEXT, status TEXT, visibility TEXT, category TEXT);
     CREATE TABLE competitive_event_servers (event_id TEXT, server_id TEXT, category TEXT, approved INTEGER);
-    CREATE TABLE linked_servers (id TEXT, guild_id TEXT, server_category TEXT, status TEXT, lifecycle_status TEXT, listing_visibility TEXT, merged_into_server_id TEXT, competitive_enabled INTEGER);
-    CREATE TABLE server_public_cache (guild_id TEXT, server_online INTEGER, last_status_update_at TEXT);
+    CREATE TABLE linked_servers (id TEXT, guild_id TEXT, server_category TEXT, status TEXT, lifecycle_status TEXT, listing_visibility TEXT, merged_into_server_id TEXT, competitive_enabled INTEGER, is_online INTEGER);
+    CREATE TABLE dzn_server_status_evidence (server_id TEXT, server_status_confirmed_at TEXT);
     INSERT INTO competitive_events VALUES ('event-1', 'Survivor Cup @everyone', 'survivor-cup', '2027-01-01T19:00:00Z', '2027-01-01T21:00:00Z', 'registration_open', 'public', 'survival');
     INSERT INTO competitive_event_servers VALUES ('event-1','server-1','survival',1),('event-1','server-2','survival',1);
-    INSERT INTO linked_servers VALUES ('server-1','guild-1','survival','live','active_live','public',NULL,1),('server-2','guild-2','survival','live','active_live','public',NULL,1);
-    INSERT INTO server_public_cache VALUES ('guild-1',1,'2026-12-31T18:00:00Z'),('guild-2',1,'2026-12-31T18:00:00Z');`);
+    INSERT INTO linked_servers VALUES ('server-1','guild-1','survival','live','active_live','public',NULL,1,1),('server-2','guild-2','survival','live','active_live','public',NULL,1,1);
+    INSERT INTO dzn_server_status_evidence VALUES ('server-1','2026-12-31T18:00:00Z'),('server-2','2026-12-31T18:00:00Z');`);
   const db = { prepare(sql: string) { const statement = sqlite.prepare(sql); return { bind(...args: unknown[]) { return {
     async first() { return statement.get(...args) ?? null; },
     async run() { return { success: true, meta: { changes: Number(statement.run(...args).changes) } }; },
@@ -71,8 +71,9 @@ async function run() {
     "UPDATE linked_servers SET server_category='deathmatch' WHERE id='server-2'",
     "UPDATE linked_servers SET lifecycle_status='legacy_offline' WHERE id='server-2'",
     "UPDATE linked_servers SET listing_visibility='private' WHERE id='server-2'",
-    "UPDATE server_public_cache SET server_online=0 WHERE guild_id='guild-2'",
-    "UPDATE server_public_cache SET last_status_update_at='2026-12-30T18:00:00Z' WHERE guild_id='guild-2'",
+    "UPDATE linked_servers SET is_online=0 WHERE id='server-2'",
+    "UPDATE dzn_server_status_evidence SET server_status_confirmed_at='2026-12-30T18:00:00Z' WHERE server_id='server-2'",
+    "DELETE FROM dzn_server_status_evidence WHERE server_id='server-2'",
   ];
   for (const mutation of mutations) await withFixture(async ({ sqlite, env, options, requests }) => {
     sqlite.exec(mutation); assert.equal((await publishReadyDiscordEvent(env, options)).status, "no_op", mutation);

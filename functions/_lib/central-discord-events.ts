@@ -19,13 +19,13 @@ const READY = `e.visibility = 'public' AND e.status IN ('registration_open','upc
   AND julianday(e.ends_at) > julianday(?)
   AND (SELECT COUNT(DISTINCT s.id) FROM competitive_event_servers es
     JOIN linked_servers s ON s.id = es.server_id
-    JOIN server_public_cache c ON c.guild_id = s.guild_id
+    JOIN dzn_server_status_evidence c ON c.server_id = s.id
     WHERE es.event_id = e.id AND es.approved = 1
       AND es.category = e.category AND s.server_category = e.category
       AND s.status = 'live' AND s.lifecycle_status = 'active_live'
       AND s.listing_visibility = 'public' AND s.merged_into_server_id IS NULL
-      AND s.competitive_enabled = 1 AND c.server_online = 1
-      AND julianday(c.last_status_update_at) BETWEEN julianday(?) - (30.0 / 1440) AND julianday(?)
+      AND s.competitive_enabled = 1 AND s.is_online = 1
+      AND julianday(c.server_status_confirmed_at) BETWEEN julianday(?) - (15.0 / 1440) AND julianday(?)
   ) >= 2`;
 
 export function eventAnnouncementDue(now: Date) {
