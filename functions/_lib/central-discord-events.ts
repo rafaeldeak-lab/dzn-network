@@ -15,6 +15,9 @@ type Options = { now?: Date; verifyChannel?: typeof verifyDiscordPostingChannel;
 // online status. Old, private and merged listings do not qualify. This does
 // not change competition eligibility or automatically create events.
 const READY = `e.visibility = 'public' AND e.status IN ('registration_open','upcoming','full','live')
+  AND length(e.id) BETWEEN 1 AND 100 AND e.id NOT GLOB '*[^a-zA-Z0-9_-]*'
+  AND length(e.slug) BETWEEN 1 AND 120 AND e.slug NOT GLOB '*[^a-z0-9-]*'
+  AND length(e.name) BETWEEN 3 AND 90
   AND julianday(e.starts_at) IS NOT NULL AND julianday(e.ends_at) > julianday(e.starts_at)
   AND julianday(e.ends_at) > julianday(?)
   AND (SELECT COUNT(DISTINCT s.id) FROM competitive_event_servers es
@@ -58,11 +61,10 @@ export async function publishReadyDiscordEvent(env: EventEnv, options: Options =
   }
   if (!event) return { status: "no_op", reason: "no_ready_event" } as const;
   if (!/^[a-zA-Z0-9_-]{1,100}$/.test(event.id) || !/^[a-z0-9-]{1,120}$/.test(event.slug)
-    || typeof event.name !== "string" || event.name.trim().length < 3 || event.name.length > 90) {
+    || typeof event.name !== "string" || event.name.length < 3 || event.name.length > 90) {
     return { status: "failed", reason: "invalid_event" } as const;
   }
-  const name = event.name.replace(/[@<>`*_~|\[\]\\]/g, "").replace(/\s+/g, " ").trim();
-  if (name.length < 3) return { status: "failed", reason: "invalid_event" } as const;
+  const name = event.name.replace(/[@<>`*_~|\[\]\\]/g, "").replace(/\s+/g, " ").trim() || "DZN event";
   if (!await verifyEventAnnouncementDestination(env, options.verifyChannel)) return { status: "failed", reason: "destination_not_verified" } as const;
 
   const key = PREFIX + event.id;

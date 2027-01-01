@@ -64,6 +64,17 @@ async function run() {
     assert.equal((await publishReadyDiscordEvent(env, options)).status, "no_op");
     assert.equal(requests.length, 1);
   });
+  await withFixture(async ({ sqlite, env, options, requests }) => {
+    sqlite.exec("UPDATE competitive_events SET name='[EU]'");
+    assert.equal((await publishReadyDiscordEvent(env, options)).status, "sent");
+    assert.equal(JSON.parse(String(requests[0].body)).embeds[0].title, "EU");
+  });
+  await withFixture(async ({ sqlite, env, options, requests }) => {
+    sqlite.exec(`INSERT INTO competitive_events VALUES ('bad-id!','Bad event','bad-event','2026-12-31T19:00:00Z','2027-01-01T21:00:00Z','registration_open','public','survival');
+      INSERT INTO competitive_event_servers VALUES ('bad-id!','server-1','survival',1),('bad-id!','server-2','survival',1);`);
+    assert.equal((await publishReadyDiscordEvent(env, options)).status, "sent");
+    assert.match(String(requests[0].body), /Survivor Cup/);
+  });
   const mutations = [
     "UPDATE competitive_events SET visibility='private'", "UPDATE competitive_events SET status='draft'",
     "UPDATE competitive_events SET ends_at='2026-01-01'", "UPDATE competitive_events SET starts_at=NULL",
