@@ -40,9 +40,16 @@ const guideText = {
     "For help with your account or server, visit <https://dayz-network.com/community> or the DZN Discord.",
     "Never post passwords, payment details or access tokens in Discord.",
   ].join("\n"),
+  faq: [
+    "**Common questions**",
+    "**Do players pay to use the Player Hub?** No. Player access is free: <https://dayz-network.com/player>.",
+    "**Why is a server or result missing?** It may be private, unavailable or not yet updated. Check <https://dayz-network.com/servers>.",
+    "**Why is an event missing?** Only public live and upcoming events appear in `/dzn-events`.",
+    "**Need account or payment help?** Ask the DZN support team via <https://dayz-network.com/community>. Keep payment details, passwords and tokens private.",
+  ].join("\n"),
 } as const;
 type GuidePage = keyof typeof guideText;
-const guideButtons = { home: "Help", players: "Players", owners: "Server owners", events: "Events & support" } as const;
+const guideButtons = { home: "Help", players: "Players", owners: "Server owners", events: "Events", faq: "Common questions" } as const;
 function guideComponents(selected: GuidePage) {
   return [{ type: 1, components: (Object.keys(guideButtons) as GuidePage[]).map((page) => ({
     type: 2, style: page === selected ? 1 : 2, label: guideButtons[page], custom_id: `dzn-guide:${page}`,

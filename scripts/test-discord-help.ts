@@ -67,12 +67,12 @@ async function main() {
   assert.equal(body.data.components.length, 1);
   assert.equal(body.data.components[0].type, 1);
   assert.deepEqual(body.data.components[0].components.map((button) => button.custom_id), [
-    "dzn-guide:home", "dzn-guide:players", "dzn-guide:owners", "dzn-guide:events",
+    "dzn-guide:home", "dzn-guide:players", "dzn-guide:owners", "dzn-guide:events", "dzn-guide:faq",
   ]);
   assert.ok(body.data.components[0].components.every((button) => button.type === 2));
   assert.doesNotMatch(JSON.stringify(body), /do-not-echo|@everyone|member|123456789012345678/);
   for (const [page, expected] of [["home", /DZN Network help/], ["players", /\/dzn-find/],
-    ["owners", /dayz-network\.com\/setup/], ["events", /\/dzn-events/]] as const) {
+    ["owners", /dayz-network\.com\/setup/], ["events", /\/dzn-events/], ["faq", /Common questions/]] as const) {
     const raw = JSON.stringify({ application_id: app, type: 3, data: { component_type: 2, custom_id: `dzn-guide:${page}` },
       token: "do-not-echo", member: { nick: "@everyone" } });
     const result = await call(signed(raw));
