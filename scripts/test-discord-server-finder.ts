@@ -34,7 +34,7 @@ function database() {
   sqlite.exec("CREATE TABLE public_api_snapshots (snapshot_key TEXT PRIMARY KEY, access_level TEXT NOT NULL, payload_json TEXT NOT NULL, generated_at TEXT NOT NULL)");
   sqlite.exec(`CREATE TABLE linked_servers (id TEXT PRIMARY KEY, display_name TEXT, hostname TEXT, server_name TEXT,
     nitrado_service_name TEXT, server_category TEXT, server_mode TEXT, server_type TEXT, platform TEXT,
-    public_region_label TEXT, status TEXT, listing_visibility TEXT, lifecycle_status TEXT, merged_into_server_id TEXT)`);
+    public_region_label TEXT, status TEXT, listing_visibility TEXT, lifecycle_status TEXT, merged_into_server_id TEXT, public_slug TEXT)`);
   for (const row of fixture.servers) sqlite.prepare("INSERT INTO linked_servers (id, server_name, server_type, platform, public_region_label, status) VALUES (?, ?, ?, ?, ?, 'live')")
     .run(row.linked_server_id, row.server_name, row.server_type, row.platform, row.public_region_label);
   let reads = 0;
@@ -57,15 +57,24 @@ function database() {
 async function main() {
   const test = database();
   test.snapshot();
+  test.sqlite.prepare("UPDATE linked_servers SET public_slug = ? WHERE id = ?").run("north-current", "north");
   const found = await findPublicDiscordServers({ platform: "Xbox", mode: "survival", region: "uk" }, test.db, time);
   assert.match(found, /`North everyone one`/);
+  assert.match(found, /https:\/\/dayz-network\.com\/servers\/profile\?slug=north-current/);
   assert.doesNotMatch(found, /@everyone|South|\*\*one\*\*|\u202e/);
   assert.match(found, /snapshot from 2026-12-31 12:34 UTC/);
   test.sqlite.prepare("UPDATE linked_servers SET listing_visibility = 'hidden' WHERE id = ?").run("north");
-  assert.doesNotMatch(await findPublicDiscordServers({}, test.db, time), /North/);
+  const hidden = await findPublicDiscordServers({}, test.db, time);
+  assert.doesNotMatch(hidden, /North|north-current/);
   test.sqlite.prepare("UPDATE linked_servers SET listing_visibility = 'public', server_name = ? WHERE id = ?").run("Current name https://example.com", "north");
   const renamed = await findPublicDiscordServers({}, test.db, time);
   assert.match(renamed, /Current name/); assert.doesNotMatch(renamed, /North|example\.com/);
+  test.sqlite.prepare("UPDATE linked_servers SET public_slug = ? WHERE id = ?").run("https://evil.test/path", "north");
+  const unsafeSlug = await findPublicDiscordServers({}, test.db, time);
+  assert.match(unsafeSlug, /Current name/); assert.doesNotMatch(unsafeSlug, /evil\.test|north-current/);
+  test.sqlite.prepare("UPDATE linked_servers SET public_slug = ? WHERE id = ?").run("north-new", "north");
+  const reslugged = await findPublicDiscordServers({}, test.db, time);
+  assert.match(reslugged, /slug=north-new/); assert.doesNotMatch(reslugged, /north-current/);
   test.sqlite.prepare("UPDATE linked_servers SET merged_into_server_id = ? WHERE id = ?").run("other", "north");
   assert.doesNotMatch(await findPublicDiscordServers({}, test.db, time), /Current name/);
   assert.match(await findPublicDiscordServers({ region: "nowhere" }, test.db, time), /No public listings match/);
@@ -88,6 +97,18 @@ async function main() {
   const visibilityUnavailable = database(); visibilityUnavailable.snapshot(); visibilityUnavailable.sqlite.exec("DROP TABLE linked_servers");
   assert.match(await findPublicDiscordServers({}, visibilityUnavailable.db, time), /temporarily unavailable/);
   assert.match(await findPublicDiscordServers({}, {} as D1Database, time), /temporarily unavailable/);
+
+  const bounded = database();
+  const largeRows = Array.from({ length: 5 }, (_, index) => ({ linked_server_id: `long${index}`, public_slug: "cached-should-not-be-used" }));
+  for (const [index, row] of largeRows.entries()) {
+    bounded.sqlite.prepare("INSERT INTO linked_servers (id, server_name, server_type, platform, public_region_label, status, public_slug) VALUES (?, ?, ?, ?, ?, 'live', ?)")
+      .run(row.linked_server_id, "N".repeat(200), "M".repeat(200), "Xbox", "R".repeat(200), `${index}${"a".repeat(89)}`);
+  }
+  bounded.snapshot({ ok: true, access_level: "preview", servers: largeRows });
+  const longReply = await findPublicDiscordServers({}, bounded.db, time);
+  assert.equal((longReply.match(/View profile:/g) ?? []).length, 5);
+  assert.ok(longReply.length <= 2000, "Discord messages must fit the interaction limit");
+  assert.doesNotMatch(longReply, /cached-should-not-be-used/);
 
   // Concurrent calls share a single durable SQLite budget: rejected calls never read the directory.
   const concurrent = database(); concurrent.snapshot();

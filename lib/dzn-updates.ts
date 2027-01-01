@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-finder-server-links",
+    publishedAt: "2027-01-01",
+    audience: "Everyone",
+    category: "Community",
+    title: "Open server profiles from Discord",
+    summary: "Use /dzn-find to open available public server profiles directly from your private results.",
+    href: "/servers",
+  },
+  {
     id: "discord-ready-event-announcements",
     publishedAt: "2027-01-01",
     audience: "Everyone",
