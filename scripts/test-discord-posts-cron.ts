@@ -9,6 +9,7 @@ import {
 import {
   createPostingDeliveryIdentityForTest,
   discordPostingContentForTest,
+  discordPostingPayloadForTest,
   createTestPostDeliveryIdentityForTest,
   fetchDiscordRequestForTest,
   sendDiscordBotMessageForTest,
@@ -217,6 +218,24 @@ async function run() {
     }
     assert.equal(discordPostingContentForTest("basic_status_embed", null, "starter"), null);
     assert.equal(discordPostingContentForTest("admin_logs_embed", stableServerState, "pro"), null);
+    const oldStatus = discordPostingPayloadForTest("basic_status_embed", {
+      ...stableServerState, last_status_update_at: "2020-01-01T00:00:00.000Z",
+    }, "starter").embeds[0].description;
+    assert.match(oldStatus, /Last checked: <t:1577836800:R>/);
+    assert.doesNotMatch(oldStatus, /Data freshness: Fresh/);
+    for (const invalid of ["not-a-date", "2999-01-01T00:00:00.000Z"]) {
+      const result = discordPostingPayloadForTest("basic_status_embed", {
+        ...stableServerState, last_status_update_at: invalid,
+      }, "starter").embeds[0].description;
+      assert.match(result, /Last checked: unavailable/);
+      assert.match(result, /Last reported status: unknown/);
+      assert.match(result, /Last reported players: unknown/);
+    }
+    const missingAdm = discordPostingPayloadForTest("admin_logs_embed", {
+      ...stableServerState, last_adm_update_at: null,
+    }, "pro").embeds[0].description;
+    assert.match(missingAdm, /Last checked: unavailable/);
+    assert.doesNotMatch(missingAdm, /No new admin log events/);
     const firstIdentity = await createPostingDeliveryIdentityForTest(stableDestination, stableServerState, "pro");
     const retryIdentity = await createPostingDeliveryIdentityForTest(stableDestination, { ...stableServerState }, "pro");
     assert.equal(firstIdentity, retryIdentity, "A retry must keep the same nonce identity when only render time changes.");
