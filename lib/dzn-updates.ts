@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-pro-server-tools",
+    publishedAt: "2027-01-01",
+    audience: "Server owners",
+    category: "Community",
+    title: "Check your Pro servers in Discord",
+    summary: "Pro owners can privately check which of their DZN servers are connected to the current Discord server from /dzn-help.",
+    href: "/dashboard",
+  },
+  {
     id: "discord-private-account-check",
     publishedAt: "2027-01-01",
     audience: "Everyone",

@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { getDiscordProServers } from "../functions/_lib/discord-pro-servers";
+import { handleDiscordHelp } from "../functions/api/discord/interactions";
+
+const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
+const sql = new DatabaseSync(":memory:");
+sql.exec(readFileSync("migrations/0128_discord_find_budget.sql", "utf8"));
+sql.exec(`CREATE TABLE users (id TEXT, discord_id TEXT); CREATE TABLE owner_billing_accounts (discord_user_id TEXT, plan_key TEXT, plan_status TEXT);
+  CREATE TABLE discord_guilds (id TEXT, guild_id TEXT, owner_user_id TEXT);
+  CREATE TABLE linked_servers (id TEXT, user_id TEXT, guild_id TEXT, discord_guild_id TEXT, server_name TEXT, status TEXT, merged_into_server_id TEXT);`);
+const pro = "123456789012345671", free = "123456789012345672", guild = "123456789012345673", otherGuild = "123456789012345674";
+sql.prepare("INSERT INTO users VALUES (?, ?), (?, ?)").run("u1", pro, "u2", free);
+sql.prepare("INSERT INTO owner_billing_accounts VALUES (?, 'pro', 'active'), (?, 'free', 'free')").run(pro, free);
+sql.prepare("INSERT INTO discord_guilds VALUES ('g1', ?, 'u1'), ('g2', ?, 'u1'), ('g3', ?, 'u2')").run(guild, otherGuild, guild);
+sql.prepare("INSERT INTO linked_servers VALUES (?, ?, ?, ?, ?, 'active', NULL), (?, ?, ?, ?, ?, 'active', NULL), (?, ?, ?, ?, ?, 'active', NULL)")
+  .run("s1", "u1", guild, "g1", "Safe server", "s2", "u1", otherGuild, "g2", "Other guild secret", "s3", "u2", guild, "g3", "Other owner secret");
+const db = { prepare(query: string) { const stmt = sql.prepare(query); return { bind(...values: unknown[]) { return {
+  async first() { return stmt.get(...values) ?? null; }, async all() { return { success: true, results: stmt.all(...values) }; },
+}; } }; } } as unknown as D1Database;
+async function main() {
+  const content = await getDiscordProServers(pro, guild, "32", db);
+  assert.match(content, /Safe server/); assert.doesNotMatch(content, /Other guild secret|Other owner secret/);
+  assert.match(await getDiscordProServers(free, guild, "32", db), /active DZN Pro plan/);
+  assert.doesNotMatch(await getDiscordProServers(free, guild, "32", db), /Other owner secret/);
+  assert.match(await getDiscordProServers(pro, guild, "0", db), /permission to manage/);
+  assert.match(await getDiscordProServers(pro, guild, "invalid", db), /temporarily unavailable/);
+  sql.prepare("UPDATE linked_servers SET discord_guild_id='g2' WHERE id='s1'").run();
+  assert.match(await getDiscordProServers(pro, guild, "32", db), /No server owned/);
+  sql.prepare("UPDATE linked_servers SET discord_guild_id='g1' WHERE id='s1'").run();
+  assert.match(await getDiscordProServers(pro, "123456789012345675", "32", db), /No server owned/);
+  sql.prepare("UPDATE owner_billing_accounts SET plan_status = 'canceled' WHERE discord_user_id = ?").run(pro);
+  assert.match(await getDiscordProServers(pro, guild, "32", db), /active DZN Pro plan/);
+  sql.prepare("UPDATE owner_billing_accounts SET plan_status = 'active' WHERE discord_user_id = ?").run(pro);
+  sql.prepare("UPDATE linked_servers SET status='suspended' WHERE id='s1'").run();
+  assert.match(await getDiscordProServers(pro, guild, "32", db), /No server owned/);
+  sql.prepare("UPDATE linked_servers SET status='active', server_name='@everyone <script>' WHERE id='s1'").run();
+  const safe = await getDiscordProServers(pro, guild, "32", db); assert.doesNotMatch(safe, /@everyone|<script>/);
+  const key = generateKeyPairSync("ed25519"), wrong = generateKeyPairSync("ed25519"), app = "123456789012345676";
+  const publicKey = key.publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
+  const req = (member: unknown, guildId: unknown, signer = key) => {
+    const raw = JSON.stringify({ application_id: app, guild_id: guildId, type: 3, member,
+      data: { component_type: 2, custom_id: "dzn-pro:servers", user: { id: pro }, guild_id: otherGuild } });
+    const ts = String(Math.floor(Date.now() / 1000));
+    return new Request("https://example.test", { method: "POST", headers: { "x-signature-timestamp": ts,
+      "x-signature-ed25519": sign(null, Buffer.from(ts + raw), signer.privateKey).toString("hex") }, body: raw });
+  };
+  const response = await handleDiscordHelp(req({ user: { id: free }, permissions: "32" }, guild), app, publicKey, db);
+  const body = await response.json() as { type: number; data: { flags: number; content: string; allowed_mentions: unknown } };
+  assert.equal(body.type, 4); assert.equal(body.data.flags, 68); assert.deepEqual(body.data.allowed_mentions, { parse: [] });
+  assert.match(body.data.content, /active DZN Pro plan/); assert.doesNotMatch(body.data.content, /Safe server|Other guild secret/);
+  const ownResponse = await handleDiscordHelp(req({ user: { id: pro }, permissions: "32" }, otherGuild), app, publicKey, db);
+  const ownBody = await ownResponse.json() as { data: { flags: number; content: string } };
+  assert.equal(ownBody.data.flags, 68); assert.match(ownBody.data.content, /Other guild secret/);
+  assert.doesNotMatch(ownBody.data.content, /script|Other owner secret/);
+  assert.equal((await handleDiscordHelp(req({ user: { id: pro } }, guild, wrong), app, publicKey, db)).status, 401);
+  assert.equal((await handleDiscordHelp(req({}, guild), app, publicKey, db)).status, 400);
+  assert.equal((await handleDiscordHelp(req({ user: { id: pro } }, "bad"), app, publicKey, db)).status, 400);
+  sql.exec("UPDATE discord_find_budget SET hour_used = 60");
+  assert.match(await getDiscordProServers(pro, guild, "32", db), /busy/);
+  assert.match(await getDiscordProServers(pro, guild, "32"), /temporarily unavailable/);
+  console.log("Discord Pro servers: plan, owner, guild, privacy and budget boundaries passed.");
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });
