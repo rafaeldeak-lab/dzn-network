@@ -1,4 +1,5 @@
 import { verifyDiscordPostingChannel } from "./discord-posting";
+import { verifiedOptInPing } from "./central-discord-opt-in-pings";
 import type { Env } from "./types";
 
 // This destination is the official DZN community's season-events channel.
@@ -7,7 +8,7 @@ export const EVENT_CHANNEL_ID = "1505516532799897650";
 const EVENT_TYPE = "central_competitive_event_ready";
 const PREFIX = "central-event-ready:";
 
-type EventEnv = Env & { DZN_EVENT_ANNOUNCEMENTS_DISABLED?: string };
+type EventEnv = Env & { DZN_EVENT_ANNOUNCEMENTS_DISABLED?: string; DZN_DISCORD_OPT_IN_PINGS_ENABLED?: string };
 type ReadyEvent = { id: string; name: string; slug: string; starts_at: string; ends_at: string };
 type Options = { now?: Date; verifyChannel?: typeof verifyDiscordPostingChannel; request?: typeof fetch };
 
@@ -65,7 +66,13 @@ export async function publishReadyDiscordEvent(env: EventEnv, options: Options =
     return { status: "failed", reason: "invalid_event" } as const;
   }
   const name = event.name.replace(/[@<>`*_~|\[\]\\]/g, "").replace(/\s+/g, " ").trim() || "DZN event";
-  if (!await verifyEventAnnouncementDestination(env, options.verifyChannel)) return { status: "failed", reason: "destination_not_verified" } as const;
+  let channel;
+  try { channel = await (options.verifyChannel ?? verifyDiscordPostingChannel)(env, EVENT_GUILD_ID, EVENT_CHANNEL_ID); }
+  catch { return { status: "failed", reason: "destination_not_verified" } as const; }
+  if (!channel || !await verifyEventAnnouncementDestination(env, async () => channel)) return { status: "failed", reason: "destination_not_verified" } as const;
+  const pingRole = env.DZN_DISCORD_OPT_IN_PINGS_ENABLED === "true"
+    ? await verifiedOptInPing("events", token, channel, options.request ?? fetch) : null;
+  if (env.DZN_DISCORD_OPT_IN_PINGS_ENABLED === "true" && !pingRole) return { status: "failed", reason: "opt_in_ping_not_verified" } as const;
 
   const key = PREFIX + event.id;
   try {
@@ -89,7 +96,8 @@ export async function publishReadyDiscordEvent(env: EventEnv, options: Options =
     const response = await (options.request ?? fetch)(`https://discord.com/api/v10/channels/${EVENT_CHANNEL_ID}/messages`, {
       method: "POST", redirect: "manual", signal: AbortSignal.timeout(3000),
       headers: { authorization: `Bot ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ nonce, enforce_nonce: true, allowed_mentions: { parse: [] }, embeds: [{
+      body: JSON.stringify({ nonce, enforce_nonce: true, ...(pingRole ? { content: `<@&${pingRole}>` } : {}),
+        allowed_mentions: pingRole ? { parse: [], roles: [pingRole] } : { parse: [] }, embeds: [{
         // The exported event-detail routes are generated for a fixed set of
         // slugs. Link to the supported directory for newly created events.
         title: name, url: "https://dayz-network.com/events",
