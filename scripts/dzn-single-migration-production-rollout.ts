@@ -382,6 +382,18 @@ const MIGRATION_PLANS: Record<string, MigrationPlan> = {
     indexes: [],
     triggers: [],
   },
+  "0129_discord_server_health_alerts.sql": {
+    migration: "0129_discord_server_health_alerts.sql",
+    predecessor: FIND_BUDGET_MIGRATION,
+    tables: [
+      { name: "discord_server_health_alerts", columns: ["server_id", "owner_user_id", "guild_id", "channel_id", "enabled", "revision", "updated_at"],
+        foreignKeys: [{ from: "server_id", table: "linked_servers", to: "id", onDelete: "CASCADE" }] },
+      { name: "discord_server_health_alert_state", columns: ["server_id", "revision", "last_state", "evidence_at", "delivery_state", "updated_at"],
+        foreignKeys: [{ from: "server_id", table: "linked_servers", to: "id", onDelete: "CASCADE" }] },
+    ],
+    indexes: ["idx_discord_server_health_alerts_enabled"],
+    triggers: [],
+  },
 };
 
 const [command, ...rest] = process.argv.slice(2);

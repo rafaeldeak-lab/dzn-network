@@ -4,6 +4,7 @@ import { publishCentralReleaseUpdates, releaseUpdatesDue } from "../../../_lib/c
 import { publishPrivatePaymentNotice } from "../../../_lib/central-discord-payment-notices";
 import { publishCentralServerNews } from "../../../_lib/central-discord-server-news";
 import { publishCentralServerActivity } from "../../../_lib/central-discord-server-activity";
+import { publishDiscordServerHealthAlert } from "../../../_lib/discord-server-health-alerts";
 import { normalizeAutomationCronSource, recordAutomationCronRun } from "../../../_lib/automation";
 import { isCronSecretAuthorized, requireCronSecret } from "../../../_lib/cron-auth";
 import { json, readJson } from "../../../_lib/http";
@@ -27,6 +28,7 @@ type DiscordPostRunHandlers = {
   publishPayments?: typeof publishPrivatePaymentNotice;
   publishServerNews?: typeof publishCentralServerNews;
   publishServerActivity?: typeof publishCentralServerActivity;
+  publishHealthAlert?: typeof publishDiscordServerHealthAlert;
   now?: () => Date;
 };
 
@@ -96,6 +98,13 @@ export async function handleDiscordPostRun(
         if (outcome.status === "failed") console.warn("DZN SERVER ACTIVITY SKIPPED", { reason: outcome.reason });
       }).catch(() => { console.warn("DZN SERVER ACTIVITY SKIPPED", { reason: "unexpected_failure" }); }));
     }
+  }
+  if ((env as Env & { DZN_DISCORD_HEALTH_ALERTS_ENABLED?: string }).DZN_DISCORD_HEALTH_ALERTS_ENABLED === "true"
+    && body.source === "cloudflare-scheduled" && body.cron === "* * * * *"
+    && releaseTime && releaseUpdatesDue(releaseTime) && typeof waitUntil === "function") {
+    waitUntil((handlers.publishHealthAlert ?? publishDiscordServerHealthAlert)(env, { now: releaseTime }).then((outcome) => {
+      if (outcome.status === "failed") console.warn("DZN HEALTH ALERT SKIPPED", { reason: outcome.reason });
+    }).catch(() => { console.warn("DZN HEALTH ALERT SKIPPED", { reason: "unexpected_failure" }); }));
   }
   return json({
     ...result,
