@@ -433,6 +433,37 @@ async function run() {
     assert.doesNotMatch(genuineFree.next_action, /paid plan/i);
     assert.match(genuineFree.next_action, /cron freshness/i);
   });
+  await test("Discord diagnostics distinguish active jobs from unconfirmed interrupted jobs without changing them", async ({ db, env }) => {
+    const now = Date.now();
+    const insert = db.sqlite.prepare(`INSERT INTO automation_jobs
+      (id, guild_id, job_type, post_type, status, attempts, max_attempts, run_after, created_at, updated_at)
+      VALUES (?, ?, 'discord-post-update', ?, ?, 1, 5, ?, ?, ?)`);
+    const rows = [
+      ["queued", scope.guildId, "queued", new Date(now - 60_000).toISOString()],
+      ["active", scope.guildId, "running", new Date(now - 60_000).toISOString()],
+      ["old", scope.guildId, "running", new Date(now - 60 * 60_000).toISOString()],
+      ["invalid", scope.guildId, "running", "invalid-date"],
+      ["future", scope.guildId, "running", new Date(now + 24 * 60 * 60_000).toISOString()],
+      ["other", "11110000", "running", new Date(now - 60 * 60_000).toISOString()],
+      ["done", scope.guildId, "completed", new Date(now - 60 * 60_000).toISOString()],
+    ];
+    for (const [id, guildId, status, updatedAt] of rows) insert.run(id, guildId, id, status, updatedAt, updatedAt, updatedAt);
+    const before = db.sqlite.prepare("SELECT id, status, updated_at FROM automation_jobs ORDER BY id").all();
+    const response = await invoke(admAutomationStatus, env, actor, "GET");
+    assert.equal(response.status, 200);
+    const body = await response.json() as { discord: { queued_post_jobs: number; unconfirmed_post_jobs: number; queue_status: string }; problem_flags: string[] };
+    assert.deepEqual(body.discord, { queued_post_jobs: 2, unconfirmed_post_jobs: 3, queue_status: "available" });
+    assert.ok(body.problem_flags.includes("discord_post_jobs_unconfirmed"));
+    assert.deepEqual(db.sqlite.prepare("SELECT id, status, updated_at FROM automation_jobs ORDER BY id").all(), before);
+
+    db.beforeFirst = (sql) => { if (sql.includes("AS unconfirmed_count")) throw new Error("simulated queue read failure"); };
+    const unavailable = await invoke(admAutomationStatus, env, actor, "GET");
+    assert.equal(unavailable.status, 200);
+    const failed = await unavailable.json() as { discord: { queue_status: string }; problem_flags: string[] };
+    assert.equal(failed.discord.queue_status, "unavailable");
+    assert.ok(failed.problem_flags.includes("discord_post_queue_unavailable"));
+    assert.deepEqual(db.sqlite.prepare("SELECT id, status, updated_at FROM automation_jobs ORDER BY id").all(), before);
+  });
   await test("owner ADM discovery diagnostics preserve exact-server access and guild billing cadence", async ({ db, env }) => {
     const diagnosticEnv = { ...env, TOKEN_ENCRYPTION_KEY: "synthetic-only-test-key" } as Env;
     await seedNitradoConnection(db, diagnosticEnv, scope.linkedServerId, "nitrado-nuketown");

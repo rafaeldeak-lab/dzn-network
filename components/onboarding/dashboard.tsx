@@ -6922,7 +6922,14 @@ function VerifyAdmAutomationPanel({
             <MiniInfo label="Deaths" value={String(status.stats.deaths)} />
             <MiniInfo label="Joins" value={String(status.stats.joins)} />
             <MiniInfo label="Score" value={String(status.stats.score)} />
+            <MiniInfo label="Discord posts pending" value={status.discord?.queue_status === "available" ? String(status.discord.queued_post_jobs) : "Unavailable"} />
+            <MiniInfo label="Discord posts to review" value={status.discord?.queue_status === "available" ? String(status.discord.unconfirmed_post_jobs) : "Unavailable"} />
           </div>
+          {status.discord?.queue_status === "available" && status.discord.unconfirmed_post_jobs > 0 ? (
+            <p className="mt-3 text-xs font-bold leading-5 text-amber-200">
+              Some older Discord posts have unconfirmed delivery. Check the channel before retrying to avoid duplicates.
+            </p>
+          ) : null}
           <p className="mt-3 rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-xs font-bold leading-5 text-zinc-300">
             Warnings: {status.problem_flags.length ? status.problem_flags.map(formatStatusLabel).join(", ") : "None"}
           </p>

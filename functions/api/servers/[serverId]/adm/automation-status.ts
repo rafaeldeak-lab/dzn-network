@@ -107,6 +107,10 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
 
     const db = requireDb(env);
     const now = new Date().toISOString();
+    // A Discord job can remain marked running after an interrupted request.
+    // Report it separately; an unknown delivery must not be retried or erased.
+    const discordRunningCutoff = new Date(Date.parse(now) - 30 * 60_000).toISOString();
+    const discordClockTolerance = new Date(Date.parse(now) + 60_000).toISOString();
     const [server, cronRows, activeJob, queuedJobsResult, completedJobsResult, fileStatesResult, stats, recentEvents, discordQueue, canonicalStats] = await Promise.all([
       db
         .prepare(
@@ -232,10 +236,15 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
         .first<{ count: number | null; latest_event_at: string | null }>()
         .catch(() => ({ count: 0, latest_event_at: null })),
       db
-        .prepare("SELECT COUNT(*) AS count FROM automation_jobs WHERE guild_id = ? AND job_type = 'discord-post-update' AND status IN ('queued', 'running')")
-        .bind(access.server?.guild_id ?? "")
-        .first<{ count: number | null }>()
-        .catch(() => ({ count: 0 })),
+        .prepare(`SELECT
+          COALESCE(SUM(CASE WHEN status = 'queued' OR (status = 'running'
+            AND julianday(updated_at) > julianday(?) AND julianday(updated_at) <= julianday(?)) THEN 1 ELSE 0 END), 0) AS pending_count,
+          COALESCE(SUM(CASE WHEN status = 'running' AND (julianday(updated_at) IS NULL
+            OR julianday(updated_at) <= julianday(?) OR julianday(updated_at) > julianday(?)) THEN 1 ELSE 0 END), 0) AS unconfirmed_count
+          FROM automation_jobs WHERE guild_id = ? AND job_type = 'discord-post-update'`)
+        .bind(discordRunningCutoff, discordClockTolerance, discordRunningCutoff, discordClockTolerance, access.server?.guild_id ?? "")
+        .first<{ pending_count: number | null; unconfirmed_count: number | null }>()
+        .catch(() => null),
       getCanonicalServerStats(db, linkedServerId).catch(() => null),
     ]);
 
@@ -275,6 +284,8 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
       admDiscoveryStatus: server.adm_discovery_status,
       newestAvailable: server.newest_available_adm_filename,
       newestReadable: server.newest_readable_adm_filename,
+      discordQueueAvailable: discordQueue !== null,
+      discordUnconfirmedCount: numberOrZero(discordQueue?.unconfirmed_count),
     });
 
     return automationStatusJson({
@@ -351,7 +362,9 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
         }),
       },
       discord: {
-        queued_post_jobs: numberOrZero(discordQueue?.count),
+        queued_post_jobs: numberOrZero(discordQueue?.pending_count),
+        unconfirmed_post_jobs: numberOrZero(discordQueue?.unconfirmed_count),
+        queue_status: discordQueue ? "available" : "unavailable",
       },
       problem_flags: problemFlags,
       next_action: getNextAction({
@@ -465,6 +478,8 @@ function buildProblemFlags(input: {
   admDiscoveryStatus: string | null;
   newestAvailable: string | null;
   newestReadable: string | null;
+  discordQueueAvailable: boolean;
+  discordUnconfirmedCount: number;
 }) {
   const flags: string[] = [];
   if (input.cronHealthy) flags.push("cron_healthy");
@@ -477,6 +492,8 @@ function buildProblemFlags(input: {
   if (input.accessSource === "complimentary_showcase") flags.push("complimentary_showcase_access");
   if (!input.automationEligible) flags.push("automation_access_inactive");
   if (input.effectivePlanKey === "free") flags.push("adm_processing_limited_by_plan");
+  if (!input.discordQueueAvailable) flags.push("discord_post_queue_unavailable");
+  else if (input.discordUnconfirmedCount > 0) flags.push("discord_post_jobs_unconfirmed");
   return flags;
 }
 
