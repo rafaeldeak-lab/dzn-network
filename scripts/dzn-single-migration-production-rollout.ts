@@ -390,7 +390,7 @@ const MIGRATION_PLANS: Record<string, MigrationPlan> = {
         foreignKeys: [{ from: "server_id", table: "linked_servers", to: "id", onDelete: "CASCADE" }] },
       { name: "discord_server_health_alert_state", columns: ["server_id", "revision", "last_state", "evidence_at", "delivery_state", "updated_at"],
         foreignKeys: [{ from: "server_id", table: "linked_servers", to: "id", onDelete: "CASCADE" }] },
-      { name: "discord_server_health_alert_budget", columns: ["id", "month", "last_slot", "checks"], foreignKeys: [] },
+      { name: "discord_server_health_alert_budget", columns: ["id", "month", "last_slot", "checks", "cursor_server_id"], foreignKeys: [] },
     ],
     indexes: ["idx_discord_server_health_alerts_enabled"],
     triggers: [],

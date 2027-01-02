@@ -26,5 +26,6 @@ CREATE TABLE discord_server_health_alert_budget (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   month TEXT NOT NULL,
   last_slot TEXT NOT NULL,
-  checks INTEGER NOT NULL CHECK (checks BETWEEN 1 AND 2976)
+  checks INTEGER NOT NULL CHECK (checks BETWEEN 1 AND 2976),
+  cursor_server_id TEXT NOT NULL DEFAULT ''
 );

@@ -1010,7 +1010,7 @@ try {
     rows(join(healthStage, `foreign-keys-${table}.json`), [{ from: "server_id", table: "linked_servers", to: "id", on_delete: "CASCADE" }]);
     rows(join(healthStage, `row-count-${table}.json`), [{ row_count: 0 }]);
   }
-  rows(join(healthStage, "table-info-discord_server_health_alert_budget.json"), ["id", "month", "last_slot", "checks"].map(name => ({ name })));
+  rows(join(healthStage, "table-info-discord_server_health_alert_budget.json"), ["id", "month", "last_slot", "checks", "cursor_server_id"].map(name => ({ name })));
   rows(join(healthStage, "foreign-keys-discord_server_health_alert_budget.json"), []);
   rows(join(healthStage, "row-count-discord_server_health_alert_budget.json"), [{ row_count: 0 }]);
   const verifyHealth = () => run(["verify-schema", "--stage-dir", healthStage, "--objects", healthObjects, "--foreign-key-check", healthForeign]);

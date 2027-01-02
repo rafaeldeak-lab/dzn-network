@@ -36,6 +36,22 @@ export async function publishDiscordServerHealthAlert(env: HealthEnv, options: O
   if (!db || !token || !Number.isFinite(now.getTime())) return { status: "failed", reason: "not_configured" } as const;
   const timestamp = now.toISOString();
   try {
+    // The protected scheduler claim also owns a durable round-robin cursor.
+    // Read at most 25 opted-in IDs per tick rather than scanning every server.
+    const slot = timestamp.slice(0, 16);
+    const budget = await db.prepare("SELECT last_slot, cursor_server_id FROM discord_server_health_alert_budget WHERE id = ?")
+      .bind(1).first<{ last_slot: string; cursor_server_id: string }>();
+    if (!budget || budget.last_slot !== slot || typeof budget.cursor_server_id !== "string") return { status: "no_op", reason: "budget_not_claimed" } as const;
+    const fetchPage = (after: string) => db.prepare(`SELECT server_id FROM discord_server_health_alerts INDEXED BY idx_discord_server_health_alerts_enabled
+      WHERE enabled=1 AND server_id>? ORDER BY server_id LIMIT 25`).bind(after).all<{ server_id: string }>();
+    let page = await fetchPage(budget.cursor_server_id);
+    if (!page.success || !Array.isArray(page.results)) return { status: "failed", reason: "page_unavailable" } as const;
+    if (page.results.length === 0 && budget.cursor_server_id) page = await fetchPage("");
+    if (!page.success || !Array.isArray(page.results)) return { status: "failed", reason: "page_unavailable" } as const;
+    const ids = page.results.map(item => item.server_id);
+    if (ids.length === 0) return { status: "no_op", reason: "no_confirmed_transition" } as const;
+    if (ids.length > 25 || ids.some(id => typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(id))) return { status: "failed", reason: "invalid_page" } as const;
+    const placeholders = ids.map(() => "?").join(",");
     const row = await db.prepare(`SELECT s.id AS server_id, s.user_id AS owner_id, s.guild_id,
       c.channel_id, c.revision, s.server_name AS name, s.server_status AS raw_status,
       e.server_status_confirmed_at AS evidence_at, p.last_state, p.revision AS state_revision, p.delivery_state
@@ -43,12 +59,18 @@ export async function publishDiscordServerHealthAlert(env: HealthEnv, options: O
       JOIN discord_guilds g ON g.id = s.discord_guild_id AND g.guild_id = s.guild_id AND g.owner_user_id = s.user_id
       JOIN dzn_server_status_evidence e ON e.server_id = s.id
       LEFT JOIN discord_server_health_alert_state p ON p.server_id = s.id
-      WHERE c.enabled = 1 AND c.owner_user_id = s.user_id AND c.guild_id = s.guild_id
+      WHERE c.enabled = 1 AND c.server_id IN (${placeholders}) AND c.owner_user_id = s.user_id AND c.guild_id = s.guild_id
         AND lower(s.status) = 'live' AND s.lifecycle_status IN ('active_live','active_degraded','nitrado_upstream_down','stale_monitoring')
         AND COALESCE(s.merged_into_server_id,'') = '' AND ${statusSql} IS NOT NULL
         AND julianday(e.server_status_confirmed_at) BETWEEN julianday(?) - (15.0 / 1440) AND julianday(?)
         AND (p.server_id IS NULL OR (p.delivery_state IN ('baseline','sent') AND (p.revision != c.revision OR p.last_state != ${statusSql})))
-      ORDER BY e.server_status_confirmed_at, s.id LIMIT 1`).bind(timestamp, timestamp).first<Candidate>();
+      ORDER BY c.server_id LIMIT 1`).bind(...ids, timestamp, timestamp).first<Candidate>();
+    // Advance to the selected server, or the end of an empty page. Other
+    // servers get a turn even if a destination fails or a worker restarts.
+    const nextCursor = row?.server_id ?? ids[ids.length - 1];
+    const advance = await db.prepare(`UPDATE discord_server_health_alert_budget SET cursor_server_id=?
+      WHERE id=1 AND last_slot=? AND cursor_server_id=?`).bind(nextCursor, slot, budget.cursor_server_id).run();
+    if (!advance.success || advance.meta.changes !== 1) return { status: "no_op", reason: "cursor_changed" } as const;
     if (!row) return { status: "no_op", reason: "no_confirmed_transition" } as const;
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(row.server_id) || !/^\d{17,20}$/.test(row.guild_id) || !/^\d{17,20}$/.test(row.channel_id)
       || typeof row.revision !== "string" || row.revision.length > 100 || typeof row.name !== "string") return { status: "failed", reason: "invalid_configuration" } as const;

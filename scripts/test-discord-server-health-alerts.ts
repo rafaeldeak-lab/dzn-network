@@ -19,7 +19,8 @@ sql.prepare("INSERT INTO linked_servers VALUES ('s','owner',?,'g','Test @everyon
 sql.prepare("INSERT INTO dzn_server_status_evidence VALUES ('s',?)").run(timestamp);
 sql.prepare("INSERT INTO discord_server_health_alerts VALUES ('s','owner',?,?,1,'rev',?)").run(guild, channelId, timestamp);
 const db = { prepare(query: string) { const stmt = sql.prepare(query); return { bind(...args: unknown[]) { return {
-  async first() { return stmt.get(...args) ?? null; }, async run() { return { success: true, meta: stmt.run(...args) }; },
+  async first() { return stmt.get(...args) ?? null; }, async all() { return { success: true, results: stmt.all(...args) }; },
+  async run() { return { success: true, meta: stmt.run(...args) }; },
 }; } }; } } as unknown as D1Database;
 const env = { DB: db, DISCORD_BOT_TOKEN: "fixture-token", DZN_DISCORD_HEALTH_ALERTS_ENABLED: "true" } as Env;
 const channel = { channel_id: channelId, channel_type: "text", permission_source: "guild_roles", can_view: true,
@@ -30,6 +31,7 @@ const options = { now, verify: async () => rejectChannel ? null : channel as nev
     return Response.json({ id: "123456789012345673", channel_id: channelId }); }) as typeof fetch };
 
 async function run() {
+  assert.equal((await publishDiscordServerHealthAlert(env, options)).reason, "budget_not_claimed", "the sender must not run without a claimed tick");
   assert.equal(await claimDiscordHealthAlertTick(env, new Date("2027-01-02T12:05:00.000Z")), false);
   const claims = await Promise.all([claimDiscordHealthAlertTick(env, now), claimDiscordHealthAlertTick(env, now)]);
   assert.equal(claims.filter(Boolean).length, 1, "concurrent duplicate ticks must claim only once");
@@ -38,6 +40,8 @@ async function run() {
   assert.equal(await claimDiscordHealthAlertTick(env, new Date("2027-01-02T12:15:00.000Z")), false, "exhausted monthly budget must stop");
   assert.equal(await claimDiscordHealthAlertTick(env, new Date("2027-02-01T00:00:00.000Z")), true, "new month resets budget");
   assert.equal(await claimDiscordHealthAlertTick({ ...env, DB: undefined } as unknown as Env, now), false, "missing store fails closed");
+  sql.exec("DELETE FROM discord_server_health_alert_budget");
+  assert.equal(await claimDiscordHealthAlertTick(env, now), true);
   assert.equal((await publishDiscordServerHealthAlert({ ...env, DZN_DISCORD_HEALTH_ALERTS_ENABLED: "false" } as Env, options)).reason, "disabled");
   assert.equal((await publishDiscordServerHealthAlert(env, options)).reason, "online_baseline_recorded");
   assert.equal(requests, 0);
