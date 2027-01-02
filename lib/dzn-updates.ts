@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-event-reminders",
+    publishedAt: "2027-01-02",
+    audience: "Everyone",
+    category: "Community",
+    title: "Get event reminders in Discord",
+    summary: "Opt into DZN Events in Channels & Roles for a possible reminder in the hour before an eligible announced event starts.",
+    href: "/events",
+  },
+  {
     id: "discord-direct-event-links",
     publishedAt: "2027-01-02",
     audience: "Everyone",
