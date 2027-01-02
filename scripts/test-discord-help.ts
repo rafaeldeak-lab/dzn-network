@@ -91,6 +91,11 @@ async function main() {
     const update = await result.json() as { type: number; data: { content: string; allowed_mentions: unknown; flags?: number; components: unknown[] } };
     assert.equal(update.type, 7);
     assert.match(update.data.content, expected);
+    if (page === "faq") {
+      assert.match(update.data.content, /How do I advertise my server\?/);
+      assert.match(update.data.content, /https:\/\/dayz-network\.com\/dashboard/);
+      assert.match(update.data.content, /https:\/\/dayz-network\.com\/pricing/);
+    }
     assert.ok(update.data.content.length < 2000);
     assert.equal(update.data.flags, undefined, "message update must preserve existing private visibility");
     assert.deepEqual(update.data.allowed_mentions, { parse: [] });

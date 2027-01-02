@@ -47,6 +47,7 @@ const guideText = {
   faq: [
     "**Common questions**",
     "**Do players pay to use the Player Hub?** No. Player access is free: <https://dayz-network.com/player>.",
+    "**How do I advertise my server?** Sign in and manage your listing and available promotions in the DZN dashboard: <https://dayz-network.com/dashboard>. Compare owner plans at <https://dayz-network.com/pricing>.",
     "**Why is a server or result missing?** It may be private, unavailable or not yet updated. Check <https://dayz-network.com/servers>.",
     "**Why is an event missing?** Only public live and upcoming events appear in `/dzn-events`.",
     "**Need account or payment help?** Ask the DZN support team via <https://dayz-network.com/community>. Keep payment details, passwords and tokens private.",
