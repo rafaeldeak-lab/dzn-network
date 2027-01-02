@@ -62,15 +62,15 @@ export async function handleDiscordPostRun(
   };
 
   const result = await runDiscordPostDispatch(env, source, startedAt, runOptions, handlers);
+  const releaseTime = scheduledReleaseTime(body.scheduled_time, handlers.now?.() ?? new Date());
   // Piggyback on the existing five-minute worker; no new schedule or paid service.
   // Failures in announcements cannot affect existing post dispatch.
   if (body.source === "cloudflare-scheduled" && body.cron === "* * * * *"
     && eventAnnouncementDue(handlers.now?.() ?? new Date()) && typeof waitUntil === "function") {
-    waitUntil((handlers.announce ?? publishReadyDiscordEvent)(env).then((outcome) => {
+    waitUntil((handlers.announce ?? publishReadyDiscordEvent)(env, { now: handlers.now?.() ?? new Date(), allowReminders: Boolean(releaseTime) }).then((outcome) => {
       if (outcome.status === "failed") console.warn("DZN EVENT ANNOUNCEMENT SKIPPED", { reason: outcome.reason });
     }).catch(() => { console.warn("DZN EVENT ANNOUNCEMENT SKIPPED", { reason: "unexpected_failure" }); }));
   }
-  const releaseTime = scheduledReleaseTime(body.scheduled_time, handlers.now?.() ?? new Date());
   if ((env as Env & { DZN_DISCORD_RELEASE_UPDATES_ENABLED?: string }).DZN_DISCORD_RELEASE_UPDATES_ENABLED === "true"
     && body.source === "cloudflare-scheduled" && body.cron === "* * * * *"
     && releaseTime && releaseUpdatesDue(releaseTime) && typeof waitUntil === "function") {

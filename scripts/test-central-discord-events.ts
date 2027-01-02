@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { EVENT_CHANNEL_ID, EVENT_GUILD_ID, eventAnnouncementDue, publishReadyDiscordEvent } from "../functions/_lib/central-discord-events";
+import { EVENT_CHANNEL_ID, EVENT_GUILD_ID, eventAnnouncementDue, publishReadyDiscordEvent, publishDiscordEventReminder } from "../functions/_lib/central-discord-events";
 import type { DiscordPostingChannel } from "../functions/_lib/discord-posting";
 import type { Env } from "../functions/_lib/types";
 import { handleDiscordPostRun } from "../functions/api/sync/discord-posts/run";
@@ -46,6 +46,24 @@ function fixture() {
 
 async function withFixture(fn: (f: ReturnType<typeof fixture>) => Promise<void>) {
   const f = fixture(); try { await fn(f); } finally { f.sqlite.close(); }
+}
+
+function reminderOptions(f: ReturnType<typeof fixture>) {
+  f.sqlite.exec(`UPDATE competitive_events SET starts_at='2026-12-31T18:45:00Z', ends_at='2026-12-31T21:00:00Z';
+    INSERT INTO discord_announcement_posts (id,event_type,channel_id,message_id,dedupe_key,status,created_at,updated_at)
+    VALUES ('prior','central_competitive_event_ready','${EVENT_CHANNEL_ID}','333333333333333333','central-event-ready:event-1','sent',
+      '2026-12-31T17:45:00Z','2026-12-31T17:45:00Z');`);
+  const reminderTime = new Date("2026-12-31T18:02:00Z");
+  const role = "1588577478874759258";
+  const env = { ...f.env, DZN_DISCORD_OPT_IN_PINGS_ENABLED: "true" };
+  const allowed = { ...channel, permission_diagnostics: { ...channel.permission_diagnostics,
+    bot_has_administrator: false, effective_channel_permissions: String(1 << 17) } };
+  const request: typeof fetch = async (input, init) => {
+    if (String(input).endsWith(`/guilds/${EVENT_GUILD_ID}/roles`))
+      return Response.json([{ id: role, name: "DZN Events", managed: false, permissions: "0", mentionable: false }]);
+    return f.options.request(input, init);
+  };
+  return { env, role, options: { ...f.options, now: reminderTime, verifyChannel: async () => allowed, request } };
 }
 
 async function run() {
@@ -163,6 +181,126 @@ async function run() {
     });
     assert.equal(response.status, 200); assert.equal(pending.length, 1);
     await Promise.all(pending); assert.equal(requests.length, 1);
+  });
+  await withFixture(async (f) => {
+    const { env, role, options } = reminderOptions(f);
+    assert.deepEqual(await publishDiscordEventReminder(env, options), { status: "sent" });
+    const body = JSON.parse(String(f.requests[0].body));
+    assert.equal(body.content, `<@&${role}>`);
+    assert.deepEqual(body.allowed_mentions, { parse: [], roles: [role] });
+    assert.match(body.embeds[0].description, /starts soon/);
+    assert.equal(body.embeds[0].url, "https://dayz-network.com/events/tournaments?event=survivor-cup");
+    assert.equal(f.sqlite.prepare("SELECT status FROM discord_announcement_posts WHERE dedupe_key = 'central-event-reminder:event-1'").get()?.status, "sent");
+    assert.equal((await publishDiscordEventReminder(env, options)).status, "no_op");
+    assert.equal(f.requests.length, 1, "a reminder must not be sent twice");
+  });
+  const reminderMutations = [
+    "DELETE FROM discord_announcement_posts WHERE id='prior'",
+    "UPDATE discord_announcement_posts SET status='uncertain' WHERE id='prior'",
+    "UPDATE discord_announcement_posts SET channel_id='111111111111111111' WHERE id='prior'",
+    "UPDATE discord_announcement_posts SET message_id=NULL WHERE id='prior'",
+    "UPDATE discord_announcement_posts SET updated_at='2026-12-31T18:00:00Z' WHERE id='prior'",
+    "UPDATE competitive_events SET starts_at='2026-12-31T19:03:00Z'",
+    "UPDATE competitive_events SET starts_at='2026-12-31T18:06:00Z'",
+    "UPDATE competitive_events SET starts_at='2026-12-31T18:00:00Z'",
+    "UPDATE competitive_events SET visibility='private'",
+    "UPDATE competitive_events SET status='draft'",
+    "UPDATE competitive_events SET status='live'",
+    "UPDATE competitive_event_servers SET approved=0 WHERE server_id='server-2'",
+    "UPDATE dzn_server_status_evidence SET server_status_confirmed_at='2026-12-30T18:00:00Z' WHERE server_id='server-2'",
+  ];
+  for (const mutation of reminderMutations) await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    f.sqlite.exec(mutation);
+    assert.equal((await publishDiscordEventReminder(env, options)).status, "no_op", mutation);
+    assert.equal(f.requests.length, 0, mutation);
+  });
+  for (const start of ["2026-12-31T18:07:00Z", "2026-12-31T19:02:00Z"]) await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    f.sqlite.prepare("UPDATE competitive_events SET starts_at=?").run(start);
+    assert.equal((await publishDiscordEventReminder(env, options)).status, "sent", `boundary ${start}`);
+    assert.equal(f.requests.length, 1);
+  });
+  await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    assert.equal((await publishDiscordEventReminder({ ...env, DZN_DISCORD_OPT_IN_PINGS_ENABLED: "false" }, options)).status, "no_op");
+    assert.equal((await publishDiscordEventReminder({ ...env, DZN_EVENT_ANNOUNCEMENTS_DISABLED: "true" }, options)).status, "no_op");
+    assert.equal((await publishDiscordEventReminder({ ...env, DZN_EVENT_REMINDERS_DISABLED: "true" }, options)).status, "no_op");
+    assert.equal((await publishDiscordEventReminder(env, { ...options, now: new Date("2026-12-31T18:06:00Z") })).status, "no_op");
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    const badRole: typeof fetch = async () => Response.json([{ id: "1588577478874759258", name: "Wrong role", managed: false, permissions: "0" }]);
+    assert.equal((await publishDiscordEventReminder(env, { ...options, request: badRole })).status, "failed");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM discord_announcement_posts WHERE event_type='central_competitive_event_reminder'").get()?.n, 0);
+  });
+  await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    const broken: typeof fetch = async (input, init) => {
+      if (String(input).endsWith("/roles")) return options.request(input, init);
+      throw new Error("synthetic timeout");
+    };
+    assert.equal((await publishDiscordEventReminder(env, { ...options, request: broken })).status, "failed");
+    assert.equal(f.sqlite.prepare("SELECT status FROM discord_announcement_posts WHERE dedupe_key='central-event-reminder:event-1'").get()?.status, "uncertain");
+    assert.equal((await publishDiscordEventReminder(env, options)).status, "no_op");
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    const outcomes = await Promise.all([publishDiscordEventReminder(env, options), publishDiscordEventReminder(env, options)]);
+    assert.deepEqual(outcomes.map(result => result.status).sort(), ["no_op", "sent"]);
+    assert.equal(f.requests.length, 1, "overlapping ticks must send only one reminder");
+  });
+  await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    const changed = { ...options, verifyChannel: async () => {
+      f.sqlite.exec("UPDATE competitive_events SET visibility='private'"); return options.verifyChannel();
+    } };
+    assert.equal((await publishDiscordEventReminder(env, changed)).status, "no_op");
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    const pending: Promise<unknown>[] = [];
+    const context = { env: { ...env, DZN_CRON_SECRET: "synthetic-cron-secret" }, request: new Request("https://example.test", {
+      method: "POST", headers: { "x-dzn-cron-secret": "synthetic-cron-secret", "content-type": "application/json" },
+      body: JSON.stringify({ source: "cloudflare-scheduled", cron: "* * * * *", scheduled_time: options.now.getTime() }),
+    }), waitUntil: (promise: Promise<unknown>) => { pending.push(promise); },
+      params: {}, next: async () => new Response(null, { status: 404 }), data: {} } as PagesContext;
+    const response = await handleDiscordPostRun(context, {
+      now: () => options.now, announce: (runtimeEnv, runtimeOptions) => publishReadyDiscordEvent(runtimeEnv, { ...options, ...runtimeOptions }),
+      dispatch: async () => ({ ok: true, processed: 0, edited: 0, sent: 0, posted: 0, skipped: 0, failed: 0, budgetExhausted: false, results: [] }),
+    });
+    assert.equal(response.status, 200); assert.equal(pending.length, 1);
+    await Promise.all(pending); assert.equal(f.requests.length, 1);
+  });
+  await withFixture(async (f) => {
+    const { env, options } = reminderOptions(f);
+    const pending: Promise<unknown>[] = [];
+    let reminderPermission: boolean | undefined;
+    const buildContext = (source: string, scheduledTime: number, secret: string) => ({
+      env: { ...env, DZN_CRON_SECRET: "synthetic-cron-secret" },
+      request: new Request("https://example.test", {
+        method: "POST", headers: { "x-dzn-cron-secret": secret, "content-type": "application/json" },
+        body: JSON.stringify({ source, cron: "* * * * *", scheduled_time: scheduledTime }),
+      }),
+      waitUntil: (promise: Promise<unknown>) => { pending.push(promise); },
+      params: {}, next: async () => new Response(null, { status: 404 }), data: {},
+    } as PagesContext);
+    const handlers = {
+      now: () => options.now,
+      announce: async (_env: Env, runtimeOptions?: { allowReminders?: boolean }) => {
+        reminderPermission = runtimeOptions?.allowReminders; return { status: "no_op", reason: "no_ready_event" } as const;
+      },
+      dispatch: async () => ({ ok: true, processed: 0, edited: 0, sent: 0, posted: 0, skipped: 0, failed: 0, budgetExhausted: false, results: [] }),
+    };
+    assert.equal((await handleDiscordPostRun(buildContext("cloudflare-scheduled", options.now.getTime(), "wrong-secret"), handlers)).status, 401);
+    await handleDiscordPostRun(buildContext("cloudflare-scheduled", options.now.getTime() - 180_000, "synthetic-cron-secret"), handlers);
+    await handleDiscordPostRun(buildContext("manual", options.now.getTime(), "synthetic-cron-secret"), handlers);
+    await Promise.all(pending);
+    assert.equal(reminderPermission, false, "stale ticks must not enable reminders");
+    assert.equal(pending.length, 1, "only the authenticated scheduled request may run announcements");
   });
   console.log("Central event announcement fixture tests passed (local SQLite and simulated Discord only).");
 }
