@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { publishPrivatePaymentNotice, publishPrivatePaymentTest } from "../functions/_lib/central-discord-payment-notices";
 import { onRequest as testReceiptRoute } from "../functions/api/owner/discord/test-private-receipt";
+import { onRequest as receiptStatusRoute } from "../functions/api/owner/discord/private-receipt-status";
 import type { Env } from "../functions/_lib/types";
 
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
@@ -107,6 +108,23 @@ async function run() {
       const originalFetch = globalThis.fetch;
       globalThis.fetch = f.request;
       try {
+        const statusContext = (cookie: string) => ({ request: new Request("https://dayz-network.com/api/owner/discord/private-receipt-status", { headers: cookie ? { cookie } : {} }),
+          env: routeEnv, params: {}, data: {}, next: async () => new Response(null), waitUntil: () => {} });
+        assert.equal((await receiptStatusRoute(statusContext(""))).status, 401);
+        assert.equal((await receiptStatusRoute({ ...statusContext("dzn_session=fixture"), env: { ...routeEnv, DZN_PLATFORM_OWNER_DISCORD_IDS: "123456789012345679" } })).status, 403);
+        const status = await receiptStatusRoute(statusContext("dzn_session=fixture"));
+        assert.equal(status.status, 200);
+        assert.equal(status.headers.get("cache-control"), "private, no-store");
+        const indicators = await status.json() as Record<string, unknown>;
+        assert.equal(indicators.enabled, true);
+        assert.equal(indicators.database_configured, true);
+        assert.equal(indicators.bot_credential_configured, true);
+        assert.deepEqual(Object.keys(indicators).sort(), ["bot_credential_configured", "database_configured", "enabled", "start_valid"]);
+        const disabled = await receiptStatusRoute({ ...statusContext("dzn_session=fixture"), env: { ...routeEnv, DZN_PRIVATE_PAYMENT_NOTICES_ENABLED: "false", DZN_PRIVATE_PAYMENT_NOTICES_FROM: "invalid" } as Env });
+        const disabledIndicators = await disabled.json() as Record<string, unknown>;
+        assert.equal(disabledIndicators.enabled, false);
+        assert.equal(disabledIndicators.start_valid, false);
+        assert.equal(f.bodies.length, 0);
         assert.equal((await testReceiptRoute(context("https://other.invalid"))).status, 403);
         assert.equal(f.bodies.length, 0);
         assert.equal((await testReceiptRoute(context("https://dayz-network.com"))).status, 200);

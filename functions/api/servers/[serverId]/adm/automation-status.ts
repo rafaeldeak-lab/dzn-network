@@ -239,8 +239,8 @@ export const onRequestGet: PagesFunction = async ({ request, env, params }) => {
         .prepare(`SELECT
           COALESCE(SUM(CASE WHEN status = 'queued' OR (status = 'running'
             AND julianday(updated_at) > julianday(?) AND julianday(updated_at) <= julianday(?)) THEN 1 ELSE 0 END), 0) AS pending_count,
-          COALESCE(SUM(CASE WHEN status = 'running' AND (julianday(updated_at) IS NULL
-            OR julianday(updated_at) <= julianday(?) OR julianday(updated_at) > julianday(?)) THEN 1 ELSE 0 END), 0) AS unconfirmed_count
+          COALESCE(SUM(CASE WHEN status = 'delivery_unknown' OR (status = 'running' AND (julianday(updated_at) IS NULL
+            OR julianday(updated_at) <= julianday(?) OR julianday(updated_at) > julianday(?))) THEN 1 ELSE 0 END), 0) AS unconfirmed_count
           FROM automation_jobs WHERE guild_id = ? AND job_type = 'discord-post-update'`)
         .bind(discordRunningCutoff, discordClockTolerance, discordRunningCutoff, discordClockTolerance, access.server?.guild_id ?? "")
         .first<{ pending_count: number | null; unconfirmed_count: number | null }>()

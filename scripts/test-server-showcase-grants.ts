@@ -444,6 +444,7 @@ async function run() {
       ["old", scope.guildId, "running", new Date(now - 60 * 60_000).toISOString()],
       ["invalid", scope.guildId, "running", "invalid-date"],
       ["future", scope.guildId, "running", new Date(now + 24 * 60 * 60_000).toISOString()],
+      ["reconciled", scope.guildId, "delivery_unknown", new Date(now - 60 * 60_000).toISOString()],
       ["other", "11110000", "running", new Date(now - 60 * 60_000).toISOString()],
       ["done", scope.guildId, "completed", new Date(now - 60 * 60_000).toISOString()],
     ];
@@ -452,7 +453,7 @@ async function run() {
     const response = await invoke(admAutomationStatus, env, actor, "GET");
     assert.equal(response.status, 200);
     const body = await response.json() as { discord: { queued_post_jobs: number; unconfirmed_post_jobs: number; queue_status: string }; problem_flags: string[] };
-    assert.deepEqual(body.discord, { queued_post_jobs: 2, unconfirmed_post_jobs: 3, queue_status: "available" });
+    assert.deepEqual(body.discord, { queued_post_jobs: 2, unconfirmed_post_jobs: 4, queue_status: "available" });
     assert.ok(body.problem_flags.includes("discord_post_jobs_unconfirmed"));
     assert.deepEqual(db.sqlite.prepare("SELECT id, status, updated_at FROM automation_jobs ORDER BY id").all(), before);
 
@@ -463,6 +464,12 @@ async function run() {
     assert.equal(failed.discord.queue_status, "unavailable");
     assert.ok(failed.problem_flags.includes("discord_post_queue_unavailable"));
     assert.deepEqual(db.sqlite.prepare("SELECT id, status, updated_at FROM automation_jobs ORDER BY id").all(), before);
+    // Reconciling an unknown outcome preserves its history without leaving an
+    // active uniqueness lock. A genuinely new job can later be queued.
+    const timestamp = new Date(now).toISOString();
+    insert.run("new-job", scope.guildId, "reconciled", "queued", timestamp, timestamp, timestamp);
+    assert.equal(db.sqlite.prepare("SELECT status FROM automation_jobs WHERE id = ?").get("reconciled")?.status, "delivery_unknown");
+    assert.equal(db.sqlite.prepare("SELECT status FROM automation_jobs WHERE id = ?").get("new-job")?.status, "queued");
   });
   await test("owner ADM discovery diagnostics preserve exact-server access and guild billing cadence", async ({ db, env }) => {
     const diagnosticEnv = { ...env, TOKEN_ENCRYPTION_KEY: "synthetic-only-test-key" } as Env;
