@@ -243,6 +243,7 @@ function subscriptionItem(lines: unknown, env: Env): string {
     const price = stripeId(line.price) ?? stripeId(line.pricing?.price_details?.price);
     if (price && price === env.STRIPE_PRICE_STARTER) plans.add("Starter");
     if (price && price === env.STRIPE_PRICE_PRO) plans.add("Pro");
+    if (price && price === env.STRIPE_PRICE_PREMIUM) plans.add("Premium");
   }
   return plans.size === 1 ? `DZN ${[...plans][0]} subscription` : "DZN subscription (plan unavailable)";
 }

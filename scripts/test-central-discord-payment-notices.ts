@@ -30,7 +30,8 @@ function fixture() {
     async run() { return { success: true, meta: { changes: Number(statement.run(...args).changes) } }; },
   }; } }; } } as unknown as D1Database;
   const env = { DB: db, DISCORD_BOT_TOKEN: "fixture-token", DZN_PRIVATE_PAYMENT_NOTICES_ENABLED: "true",
-    DZN_PRIVATE_PAYMENT_NOTICES_FROM: "2027-01-01T00:00:00.000Z", STRIPE_PRICE_PRO: "price_pro_fixture" } as Env;
+    DZN_PRIVATE_PAYMENT_NOTICES_FROM: "2027-01-01T00:00:00.000Z", STRIPE_PRICE_PRO: "price_pro_fixture",
+    STRIPE_PRICE_PREMIUM: "price_premium_fixture" } as Env;
   const bodies: string[] = [];
   let openChannel = false, failPost = false, wrongBot = false, botAdmin = false, historyAllowed = false, legacyAdmin = false, legacyView = false;
   const request: typeof fetch = async (input, init) => {
@@ -182,6 +183,34 @@ async function run() {
       assert.match(f.bodies[0], /DZN Pro subscription/);
       assert.match(f.bodies[0], /123456789012345677/);
       assert.doesNotMatch(f.bodies[0], /never-share|customer_email|payment_method/);
+    } finally { f.sql.close(); }
+  }
+  {
+    const f = fixture();
+    try {
+      f.sql.exec(`INSERT INTO billing_webhook_receipts VALUES
+        ('evt_premium','cus_fixture','sub_fixture','2027-01-01T12:00:00.000Z','live','applied','invoice.paid');`);
+      const premium = f.invoice("evt_premium");
+      premium.data.object.lines.data[0].price.id = "price_premium_fixture";
+      assert.deepEqual(await publishPrivatePaymentNotice(f.env, { now, request: f.request, stripeEvent: async () => premium }),
+        { status: "sent", kind: "subscription" });
+      assert.equal(f.bodies.length, 1);
+      assert.match(f.bodies[0], /DZN Premium subscription/);
+      assert.doesNotMatch(f.bodies[0], /never-share|customer_email|payment_method/);
+      assert.deepEqual(JSON.parse(f.bodies[0]).allowed_mentions, { parse: [] });
+    } finally { f.sql.close(); }
+  }
+  {
+    const f = fixture();
+    try {
+      f.sql.exec(`INSERT INTO billing_webhook_receipts VALUES
+        ('evt_ambiguous','cus_fixture','sub_fixture','2027-01-01T12:00:00.000Z','live','applied','invoice.paid');`);
+      const ambiguous = f.invoice("evt_ambiguous");
+      ambiguous.data.object.lines.data.push({ price: { id: "price_premium_fixture" } });
+      assert.deepEqual(await publishPrivatePaymentNotice(f.env, { now, request: f.request, stripeEvent: async () => ambiguous }),
+        { status: "sent", kind: "subscription" });
+      assert.match(f.bodies[0], /DZN subscription \(plan unavailable\)/);
+      assert.doesNotMatch(f.bodies[0], /DZN (Pro|Premium) subscription/);
     } finally { f.sql.close(); }
   }
   {
