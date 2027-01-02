@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
-import { publishDiscordServerHealthAlert } from "../functions/_lib/discord-server-health-alerts";
+import { claimDiscordHealthAlertTick, publishDiscordServerHealthAlert } from "../functions/_lib/discord-server-health-alerts";
 import type { Env } from "../functions/_lib/types";
 
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
@@ -30,6 +30,14 @@ const options = { now, verify: async () => rejectChannel ? null : channel as nev
     return Response.json({ id: "123456789012345673", channel_id: channelId }); }) as typeof fetch };
 
 async function run() {
+  assert.equal(await claimDiscordHealthAlertTick(env, new Date("2027-01-02T12:05:00.000Z")), false);
+  const claims = await Promise.all([claimDiscordHealthAlertTick(env, now), claimDiscordHealthAlertTick(env, now)]);
+  assert.equal(claims.filter(Boolean).length, 1, "concurrent duplicate ticks must claim only once");
+  assert.equal(await claimDiscordHealthAlertTick(env, new Date("2027-01-02T11:45:00.000Z")), false, "old ticks must not replay");
+  sql.exec("UPDATE discord_server_health_alert_budget SET checks=2976");
+  assert.equal(await claimDiscordHealthAlertTick(env, new Date("2027-01-02T12:15:00.000Z")), false, "exhausted monthly budget must stop");
+  assert.equal(await claimDiscordHealthAlertTick(env, new Date("2027-02-01T00:00:00.000Z")), true, "new month resets budget");
+  assert.equal(await claimDiscordHealthAlertTick({ ...env, DB: undefined } as unknown as Env, now), false, "missing store fails closed");
   assert.equal((await publishDiscordServerHealthAlert({ ...env, DZN_DISCORD_HEALTH_ALERTS_ENABLED: "false" } as Env, options)).reason, "disabled");
   assert.equal((await publishDiscordServerHealthAlert(env, options)).reason, "online_baseline_recorded");
   assert.equal(requests, 0);

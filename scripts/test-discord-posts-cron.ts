@@ -83,8 +83,8 @@ async function run() {
   assert.equal(dispatchCalled, true);
 
   // Only the current authenticated scheduled tick can start server news.
-  const clock = new Date("2027-01-01T12:05:00.000Z");
-  let newsCalls = 0, activityCalls = 0, healthCalls = 0;
+  const clock = new Date("2027-01-01T12:15:00.000Z");
+  let newsCalls = 0, activityCalls = 0, healthCalls = 0, allowHealth = true;
   const tasks: Promise<unknown>[] = [];
   const scheduled = (timestamp: number) => makeContext(new Request("https://dzn.test/api/sync/discord-posts/run", {
     method: "POST", headers: { "x-dzn-cron-secret": "unit-test-secret", "content-type": "application/json" },
@@ -96,6 +96,7 @@ async function run() {
     announce: async () => ({ status: "no_op", reason: "no_ready_event" } as const),
     publishServerNews: async () => { newsCalls++; return { status: "no_op", reason: "no_new_listing" } as const; },
     publishServerActivity: async () => { activityCalls++; return { status: "no_op", reason: "no_new_activity" } as const; },
+    claimHealthAlertTick: async () => allowHealth,
     publishHealthAlert: async () => { healthCalls++; return { status: "no_op", reason: "no_confirmed_transition" } as const; },
   };
   await handleDiscordPostRun(scheduled(clock.getTime()), testHandlers);
@@ -103,10 +104,14 @@ async function run() {
   assert.equal(newsCalls, 1);
   assert.equal(activityCalls, 1);
   assert.equal(healthCalls, 1);
+  allowHealth = false;
+  await handleDiscordPostRun(scheduled(clock.getTime()), testHandlers);
+  await Promise.all(tasks);
+  assert.equal(healthCalls, 1, "a denied budget claim must prevent the health scan");
   await handleDiscordPostRun(scheduled(clock.getTime() - 180_000), testHandlers);
   await Promise.all(tasks);
-  assert.equal(newsCalls, 1, "stale ticks must not publish news");
-  assert.equal(activityCalls, 1, "stale ticks must not publish activity");
+  assert.equal(newsCalls, 2, "stale ticks must not publish news");
+  assert.equal(activityCalls, 2, "stale ticks must not publish activity");
   assert.equal(healthCalls, 1, "stale ticks must not publish health alerts");
 
   const syncResponse = await handleDiscordPostRun(makeContext(new Request("https://dzn.test/api/sync/discord-posts/run", {

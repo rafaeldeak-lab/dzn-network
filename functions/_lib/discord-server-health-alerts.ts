@@ -11,6 +11,23 @@ const OFFLINE = "'stopped','offline','suspended'";
 const statusSql = `CASE WHEN lower(trim(s.server_status)) IN (${ONLINE}) THEN 'online'
   WHEN lower(trim(s.server_status)) IN (${OFFLINE}) THEN 'offline' ELSE NULL END`;
 
+// At most one scheduled scan per 15-minute UTC slot and 2,976 per calendar
+// month. This bounds scan starts, not Cloudflare rows read, CPU or charges.
+export async function claimDiscordHealthAlertTick(env: HealthEnv, scheduled: Date): Promise<boolean> {
+  if (env.DZN_DISCORD_HEALTH_ALERTS_ENABLED !== "true" || !env.DB || !Number.isFinite(scheduled.getTime())
+    || scheduled.getUTCMinutes() % 15 !== 0 || scheduled.getUTCSeconds() !== 0 || scheduled.getUTCMilliseconds() !== 0) return false;
+  const slot = scheduled.toISOString().slice(0, 16), month = slot.slice(0, 7);
+  try {
+    const result = await env.DB.prepare(`INSERT INTO discord_server_health_alert_budget (id, month, last_slot, checks)
+      VALUES (1, ?, ?, 1)
+      ON CONFLICT(id) DO UPDATE SET month=excluded.month, last_slot=excluded.last_slot,
+        checks=CASE WHEN month=excluded.month THEN checks+1 ELSE 1 END
+      WHERE excluded.last_slot > last_slot AND (month < excluded.month OR (month=excluded.month AND checks < 2976))`)
+      .bind(month, slot).run();
+    return result.success === true && result.meta.changes === 1;
+  } catch { return false; }
+}
+
 /** One owner-selected destination and at most one state change per invocation. */
 export async function publishDiscordServerHealthAlert(env: HealthEnv, options: Options = {}) {
   if (env.DZN_DISCORD_HEALTH_ALERTS_ENABLED !== "true") return { status: "no_op", reason: "disabled" } as const;

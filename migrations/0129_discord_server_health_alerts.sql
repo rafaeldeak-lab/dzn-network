@@ -20,3 +20,11 @@ CREATE TABLE discord_server_health_alert_state (
 );
 
 CREATE INDEX idx_discord_server_health_alerts_enabled ON discord_server_health_alerts(enabled, server_id);
+
+-- One row only: duplicate or replayed ticks must not trigger another scan.
+CREATE TABLE discord_server_health_alert_budget (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  month TEXT NOT NULL,
+  last_slot TEXT NOT NULL,
+  checks INTEGER NOT NULL CHECK (checks BETWEEN 1 AND 2976)
+);

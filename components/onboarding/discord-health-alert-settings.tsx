@@ -41,6 +41,7 @@ export function DiscordHealthAlertSettings({ serverId, channels }: { serverId: s
   return <div className="mt-6 border-t border-white/10 pt-5">
     <h3 className="text-sm font-black text-white">Server health alerts</h3>
     <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-300">Choose a channel for confirmed offline and recovery alerts. Everyone who can see that channel can see the server name and status. Missing or old checks are never reported as offline.</p>
+    <p className="mt-2 max-w-3xl text-xs leading-5 text-zinc-400">Checks run at most every 15 minutes; alerts may take longer when several servers need attention.</p>
     <label className="mt-4 block max-w-lg text-xs font-bold text-zinc-300">Alert channel
       <select value={channelId} onChange={event => setChannelId(event.target.value)} disabled={busy}
         className="mt-2 w-full rounded-lg border border-white/10 bg-[#080b16] px-3 py-3 text-sm font-bold text-white">
