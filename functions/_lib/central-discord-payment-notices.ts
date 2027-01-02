@@ -18,6 +18,16 @@ type StoreRow = { id: string; receipt_number: string; total_amount_minor: number
 type Candidate = (StoreRow & { kind: "store" }) | (InvoiceRow & { kind: "subscription" });
 type Options = { now?: Date; request?: typeof fetch; stripeEvent?: (id: string) => Promise<unknown> };
 
+/** Safe owner-facing configuration indicators; never return credentials or dates. */
+export function privatePaymentNoticeConfiguration(env: NoticeEnv, now = new Date()) {
+  return {
+    enabled: env.DZN_PRIVATE_PAYMENT_NOTICES_ENABLED === "true",
+    start_valid: validStart(env.DZN_PRIVATE_PAYMENT_NOTICES_FROM, now),
+    database_configured: Boolean(env.DB),
+    bot_credential_configured: Boolean(env.DISCORD_BOT_TOKEN?.trim().replace(/^Bot\s+/i, "").trim()),
+  };
+}
+
 /** Read only verified, committed payment records. Never alter checkout or billing. */
 export async function publishPrivatePaymentNotice(env: NoticeEnv, options: Options = {}) {
   if (env.DZN_PRIVATE_PAYMENT_NOTICES_ENABLED !== "true") return { status: "no_op", reason: "disabled" } as const;
