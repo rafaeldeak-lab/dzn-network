@@ -1,5 +1,6 @@
 import { verifyDiscordPostingChannel } from "./discord-posting";
 import { verifiedOptInPing } from "./central-discord-opt-in-pings";
+import { discordPublicEventUrl } from "./discord-event-url";
 import type { Env } from "./types";
 
 // This destination is the official DZN community's season-events channel.
@@ -65,6 +66,8 @@ export async function publishReadyDiscordEvent(env: EventEnv, options: Options =
     || typeof event.name !== "string" || event.name.length < 3 || event.name.length > 90) {
     return { status: "failed", reason: "invalid_event" } as const;
   }
+  const eventUrl = discordPublicEventUrl(event.slug);
+  if (!eventUrl) return { status: "failed", reason: "invalid_event" } as const;
   const name = event.name.replace(/[@<>`*_~|\[\]\\]/g, "").replace(/\s+/g, " ").trim() || "DZN event";
   let channel;
   try { channel = await (options.verifyChannel ?? verifyDiscordPostingChannel)(env, EVENT_GUILD_ID, EVENT_CHANNEL_ID); }
@@ -98,10 +101,9 @@ export async function publishReadyDiscordEvent(env: EventEnv, options: Options =
       headers: { authorization: `Bot ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ nonce, enforce_nonce: true, ...(pingRole ? { content: `<@&${pingRole}>` } : {}),
         allowed_mentions: pingRole ? { parse: [], roles: [pingRole] } : { parse: [] }, embeds: [{
-        // The exported event-detail routes are generated for a fixed set of
-        // slugs. Link to the supported directory for newly created events.
-        title: name, url: "https://dayz-network.com/events",
-        description: "A public DZN event is ready. Visit the event page for details and participation information.",
+        // The tournament page supports dynamically created event slugs.
+        title: name, url: eventUrl,
+        description: "A public DZN event is ready. Sign in to see its details and participation information.",
         fields: [{ name: "Starts", value: `<t:${Math.floor(Date.parse(event.starts_at) / 1000)}:F>` }],
         color: 0x22d3ee, footer: { text: "DZN Network • public event" },
       }] }),
