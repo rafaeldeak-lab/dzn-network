@@ -1,8 +1,9 @@
 import { reserveDiscordFinderRead } from "./discord-server-finder";
+import { discordPublicEventUrl } from "./discord-event-url";
 
 const unavailable = "DZN events are temporarily unavailable. Visit <https://dayz-network.com/events> to check again.";
 const labels: Record<string, string> = { live: "Live", registration_open: "Registration open", upcoming: "Upcoming", standby: "Standby", full: "Full" };
-type EventRow = { name: unknown; status: unknown; starts_at: unknown };
+type EventRow = { name: unknown; slug: unknown; status: unknown; starts_at: unknown };
 
 /** Read only explicitly public, current event information; never invent event data. */
 export async function getDiscordPublicEvents(db?: D1Database, now = Date.now()): Promise<string> {
@@ -10,7 +11,7 @@ export async function getDiscordPublicEvents(db?: D1Database, now = Date.now()):
   try {
     if (!await reserveDiscordFinderRead(db, now)) return "DZN events are busy right now. Please try again later.";
     const timestamp = new Date(now).toISOString();
-    const result = await db.prepare(`SELECT name, status, starts_at FROM competitive_events
+    const result = await db.prepare(`SELECT name, slug, status, starts_at FROM competitive_events
       WHERE visibility = 'public' AND status IN ('live','registration_open','upcoming','standby','full')
         AND (ends_at IS NULL OR datetime(ends_at) > datetime(?))
         AND (status IN ('live','standby') OR starts_at IS NULL OR datetime(starts_at) >= datetime(?))
@@ -30,7 +31,8 @@ export async function getDiscordPublicEvents(db?: D1Database, now = Date.now()):
       const time = Number.isFinite(parsed) && seconds >= 0 && seconds <= 253402300799
         ? `<t:${seconds}:F> (<t:${seconds}:R>; ${new Date(parsed).toISOString().replace("T", " ").slice(0, 16)} UTC)`
         : "Start time not listed";
-      return `• ${title} — ${labels[row.status]} · ${time}`;
+      const url = discordPublicEventUrl(row.slug);
+      return `• ${title} — ${labels[row.status]} · ${time}${url ? `\n  Details (sign in): <${url}>` : ""}`;
     });
     if (lines.some((line) => line === null)) return unavailable;
     return ["**DZN events**", ...(lines.length ? lines : ["No public live or upcoming events are currently listed."]),

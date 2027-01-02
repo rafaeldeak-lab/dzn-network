@@ -4,17 +4,23 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { getDiscordPublicEvents } from "../functions/_lib/discord-public-events";
 import { handleDiscordHelp } from "../functions/api/discord/interactions";
+import { discordPublicEventUrl } from "../functions/_lib/discord-event-url";
+import { eventUrl } from "../components/events/competition-view";
 
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
 const sql = new DatabaseSync(":memory:");
 sql.exec(readFileSync("migrations/0128_discord_find_budget.sql", "utf8"));
-sql.exec("CREATE TABLE competitive_events (id TEXT PRIMARY KEY,name TEXT,status TEXT,visibility TEXT,starts_at TEXT,ends_at TEXT)");
+sql.exec("CREATE TABLE competitive_events (id TEXT PRIMARY KEY,name TEXT,status TEXT,visibility TEXT,starts_at TEXT,ends_at TEXT,slug TEXT)");
 const db = { prepare(query: string) { const stmt = sql.prepare(query); return { bind(...values: unknown[]) { return {
   async first() { return stmt.get(...values) ?? null; }, async all() { return { success: true, results: stmt.all(...values) }; },
 }; } }; } } as unknown as D1Database;
 const now = Date.now(), future = new Date(now + 86400000).toISOString(), past = new Date(now - 86400000).toISOString();
-const insert = sql.prepare("INSERT INTO competitive_events VALUES (?,?,?,?,?,?)");
+const insert = sql.prepare("INSERT INTO competitive_events (id,name,status,visibility,starts_at,ends_at) VALUES (?,?,?,?,?,?)");
 async function main() {
+  assert.equal(discordPublicEventUrl("public-event"), `https://dayz-network.com${eventUrl("public-event")}`);
+  for (const slug of [null, "", "event&view=bracket", "../private", "@everyone", "a".repeat(121)]) {
+    assert.equal(discordPublicEventUrl(slug), null);
+  }
   assert.match(await getDiscordPublicEvents(db, now), /No public live or upcoming events/);
   insert.run("1", "Public Event @everyone", "upcoming", "public", future, null);
   insert.run("2", "PRIVATE NAME", "upcoming", "private", future, null);
@@ -24,8 +30,11 @@ async function main() {
   insert.run("6", "FULL EVENT", "full", "public", future, null);
   insert.run("7", "OLD FULL", "full", "public", past, null);
   insert.run("8", "LIVE WITHOUT TIME", "live", "public", null, null);
+  sql.exec("UPDATE competitive_events SET slug='public-event' WHERE id='1'; UPDATE competitive_events SET slug='private-event' WHERE id='2'; UPDATE competitive_events SET slug='unsafe&event=other' WHERE id='8'");
   const reply = await getDiscordPublicEvents(db, now);
   assert.match(reply, /Public Event everyone — Upcoming/);
+  assert.match(reply, /https:\/\/dayz-network\.com\/events\/tournaments\?event=public-event/);
+  assert.doesNotMatch(reply, /private-event|unsafe&event=other/);
   assert.match(reply, /FULL EVENT — Full/);
   assert.doesNotMatch(reply, /@everyone|PRIVATE NAME|DRAFT NAME|ENDED NAME|PAST NAME|OLD FULL/);
   assert.match(reply, / UTC/);
