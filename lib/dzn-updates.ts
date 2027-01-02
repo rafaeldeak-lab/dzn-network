@@ -16,6 +16,15 @@ export type DznOfficialUpdate = {
 // it is deliberately separate from player conversation and private notices.
 export const DZN_OFFICIAL_UPDATES: readonly DznOfficialUpdate[] = [
   {
+    id: "discord-pro-server-confirmed-status",
+    publishedAt: "2027-01-02",
+    audience: "Server owners",
+    category: "Community",
+    title: "Check server status in Discord",
+    summary: "Pro owners can privately check connected servers' last confirmed status with /dzn-pro. Stale or missing status is shown as unavailable.",
+    href: "/dashboard",
+  },
+  {
     id: "discord-event-reminders",
     publishedAt: "2027-01-02",
     audience: "Everyone",
