@@ -1448,6 +1448,8 @@ export type AdmAutomationStatusResult = {
   };
   discord: {
     queued_post_jobs: number;
+    unconfirmed_post_jobs: number;
+    queue_status: "available" | "unavailable";
   };
   problem_flags: string[];
   next_action: string;
