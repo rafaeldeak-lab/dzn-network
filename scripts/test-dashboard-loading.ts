@@ -70,7 +70,7 @@ includesAll(homeStatsRoute, [
   "recentActivityCount",
   "recentEventsCount",
   "getMonotonicNetworkEventTotal",
-  "getPublicAdmStatsSummary",
+  "getCachedPublicAdmStatsSummary",
   "getMonotonicNetworkEventTotal(env, admSummary.totalEventsTracked)",
   "refreshHomeStatsLiveCounters",
   "public_home_stats_monotonic_guard",

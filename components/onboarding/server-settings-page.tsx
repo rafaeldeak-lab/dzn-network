@@ -38,6 +38,7 @@ import { clearClientAuthState, getMe, logoutAndRedirect } from "./api";
 import { SaveProgressButton, useSaveProgress } from "./save-progress";
 import type { LinkedServer } from "./types";
 import { VisualLoadoutSection } from "./visual-loadout-section";
+import { DiscordHealthAlertSettings } from "./discord-health-alert-settings";
 import { listingPatch, sections, sectionUrl, selectedSection, type ListingEdit, type SettingsSection } from "./settings-sections";
 import { SettingsOutpost, Terrain } from "./settings-outpost";
 import styles from "./server-settings.module.css";
@@ -1443,6 +1444,7 @@ function ServerWorkspace({ selectedServerId, servers }: { selectedServerId: stri
                       {discordChanged ? <span className="text-xs text-amber-100">Save your channels before sending a test.</span> : null}
                     </div>
 
+                    <DiscordHealthAlertSettings key={settings.server.id} serverId={settings.server.id} channels={discordChannels?.channels ?? []} />
                     <div className="mt-6 border-t border-white/10 pt-5">
                       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)] lg:items-end">
                         <div>

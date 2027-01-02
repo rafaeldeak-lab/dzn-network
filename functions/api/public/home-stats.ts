@@ -25,9 +25,9 @@ import {
   writePublicApiCache,
 } from "../../_lib/public-api-cache";
 import { getRankedPublicServers } from "../../_lib/public-leaderboards";
+import { getCachedPublicAdmStatsSummary } from "../../_lib/public-adm-summary-cache";
 import {
   applyPublicAdmStatsSummaryToHomeStats,
-  getPublicAdmStatsSummary,
 } from "../../_lib/server-stats";
 import type { Env, PagesFunction } from "../../_lib/types";
 import {
@@ -351,7 +351,7 @@ async function refreshHomeStatsLiveCounters<T extends {
   const db = requireDb(env);
   const [playerSummary, admSummary] = await Promise.all([
     getPublicPlayerCountSummary(db),
-    getPublicAdmStatsSummary(db),
+    getCachedPublicAdmStatsSummary(env),
   ]);
   return applyPublicAdmStatsSummaryToHomeStats(applyPublicPlayerCountSummaryToHomeStats(payload, playerSummary), admSummary);
 }
@@ -489,7 +489,7 @@ async function buildPreviewHomeStats(env: Env) {
     getGameModes(db).catch(() => ({ pvp: 0, pve: 0, deathmatch: 0, pvpPve: 0, survival: 0 })),
     getPreviewMapNodes(db),
     getLastSuccessfulAdmImportAt(db),
-    getPublicAdmStatsSummary(db),
+    getCachedPublicAdmStatsSummary(env),
   ]);
   const totalEventsTracked = await getMonotonicNetworkEventTotal(env, admSummary.totalEventsTracked);
   const syncActive = numberOrZero(totals.statsActiveServers);
@@ -611,7 +611,7 @@ async function buildHomeStats(env: Env) {
     getMapNodes(db),
     getRankedBuildServers(env, 10),
     getLastSuccessfulAdmImportAt(db),
-    getPublicAdmStatsSummary(db),
+    getCachedPublicAdmStatsSummary(env),
   ]);
   const totalEventsTracked = await getMonotonicNetworkEventTotal(env, admSummary.totalEventsTracked);
   const buildLeaderboardRows = await buildBuildLeaderboardRows(db, topBuildServers);

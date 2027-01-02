@@ -29,6 +29,7 @@ const migrations = [
   "0117_listing_view_totals.sql",
   "0118_autopilot_status.sql",
   "0128_discord_find_budget.sql",
+  "0129_discord_server_health_alerts.sql",
 ];
 
 assert.match(workflow, /name: DZN Single Migration Production Rollout/);
@@ -990,6 +991,33 @@ try {
   assert.equal(run(["verify-ledger", "--migration", finderMigration, "--ledger", finderLedger, "--phase", "before"]).status, 0);
   rows(finderLedger, migrationNames.slice(0, finderIndex - 1).map((name) => ({ name })));
   assert.notEqual(run(["verify-ledger", "--migration", finderMigration, "--ledger", finderLedger, "--phase", "before"]).status, 0);
+
+  const healthMigration = "0129_discord_server_health_alerts.sql", healthStage = join(listingDirectory, "health-stage");
+  const healthPrepared = run(["prepare", "--migration", healthMigration, "--stage-dir", healthStage]);
+  assert.equal(healthPrepared.status, 0, healthPrepared.stderr);
+  const healthPlan = JSON.parse(readFileSync(join(healthStage, "migration-plan.json"), "utf8")) as {
+    migration: { predecessor: string }; expectedObjectSql: Record<string, string>;
+  };
+  assert.equal(healthPlan.migration.predecessor, finderMigration);
+  const healthObjects = join(healthStage, "objects.json"), healthForeign = join(healthStage, "foreign-key-check.json");
+  rows(healthObjects, Object.entries(healthPlan.expectedObjectSql).map(([name, sql]) => ({ name, sql })));
+  rows(healthForeign, []);
+  for (const [table, columns] of Object.entries({
+    discord_server_health_alerts: ["server_id", "owner_user_id", "guild_id", "channel_id", "enabled", "revision", "updated_at"],
+    discord_server_health_alert_state: ["server_id", "revision", "last_state", "evidence_at", "delivery_state", "updated_at"],
+  })) {
+    rows(join(healthStage, `table-info-${table}.json`), columns.map(name => ({ name })));
+    rows(join(healthStage, `foreign-keys-${table}.json`), [{ from: "server_id", table: "linked_servers", to: "id", on_delete: "CASCADE" }]);
+    rows(join(healthStage, `row-count-${table}.json`), [{ row_count: 0 }]);
+  }
+  rows(join(healthStage, "table-info-discord_server_health_alert_budget.json"), ["id", "month", "last_slot", "checks", "cursor_server_id"].map(name => ({ name })));
+  rows(join(healthStage, "foreign-keys-discord_server_health_alert_budget.json"), []);
+  rows(join(healthStage, "row-count-discord_server_health_alert_budget.json"), [{ row_count: 0 }]);
+  const verifyHealth = () => run(["verify-schema", "--stage-dir", healthStage, "--objects", healthObjects, "--foreign-key-check", healthForeign]);
+  const healthVerified = verifyHealth();
+  assert.equal(healthVerified.status, 0, healthVerified.stderr);
+  rows(join(healthStage, "row-count-discord_server_health_alert_state.json"), [{ row_count: 1 }]);
+  assert.notEqual(verifyHealth().status, 0, "New health alert state must have a zero-row baseline.");
 
   mkdirSync(join(listingDirectory, "migrations"));
   writeFileSync(join(listingDirectory, "migrations", "0116_central_discord_stats_deliveries.sql"), "-- fixture");
