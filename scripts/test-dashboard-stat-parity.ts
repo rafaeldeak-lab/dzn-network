@@ -79,7 +79,7 @@ assert.equal(automationStatusSource.includes("getCanonicalServerStats"), true, "
 assert.equal(admSyncSource.includes("canonicalStats?.kills"), true, "Dashboard sync status must return canonical kills.");
 assert.equal(admSyncSource.includes("patchHomeStatsAdmStatsFromCanonicalEvents"), true, "Successful ADM imports must refresh home-stats ADM snapshots.");
 
-assert.equal(homeStatsSource.includes("getPublicAdmStatsSummary"), true, "Home stats must use canonical public ADM totals.");
+assert.equal(homeStatsSource.includes("getCachedPublicAdmStatsSummary"), true, "Home stats must use canonical public ADM totals with a bounded cache.");
 assert.equal(homeStatsSource.includes("refreshHomeStatsLiveCounters"), true, "Cached home-stats snapshots must receive fresh player and ADM overlays.");
 assert.equal(homeStatsSource.includes("approximateNetworkEventTotalFromTotals"), false, "Home stats must not rely on stale server_stats event approximation.");
 assert.equal(publicServersSource.includes("FROM kill_events WHERE kill_events.linked_server_id = linked_servers.id"), true, "Public servers must use canonical kill_events counts.");
